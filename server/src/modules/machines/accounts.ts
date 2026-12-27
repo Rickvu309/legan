@@ -20,7 +20,7 @@ type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address
 type Choice = 'on' | 'off' | 'asks'
 
 export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
-export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
+export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn']; reaches: 'official' | 'custom' | 'unknown' }
 
 export const UNREAD = 'unread'
 
@@ -76,7 +76,7 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
     const was = known.get(agent)
     if (!program) return was?.method === UNREAD ? [was] : []
     if (program.problem === 'signed_out') return []
-    if (was) return [was]
+    if (was) return [was.address ? was : { ...was, address: undefined }]
     return program.problem ? [] : [{ agent, method: UNREAD, plan: null, label: LABELS[UNREAD] ?? '', fingerprint: null, expiresAt: null }]
   })
   return [...accounts, ...unreported]
@@ -95,6 +95,15 @@ const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   if (facts.method === UNREAD) return undefined
   const { method, fingerprint, mark = null, address } = facts
   return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
+}
+
+const OFFICIAL_HOST: Partial<Record<Detected['agent'], string>> = { claude: 'api.anthropic.com' }
+const DIRECT = new Set(['claude.ai', 'oauth_token', 'api_key', 'api_key_helper'])
+
+export function reachesOf(agent: Detected['agent'], facts: Pick<SignIn, 'method' | 'address'> | null): SignInNow['reaches'] {
+  const official = OFFICIAL_HOST[agent]
+  if (!official || facts?.address === undefined || !DIRECT.has(facts.method)) return 'unknown'
+  return facts.address === null || facts.address.host === official ? 'official' : 'custom'
 }
 
 const saysLess = (now: SignIn, before: SignIn) =>
@@ -320,7 +329,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), reaches: reachesOf(row.agent, row.detected), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {

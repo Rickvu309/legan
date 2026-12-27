@@ -15,6 +15,7 @@ export type Pictures = {
   settle(accountId: AccountId, next: VersionContent, had: VersionContent): Promise<{ content: VersionContent; outside: boolean }>
   outside(accountId: AccountId, content: VersionContent): Promise<boolean>
   draw(accountId: AccountId, body: DocumentBody): Promise<DocumentBody>
+  read(accountId: AccountId, file: string): Promise<{ fileId: FileId; type: Measured['type']; size: number; sha256: string } | null>
 }
 
 const HEAD_MOST = 4_000_000
@@ -47,7 +48,7 @@ async function headOf(stream: Readable): Promise<Measured | Unmeasured> {
   }
 }
 
-export function createPictures(stored: Pick<FilesHandle, 'origins' | 'open'>): Pictures {
+export function createPictures(stored: Pick<FilesHandle, 'origins' | 'open' | 'meta'>): Pictures {
   const sizes = new Map<string, Measured | Unmeasured>()
 
   const originsOf = async (accountId: AccountId, pictures: readonly Picture[]): Promise<Map<string, boolean>> => {
@@ -94,6 +95,14 @@ export function createPictures(stored: Pick<FilesHandle, 'origins' | 'open'>): P
 
     async outside(accountId, content) {
       return [...(await originsOf(accountId, picturesIn(content))).values()].includes(true)
+    },
+
+    async read(accountId, file) {
+      const id = parseId('file', file)
+      const meta = id && (await stored.meta(accountId, id))
+      if (!meta) return null
+      const size = await sizeOf(accountId, meta.id).catch(() => null)
+      return size && typeof size !== 'string' ? { fileId: meta.id, type: size.type, size: meta.size, sha256: meta.sha256 } : null
     },
 
     async draw(accountId, body) {

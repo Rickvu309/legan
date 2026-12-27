@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, SpecRevisionContent } from '../../../../shared/index.ts'
 import { diffItems } from './diff.ts'
-import { setupAgent } from './testing/agent.ts'
+import { CLOSES, setupAgent } from './testing/agent.ts'
 import { setupBuilds } from './testing/builds.ts'
 
 const PICTURE: Block = { id: 'pic', type: 'picture', file: 'file_01kdvdna00j8bvsbvvq2yea2h6', alt: 'The screen with a reminder', width: 320, height: 200 }
@@ -121,4 +121,47 @@ test('a file id of another account, or a size that is no size, shows nothing and
   assert.doesNotMatch(read, /Private words|file_/)
   assert.equal((await t.suggest(spec, { edits: [{ find: 'Once is enough.', replace: 'Twice.' }] })).refused, false)
   assert.equal((await t.approve(t.person, t.blueprintId, 'odd')).status, 200)
+})
+
+const OFFICIAL = { ...CLOSES, accounts: [{ agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: null, address: null, expiresAt: null }] }
+
+test('an agent gets the pictures of the open record, and of the requirements of an open blueprint, as files', async () => {
+  const t = await setupAgent()
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAADklEQVR4nGNoAAIGVAIAUBQIAXAlrj8AAAAASUVORK5CYII=', 'base64')
+  const add = async (content: Uint8Array<ArrayBuffer>, name: string) => {
+    const form = new FormData()
+    form.set('file', new Blob([content]), name)
+    const { 'content-type': _, ...headers } = Object.fromEntries(new Headers(t.person.headers))
+    return ((await (await t.request('/api/files', { method: 'POST', headers, body: form })).json()) as { id: string }).id
+  }
+  const [file, words] = [await add(bytes, 'screen.png'), await add(new TextEncoder().encode('Private words'), 'notes.txt')]
+  await t.type({ body: [...BODY.slice(0, 1), { ...PICTURE, file }, { ...PICTURE, id: 'words', file: words }] })
+  const spec = await t.start({}, OFFICIAL)
+  assert.deepEqual(spec.inputs.map(input => input.path), ['inputs/pictures/picture-1.png'])
+  const sent = await t.request(`/api/runner/runs/${spec.id}/inputs/${file}`, { headers: { authorization: `Bearer ${t.desk.token}` } })
+  assert.deepEqual(Buffer.from(await sent.arrayBuffer()), bytes)
+  assert.match(spec.prompt, /- inputs\/pictures\/picture-1\.png: picture 1 of REQ-1\n/)
+  assert.match(spec.prompt, /Legan can’t open the file: picture 2 of REQ-1\./)
+  assert.match((await t.use(spec, 'read_record', { key: 'REQ-1' })).text, /If Legan gave you pictures of REQ-1 with this request/)
+  assert.doesNotMatch((await t.use(spec, 'read_record', { key: 'BP-1' })).text, /pictures of/)
+  assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Done.' }]), 200)
+  const drafted = await t.start({ sessionId: 'plan', factory: { record: t.blueprintId } }, OFFICIAL)
+  assert.deepEqual(drafted.inputs.map(input => input.path), ['inputs/pictures/picture-1.png'])
+  assert.match(drafted.prompt, /picture 1 of REQ-1/)
+})
+
+test('a chat on a computer that doesn’t say its address, and a build, get the words only and are told why', async () => {
+  const t = await setupAgent()
+  await t.type({ body: BODY })
+  const spec = await t.start()
+  assert.deepEqual(spec.inputs, [])
+  assert.match(spec.prompt, /Legan left them out of this work, because Legan can’t tell at which address/)
+  const b = await setupBuilds({ body: BODY })
+  await b.press('one')
+  const [built] = await b.desk.claim([], { accounts: OFFICIAL.accounts })
+  assert.deepEqual(built?.inputs, [])
+  assert.match(built?.prompt ?? '', /A build can’t be given pictures yet, so Legan left them out/)
+  const plain = await setupBuilds()
+  await plain.press('one')
+  assert.doesNotMatch((await plain.desk.claim())[0]?.prompt ?? '', /given pictures/)
 })

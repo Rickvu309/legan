@@ -138,6 +138,7 @@ export const documents: Module<DocumentsHandle> = {
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
     agentRuns.promptRules(work.promptRules)
+    agentRuns.pictures(pictures.read)
     agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows)
     agentRuns.written(async (tx, accountId, runIds) => (await tx.query<{ id: string }>(
       `select v.document_id as id from unnest($2::text[]) with ordinality as run(id, n) join documents_versions v on v.account_id = $1 and v.run_id = run.id

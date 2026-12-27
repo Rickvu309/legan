@@ -202,6 +202,8 @@ function createRules(kind: DocumentKind, target: DocState): string {
 
 type Reference = { doc: DocState; path: string }
 
+const picturedIn = (doc: DocState, of: string) => ('body' in doc.content ? [{ of, body: doc.content.body }] : [])
+
 function givenRules(given: readonly Reference[]): string {
   const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
   return `The folder ${REFERENCE_FOLDER}/ holds the other documents of this work item, to read and not to edit: ${named}. Legan never reads them back, so a change there is lost.`
@@ -880,6 +882,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       check: sourced && tool.kind === 'document' ? checkRules('list') : null,
       slidesCheck: sourced && slides ? deckCheckRules('list') : null,
       inputs: read.inputs,
+      pictured: read.given.flatMap(({ doc: one, path }) => picturedIn(one, path)),
     }
   }
 
@@ -923,7 +926,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const sourced = run.hasSources || read.given.length > 0
     const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? deckCheckRules() : null
     const check = sourced && (slidesCheck || doc.kind === 'document' || creates === 'document') ? checkRules() : null
-    return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs, ...came.inputs] }
+    return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs, ...came.inputs], pictured: [...picturedIn(doc, name), ...read.given.flatMap(({ doc: one, path }) => picturedIn(one, path))] }
   }
 
   decks.targets(async (accountId, run, { tx }) => {
