@@ -56,7 +56,8 @@ test('an agent can move or remove a picture that is there, and is told why it ca
 
 test('an agent that removes or moves one of two pictures with the same words changes that one, not the other', async () => {
   for (const alt of ['', 'The screen']) {
-    const [first, second] = [{ ...PICTURE, id: 'first', alt }, { ...PICTURE, id: 'second', alt, file: 'file_01kdvdna00j8bvsbvvq2yea2h7' }] as const
+    const first: Block = { ...PICTURE, id: 'first', alt }
+    const second: Block = { ...PICTURE, id: 'second', alt, file: 'file_01kdvdna00j8bvsbvvq2yea2h7' }
     const body: Block[] = [{ id: 'a', type: 'p', text: 'One.' }, first, { id: 'b', type: 'p', text: 'Two.' }, second]
     const t = await setupAgent()
     await t.type({ body })

@@ -214,6 +214,25 @@ function flatGif(bytes: Buffer): Flat {
   }
 }
 
+function plainJpeg(bytes: Buffer): Uint8Array {
+  const kept: Buffer[] = []
+  let from = 0
+  let at = 2
+  const skip = (length: number) => {
+    kept.push(bytes.subarray(from, at))
+    at += length
+    from = at
+  }
+  while (at + 4 <= bytes.length) {
+    const marker = bytes[at + 1] ?? 0
+    if (marker === 0xff) skip(1)
+    else if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) skip(2)
+    else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) break
+    else at += 2 + bytes.readUInt16BE(at + 2)
+  }
+  return kept.length ? new Uint8Array(Buffer.concat([...kept, bytes.subarray(from)])) : bytes
+}
+
 const chunk = (name: string, data: Buffer) => {
   const body = Buffer.concat([Buffer.from(name, 'latin1'), data])
   const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
@@ -255,11 +274,27 @@ const withPictures = (body: DocumentBody, ready: Readier): DocumentBody => body.
   }
 })
 
-const isWhole = ({ width, height }: DrawnPicture, { type, bytes }: NonNullable<DrawnPicture['image']>): boolean => {
+const DEEP_REDRAWN = 3
+const DEEP_CHECKED = 2
+const GIF_CHECKED = 5
+
+function createChecks() {
+  let pixels = 0
+  return (size: number): boolean => {
+    pixels += size
+    return pixels <= DECODED_PIXELS.checked
+  }
+}
+
+const isWhole = ({ width, height }: DrawnPicture, { type, bytes }: NonNullable<DrawnPicture['image']>, checks: ReturnType<typeof createChecks>): boolean => {
   if (type === 'jpg' || width * height > DECODED_PIXELS.each) return true
   try {
-    if (type === 'gif') flatGif(bufferOf(bytes))
-    else pngPixels(pngParts(bufferOf(bytes)))
+    if (type === 'gif') {
+      if (checks(width * height * GIF_CHECKED)) flatGif(bufferOf(bytes))
+      return true
+    }
+    const parts = pngParts(bufferOf(bytes))
+    if (checks(width * height * (parts.bits === 16 ? DEEP_CHECKED : 1))) pngPixels(parts)
     return true
   } catch {
     return false
@@ -268,8 +303,9 @@ const isWhole = ({ width, height }: DrawnPicture, { type, bytes }: NonNullable<D
 
 export function forWord(body: DocumentBody): DocumentBody {
   const known = new Map<string, boolean>()
+  const checks = createChecks()
   return withPictures(body, (picture, image) => {
-    const whole = known.get(picture.file) ?? isWhole(picture, image)
+    const whole = known.get(picture.file) ?? isWhole(picture, image, checks)
     known.set(picture.file, whole)
     if (!whole) throw damaged()
     return image
@@ -278,27 +314,32 @@ export function forWord(body: DocumentBody): DocumentBody {
 
 export function forPdf(body: DocumentBody): DocumentBody {
   const made = new Map<string, Ready>()
+  const checks = createChecks()
   let pixels = 0
   let room = PDF_PICTURE_BYTES - body.reduce((bytes, block: Block | DrawnPicture) => bytes + ('image' in block ? block.image?.bytes.length ?? 0 : 0), 0)
-  const redrawn = (flat: () => Flat, size: number, was: number): Ready => {
+  const redrawn = (flat: () => Flat, size: number, cost: number, was: number): Ready => {
     room += was
-    if (size > DECODED_PIXELS.each || pixels + size > DECODED_PIXELS.all) return 'limit'
-    pixels += size
+    if (size > DECODED_PIXELS.each || pixels + cost > DECODED_PIXELS.all) return 'limit'
+    pixels += cost
     const bytes = pngOf(flat())
     if (bytes.length > room) return 'limit'
     room -= bytes.length
     return { type: 'png', bytes }
   }
   return withPictures(body, ({ file, width, height }, image) => {
-    if (image.type === 'jpg') return image
     const known = made.get(file)
     if (known) return known
     const from = bufferOf(image.bytes)
+    if (image.type === 'jpg') {
+      const plain: Ready = { type: 'jpg', bytes: plainJpeg(from) }
+      made.set(file, plain)
+      return plain
+    }
     const parts = image.type === 'png' ? pngParts(from) : null
     const size = width * height
     let ready: Ready = image
-    if (!parts || parts.woven || parts.clear || parts.kind >= 4) ready = redrawn(() => (parts ? flatPng(parts) : flatGif(from)), size, from.length)
-    else if (size <= DECODED_PIXELS.each) pngPixels(parts)
+    if (!parts || parts.woven || parts.clear || parts.kind >= 4) ready = redrawn(() => (parts ? flatPng(parts) : flatGif(from)), size, size * (parts?.bits === 16 ? DEEP_REDRAWN : 1), from.length)
+    else if (size <= DECODED_PIXELS.each && checks(size * (parts.bits === 16 ? DEEP_CHECKED : 1))) pngPixels(parts)
     made.set(file, ready)
     return ready
   })

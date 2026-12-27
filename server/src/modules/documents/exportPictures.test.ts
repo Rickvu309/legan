@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import JSZip from 'jszip'
 import { exportFile } from './convert.ts'
-import { forPdf } from './exportPictures.ts'
+import { forPdf, forWord } from './exportPictures.ts'
 import { para, pdfPictures, readPdf, template } from './fixtures.testkit.ts'
 import { CONVERT_LIMITS, DECODED_PIXELS, PDF_PICTURE_BYTES, PICTURE_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
-import { gifOf, grainy, png, pngOf, screenshot, type PngLook } from './pictures.testkit.ts'
+import { gifOf, grainy, jpegHead, png, pngOf, screenshot, type PngLook } from './pictures.testkit.ts'
 import { measure } from './pictureSize.ts'
 
 const AT = '2026-12-16T09:00:00Z'
@@ -131,6 +131,36 @@ test('a see-through picture larger than a PDF can carry is left out, and the sma
   const pdf = await exported([drawnOf(large, { alt: 'Lớn' }), drawnOf(small)])
   assert.match((await readPdf(pdf)).text, /Picture left out\. .* It shows: Lớn/)
   assert.deepEqual((await pdfPictures(pdf)).map(({ width, height }) => [width, height]), [[400, 300]])
+})
+
+test('a JPEG with spare bytes between its parts is in the PDF, and the text around it too', async () => {
+  const whole = jpegHead(40, 30, 100)
+  for (const spare of [[0xff], [0xff, 0xff, 0xff], [0xff, 0x01]]) {
+    const pdf = await exported([para('a', 'Trước'), drawnOf(Buffer.concat([whole.subarray(0, 2), Buffer.from(spare), whole.subarray(2)])), para('b', 'Sau')])
+    assert.match((await readPdf(pdf)).text, /Trước[\s\S]*Sau/)
+    assert.match(Buffer.from(pdf).toString('latin1'), /\/Width 40\s+\/Height 30/)
+  }
+})
+
+test('many large pictures that are slow to read stop before the time of the converter is over', () => {
+  const side = Math.floor(Math.sqrt(DECODED_PIXELS.each))
+  const large = (bytes: Buffer) => {
+    if (bytes[0] === 0x47) {
+      bytes.writeUInt16LE(side, 6)
+      bytes.writeUInt16LE(side, 8)
+      return bytes.subarray(0, 790)
+    }
+    bytes.writeUInt32BE(side, 16)
+    bytes.writeUInt32BE(side, 20)
+    return bytes
+  }
+  const read = (body: DocumentBody) => (body as DrawnPicture[]).map(({ image, left }) => (image ? 'drawn' : left))
+  const deep = () => drawnOf(large(pngOf([[1, 2, 3, 4]], { bits: 16 })))
+  const plain = () => drawnOf(large(pngOf([[1, 2, 3]], { kind: 2, bits: 16 })))
+  assert.deepEqual(read(forPdf([deep(), deep(), deep()])), ['damaged', 'damaged', 'limit'])
+  assert.deepEqual(read(forPdf(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
+  assert.deepEqual(read(forWord(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
+  assert.deepEqual(read(forWord(Array.from({ length: 7 }, () => drawnOf(large(gifOf([[1, 2]], [1, 1, 1])))))), [...Array.from({ length: 5 }, () => 'damaged'), 'drawn', 'drawn'])
 })
 
 test('see-through pictures that grow in the PDF are left out before the file is too large to send', () => {
