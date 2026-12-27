@@ -309,7 +309,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
-  let askedKey = 0
+  let askedKey = -Infinity
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
   if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
   let marked = markedAt(home)
@@ -352,7 +352,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   async function learnKey() {
     if (key) return
-    askedKey = Date.now()
+    askedKey = performance.now()
     const answer = await me({ timeout: KEY_MS }).catch(() => null)
     if (!usable(answer?.accountsKey)) {
       if (answer) askedKey = Infinity
@@ -413,7 +413,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
         : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
     },
-    due: () => markedAt(home) !== marked || doubted || (!key && Date.now() - askedKey > KEY_AGAIN_MS),
+    due: () => markedAt(home) !== marked || doubted || (!key && performance.now() - askedKey > KEY_AGAIN_MS),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {

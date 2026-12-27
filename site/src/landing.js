@@ -108,7 +108,7 @@ editor.addEventListener('input', () => {
   highlight.disabled = !current.querySelector('mark')
   if (current.id === 'summary') {
     const firstLine = current.innerText.trim().split('\n')[0]
-    document.querySelector('#report p').textContent = firstLine.length > 80 ? firstLine.slice(0, 79) + '…' : firstLine
+    document.querySelector('#report p').textContent = firstLine.length > 80 ? firstLine.slice(0, 79).toWellFormed() + '…' : firstLine
   }
 })
 

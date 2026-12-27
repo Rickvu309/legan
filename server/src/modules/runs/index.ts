@@ -510,7 +510,7 @@ export const runs: Module<RunsHandle> = {
       erase: {
         async stop(accountId, waitMs) {
           for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
-          for (const end = Date.now() + waitMs; Date.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
+          for (const end = performance.now() + waitMs; performance.now() < end && (await store.unfinished(accountId)).length; ) await sleep(500)
         },
         lock: 'select 1 from runs_runs where account_id = (select id from erasing) order by n for update',
         rows: {

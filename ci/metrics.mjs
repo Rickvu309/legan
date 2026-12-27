@@ -122,7 +122,7 @@ export function render(numbers) {
 }
 
 export async function pool(items, work, size = PARALLEL) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let next = 0
   const worker = async () => {
     while (next < items.length) {

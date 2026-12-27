@@ -293,7 +293,7 @@ export const keptReplies = ({ composerDrafts }: Partial<Pick<AppState, 'composer
 
 const savedFor = (drafts: Record<string, string> | undefined, id: string): string => Object.entries(drafts ?? {}).flatMap(([key, saved]) => (KEPT.exec(key)?.[1] === id ? [saved] : [])).join('\n')
 
-const inOrder = (replies: readonly Reply[]): Reply[] => replies.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))
+const inOrder = (replies: readonly Reply[]): Reply[] => replies.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0))
 
 export const usePendingReplies = (session: (Arrivals & { id: string }) | null | undefined): Reply[] => {
   const pending = useStore(s => (session ? (s.pendingReplies?.[session.id] as Reply | undefined) ?? null : null))
