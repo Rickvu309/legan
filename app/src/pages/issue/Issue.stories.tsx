@@ -1959,6 +1959,17 @@ export const IssueTitleTooLong: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
     await expect(field).toHaveValue(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Discard me{Escape}')
+    await expect(field).not.toHaveFocus()
+    await expect(field).toHaveValue(before)
+    await expect(stored()).toBe(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send draft{Enter}')
+    await expect(stored()).toBe('Send draft')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send report{Tab}')
+    await expect(stored()).toBe('Send report')
   },
 }
 
