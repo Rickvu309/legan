@@ -47,7 +47,7 @@ const cookieOf = file => {
 export async function stackUp(account = 'bench@example.com') {
   const info = up([])
   const cookie = cookieOf(join(ROOT, '.legan', 'cookie'))
-  const res = cookie && await fetch(`${info.site}/api/machines`, { headers: { cookie, origin: info.site } })
+  const res = cookie && await fetch(`${info.site}/api/machines`, { headers: { cookie, origin: info.site }, signal: AbortSignal.timeout(30_000) })
   if (res?.ok) return { site: info.site, cookie }
   const signed = up(['--account', account])
   return { site: signed.site, cookie: cookieOf(signed.cookie) }
@@ -58,7 +58,7 @@ export function openStack({ site, cookie }) {
   const headers = extra => ({ cookie, origin: site, ...extra })
   async function call(method, path, body, extra = {}) {
     const json = body !== undefined && !(body instanceof FormData)
-    const res = await fetch(site + path, { method, headers: headers({ ...(json && { 'content-type': 'application/json' }), ...extra }), body: json ? JSON.stringify(body) : body })
+    const res = await fetch(site + path, { method, headers: headers({ ...(json && { 'content-type': 'application/json' }), ...extra }), body: json ? JSON.stringify(body) : body, signal: AbortSignal.timeout(30_000) })
     const text = await res.text()
     if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}: ${text.slice(0, 300)}`)
     return text ? JSON.parse(text) : {}

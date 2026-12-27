@@ -176,7 +176,7 @@ async function main() {
 
     await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
       const used = backend.pairingCode()
-      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Windows' }) })
+      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Windows' }), signal: AbortSignal.timeout(30_000) })
       assert.equal(elsewhere.status, 200)
       const { status, output } = await install({ code: used })
       assert.equal(status, 1)
