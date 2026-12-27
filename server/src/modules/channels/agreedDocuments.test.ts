@@ -157,6 +157,46 @@ for (const [what, documents, expected] of [
   assert.match(again.run.prompt, /I would cut a rule\./)
 })
 
+for (const [what, count, text, expected] of [
+  ['the one that the proposal names', 2, 'I would cut a rule in Rules 2 (doc-rules2). It is in ISS-9 too, not in doc-none.', ['doc-rules2']],
+  ['the three that the proposal names', 4, 'I would cut doc-rules1, doc-rules2 and doc-rules4.', ['doc-rules1', 'doc-rules2', 'doc-rules4']],
+  ['none when the proposal names none', 2, 'I would cut a rule.', []],
+  ['none when it names all four', 4, 'I would cut doc-rules1, doc-rules2, doc-rules3 and doc-rules4.', []],
+] as const) test(`of the documents that Legan did not open for its answer the work gets ${what}`, async t => {
+  const c = await withDocuments(t, count)
+  await c.propose([], text)
+  await c.agree()
+  const { sources, has } = await c.started()
+  assert.deepEqual([sources, has], [expected, expected.map(id => Number(id.at(-1)))])
+})
+
+test('a document that was opened is given alone, also when the proposal names another one', async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1'], 'I would cut the rule that doc-rules2 has too.')
+  await c.agree()
+  assert.deepEqual((await c.started()).sources, ['doc-rules1'])
+})
+
+test('a document that the proposal names but Legan did not open stays out when it is closed, deleted, too long or of another account', async t => {
+  const c = await withDocuments(t, 2)
+  const other = await signIn(c.s, 'binh@khachhang.vn')
+  await c.put('documents', 'doc-theirs', 'put', rules(9), other.accountId)
+  await c.put('documents', 'doc-long', 'put', long(3, LONG))
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.propose([], 'I would cut doc-rules1, doc-rules2 and doc-long, like doc-theirs.')
+  await c.agree()
+  const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
+  await c.put('documents', 'doc-rules1', 'delete')
+  await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  assert.deepEqual(agreed, ['doc-rules2'])
+  const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: agreed })
+  const spec = (await c.work()).find(one => one.id === run.id)
+  assert.ok(spec)
+  assert.doesNotMatch(spec.prompt, /Rule \d says/)
+  assert.match(spec.prompt, /private and was left out/)
+})
+
 test('a document that grew too long after the proposal stays out', async t => {
   const c = await withDocuments(t)
   await c.propose(['doc-rules1'], 'I would cut a rule.')

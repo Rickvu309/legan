@@ -145,10 +145,12 @@ export async function agreedDocuments(records: Pick<WorkspaceHandle, 'list'>, q:
      order by q.at, q.seq`,
     [accountId, keys],
   )
+  const unopened = rows.flatMap(({ text, opened }) => (opened.length ? [] : idsIn(text)))
+  const known = new Set(unopened.length ? (await records.list(accountId, 'documents', { ids: unopened, fields: [] })).map(({ id }) => id) : [])
   const agreed = [...new Set(rows.flatMap(({ text, opened }) => {
-    if (opened.length <= MOST_DOCUMENTS) return opened
-    const named = new Set(idsIn(text))
-    const chosen = opened.filter(id => named.has(id))
+    if (opened.length && opened.length <= MOST_DOCUMENTS) return opened
+    const named = idsIn(text)
+    const chosen = opened.length ? opened.filter(id => named.includes(id)) : named.filter(id => known.has(id))
     return chosen.length <= MOST_DOCUMENTS ? chosen : []
   }))]
   const chars = new Map(agreed.length ? (await records.list(accountId, 'documents', { ids: agreed, fields: ['body'] })).map(({ id, data }) => [id, charsIn(data?.['body'])]) : [])
