@@ -239,3 +239,22 @@ export const Off: Story = {
     await expect(canvas.queryByRole('tab', { name: 'Factory' })).toBeNull()
   },
 }
+
+export const OpenRenamedIssue: Story = {
+  ...page('/issues', { setup: () => { off() } }),
+  name: 'With the Factory off, the command menu finds an issue renamed while typing',
+  play: async () => {
+    const menu = await palette()
+    const field = menu.getByRole('combobox')
+    await userEvent.type(field, 'open issue')
+    const id = getState().issues[0]!.id
+    const title = 'Check the Quokka renewal'
+    update(s => ({ issues: s.issues.map(one => one.id === id ? { ...one, title } : one) }))
+    await userEvent.keyboard('{Enter}')
+    await expect(field).toHaveValue('')
+    await userEvent.type(field, 'quokka')
+    await expect(menu.getByRole('option', { selected: true })).toHaveTextContent(title)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/issue/' + id))
+  },
+}

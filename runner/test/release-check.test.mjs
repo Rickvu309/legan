@@ -1,7 +1,12 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { snapshot, unbumped } from '../install/release-check.mjs'
+import { repository } from './git-fixture.mjs'
+import { REMOVE } from './remove.mjs'
+import { snapshot, snapshotAt, unbumped } from '../install/release-check.mjs'
 
 const release = (version, files) => snapshot(['package.json', ...Object.keys(files)], name => name === 'package.json' ? JSON.stringify({ name: 'legan-runner', version }) : files[name])
 
@@ -23,4 +28,13 @@ test('only what the manifest ships counts: tests, fixtures and live-check.mjs do
   const files = { 'api.mjs': 'a', 'live-check.mjs': 'x', 'README.md': 'x' }
   assert.equal(unbumped(release('0.2.0', files), release('0.2.0', { ...files, 'live-check.mjs': 'y', 'README.md': 'y' })), null)
   assert.deepEqual([...release('0.2.0', files).files.keys()].sort(), ['api.mjs', 'package.json'])
+})
+
+test('the batched release snapshot respects byte lengths, empty files and the installed names', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-release-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const files = { 'a.mjs': 'Đổi tên\n', 'empty.mjs': '', 'z.mjs': 'last', 'install/install.sh': 'install\n' }
+  const runner = { ...files, 'live-check.mjs': 'skip', 'readme.txt': 'skip', 'package.json': JSON.stringify({ name: 'legan-runner', version: '1.0.0' }) }
+  const { first, folder } = repository(dir, 'app', Object.fromEntries(Object.entries(runner).map(([path, text]) => [`runner/${path}`, text])))
+  assert.deepEqual(snapshotAt(folder, first), release('1.0.0', files))
 })

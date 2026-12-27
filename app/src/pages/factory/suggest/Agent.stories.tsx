@@ -382,6 +382,51 @@ export const Failed: Story = story('Failed', { state: 'failed', activities: [...
   await expect(await (await panel()).findByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
+const NOT_SAVED = 'A suggestion wasn’t saved.'
+const unsaved = (name: string, steps: SessionActivity[], line = NOT_SAVED, more: Partial<Setup> = {}): Story => story(name, { activities: [...READ, ...steps, ended({ body: ANSWER })], ...more }, async () => {
+  const root = await panel()
+  const fold = await root.findByRole('button', { name: /^Worked for/ })
+  const told = root.getByRole('button', { name: line })
+  await expect(told).toBeVisible()
+  await expect(told).toHaveAttribute('aria-expanded', 'false')
+  fold.focus()
+  await userEvent.tab()
+  await expect(told).toHaveFocus()
+  await userEvent.keyboard('{Enter}')
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await waitFor(() => expect(root.getByRole('list', { name: 'Steps' })).toBeVisible())
+  await userEvent.keyboard('{Enter}')
+  await expect(fold).toHaveAttribute('aria-expanded', 'false')
+  await expect(told).toHaveFocus()
+})
+const failedText = (n: number) => step(n, 'suggest_text', 'Writing a suggestion', 'failed')
+
+export const Unsaved: Story = unsaved('A suggestion that wasn’t saved is told outside the closed part', [failedText(9)])
+
+export const UnsavedThenSaved: Story = story('A suggestion that was saved on the second try shows nothing extra', { activities: [...READ, failedText(9), step(12, 'suggest_text', 'Suggested changes to REQ-1'), ended({ body: ANSWER })], suggestions: () => [toRequirement()] }, async () => {
+  const root = await panel()
+  await expect(await root.findByRole('button', { name: /^Worked for/ })).toBeVisible()
+  await expect(root.queryByRole('button', { name: /suggestion wasn’t saved/ })).toBeNull()
+})
+
+export const UnsavedTwiceThenSaved: Story = unsaved('A suggestion failed twice and one was saved', [failedText(9), failedText(12), step(15, 'suggest_text', 'Suggested changes to REQ-1')], NOT_SAVED, { suggestions: () => [toRequirement()] })
+
+export const UnsavedTwo: Story = unsaved('Two suggestions that weren’t saved are one line', [failedText(9), step(12, 'suggest_record', 'Writing a suggestion', 'failed')], 'At least one suggestion wasn’t saved.')
+
+export const UnsavedAt320: Story = {
+  ...inFrame('pages-factory-agent--unsaved-two', 320, 'A suggestion that wasn’t saved at 320 px'),
+  name: 'A suggestion that wasn’t saved at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent--unsaved-two', found => found.querySelector('.as-fold-note'))
+    const line = doc.querySelector('.as-fold-note')!
+    const [box, words] = [line.getBoundingClientRect(), wordsOf(line.querySelector('span')!)]
+    await expect(words.left).toBeGreaterThanOrEqual(box.left)
+    await expect(words.right).toBeLessThanOrEqual(box.right)
+    await expect(box.right).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 const queued = (queuedCause: string, queuedReason: string): Setup => ({ state: 'queued', also: () => update({ agentRuns: [{ id: RUN, session: SESSION, state: 'queued', agent: 'claude', queuedCause, queuedReason } as unknown as NonNullable<ReturnType<typeof getState>['agentRuns']>[number]] }) })
 
 export const Offline: Story = story('Its computer is offline', queued('all_offline', 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.'), async () => {

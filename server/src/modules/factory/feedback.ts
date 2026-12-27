@@ -45,13 +45,17 @@ const NONE: ReadonlySet<string> = new Set()
 export async function feedbackFor(records: Reader, tx: Tx, accountId: AccountId, order: string): Promise<{ asked: WorkFeedback[]; open: WorkFeedback[] }> {
   const attempts = new Map((await listed(records, tx, accountId, 'workAttempts')).filter(item => item.order === order).map(item => [item.id, item]))
   const reviews = (await listed(records, tx, accountId, 'workReviews')).filter(review => review.order === order).toSorted((a, b) => a.n - b.n)
-  const requests = reviews.flatMap((review, i) => {
+  const metSince = new Set<string>()
+  const requests: Array<{ asked: WorkFeedback; open: WorkFeedback }> = []
+  for (const review of reviews.toReversed()) {
     const attempt = attempts.get(review.attempt)
-    if (!attempt || review.decision !== 'changes_requested') return []
-    const metSince = new Set(reviews.slice(i + 1).flatMap(later => later.criteria.flatMap(({ id, verdict }) => (verdict === 'met' ? [id] : []))))
-    const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
-    return [{ asked: said(NONE), open: said(metSince) }]
-  })
+    if (attempt && review.decision === 'changes_requested') {
+      const said = (settled: ReadonlySet<string>): WorkFeedback => ({ attempt: attempt.n, note: review.note, unmet: unmetOf(attempt.criteria, review, settled) })
+      requests.push({ asked: said(NONE), open: said(metSince) })
+    }
+    for (const { id, verdict } of review.criteria) if (verdict === 'met') metSince.add(id)
+  }
+  requests.reverse()
   return { asked: requests.map(item => item.asked), open: requests.map(item => item.open).filter(({ note, unmet }) => note.trim() || unmet.length) }
 }
 

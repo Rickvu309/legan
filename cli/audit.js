@@ -104,32 +104,33 @@ function walkFiles(dir) {
 const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
 
 function stripJsComments(src) {
-  let out = '', i = 0, quote = null
-  while (i < src.length) {
-    const c = src[i], n = src[i + 1]
+  if (!src.includes('//') && !src.includes('/*')) return src
+  let out = '', start = 0, quote = null
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
     if (quote) {
-      out += c
-      if (c === '\\') { out += n ?? ''; i += 2; continue }
-      if (c === quote || (c === '\n' && quote !== '`')) quote = null
-      i++
-      continue
-    }
-    if (c === '/' && n === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++ } continue }
-    if (c === '/' && n === '*') {
-      const end = src.indexOf('*/', i + 2)
-      const stop = end < 0 ? src.length : end + 2
-      for (; i < stop; i++) out += src[i] === '\n' ? '\n' : ' '
+      if (c === '\\') i++
+      else if (c === quote || (c === '\n' && quote !== '`')) quote = null
       continue
     }
     if (c === '"' || c === "'" || c === '`') quote = c
-    out += c
-    i++
+    if (c !== '/' || (src[i + 1] !== '/' && src[i + 1] !== '*')) continue
+    const line = src[i + 1] === '/'
+    const end = src.indexOf(line ? '\n' : '*/', i + 2)
+    const stop = end < 0 ? src.length : line ? end : end + 2
+    out += src.slice(start, i) + src.slice(i, stop).replace(/[^\n]/g, ' ')
+    start = stop
+    i = stop - 1
   }
-  return out
+  return start ? out + src.slice(start) : src
 }
 
-function cssRules(src) {
-  const text = stripCssComments(src)
+function cssRules(text) {
+  let cursor = 0, line = 1
+  const nextLine = offset => {
+    for (; cursor < offset; cursor++) if (text.charCodeAt(cursor) === 10) line++
+    return line
+  }
   const rules = []
   const stack = []
   let start = 0
@@ -141,14 +142,8 @@ function cssRules(src) {
       if (prelude.startsWith('@')) { stack.push(prelude); start = i + 1; continue }
       let depth = 1, j = i + 1
       for (; j < text.length && depth; j++) { if (text[j] === '{') depth++; else if (text[j] === '}') depth-- }
-      const bodyStart = open + 1
-      rules.push({
-        selector: prelude,
-        body: text.slice(bodyStart, j - 1),
-        bodyStart,
-        line: lineAt(text, start + (text.slice(start, i).length - text.slice(start, i).trimStart().length)),
-        at: [...stack],
-      })
+      const body = text.slice(open + 1, j - 1)
+      rules.push({ selector: prelude, body, declarations: declarationsWithLines(body, open + 1, nextLine), at: [...stack] })
       i = j - 1
       start = j
     } else if (c === '}') { stack.pop(); start = i + 1 } else if (c === ';' && !stack.length) start = i + 1
@@ -156,10 +151,9 @@ function cssRules(src) {
   return rules
 }
 
-function declarationsWithLines(text, rule) {
+function declarationsWithLines(body, offset, nextLine) {
   const result = []
-  let offset = rule.bodyStart
-  for (const segment of rule.body.split(';')) {
+  for (const segment of body.split(';')) {
     const trimmed = segment.trim()
     if (trimmed) {
       const colon = trimmed.indexOf(':')
@@ -168,7 +162,7 @@ function declarationsWithLines(text, rule) {
         result.push({
           prop: trimmed.slice(0, colon).trim().toLowerCase(),
           value: trimmed.slice(colon + 1).trim(),
-          line: lineAt(text, offset + Math.max(0, lead)),
+          line: nextLine(offset + Math.max(0, lead)),
         })
       }
     }
@@ -279,8 +273,9 @@ function startsWithHashRoute(node) {
 function jsxElementsIn(node, found = []) {
   if (!node || typeof node !== 'object') return found
   if (node.type === 'JSXElement') found.push(node)
-  for (const [key, child] of Object.entries(node)) {
-    if (key === 'loc' || key === 'start' || key === 'end') continue
+  for (const key in node) {
+    if (key === 'loc' || key === 'start' || key === 'end' || !Object.hasOwn(node, key)) continue
+    const child = node[key]
     if (Array.isArray(child)) child.forEach(item => jsxElementsIn(item, found))
     else if (child && typeof child.type === 'string') jsxElementsIn(child, found)
   }
@@ -430,12 +425,12 @@ export async function audit(app, targets = [], options = {}) {
         add(file, lineAt(withoutUrls, m.index), 'error', 'ds/no-raw-hex-in-css', `Literal color ${m[0]} in CSS.`, 'Replace with a semantic color token from tokens.css (run legan-ds tokens).')
       }
 
-      const rules = cssRules(source)
+      const rules = cssRules(uncommented)
       const motionChecked = under(file, srcDir) && !motionShowcase.some(d => file === d || under(file, d))
       const hoverable = new Set(rules.flatMap(r => splitTop(r.selector)).map(sel => /^(.*?):(?:hover|active)$/.exec(sel)?.[1]).filter(Boolean))
       for (const rule of rules) {
         const inKeyframes = rule.at.some(a => a.startsWith('@keyframes'))
-        const decls = declarationsWithLines(uncommented, rule)
+        const decls = rule.declarations
         if (motionChecked) {
           const keyframes = rule.at.find(a => a.startsWith('@keyframes'))?.replace(/^@(?:-webkit-)?keyframes\s+/, '').trim()
           const inReduce = rule.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
@@ -721,8 +716,9 @@ export async function audit(app, targets = [], options = {}) {
         const tag = node.type === 'JSXElement' && jsxName(node.openingElement.name)
         const opensActionMenu = !!tag && (dsImports.get(tag) || tag) === 'ActionMenu'
         if (opensActionMenu) actionMenuDepth++
-        for (const [k, child] of Object.entries(node)) {
-          if (k === 'loc' || k === 'start' || k === 'end') continue
+        for (const k in node) {
+          if (k === 'loc' || k === 'start' || k === 'end' || !Object.hasOwn(node, k)) continue
+          const child = node[k]
           if (Array.isArray(child)) child.forEach(item => visit(item, nextInJsx))
           else if (child && typeof child.type === 'string') visit(child, nextInJsx)
         }

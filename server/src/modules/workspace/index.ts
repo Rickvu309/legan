@@ -73,7 +73,7 @@ export type WorkspaceHandle = {
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
@@ -96,7 +96,7 @@ export type WorkspaceHandle = {
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
-  past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>
+  past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
@@ -160,7 +160,7 @@ export const workspace: Module<WorkspaceHandle> = {
       oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
       known: (accountId, ids) => readKnown(platform.db, accountId, ids),
-      past: (accountId, collection, id, fields, { tx, upTo } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, upTo),
+      past: (accountId, collection, id, fields, { tx, ...options } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, options),
       trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,

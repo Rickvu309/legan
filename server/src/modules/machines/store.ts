@@ -25,6 +25,12 @@ export type PairInput = { code: string; name: string; os: string; previousToken?
 type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean; replaced_by: MachineId | null }
 
 const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked, replaced_by'
+const ONE_PAIRING = "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || account_id, 0)) from machines_computers where token_hash = $1"
+const ALL_ENTRIES = `with linked as (select id, replaced_by from machines_computers where token_hash = $1)
+  select 1 from machines_computers where id in (
+    select id from linked union select replaced_by from linked
+    union select c.id from machines_computers c join linked l on c.replaced_by in (l.id, l.replaced_by))
+  order by revoked_at is null, id for update`
 
 type ListedRow = ComputerRow & { id: MachineId; owner: AccountId }
 
@@ -58,7 +64,7 @@ export type Store = {
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
+  hold(tx: Tx, accountId: AccountId, ids?: readonly string[] | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
@@ -110,6 +116,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       const token = newToken()
       const machineId = newId('mach', now.getTime())
       const paired = await db.tx(async tx => {
+        if (input.previousToken) for (const lock of [ONE_PAIRING, ALL_ENTRIES]) await tx.query(lock, [sha256(input.previousToken)])
         const used = await tx.query<{ account_id: AccountId; owner: AccountId }>(
           'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id, coalesce(owner_id, account_id) as owner',
           [sha256(normalizeCode(input.code)), now],
@@ -248,9 +255,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return rowCount === 1
     },
 
-    async hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]> {
+    async hold(tx: Tx, accountId: AccountId, ids: readonly string[] | null = null): Promise<Computer[]> {
       const { rows } = await tx.query<ListedRow>(
-        `select ${COLUMNS} from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share`,
+        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null order by id for share`,
         [accountId, ids],
       )
       return rows.map(toComputer)

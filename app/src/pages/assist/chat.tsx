@@ -153,7 +153,7 @@ export function useConversation(messages: ChatMessage[], commit: (next: ChatMess
 
 export { duration, stampOf }
 
-function Fold({ head, className = '', headClass = '', defaultOpen = false, closeOnMount = false, children }: { head: ReactNode; className?: string; headClass?: string; defaultOpen?: boolean; closeOnMount?: boolean; children?: ReactNode }) {
+function Fold({ head, note = null, className = '', headClass = '', defaultOpen = false, closeOnMount = false, children }: { head: ReactNode; note?: string | null; className?: string; headClass?: string; defaultOpen?: boolean; closeOnMount?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen)
   const [shown, setShown] = useState(defaultOpen)
   const box = useRef<HTMLDivElement>(null)
@@ -174,14 +174,15 @@ function Fold({ head, className = '', headClass = '', defaultOpen = false, close
       <button type="button" className={'as-fold-head ' + headClass} aria-expanded={open} onClick={toggle}>
         {head}<Icon name="caretRight" className={open ? 'open' : ''} />
       </button>
+      {note && <Button kind="ghost" size="sm" icon="alertCircle" className={'as-fold-note ' + headClass} aria-expanded={open} onClick={toggle}><span>{note}</span></Button>}
       <Collapse open={open}>{shown && <div className="as-fold-body">{children}</div>}</Collapse>
     </div>
   )
 }
 
-export function WorkedFor({ seconds, stopped, children, className = '', ending = false, arrived = false }: { seconds: number; stopped?: boolean | undefined; children?: ReactNode; className?: string; ending?: boolean; arrived?: boolean }) {
+export function WorkedFor({ seconds, stopped, note = null, children, className = '', ending = false, arrived = false }: { seconds: number; stopped?: boolean | undefined; note?: string | null; children?: ReactNode; className?: string; ending?: boolean; arrived?: boolean }) {
   return (
-    <Fold className={'as-worked ' + className + (ending ? ' is-ending' : '')} headClass={ending || arrived ? 'fade-in' : ''} defaultOpen={ending} closeOnMount={ending}
+    <Fold className={'as-worked ' + className + (ending ? ' is-ending' : '')} headClass={ending || arrived ? 'fade-in' : ''} defaultOpen={ending} closeOnMount={ending} note={note}
       head={`${stopped ? 'Stopped after' : 'Worked for'} ${duration(seconds)}`}>
       {children}
     </Fold>

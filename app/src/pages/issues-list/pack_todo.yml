@@ -29,7 +29,6 @@ app/src/pages/issue:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.tsx
       - app/src/pages/issues-list/model.ts
       - app/src/pages/issues-list/triageActions.ts
   app/src/pages/issue/lifecycle.ts:

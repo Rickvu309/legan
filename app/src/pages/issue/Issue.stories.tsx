@@ -199,6 +199,28 @@ const resultNotTakenAt = (width: number): Story => ({
 export const IssueResultNotTakenAt1280 = resultNotTakenAt(1280)
 export const IssueResultNotTakenAt390 = resultNotTakenAt(390)
 
+export const IssueCopy: Story = {
+  ...page('/issue', { setup: () => {
+    const path = channelRequest()
+    update(s => ({ issues: s.issues.map(i => (i.id !== ID ? i : {
+      ...i, priority: 'high', due: 'Jan 20', dueSort: 20, dueDate: '2027-01-20', importedPrivate: true, document: DOC, links: [DOC], delegate: 'legan', reactions: { '👍': [s.session.me] },
+      declined: { reason: 'Twice' }, files: [{ fileId: 'file_story_notes', name: 'launch-notes.pdf', size: 900, text: 'ready', lineCount: 12, truncated: false }],
+    })) }))
+    return path
+  } }),
+  name: 'Make a copy keeps the words, the fields and the marks, and nothing else',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Issue options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Make a copy…' }))
+    const copied = () => getState().issues.find(i => i.title === TITLE + ' (copy)')
+    await waitFor(() => expect(getRoute().path).toBe('/issue/' + copied()?.id))
+    const original = getState().issues.find(i => i.id === ID)!, copy = copied()!
+    await expect(copy).toMatchObject({ team: original.team, description: original.description, priority: 'high', dueDate: '2027-01-20', status: 'backlog', creator: getState().session.me, outside: true, importedPrivate: true })
+    for (const field of ['source', 'files', 'reactions', 'delegate', 'declined', 'document', 'web'] as const) await expect(copy[field], field).toBeUndefined()
+    await expect(copy.links).toEqual([])
+  },
+}
+
 export const IssueFromMailWithoutTeam: Story = {
   ...page('/issue', { setup: () => {
     const to = channelRequest()
@@ -992,6 +1014,20 @@ export const IssueOneFile: Story = {
   },
 }
 
+const PARTLY_FILES = [
+  { fileId: 'file_story_partly', name: 'supplier-contract.docx', size: 18432, text: 'ok', lineCount: 2, truncated: false, damaged: true as const },
+  { fileId: 'file_story_whole', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
+]
+
+export const IssueFilePartlyRead: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(PARTLY_FILES) }),
+  name: 'A file with a part Legan could not read, on a work item',
+  play: async () => {
+    await expect(await fileRow('supplier-contract.docx')).toHaveAccessibleName(expect.stringContaining('Part of this file couldn’t be read'))
+    await expect(await fileRow('opening-hours.txt')).not.toHaveAccessibleName(/read/)
+  },
+}
+
 const WAITING_FILES = [
   { fileId: 'file_story_waits', name: 'lease.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
   { fileId: 'file_story_gave_up', name: 'market-plan.docx', size: 18432, text: 'waiting', lineCount: 0, truncated: false },
@@ -1119,13 +1155,13 @@ export const UnsentChannelMessageSent: Story = {
   },
 }
 
-export const UnsentChannelMessageNoComputer: Story = {
-  ...page('/issue', { setup: () => { const path = withUnsent()(); update({ computer: emptyComputer() }); return path } }),
-  name: 'Sending a channel message to Legan with no computer',
+export const UnsentChannelMessageNoAgent: Story = {
+  ...page('/issue', { setup: () => { const path = withUnsent()(); update(s => ({ computer: { ...s.computer, enabled: { claude: false, codex: false } } })); return path } }),
+  name: 'Sending a channel message to Legan with every agent off',
   play: async () => {
     const comment = within(await lateComment())
     await userEvent.click(comment.getByRole('button', { name: 'Send to Legan' }))
-    expect(await screen.findByText(/Connect this computer to let Legan work/)).toBeInTheDocument()
+    expect(await screen.findByText(/No agent on this computer can run this yet/)).toBeInTheDocument()
     expect(lastAsk()?.body).toContain(LATE_TEXT)
   },
 }

@@ -47,6 +47,8 @@ If it stops at the same step again, send the message to Legan support.
 
 <Accordion title="The runner needs an update">
 The computer's page in **Router** shows **Update available**. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
+
+If the page says **Back on an earlier version** or **The new version didn’t start**, the newest version didn't work on that computer, so it stays on the one it had. You don't need to do anything. It takes the next version by itself.
 </Accordion>
 
 <Accordion title="The uninstall left something in place">
@@ -79,6 +81,7 @@ Open the computer in **Router**. **What it can run** shows a line for Claude Cod
 - **CLAUDE_CONFIG_DIR on that computer is set to your home folder**, or the same with **CODEX_HOME**: where you set it, change it to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer. If the line stays, restart the computer.
 - **LEGAN_HOME on that computer is set to your home folder**: here `legan restart` isn't enough. Where you set it, change it to a folder of its own, such as `.legan` in your home folder. Open a terminal on that computer and run `export LEGAN_HOME="$HOME/.legan"`, or the folder you chose. Then copy a fresh command from **Add computer** and run it in the same terminal. Legan lists it as a new computer that starts empty. Add your repositories again, and set up again what else you used there: connected AI accounts, AI addresses, sharing and a hub. Your task files stay in `tasks` in the old folder. Then remove the old computer in **Router** only. Don't run `legan uninstall` for the old folder.
 - **A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder**: find which of the three it is, and do the same.
+- **Legan’s own folder on that computer is in a system folder that Codex can always read**: use Claude Code there, or give Legan a folder outside the system folders, with the **LEGAN_HOME** steps above.
 
 See [Claude Code and Codex](/your-computer/claude-code-and-codex).
 </Accordion>
@@ -102,9 +105,9 @@ If the document was deleted while Legan worked, Legan attaches its file to the i
 </Accordion>
 
 <Accordion title="An email or Telegram message did not become work">
-For email, open **Bot**, **Bot settings**, **Email** and look under **Held mail**. It lists mail Legan held back in the last 7 days, and why. Select **Allow this sender** for someone you know. See [Email](/channels/email#mail-that-does-not-become-work).
+For email, open **Bot settings**, then **Email**, and check that you wrote from an address under **Allowed senders**. **Held mail** lists mail from the last 7 days that Legan could tell was yours, and why it was held. If a new address there is yours, select **Allow this sender** and confirm it. See [Email](/channels/email#mail-that-does-not-become-work).
 
-For Telegram, check that the **Telegram** page shows **Connected**. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
+For Telegram, check that the **Telegram** page shows **Connected**. If it says **Messages to this bot don’t reach Legan**, connect the bot again there. If it waits for **Start**, select **Start in Telegram** and press **Start** in the chat. See [Telegram](/channels/telegram).
 </Accordion>
 
 ## See also
