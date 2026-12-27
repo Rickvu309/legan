@@ -100,7 +100,7 @@ async function ranOne({ command }, n, commit, place, packages, context, deadline
     signal.throwIfAborted()
     return nothing(`Legan couldn’t prepare a fresh copy for this command. ${error.message}`)
   }
-  const timeout = Math.min(checkMs, Math.max(1000, deadline - performance.now()))
+  const timeout = Math.min(checkMs, Math.max(1000, Math.ceil(deadline - performance.now())))
   const log = join(place.dir, `out/test-${n}.log`)
   const ran = await commandRun(command, log, place, false, context, timeout)
   signal.throwIfAborted()
@@ -129,7 +129,7 @@ export async function testAttempt(job, context) {
     const packages = await packagesFor({ from: null }, base, place, kept, context)
     await freshCopy(job.commit, place, packages)
     onAgent()
-    const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, deadline - performance.now()), log })
+    const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, Math.ceil(deadline - performance.now())), log })
     const plan = readPlan(outcome.text, job.cases, { online: new Set(repo.checks.filter(check => check.online).map(check => check.command.trim())), secrets })
     onDone()
     await saved({ type: 'testPlan', plan: plan.map(({ item }) => item) })

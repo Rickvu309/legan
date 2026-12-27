@@ -298,7 +298,7 @@ export function hubStore(home, log = () => {}) {
       }
       function note(id, fact) {
         changed.set(id, { ...changed.get(id), ...fact })
-        timer ??= setTimeout(save, Math.max(0, wrote + everyMs - performance.now())).unref()
+        timer ??= setTimeout(save, Math.max(0, Math.ceil(wrote + everyMs - performance.now()))).unref()
       }
       const at = () => new Date().toISOString()
       return { used: id => note(id, { at: at() }), refused: (id, reason) => note(id, { refused: { reason, at: at() } }), save }
