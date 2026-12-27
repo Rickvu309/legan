@@ -159,7 +159,7 @@ test('what Codex answers is said when an address for it is added, and not asked 
   const add = async (agent, answer) => {
     const from = lines.length
     assert.equal(await say(['add'], [`Gateway ${agent} ${answer}`, ADDRESS, KEY, '', agent], { ruled: async () => { asked++; return answer } }), 0)
-    return lines.slice(from).some(line => /ompany.* decide which AI/.test(line))
+    return lines.slice(from).includes('Your company’s settings for Codex can decide which AI it uses, so Legan sends no work to it here.')
   }
   assert.deepEqual([await add('codex', true), await add('codex', false), await add('codex', undefined), asked], [true, false, false, 3])
   assert.deepEqual([await add('claude', true), asked], [false, 3])

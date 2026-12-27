@@ -90,7 +90,7 @@ test('company settings for Codex stop a source, and an empty file does not', UNI
   writeFileSync(join(own, 'managed_config.toml'), 'model_provider = "company"\n')
   const managed = managedCodex({ folder, own })
   assert.equal(managed, join(own, 'managed_config.toml'))
-  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /company’s Codex settings/ })
+  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /^Your company’s settings for Codex can decide which AI it uses \(.*managed_config\.toml\), so / })
 })
 
 test('company settings for Codex on this computer stop a document and a build before Codex starts, and without them both run', UNIX, async t => {
@@ -111,7 +111,7 @@ test('company settings for Codex on this computer stop a document and a build be
 })
 
 const FORCED = { config: {}, requirements: { modelProvider: 'company' } }
-const NOT_ASKED = /^Legan couldn’t ask Codex on this computer /
+const NOT_ASKED = /^Legan couldn’t ask Codex on this computer .* and was not sent to any AI\. Try again\.$/
 const askedIn = c => { try { return readFileSync(join(c.dir, 'codex.config.json.asked'), 'utf8').trim().split('\n').map(Number) } catch { return [] } }
 const worksIn = c => calls(c.dir, 'codex').filter(({ args }) => args[0] === 'exec').length
 const looked = c => eventually(() => askedIn(c).length && !askedIn(c).some(alive), 'the first look at Codex')
@@ -131,7 +131,7 @@ for (const kind of ['document', 'build']) {
     for (const requirements of [FORCED.requirements, { allowedModelProviders: ['openai'] }]) {
       const { error, ...rest } = await ask({ requirements })
       assert.deepEqual(rest, { type: 'failed', reason: 'source_managed', sent: 0, works: 0, asked: 1 })
-      assert.match(error, /^Your company’s /)
+      assert.equal(error, 'Your company’s settings for Codex can decide which AI it uses, so Legan sends no work to another source here.')
     }
     await eventually(() => problems()?.includes('codex company_settings'), 'the report to say so')
     assert.ok(problems().includes('claude null'))

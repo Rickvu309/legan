@@ -22,7 +22,7 @@ import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
-import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
+import { COMPANY_SAYS, forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
@@ -38,8 +38,7 @@ import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
-const RULED = 'Your company’s Codex settings decide which AI it uses, so Legan sends no work to another source here.'
-const RULES_UNASKED = 'Legan couldn’t ask Codex on this computer whether your company decides which AI it uses, so this work did not start. Nothing else was tried. Try again.'
+const RULES_UNASKED = 'Legan couldn’t ask Codex on this computer whether your company decides which AI it uses, so this work did not start and was not sent to any AI. Try again.'
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const BATCH = 100
 const TRIES = 3
@@ -514,7 +513,7 @@ export function createRunner({
 
   async function heedRules({ agent, work }) {
     const ruled = await accounts.ruledNow({ ...rules, version: agents.find(({ id }) => id === agent)?.version, signal: work.signal })
-    if (ruled) throw Object.assign(new Error(RULED), { reason: 'source_managed' })
+    if (ruled) throw Object.assign(new Error(COMPANY_SAYS.codex('')), { reason: 'source_managed' })
     if (ruled === undefined) throw new Error(RULES_UNASKED)
   }
 

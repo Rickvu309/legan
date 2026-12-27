@@ -104,7 +104,7 @@ const SAYS: Partial<Record<SourceState, (name: string, computer: string, program
   source_removed: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is no longer on ${computer}. Choose another AI, or add it there again.` }),
   source_off: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is off. Turn it on in Settings, Computers, ${computer}.` }),
   key_refused: (name, computer) => ({ reason: 'source_refused', text: `“${name}” refused its key. Change the key on ${computer}.` }),
-  company_settings: (name, computer, program) => ({ reason: 'source_managed', text: `Company settings on ${computer} decide which AI ${program} uses, so “${name}” can’t be used there.` }),
+  company_settings: (name, computer, program) => ({ reason: 'source_managed', text: program === PROGRAMS.codex ? `Your company’s settings for Codex can decide which AI it uses, so “${name}” can’t be used on “${computer}”.` : `Company settings on ${computer} decide which AI ${program} uses, so “${name}” can’t be used there.` }),
   runner_outdated: (name, computer) => ({ reason: 'runner_outdated', text: `Legan on ${computer} is too old for “${name}”. It updates itself when it isn’t working.` }),
   agent_missing: (_name, computer, program) => ({ reason: 'agent_missing', text: `${program} isn’t installed on ${computer}. Install it there.` }),
   agent_outdated: (_name, computer, program) => ({ reason: 'agent_outdated', text: `${program} on ${computer} is too old to build. Update it there.` }),

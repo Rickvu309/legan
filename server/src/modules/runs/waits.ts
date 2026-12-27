@@ -39,7 +39,7 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' |
   sources_off: (_agent, _computer, _page, _version, name) => ({ cause: 'source_gone', text: `Legan isn’t using AI addresses of your own at the moment, so this work waits for ${name}. To run it now, send it again with another AI.` }),
   source_off: (_agent, computer, page, _version, name) => ({ cause: 'sign_in', text: `${name} on ${computer} is off in Legan. Turn it on in ${page}, and the work begins.` }),
   key_refused: (_agent, computer, _page, _version, name) => ({ cause: 'sign_in', text: `${name} refused its key. Give it a new key on ${computer}, and the work begins.` }),
-  company_settings: (agent, computer, _page, _version, name) => ({ cause: 'chosen_not_ready', text: `Company settings on ${computer} decide which AI ${AGENT_NAMES[agent]} uses there, so ${name} can’t be used. Send this again with another account.` }),
+  company_settings: (agent, computer, _page, _version, name) => ({ cause: 'chosen_not_ready', text: `${agent === 'codex' ? `Your company’s settings for Codex can decide which AI it uses on ${computer}` : `Company settings on ${computer} decide which AI ${AGENT_NAMES[agent]} uses there`}, so ${name} can’t be used. Send this again with another account.` }),
   no_repository: (_agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t have this repository. Add it there, and the work begins.` }),
   not_shared: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t share its ${AGENT_NAMES[agent]} account. Run ~/.legan/bin/legan proxy on there, and the work begins.` }),
 }

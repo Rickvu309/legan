@@ -455,6 +455,13 @@ test('the build targets say whether an address can build, only on its own comput
   assert.deepEqual(await at(spare), { reason: 'source_missing', about: 'account', text: '“My gateway” is on Desk, and only work on Desk can use it.' })
   await s.request('PUT', `/api/machines/${desk.machineId}/sources/${id}`, { headers: s.person.headers, body: { on: false } })
   assert.equal((await at(desk))?.text, '“My gateway” is off. Turn it on in Settings, Computers, Desk.')
+  await s.request('PUT', `/api/machines/${desk.machineId}/sources/${id}`, { headers: s.person.headers, body: { on: true } })
+  const blocked = async (agent: 'claude' | 'codex') => {
+    await s.report(desk, [{ ...KEY, agent, problem: 'company_settings' }], signedOut)
+    return at(desk)
+  }
+  assert.deepEqual(await blocked('claude'), { reason: 'source_managed', about: 'account', text: 'Company settings on Desk decide which AI Claude Code uses, so “My gateway” can’t be used there.' })
+  assert.deepEqual(await blocked('codex'), { reason: 'source_managed', about: 'account', text: 'Your company’s settings for Codex can decide which AI it uses, so “My gateway” can’t be used on “Desk”.' })
   await s.report(desk, [], signedOut)
   assert.equal((await targets()).accounts[id], undefined)
 })

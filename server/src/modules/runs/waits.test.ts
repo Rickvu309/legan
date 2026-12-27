@@ -55,6 +55,13 @@ test('with no place, the wait says whether a computer, the picked account or a p
   for (const kind of ['thread', 'factory_chat'] as const) assert.match(saysWaiting(wait, { ...asked, kind, agent: 'claude', source: null }).text, /^This works with Claude Code only/)
 })
 
+const stops = (agent: 'claude' | 'codex') => saysWaiting({ state: 'company_settings', computer: 'Desk', name: 'My gateway' }, { ...asked, agent })
+
+test('a wait for an address that can’t be used speaks of its own program', () => {
+  assert.deepEqual(stops('claude'), { cause: 'chosen_not_ready', text: 'Company settings on “Desk” decide which AI Claude Code uses there, so “My gateway” can’t be used. Send this again with another account.' })
+  assert.deepEqual(stops('codex'), { cause: 'chosen_not_ready', text: 'Your company’s settings for Codex can decide which AI it uses on “Desk”, so “My gateway” can’t be used. Send this again with another account.' })
+})
+
 const HUB = 'claude/hub/hub-1'
 
 const everyWait = (kind: WorkKind): string[] => [
