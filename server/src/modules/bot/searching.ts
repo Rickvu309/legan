@@ -4,6 +4,7 @@ import type { BotFound, BotHit } from '../../../../shared/index.ts'
 import { HttpError, takesUpTo, type AccountId, type Env, type Queryable } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import type { Shown } from './documentIds.ts'
 import { cursorOf, PAGE, placeOf, UNKNOWN_PLACE, type Place } from './entries.ts'
 import { SAID_NOW } from './facts.ts'
 import { folded, oneLine } from './words.ts'
@@ -44,12 +45,14 @@ const NEXT = `select e.id, seq, kind, subkind, author, origin, channel, item_id,
     and not (apart and exists (select 1 from bot_entries old where old.account_id = $1 and old.corrected_from is not null and old.id in (e.id, e.belongs_to)))
   order by at desc, seq desc limit ${BATCH}`
 
-async function search(db: Queryable, accountId: AccountId, wanted: readonly string[], before: Place | null, most: number): Promise<Row[]> {
+async function search(db: Queryable, shown: Shown, accountId: AccountId, wanted: readonly string[], before: Place | null, most: number): Promise<Row[]> {
   const found: Row[] = []
   let from = before
   for (;;) {
     const { rows } = await db.query<Row>(NEXT, [accountId, from?.at ?? null, from?.seq ?? null])
-    for (const row of rows) {
+    const show = await shown(accountId, rows.flatMap(({ author, text }) => (author === 'legan' ? [text] : [])))
+    for (const stored of rows) {
+      const row = stored.author === 'legan' ? { ...stored, text: show(stored.text) } : stored
       const plain = folded(`${row.text}\n${row.item_id ?? ''}`)
       if (wanted.every(word => plain.includes(word)) && found.push(row) === most) return found
     }
@@ -60,7 +63,7 @@ async function search(db: Queryable, accountId: AccountId, wanted: readonly stri
 
 const TOO_LONG = 'Search for at most 200 characters.'
 
-export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: IdentityHandle['requireAccount']): void {
+export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: IdentityHandle['requireAccount'], shownAs: Shown): void {
   app.post('/bot/search', takesUpTo(4096, TOO_LONG, 'invalid_search'), async ctx => {
     const accountId = await requireAccount(ctx)
     const given = body.safeParse(await ctx.req.json().catch(() => null))
@@ -69,7 +72,7 @@ export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: Ident
     if (!wanted.length) throw new HttpError(400, 'no_words', 'Write what to search for.')
     const before = given.data.before === null ? null : placeOf(given.data.before)
     if (given.data.before !== null && !before) throw new HttpError(400, 'invalid_cursor', UNKNOWN_PLACE)
-    const rows = await search(db, accountId, wanted, before, PAGE + 1)
+    const rows = await search(db, shownAs, accountId, wanted, before, PAGE + 1)
     const shown = rows.slice(0, PAGE)
     const last = shown.at(-1)
     const hits = shown.map((row): BotHit => ({

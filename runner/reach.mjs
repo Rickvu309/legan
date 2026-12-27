@@ -13,8 +13,13 @@ const TOOLS = [
 ]
 const TOOL_HOMES = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup' }
 const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
-const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT'])
-const SECRET_ADDRESS = /(?:^|_)(?:DATABASE|DB|PG|POSTGRES|POSTGRESQL|MYSQL|MARIADB|MONGO|MONGODB|REDIS|AMQP|RABBITMQ|WEBHOOK)(?:_[A-Z0-9]+)*_(?:URL|URI)$|(?:^|_)CONNECTION_?STRING$/
+const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT', 'BEARER', 'PEM', 'PFX', 'PGPASS', 'DBPASS'])
+const COOKIE = /(?:^|_)COOKIES?\d*(?:_(?:VALUE|HEADER|JAR))?$/
+const ADDRESSED = [
+  'DATABASE', 'DB', 'PG', 'POSTGRES', 'POSTGRESQL', 'MYSQL', 'MARIADB', 'MSSQL', 'SQLSERVER', 'CLICKHOUSE', 'COCKROACHDB', 'NEO4J', 'MONGO', 'MONGODB', 'REDIS', 'VALKEY',
+  'JDBC', 'R2DBC', 'ODBC', 'DATASOURCE', 'DATA_SOURCE', 'BROKER', 'AMQP', 'CLOUDAMQP', 'RABBITMQ', 'SMTP', 'MAILER', 'WEBHOOK',
+]
+const SECRET_ADDRESS = new RegExp(String.raw`(?:^|_)(?:${ADDRESSED.join('|')})\d*(?:_[A-Z0-9]+)*_UR[LI]S?\d*(?:_|$)|CONN(?:ECTION)?_?STR(?:ING)?S?\d*(?:_|$)|(?:^|_)(?:WEBHOOKS?\d*|RESULT_BACKEND)$`)
 const FOLDERS = new Set(['PWD', 'OLDPWD'])
 const OPEN_NAMES = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'LANG', 'LANGUAGE', 'TZ', 'TMPDIR', 'TMP', 'TEMP',
@@ -27,7 +32,7 @@ const NAME = /^[a-z_][a-z0-9_]{0,99}$/i
 export function nameProblem(name) {
   if (!NAME.test(name)) return 'it isn’t the name of a variable'
   const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()
-  if (SECRET_NAME.test(name) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
+  if (SECRET_NAME.test(name) || COOKIE.test(parts) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
   return SECRET_ADDRESS.test(parts) ? 'an address with such a name often holds a password' : null
 }
 export const namedEnv = env => Object.fromEntries(Object.entries(env).filter(([name]) => NAME.test(name)))
