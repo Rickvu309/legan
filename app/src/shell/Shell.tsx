@@ -97,10 +97,19 @@ function NavItem({ to, icon, size, children, current, is, name, tip, keys, count
 
 export function favoriteEntries({ favorites, issues, teams, documents, projects, initiatives, orgViews = [], savedViews = [], automations = [], agentStarred }: FavoriteSources): Favorite[] {
   const entries: Favorite[] = []
+  const pending = new Set(favorites.filter(fav => fav.kind === 'issue').map(fav => fav.id))
+  const matches = pending.size > 1 ? new Map<string, (typeof issues)[number]>() : null
+  if (matches) {
+    for (const issue of issues) {
+      if (!pending.delete(issue.id)) continue
+      matches.set(issue.id, issue)
+      if (!pending.size) break
+    }
+  }
   if (agentStarred) entries.push(['agent', 'bot', 'Legan'])
   for (const fav of favorites) {
     if (fav.kind === 'issue') {
-      const issue = issues.find(i => i.id === fav.id)
+      const issue = matches ? matches.get(fav.id) : issues.find(i => i.id === fav.id)
       if (issue) entries.push(['issue/' + issue.id, 'issue', issue.title])
     } else if (fav.kind === 'team-issues' || fav.kind === 'team') {
       const team = teams.find(t => t.id === fav.id && !t.archived)
