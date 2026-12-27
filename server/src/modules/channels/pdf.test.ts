@@ -1,54 +1,20 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { DatabaseTimeout, HttpError, type AccountId } from '../../platform/index.ts'
-import { documents } from '../documents/index.ts'
-import type { RunSpec } from '../machines/index.ts'
 import { email, MAIL_RAW_BUDGET } from './email/adapter.ts'
 import { asksForPdf } from './pdf.ts'
 import { ASK_LIMITS, askedFor } from './store.ts'
+import { alsoSaid, byMail, DECK, documentsSent, drawing, finished, mailed, PDF, REPORT, WORD, writesAgain, type Asked } from './testing/asking.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
-import { account, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup } from './testing/support.ts'
+import { account, postUpdate, privateMessage, runner, setup, signIn, type Setup } from './testing/support.ts'
 
-const REPORT = '# Báo cáo rà soát\n\nHợp đồng có ba điểm cần sửa.\n'
-const WORD = 'Báo cáo rà soát.docx'
-const PDF = 'Báo cáo rà soát.pdf'
-const DECK = JSON.stringify({ slides: [{ layout: 'title', title: 'Kế hoạch' }] })
 const without = (why: string) => `The PDF ${why}. The Word file is attached.`
 
-const mail = (text: string, { id = 'm1', subject = 'Lease', to = 'task@in.legan.app' } = {}) => [
-  'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn',
-  'From: An Nguyen <an@khachhang.vn>', `To: ${to}`, `Subject: ${subject}`, `Message-ID: <${id}@mail.khachhang.vn>`,
-  'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', '', text, '',
-].join('\r\n')
+const NOT_SEARCHED = 'If you asked for a PDF, write PDF again in your next message. Legan did not look at all your messages.'
 
 const forward = (words: string, theirs: string) => `${words}\r\n\r\n---------- Forwarded message ---------\r\nFrom: Mara Quill <mara@northwind-legal.example>\r\nDate: Mon, Dec 14, 2026 at 9:12 AM\r\nSubject: The PDF\r\nTo: An Nguyen <an@khachhang.vn>\r\n\r\n${theirs}`
 
-type Asked = { s: Setup; accountId: Awaited<ReturnType<typeof signIn>>['accountId']; computer: Runner; run: RunSpec; headers: Record<string, string> }
-
-async function byMail(t: TestContext, text: string, subject?: string): Promise<Asked> {
-  const s = await setup(t)
-  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
-  s.platform.mail.sent.length = 0
-  const computer = await runner(s, accountId)
-  await computer.claim()
-  await sendEmail(s, Buffer.from(mail(text, subject === undefined ? {} : { subject })))
-  await settleAll(s)
-  const [run] = await computer.claim()
-  assert.ok(run)
-  return { s, accountId, computer, run, headers }
-}
-
-async function finished({ s, computer, run }: Pick<Asked, 's' | 'computer' | 'run'>, files = [{ path: 'report.md', content: REPORT }]) {
-  await computer.finish(run, 'Đã rà soát.', files)
-  for (let i = 0; i < 3; i++) {
-    await s.platform.outbox.drain()
-    s.platform.clock.advance(10 * 60_000)
-  }
-}
-
 const originsOf = async ({ s, headers }: Asked) => (await history(s, headers)).map(({ author, origin }) => [author, origin])
-const mailed = (s: Setup) => s.platform.mail.sent.map(m => ({ text: m.text, files: (m.attachments ?? []).map(a => a.filename) }))
-const documentsSent = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendDocument').map(c => /filename="([^"]+)"/.exec(c.raw.toString('utf8'))?.[1])
 const startOf = (bytes: Uint8Array | undefined) => Buffer.from(bytes ?? []).subarray(0, 5).toString('latin1')
 
 test('the word PDF asks for a PDF; a file name, an address or a longer word does not', () => {
@@ -116,17 +82,15 @@ test('a PDF that cannot be made leaves the reply with its Word file and says so'
   assert.ok(asked.s.platform.logs.some(l => l['event'] === 'channels.pdf_not_sent'))
 })
 
-test('a deck, a reply with no document and a run that was stopped get no PDF and no word about one', async t => {
-  const deck = await byMail(t, 'Make a deck and a PDF.')
-  await finished(deck, [{ path: 'deck.json', content: DECK }])
+test('a reply with no document and a run that was stopped get no PDF and no word about one', async t => {
   const note = await byMail(t, 'Send a PDF.')
   await finished(note, [{ path: 'ghi-chu.txt', content: 'ghi chú' }])
   const stopped = await byMail(t, 'Send a PDF.')
   await stopped.computer.upload(stopped.run, 'report.md', REPORT, true)
   await stopped.computer.events(stopped.run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'stopped' }])
   await stopped.s.platform.outbox.drain()
-  assert.deepEqual([deck, note, stopped].map(a => mailed(a.s).map(m => m.files)), [[['Kế hoạch.pptx']], [['ghi-chu.txt']], [[WORD]]])
-  for (const a of [deck, note, stopped]) assert.doesNotMatch(mailed(a.s)[0]?.text ?? '', /\bPDF /)
+  assert.deepEqual([note, stopped].map(a => mailed(a.s).map(m => m.files)), [[['ghi-chu.txt']], [[WORD]]])
+  for (const a of [note, stopped]) assert.doesNotMatch(mailed(a.s)[0]?.text ?? '', /\bPDF /)
 })
 
 test('a PDF that no longer fits in the mail is left out and named, and the Word file still goes', async t => {
@@ -139,27 +103,6 @@ test('a PDF that no longer fits in the mail is left out and named, and the Word 
   assert.deepEqual(mailed(s).map(m => m.files), [['data.txt', WORD]])
   assert.ok(mailed(s)[0]?.text.includes(PDF))
 })
-
-type Ask = { format: string | undefined; until: number | undefined }
-
-type Refusal = (format: string | undefined, tries: number) => Error | null | Promise<Error | null>
-
-function drawing(t: TestContext, refusal: Refusal = () => null, newest = false) {
-  const asked: Ask[] = []
-  const { start } = documents
-  t.mock.method(documents, 'start', (...args: Parameters<typeof start>) => {
-    const made = start(...args)
-    const { exportFor } = made
-    made.exportFor = async (accountId, documentId, version, until, format) => {
-      asked.push({ format, until })
-      const error = await refusal(format, asked.filter(ask => ask.format === format).length)
-      if (error) throw error
-      return exportFor(accountId, documentId, newest ? null : version, until, format)
-    }
-    return made
-  })
-  return { asked, pdfs: () => asked.filter(({ format }) => format === 'pdf').length }
-}
 
 for (const [what, refusal, tries, why] of [
   ['is too large', new HttpError(422, 'document_too_large', 'internal words'), 1, 'is too large to send'],
@@ -281,17 +224,6 @@ test('only the messages of the run’s own account can ask for its PDF', async t
   assert.deepEqual(await askedFor(s.platform.db, account(), { id: run.id, issueId: 'ISS-1' }), [])
 })
 
-async function writesAgain({ s, accountId, computer }: Asked, id: string, text: string): Promise<RunSpec> {
-  const to = await s.handle.replyAddress(accountId, 'ISS-1')
-  s.platform.clock.advance(60_000)
-  await sendEmail(s, Buffer.from(mail(text, { id, to, subject: 'Re: Lease' })), { to })
-  await settleAll(s)
-  const [run] = await computer.claim()
-  assert.ok(run)
-  s.platform.mail.sent.length = 0
-  return run
-}
-
 const LEGAN_MAKES_IT = /\nIf the person wants the document as a PDF, save only report\.md and make no PDF of it yourself: Legan makes the PDF from the document\. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one\.\n/
 const UNCHANGED = /\nIf they want that PDF and you leave report\.md as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan\.\n/
 const FORM = { path: 'Rent form.pdf', content: '%PDF-1.7 filled' }
@@ -328,15 +260,17 @@ test('a PDF the work saved goes out beside the document and its PDF, and alone w
   assert.deepEqual([both, alone].map(a => mailed(a.s).map(m => m.files)), [[[FORM.path, WORD, PDF]], [[FORM.path]]])
 })
 
-test('work that changes the document is told the same, and work that leaves it as it is says where the PDF is because no file goes out', async t => {
+test('the work leaves PDF delivery to Legan whether it changes the document or leaves it as it is', async t => {
   const asked = await byMail(t, 'Write a report.')
   await finished(asked)
   const run = await writesAgain(asked, 'm2', 'Send it to me as a PDF.')
   assert.match(run.prompt, LEGAN_MAKES_IT)
-  assert.match(run.prompt, UNCHANGED)
+  assert.doesNotMatch(run.prompt, UNCHANGED)
   await finished({ ...asked, run }, [])
-  assert.deepEqual(mailed(asked.s).map(m => m.files), [[]])
+  assert.deepEqual(mailed(asked.s).map(m => m.files), [[PDF]])
   const next = await writesAgain(asked, 'm3', 'Add the deposit and send a PDF.')
+  assert.match(next.prompt, LEGAN_MAKES_IT)
+  assert.doesNotMatch(next.prompt, UNCHANGED)
   await finished({ ...asked, run: next }, [{ path: 'report.md', content: `${REPORT}\nTiền cọc hai tháng.\n` }])
   assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD, PDF]])
 })
@@ -478,17 +412,6 @@ function reading(t: TestContext) {
   return read
 }
 
-async function alsoSaid({ s, run }: Asked, messages: readonly string[]) {
-  for (const [i, text] of messages.entries()) {
-    await s.platform.db.query(
-      `insert into channels_inbound overriding system value
-       select (jsonb_populate_record(i, jsonb_build_object('id', i.id || $2::text, 'source_id', i.source_id || $2::text, 'seq', i.seq + 1000 + $2::int, 'payload', jsonb_set(i.payload, '{parsed,text}', to_jsonb($3::text))))).*
-       from channels_inbound i where run_id = $1 order by seq limit 1`,
-      [run.id, String(i + 1), text],
-    )
-  }
-}
-
 const FILE_NAMED = 'Read lease.pdf.'
 const many = (count: number) => Array.from({ length: count }, () => FILE_NAMED)
 
@@ -511,6 +434,7 @@ for (const [what, first, later, files, reads] of [
     }
     await finished({ ...asked, run })
     assert.deepEqual(mailed(asked.s).map(m => m.files), [files])
+    assert.equal(mailed(asked.s)[0]?.text.includes(NOT_SEARCHED), first === 'Send a PDF.' && files.length === 1)
     assert.equal(read.length, reads)
   })
 }
@@ -531,6 +455,7 @@ for (const earlier of [false, true]) for (const [what, place, files, reads] of [
     }
     await finished({ ...asked, run })
     assert.deepEqual(mailed(asked.s).map(m => m.files), [files])
+    assert.equal(mailed(asked.s)[0]?.text.includes(NOT_SEARCHED), files.length === 1)
     assert.equal(read.length, reads)
   })
 }
@@ -593,7 +518,7 @@ test('work on an issue that became private is answered without the PDF, its name
   assert.equal(await s.files.kept(accountId, `channels:export:${run.id}:pdf`, false), null)
 })
 
-const noPdfMade = async (s: Setup, accountId: AccountId, run: RunSpec) => assert.equal(await s.files.kept(accountId, `channels:export:${run.id}:pdf`, false), null)
+const noPdfMade = async (s: Setup, accountId: AccountId, run: Asked['run']) => assert.equal(await s.files.kept(accountId, `channels:export:${run.id}:pdf`, false), null)
 
 test('work that was given something no longer shared is answered without files and without a PDF', async t => {
   const asked = await byMail(t, 'Review the lease.')

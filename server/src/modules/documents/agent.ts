@@ -121,7 +121,6 @@ const PDF_RULES: Readonly<Record<DocumentKind, string>> = {
 }
 const NO_PDF_OF_SLIDES = 'Make no PDF of slides either, and do not promise one.'
 const OTHER_PDF = 'A PDF of something else, such as a filled form, is a file like any other: save it.'
-const PDF_WITHOUT_A_CHANGE = `If they want that PDF and you leave ${FILE_FOR.document} as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan.`
 
 function newResultRules(forIssue: boolean): string {
   const document = forIssue ? 'the work item’s document' : 'a document the person can open and edit in Legan'
@@ -199,7 +198,6 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
     PDF_RULES[kind],
-    kind === 'document' && PDF_WITHOUT_A_CHANGE,
     OTHER_PDF,
     agentInstructions(kind),
   ].filter(Boolean).join('\n')

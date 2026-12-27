@@ -116,7 +116,7 @@ test('work on a new document, on one that is there and on slides is told once wh
 
   await startWork(s, browser, { sessionId: 'ses-pdf', documentId: `doc-${first.id}`, message: 'Gửi bản PDF' })
   const changed = await runner.claim()
-  assert.deepEqual(pdfRulesIn(changed), [PDF_OF_THE_DOCUMENT, PDF_WITHOUT_A_CHANGE, PDF_OF_ANOTHER_FILE, 'Make no PDF of the slides, and do not promise one.'])
+  assert.deepEqual(pdfRulesIn(changed), [PDF_OF_THE_DOCUMENT, PDF_OF_ANOTHER_FILE, 'Make no PDF of the slides, and do not promise one.'])
   await runner.finish(changed, {})
 
   const slides = await startWork(s, browser, { sessionId: 'ses-pdf-deck', title: 'Slide', message: 'Làm slide, bản PDF' })
