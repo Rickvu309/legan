@@ -101,7 +101,7 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   return [...all.values()]
 }
 
-const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
+const keyOf = ({ collection, id, app, at }: Unsaved) => `${collection}\n${id}\n${app ?? ''}\n${at ?? ''}`
 const historyOf = (item: Unsaved) => `${keyOf(item)}\nhistory`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {
