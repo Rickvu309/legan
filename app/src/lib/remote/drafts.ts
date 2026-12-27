@@ -139,7 +139,6 @@ export function moveOlder(storage: DraftStorage, account: string): void {
 const keepers = new Set<() => void>()
 const flushers = new Set<() => boolean>()
 export const flushDrafts = (): boolean => [...flushers].map(flush => flush()).every(Boolean)
-export const storedDrafts = (storage: DraftStorage | null | undefined, account: string) => (storage ? readDrafts(storage, account).composerDrafts : {}) as Record<string, string>
 const TIMERS: DraftTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id: ReturnType<typeof setTimeout>) => clearTimeout(id) }
 
 export type KeepDraftsOptions = {

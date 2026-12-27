@@ -13,7 +13,7 @@ type Json = Record<string, unknown>
 type Typed = { token: string; kind: Kind; window: Page; committed: boolean; at: number }
 type Answer = { status: number; body?: unknown } | 'cut'
 
-export type Kind = 'document' | 'title' | 'message' | 'slide'
+export type Kind = 'document' | 'title' | 'message' | 'slide' | 'issue' | 'record'
 export type Net = (path: string, method: string, page: Page) => { before?: number; after?: number; fail?: 'refused' | 'cut' | 'answer lost' } | null
 
 const ACCOUNT = 'acct_1'
@@ -293,7 +293,8 @@ export class Browser {
   }
 }
 
-const placeOf = (token: string, kind: Kind) => (kind === 'message' ? `unsent/session:${token}` : `documents/${kind === 'slide' ? 's' : 'd'}`)
+const recordKey = (token: string) => `factory:new:requirement:${token}`
+const placeOf = (token: string, kind: Kind) => (kind === 'issue' ? `started/${token}` : kind === 'record' ? `started/${recordKey(token)}` : kind === 'message' ? `unsent/session:${token}` : `documents/${kind === 'slide' ? 's' : 'd'}`)
 
 class Field {
   leave: Work | null = null
@@ -529,6 +530,8 @@ export class Page {
     const change = (id: string, make: (doc: Json) => Json) => update(s => ({ documents: s.documents.map(doc => (doc.id === id ? { ...doc, ...make(doc as unknown as Json) } as typeof doc : doc)) }))
     this.leaveField()
     if (kind === 'message') commit(() => update(s => ({ composerDrafts: { ...s.composerDrafts, [`session:${token}`]: token } })))()
+    if (kind === 'issue') commit(() => update(s => ({ issueDrafts: { ...s.issueDrafts, [token]: { team: token, title: token, description: '', links: [], subs: [] } as unknown as typeof s.issueDrafts[string] } })))()
+    if (kind === 'record') commit(() => update(s => ({ composerDrafts: { ...s.composerDrafts, [recordKey(token)]: JSON.stringify({ title: token, text: '' }) } })))()
     if (kind === 'document') {
       this.field.leave = commit(() => change('d', doc => ({ body: [...doc['body'] as string[], token] })))
       this.soon(this.field.leave, 350)

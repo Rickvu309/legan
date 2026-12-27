@@ -17,7 +17,7 @@ import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
+import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, readDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
@@ -357,7 +357,7 @@ export async function startRemote({
     else go()
   }
   let coveredFromStart = goingOn
-  const unasked = (m: typeof import('./leave.ts')) => !coveredFromStart && !tabs?.agreed() && !agreed && mine(m, !flushDrafts()).length > 0
+  const unasked = (m: typeof import('./leave.ts')) => !coveredFromStart && !tabs?.agreed() && !agreed && mine(m, flushDrafts()).length > 0
   const forgetOrKeep = () => leavePart().then(async m => {
     if (unasked(m)) await locks?.request(leadOf(account.id), { mode: 'shared', signal: AbortSignal.timeout(FREE_WITHIN_MS) }, () => {}).catch(() => {})
     if (unasked(m)) {
@@ -404,12 +404,17 @@ export async function startRemote({
     keeper?.save()
     void saver?.flushAll()
   }
-  const mine = (m: typeof import('./leave.ts'), all: boolean) => {
-    const stored = storedDrafts(storage, account.id)
+  const mine = (m: typeof import('./leave.ts'), saved: boolean, all = !saved) => {
+    const stored = storage && readDrafts(storage, account.id)
     const state = getState()
-    const typed = Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored || (all && !(app === REST && ownerOf(key) !== REST))))
-    const drafts = all ? { ...stored, ...typed } : typed
-    return m.unsavedIn({ ...state, composerDrafts: drafts }, started, saver, false, sent)
+    const drafts = <T>(kept: Record<string, T>, typed: Record<string, T> = {}, isMine = (_key: string) => true) => {
+      const known = Object.fromEntries(Object.entries(typed).filter(([key]) => key in kept || (all && isMine(key))))
+      const shown = all ? { ...kept, ...known } : known
+      return saved ? Object.fromEntries(Object.entries(shown).map(([key, value]) => [key, kept[key] ?? value])) : shown
+    }
+    const composerDrafts = drafts((stored?.composerDrafts ?? {}) as Record<string, string>, state.composerDrafts, key => app !== REST || ownerOf(key) === REST)
+    const issueDrafts = drafts((stored?.issueDrafts ?? {}) as AppState['issueDrafts'], state.issueDrafts)
+    return m.unsavedIn({ ...state, composerDrafts, issueDrafts }, started, saver, false, sent)
   }
   const heardFrom = (fn: () => void) => {
     sentWatchers.add(fn)
@@ -434,7 +439,7 @@ export async function startRemote({
       locks,
       commit,
       ready: () => { restoreEdits(); return Promise.all([keep(), started.whenChecked()]).then(saveAll) },
-      left: () => mine(m, !flushDrafts()),
+      left: () => mine(m, flushDrafts()),
       watch: heardFrom,
       cover,
       session: askServer,
@@ -483,10 +488,10 @@ export async function startRemote({
       return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
     },
     unsaved: () => {
-      flushDrafts()
+      const saved = flushDrafts()
       counted = m.unreadHere(storage, account.id, own.answered())
       const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
-      return m.together(mine(m, true), onDevice, tabs.left())
+      return m.together(mine(m, saved, true), onDevice, tabs.left())
     },
     online: () => currentSaveState().online,
     watch: fn => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { VALID, draftedOn, hasAside, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
+import { VALID, draftedOn, hasAside, keepDrafts, moveOlder, readDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
 import { forgetDrafts } from './leave.ts'
 import { MOST_TEXT } from './stored.ts'
@@ -72,10 +72,10 @@ test('a test result that waits belongs to one account: a second one on the same 
   mine.store.update(s => ({ composerDrafts: { ...s.composerDrafts, [KEY]: '{"result":{}}' } }))
   mine.close()
   const theirs = open('acct_2')
-  assert.deepEqual([theirs.store.getState().composerDrafts, storedDrafts(storage, 'acct_2')], [{}, {}])
+  assert.deepEqual([theirs.store.getState().composerDrafts, readDrafts(storage, 'acct_2').composerDrafts], [{}, {}])
   theirs.store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:requirement:x': 'Theirs' } }))
   theirs.close()
-  assert.deepEqual([storedDrafts(storage, 'acct_1'), open('acct_1').store.getState().composerDrafts], [{ [KEY]: '{"result":{}}' }, { [KEY]: '{"result":{}}' }])
+  assert.deepEqual([readDrafts(storage, 'acct_1').composerDrafts, open('acct_1').store.getState().composerDrafts], [{ [KEY]: '{"result":{}}' }, { [KEY]: '{"result":{}}' }])
 })
 
 test('unreadable storage starts with no drafts', () => {

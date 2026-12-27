@@ -4,6 +4,7 @@ import { NAMES, REST } from './owners.ts'
 import { itemsOrOne, tabOf, unnamed } from './onDevice.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
+import { startsRecord } from './startedRecords.ts'
 import { joined } from './stored.ts'
 import { openKept } from './takeover.ts'
 import type { Kept } from './takeover.ts'
@@ -35,7 +36,7 @@ const ANSWERS_MS = 1000
 const FORGETS_MS = 5000
 
 export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
-  const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
+  const byKey = item.collection === 'unsent' || (item.collection === 'started' && startsRecord(item.id)) ? ownerOf(item.id) : REST
   const owner = byKey === REST ? app : byKey
   return owner === here ? item : { ...item, app: owner, where: NAMES[owner] ?? owner }
 }

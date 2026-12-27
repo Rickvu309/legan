@@ -15,10 +15,10 @@ const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunter
 const HEBREW = 'שליחת החשבונית ללקוח!'
 const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
 
-function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean; titles?: string[] }) {
+function Page({ state, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
   useState(() => {
     const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
-    update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' }, issueDrafts: started ? { adv: { title: 'New pricing' } } : {} } as unknown as Partial<AppState>)
+    update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' }, issueDrafts: {} } as unknown as Partial<AppState>)
     const left = unsaved ?? [
       { collection: 'documents', id: 'doc-1', stuck: false },
       { collection: 'issues', id: 'ADV-11', stuck: false },
@@ -132,12 +132,36 @@ export const AnIssueAndCommentsMadeOffline: Story = {
   },
 }
 
-export const AnOwedStopAndAStartedIssue: Story = {
-  render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }]} started />,
+const NEW_ISSUE = { collection: 'started', id: 'adv', stuck: true, title: 'New pricing' }
+
+export const AStartedIssue: Story = {
+  render: () => <Page state="asking" unsaved={[NEW_ISSUE]} />,
   play: async ({ canvasElement }) => {
-    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '1 change isn’t saved yet' })
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '1 new item isn’t created yet' })
+    await waitFor(() => expect(within(dialog).getByText('New issue “New pricing”')).toBeVisible())
+    await expect(within(dialog).getByText('Stay logged in to finish it.')).toBeVisible()
+    await expect(within(dialog).getByRole('button', { name: 'Log out and lose it' })).toBeVisible()
+  },
+}
+
+export const StartedRecordsInBothApps: Story = {
+  render: () => <Page state="asking" unsaved={[NEW_ISSUE, { collection: 'unsent', id: 'issue:adv', stuck: true }, ...[['requirement', 'Export every row'], ['blueprint', LONG], ['testRun', '']].map(([kind, title]) => ({ collection: 'started', id: `factory:new:${kind}:p`, stuck: true, app: 'factory', where: 'the Factory', ...(title && { title }) }))]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '4 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const items = within(dialog).getAllByRole('listitem')
+    await expect(items.map(item => item.textContent)).toEqual(['New issue “New pricing”', 'New requirement “Export every row” in the Factory', `New blueprint “${LONG}” in the Factory`, 'A new test run in the Factory'])
+    for (const item of items) await expect(item.scrollWidth, item.textContent!).toBeLessThanOrEqual(item.clientWidth)
+  },
+}
+
+export const AnOwedStopAndAStartedIssue: Story = {
+  render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }, NEW_ISSUE]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 changes aren’t saved yet' })
     await waitFor(() => expect(within(dialog).getByText('A stop for a run')).toBeVisible())
-    await expect(within(dialog).getByText('You’re logged out once saved, and the new item you started is removed.')).toBeVisible()
+    await expect(within(dialog).getByText('New issue “New pricing”')).toBeVisible()
+    await expect(within(dialog).getByText('Stay logged in to finish them.')).toBeVisible()
   },
 }
 

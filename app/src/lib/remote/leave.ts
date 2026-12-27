@@ -6,7 +6,8 @@ import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
 import { dropKept, keptOn, tabOf } from './onDevice.ts'
 import type { Kept } from './onDevice.ts'
-import { joined, waitingAs } from './stored.ts'
+import { startedInFactory, startedIssue, startsRecord } from './startedRecords.ts'
+import { isData, joined, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
@@ -19,7 +20,7 @@ export type Unsaved = Leaving['left'][number]
 
 export type Ended = boolean | 'unreachable'
 
-type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'>
+type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'> & Partial<Pick<AppState, 'issueDrafts'>>
 
 export type LeaveOptions = {
   flush(): Promise<unknown>
@@ -73,7 +74,8 @@ const parsed = (saved: unknown): unknown => {
 
 function drafts({ composerDrafts }: Known): Unsaved[] {
   return Object.entries(composerDrafts ?? {}).flatMap(([key, saved]): Unsaved[] => {
-    if (UNSENT.test(key) || key.startsWith('factory:new:') || !saved.trim()) return []
+    if (UNSENT.test(key) || !saved.trim()) return []
+    if (startsRecord(key)) return startedInFactory(key, saved)
     if (key.endsWith(SOURCES)) return [{ collection: 'unsent', id: key.slice(0, -SOURCES.length), stuck: true }]
     const owed = OWED.exec(key)?.[1]
     const attached = ATTACHED.exec(key)?.[1]
@@ -96,12 +98,13 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
   for (const ask of state.askedChanges ?? []) for (const item of waitingAs(ask.collection, ask.record, ask.mine)) add({ ...item, stuck: true })
   for (const message of [...messages(state), ...drafts(state)]) add(message)
+  for (const [slot, form] of Object.entries(state.issueDrafts ?? {})) if (isData(form)) for (const item of startedIssue(slot, form)) add(item)
   for (const item of sent) add(item)
   if (elsewhere) add({ collection: 'tabs', id: 'other', stuck: true })
   return [...all.values()]
 }
 
-const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
+const keyOf = ({ collection, id, app, title }: Unsaved) => `${collection}\n${id}\n${app ?? ''}\n${title ?? ''}`
 const historyOf = (item: Unsaved) => `${keyOf(item)}\nhistory`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {

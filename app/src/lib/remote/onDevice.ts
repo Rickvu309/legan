@@ -2,6 +2,7 @@ import type { AppState } from '../store.ts'
 import { OWN, PREFIX, keysOf } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import type { Data } from './records.ts'
+import { startedIssue, startsRecord } from './startedRecords.ts'
 import { FORMAT, KEPT_PREFIX, LEFT_PREFIX, SLICES, VALID, documentPlaces, isData, isKept, isOwn, keyOf, printOf, waitingAs } from './stored.ts'
 import type { Slice } from './stored.ts'
 
@@ -25,7 +26,7 @@ export function itemsOf(named: Named, parts: readonly string[], value: unknown):
   const [store, a = '', b = ''] = parts
   if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
   if (store === 'changes') return isData(value) ? waitingAs(String(value['collection']), String(value['record']), value['data'], undefined, value['gone'], value['changed']).map(item => ({ ...item, stuck: true })) : [{ collection: 'tabs', id: 'other', stuck: true }]
-  if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
+  if (a === 'issueDrafts') return isData(value) ? startedIssue(b, value) : []
   const composerDrafts = { [b]: String(value) }
   return named({ composerDrafts })
 }
@@ -38,7 +39,7 @@ function read(named: Named, parts: readonly string[], value: unknown): Unsaved[]
   if (typeof value === 'string' && !value.trim()) return []
   if (!VALID[slice as Slice](value)) return null
   const items = itemsOf(named, parts, value)
-  if (items.length) return items
+  if (items.length || slice === 'issueDrafts' || startsRecord(id)) return items
   const list = parsed(String(value))
   return !Array.isArray(list) ? null : list.length ? [{ collection: 'other', id, stuck: true }] : []
 }

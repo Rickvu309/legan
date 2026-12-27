@@ -261,7 +261,7 @@ test('a comment that wasn’t saved is named once for its issue, also beside one
 })
 const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
 
-test('whatever was written or attached and not sent is asked about, once for each message, and a record only started is not', () => {
+test('whatever was written or attached and not sent is asked about, once for each message', () => {
   const file = (state: string) => JSON.stringify([{ key: 'k', name: 'lease.pdf', state }])
   assert.deepEqual(countedIn({ composerDrafts: {
     'work:files:unsent': file('ready'),
@@ -276,8 +276,40 @@ test('whatever was written or attached and not sent is asked about, once for eac
     'factory:p-1': 'typed with a source',
     'factory:p-1:sources': 'd-1 d-2',
     'reply:c-1': '  ',
-    'factory:new:requirement:any': '{"title":"started"}',
-  }, issueDrafts: { leg: { title: 'started' } } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck', 'unsent/factory:p-1 stuck'])
+  } }), ['unsent/work stuck', 'unsent/session:ses-1 stuck', 'unsent/session:ses-2 stuck', 'unsent/session:ses-5 stuck', 'unsent/comment:ENG-1 stuck', 'unsent/factory:p-1 stuck'])
+})
+
+const form = (fields: object = {}) => ({ title: '', description: '', links: [], subs: [], ...fields })
+const startedIn = (state: object) => unsavedIn(state as AppState, NOTHING, null, false).map(({ collection, id, stuck, title }) => [collection, id, stuck, title])
+
+test('a started issue or Factory record with anything in it is asked about, by its title or its first line', () => {
+  const issueDrafts = {
+    eng: form({ title: ' New pricing ' }), ops: form({ description: '\n Call the landlord\nand the bank' }), hr: form({ subs: ['', 'Post the job'] }), web: form({ links: ['ENG-1'] }),
+    law: form({ tool: { id: 'contract', values: { parties: 'Us' }, files: [] } }), fin: form({ tool: { id: 'contract', values: {}, files: [{ state: 'ready' }] } }),
+  }
+  const composerDrafts = {
+    'factory:new:requirement:p': '{"title":"Export","text":"All rows"}', 'factory:new:blueprint:p': '{"title":"","text":"One queue\\nfor all"}', 'factory:new:testRun:p': '{"title":"","text":"","extra":{"cases":["t-1"]}}',
+    'factory:new:feedback:p': 'Too slow\nand too loud', 'factory:new:feedback-many:p': '12', 'factory:new:theme:p': 'not a form',
+  }
+  assert.deepEqual(startedIn({ issueDrafts, composerDrafts }), [
+    ['factory:new:requirement:p', 'Export'], ['factory:new:blueprint:p', 'One queue'], ['factory:new:testRun:p', undefined], ['factory:new:feedback:p', 'Too slow'], ['factory:new:feedback-many:p', '12'], ['factory:new:theme:p', undefined],
+    ['eng', 'New pricing'], ['ops', 'Call the landlord'], ['hr', 'Post the job'], ['web', undefined], ['law', undefined], ['fin', undefined],
+  ].map(([id, title]) => ['started', id, true, title]))
+})
+
+test('an empty form is not asked about', () => {
+  const issueDrafts = { eng: form({ title: '  ', subs: ['', ' '], team: 'eng', assignee: 'me' }), ops: form({ tool: { id: 'contract', values: { parties: ' ' }, files: [{ state: 'failed' }] } }), old: null }
+  assert.deepEqual(startedIn({ issueDrafts, composerDrafts: { 'factory:new:requirement:p': '{"title":" ","text":"","project":"p","requestId":"r","extra":{"parent":null,"cases":[],"note":""}}', 'factory:new:feedback:p': ' ' } }), [])
+})
+
+test('a very long first line is cut at a whole letter', () => {
+  const [[, , , title] = []] = startedIn({ issueDrafts: { eng: form({ title: '🎉'.repeat(500) }) } })
+  assert.equal(title, `${'🎉'.repeat(119)}…`)
+})
+
+test('two different issues started in the same place at two addresses are both named, and the same one once', () => {
+  const at = (title: string): Unsaved => ({ collection: 'started', id: 'eng', stuck: true, title })
+  assert.deepEqual(together([at('One')], [], [at('One'), at('Two')]).map(({ title }) => title), ['One', 'Two'])
 })
 
 test('a stop that is still owed is waited for, and so is one on its way to the server', () => {

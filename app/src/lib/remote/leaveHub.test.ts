@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { printOf } from './stored.ts'
-import { Browser } from './testing/browser.test.ts'
+import { Browser, KEPT_WITH_ONE_MEMORY } from './testing/browser.test.ts'
 import { NAMES } from './owners.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -191,9 +191,24 @@ const UNREAD: Record<string, Record<string, string>> = {
 
 const EMPTY: Record<string, Record<string, string>> = {
   'a blank draft': draft('work', '  '),
+  'an empty new issue': { [KEY]: JSON.stringify({ issueDrafts: { eng: { ...issue, title: ' ' } } }) },
+  'an empty new Factory item': draft('factory:new:requirement:p', '{"title":"","text":"","extra":{"parent":null}}'),
   'an empty list of files': draft('session:s-1:files:unsent', '[]'),
   'an empty list of stops': draft('session:s-1:stop:unsent', '[]'),
 }
+
+test('the choose page tells the title of a started record and the app it belongs to, whatever address it lies at and however old the page there is', async () => {
+  for (const code of [null, KEPT_WITH_ONE_MEMORY]) {
+    const browser = new Browser()
+    if (code) browser.keptCode = code
+    const record = { 'factory:new:requirement:p': '{"title":"Export"}' }
+    for (const origin of [SITE, TASK]) browser.at(origin).storage.set(KEY, JSON.stringify({ issueDrafts: { eng: { ...issue, title: `At ${origin}` } }, ...(origin === TASK && { composerDrafts: record }) }))
+    const page = await hub(browser)
+    void press(browser, page)
+    await browser.clock.run(3000)
+    assert.deepEqual(page.leaving?.left.map(({ title, where }) => `${title} in ${where}`).sort(), [`At ${SITE} in Office`, `At ${TASK} in Office`, 'Export in the Factory'])
+  }
+})
 
 const itemsAsked = (page: Page) => page.leaving?.left.map(({ collection, id }) => `${collection} ${id}`)
 const storedAt = (browser: Browser, origin: string) => Object.fromEntries([...browser.at(origin).storage].filter(([key]) => key.startsWith('legan.drafts.')))

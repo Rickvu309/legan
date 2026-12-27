@@ -173,6 +173,64 @@ test('a new item and an unsaved document of the other app are named too', async 
   assert.deepEqual([a.path, browser.left(TASK)], ['/logout', []])
 })
 
+const FORM = { title: '', description: '', links: [], subs: [] }
+const START = {
+  'a new issue': (title: string) => ({ issueDrafts: { eng: { ...FORM, title } } }),
+  'a new requirement': (title: string) => ({ composerDrafts: { 'factory:new:requirement:p': JSON.stringify({ title, text: '', extra: { parent: null } }) } }),
+}
+type Place = 'this tab' | 'another tab' | 'a closed tab' | 'an open tab of the other app' | 'the other app, not open'
+
+for (const [here, there] of PAIRS) for (const [what, make] of Object.entries(START)) for (const place of ['this tab', 'another tab', 'a closed tab', 'an open tab of the other app', 'the other app, not open'] as Place[]) {
+  test(`${what} started in ${place} is asked about before a logout in ${APPS[here]}: stay keeps it, lose deletes it, and an empty one is no question`, async () => {
+    for (const title of ['New pricing', ' ']) {
+      const browser = split()
+      const lies = place.includes('other app') ? there : here
+      const [typing] = await open(browser, lies) as [Page]
+      const a = place === 'this tab' ? typing : (await open(browser, here) as [Page])[0]
+      typing.change(() => make(title) as never)
+      if (place === 'a closed tab' || place === 'the other app, not open') {
+        await browser.clock.run(1000)
+        typing.close()
+      }
+      void a.logOut()
+      await browser.clock.run(3000)
+      if (!title.trim()) {
+        assert.deepEqual([a.path, browser.sessionsEnded], ['/logout', 1])
+        continue
+      }
+      assert.deepEqual([a.leaving?.state, a.leaving?.left.map(item => [item.collection, item.title]), browser.sessionsEnded], ['asking', [['started', title]], 0])
+      a.stay()
+      await browser.clock.run(3000)
+      assert.match(browser.texts(lies), /New pricing/)
+      void a.logOut()
+      await browser.clock.run(3000)
+      a.lose()
+      await browser.clock.run(4000)
+      assert.deepEqual([a.path, browser.left(here), browser.left(there)], ['/logout', [], []])
+    }
+  })
+}
+
+test('an issue that a tab of an older version wrote and does not tell is still asked about, for it is read from the device', async () => {
+  const browser = split()
+  const [a, b] = await open(browser, TASK, TASK) as [Page, Page]
+  b.mute()
+  browser.at(TASK).storage.set('legan.drafts.one.acct_1.issueDrafts.eng', JSON.stringify(START['a new issue']('Written there')))
+  void a.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([a.leaving?.state, a.leaving?.left.map(({ title }) => title)], ['asking', ['Written there']])
+})
+
+test('an issue open in two tabs is named once, as it was last written', async () => {
+  const browser = split()
+  browser.at(TASK).storage.set(KEY, JSON.stringify(START['a new issue']('New')))
+  const [a, b] = await open(browser, TASK, TASK) as [Page, Page]
+  b.change(() => START['a new issue']('New pricing') as never)
+  void a.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual(a.leaving?.left.map(({ title }) => title), ['New pricing'])
+})
+
 const REPLY = 'session:ses-1'
 
 for (const isOpen of [false, true]) test(`a reply typed in a Factory chat belongs to a logout there, though its key is one Task uses too, Factory ${isOpen ? 'open' : 'not open'}`, async () => {

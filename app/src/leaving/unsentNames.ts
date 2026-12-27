@@ -11,6 +11,14 @@ const quoted = (text: unknown) => `“${inItsOwnDirection(String(text ?? '').tri
 
 const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection => state[collection] ?? []).find(record => record.id === id)?.key ?? 'a Factory record'
 
+const NEW: Partial<Record<string, string>> = { requirement: 'requirement', blueprint: 'blueprint', workOrder: 'work order', 'workOrder-from': 'work order', testCase: 'test case', testRun: 'test run', feedback: 'feedback', 'feedback-many': 'feedback', theme: 'theme' }
+
+function startedName(id: string, title: string | undefined): string {
+  const [first, second, kind = ''] = id.split(':')
+  const what = first === 'factory' && second === 'new' ? NEW[kind] ?? 'item' : 'issue'
+  return title ? `New ${what} ${quoted(title)}` : what === 'feedback' ? 'New feedback' : `A new ${what}`
+}
+
 function draftName(id: string, state: Known): string {
   const [first = '', kind = '', part = '', record = ''] = id.split(':')
   if (first === 'issue') return 'A new issue'
@@ -20,6 +28,7 @@ function draftName(id: string, state: Known): string {
   if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : id.includes(':') ? 'Unsent text' : 'A review'
   if (kind === 'comment') return `An unfinished comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'An unfinished reply to a comment'
+  if (kind === 'feedback-form') return 'New feedback'
   if (kind === 'edit') return `An unfinished edit to ${keyIn(state, record)}`
   if (kind.startsWith('result')) return 'A test result'
   return kind === 'review' ? 'A review' : 'A message to Legan'
@@ -31,7 +40,7 @@ export function unsentName(item: Unsaved, state: Known): string | null {
   return name.replace(/ (?:on|to) a Factory record$/, '') + ` in ${item.where}`
 }
 
-function nameOf({ collection, id }: Unsaved, state: Known): string | null {
+function nameOf({ collection, id, title }: Unsaved, state: Known): string | null {
   if (collection === 'documents') {
     const document = state.documents.find(d => d.id === id)
     return document ? quoted(document.title) : 'A document'
@@ -48,12 +57,20 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'
   if (collection === 'tabs') return 'Changes in another tab'
-  if (collection === 'started') return 'A new item'
+  if (collection === 'started') return startedName(id, title)
   return null
+}
+
+function partOf(id: string): string[] {
+  if (id.startsWith('issue:')) return [id.slice('issue:'.length)]
+  const project = /^factory:feedback-form:(.+)$/.exec(id)?.[1]
+  return project ? [`factory:new:feedback:${project}`, `factory:new:feedback-many:${project}`] : []
 }
 
 export function toTell(left: Unsaved[]): Unsaved[] {
   const listed = new Set(left.filter(({ collection }) => ['issues', 'comments', 'deletedComments'].includes(collection)).map(({ id }) => id))
-  const told = left.filter(({ collection, id, history }) => collection !== 'storeOrder' && !(history && listed.has(id)))
+  const started = new Set(left.filter(({ collection }) => collection === 'started').map(({ id, app }) => `${id} ${app ?? ''}`))
+  const isPart = ({ collection, id, app }: Unsaved) => collection === 'unsent' && partOf(id).some(whole => started.has(`${whole} ${app ?? ''}`))
+  const told = left.filter(item => item.collection !== 'storeOrder' && !(item.history && listed.has(item.id)) && !isPart(item))
   return told.length ? told : left
 }

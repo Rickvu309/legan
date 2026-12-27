@@ -35,7 +35,24 @@ test('records, messages and tabs keep their names, and the rest has none', () =>
 test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
   const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
   assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
-    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
+    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new issue in Office', null])
+})
+
+test('a started record is named by its kind and title, and one an older page tells without a title by its kind', () => {
+  const started = (id: string, title?: string, where?: string) => unsentName({ collection: 'started', id, stuck: true, ...(title && { title }), ...(where && { app: 'x', where }) }, state)
+  assert.deepEqual([started('eng', 'New pricing'), started('eng', 'חוזה!', 'Office'), started('eng:2'), started('factory')], ['New issue “New pricing”', 'New issue “\u2068חוזה!\u2069” in Office', 'A new issue', 'A new issue'])
+  const kinds = ['requirement', 'blueprint', 'workOrder', 'workOrder-from', 'testCase', 'testRun', 'theme', 'feedback', 'feedback-many', 'someday']
+  assert.deepEqual(kinds.map(kind => started(`factory:new:${kind}:p`, 'X')), ['requirement', 'blueprint', 'work order', 'work order', 'test case', 'test run', 'theme', 'feedback', 'feedback', 'item'].map(name => `New ${name} “X”`))
+  assert.deepEqual(['requirement', 'feedback', 'someday'].map(kind => started(`factory:new:${kind}:p`)), ['A new requirement', 'New feedback', 'A new item'])
+})
+
+test('the files and the form that belong to a started record are not counted beside it', () => {
+  const item = (collection: string, id: string, app?: string) => ({ collection, id, stuck: true, ...(app && { app }) })
+  const told = (...left: Parameters<typeof toTell>[0]) => toTell(left).map(({ id }) => id)
+  assert.deepEqual(told(item('unsent', 'issue:eng'), item('started', 'eng')), ['eng'])
+  assert.deepEqual(told(item('unsent', 'issue:eng'), item('unsent', 'issue:eng:2'), item('started', 'eng', 'task'), item('started', 'eng:2')), ['issue:eng', 'eng', 'eng:2'])
+  assert.deepEqual(told(item('unsent', 'factory:feedback-form:p'), item('started', 'factory:new:feedback-many:p')), ['factory:new:feedback-many:p'])
+  assert.deepEqual([told(item('unsent', 'factory:feedback-form:p')), named('factory:feedback-form:p')], [['factory:feedback-form:p'], 'New feedback'])
 })
 
 test('a key both apps use is named by the app it was typed in', () => {

@@ -7,7 +7,7 @@ import type { Kind, Page } from './testing/browser.test.ts'
 
 const FROM = Number(env['TABS_FROM'] ?? 1)
 const ROUNDS = Number(env['TABS_ROUNDS'] ?? 40)
-const KINDS: readonly Kind[] = ['document', 'title', 'message', 'slide']
+const KINDS: readonly Kind[] = ['document', 'title', 'message', 'slide', 'issue', 'record']
 
 function dice(seed: number) {
   let a = seed * 2_654_435_761 >>> 0
