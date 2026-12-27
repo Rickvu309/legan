@@ -2,7 +2,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stackDown, stackUp } from './verify/core/stack-control.mjs'
-import { forAgent, journeyNames, journeysDir, needsTwoAddresses, parseSteps, readSteps } from './verify/core/steps.mjs'
+import { forAgent, journeyNames, journeysDir, needsTwoAddresses, opensIn, parseSteps, readSteps } from './verify/core/steps.mjs'
 import { run as drive } from './verify/drive.mjs'
 import { GROUPS, LANE, journeysOf } from './journeys-lane.mjs'
 
@@ -33,15 +33,18 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
     io.err(`no journey or group ${unknown.join(', ')}; the journeys are in ci/verify/journeys/ and the groups are ${Object.keys(GROUPS).join(', ')} in ci/journeys-lane.mjs`)
     return 2
   }
-  const alone = journeys.filter(name => needsTwoAddresses(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false))))
-  const groups = [{ names: journeys.filter(name => !alone.includes(name)), twoAddresses: false }, ...alone.map(name => ({ names: [name], twoAddresses: true }))].filter(group => group.names.length)
+  const stepsOf = name => parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false))
+  const alone = journeys.filter(name => needsTwoAddresses(stepsOf(name)))
+  const groups = [{ names: journeys.filter(name => !alone.includes(name)), twoAddresses: false, opens: [] }, ...alone.map(name => ({ names: [name], twoAddresses: true, opens: opensIn(stepsOf(name)) }))].filter(group => group.names.length)
   const failed = []
   const evidence = []
-  for (const { names, twoAddresses } of groups) {
+  let isBuilt = false
+  for (const { names, twoAddresses, opens } of groups) {
     const at = Date.now()
     let stack
     try {
-      stack = await up({ build: build && !evidence.length, twoAddresses })
+      stack = await up({ build: opens.length > 0 || (build && !isBuilt), twoAddresses, opens })
+      isBuilt ||= !opens.length
     } catch (error) {
       io.err(error.message)
       return 2

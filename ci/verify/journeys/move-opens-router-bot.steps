@@ -1,0 +1,78 @@
+sign-in bot
+feature factory on
+move on
+move split
+session-expires
+address office
+go /bot
+mail-later
+sign-in-here
+url {office}/
+url /bot
+drawn
+note While Bot is only ready, a person begins a message to Bot in Office and does not send it
+fill textbox Message Legan = Which orders are late
+unsent office has Which orders are late
+note Router and Bot open: an old link leads to the address, signed in already, and the unsent text comes along
+move opens router
+move opens bot
+address office
+go /bot
+url {bot}/
+url /bot
+drawn
+unsent bot has Which orders are late
+unsent office has no Which orders are late
+shot bot-at-its-address
+go /issues
+url {office}/
+url /issues
+drawn
+note Router opens and saves at its address, and leads back to Office
+address office
+go /router
+url {router}/
+url /router
+drawn
+shot router-at-its-address
+click link Office
+url {office}/
+drawn
+note Logging out of Office names what is unsent at Bot, and clears both addresses
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+shot logout-names-bot
+click button Log out and lose it
+url {site}/login
+find textbox Email address
+signed-out office
+signed-out site
+unsent bot has no Which orders are late
+workspace-copy bot has no Kestrel
+note Signed out, the sign-in names the product with a link to its page, and the exact page opens after it
+address router
+go /router/models
+url {site}/login?app=router
+see You’ll continue to Router.
+find link About Router, opens in a new tab
+shot sign-in-names-router
+mail-later
+sign-in-here
+url {router}/
+url /router/models
+drawn
+address bot
+go /bot
+url {bot}/
+drawn
+fill textbox Message Legan = Ask the baker about Friday
+unsent bot has Ask the baker about Friday
+note Closed again, the address leads to Office, and the text left there is not lost
+move closes bot
+address bot
+go /bot
+url {office}/
+url /bot
+drawn
+unsent bot has Ask the baker about Friday

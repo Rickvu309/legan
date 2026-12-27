@@ -39,7 +39,7 @@ const shiftedClock = ms => `(() => {
   globalThis.Date = Shifted
 })()`
 
-export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look=factory] #root main, #root [data-chosen-from]")'
+export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look] #root main, #root [data-chosen-from]")'
 const TEXT_LEFT = `location.pathname === '/app/unsent' && document.querySelector('main')?.dataset.state === 'signed-in'`
 const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
 const SESSION_STATUS = `location.pathname === '/version.json' ? fetch('/api/auth/session').then(answer => answer.status) : ''`
@@ -398,7 +398,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('site'); return ask('/move', step.next ? { next: step.next } : { to: step.to })
+      case 'move': address('site'); return ask('/move', step.next ? { next: step.next } : { to: step.to, opens: step.opens, closes: step.closes })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

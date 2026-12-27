@@ -24,6 +24,7 @@ const EXAMPLES = {
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
   'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
+  'move opens|closes factory|router|bot': ['move opens bot', { verb: 'move', opens: 'bot' }],
   'move next on|back|off': ['move next on', { verb: 'move', next: 'on' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
   [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
