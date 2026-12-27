@@ -144,7 +144,7 @@ test('quoted paths decode octal bytes, escapes and raw UTF-8', () => {
 })
 
 test('quoted paths keep raw surrogate pairs, escaped bytes and long UTF-8 fragments together', () => {
-  for (const word of ['製品', '製品'.repeat(1000)]) {
+  for (const word of ['製品', '製品'.repeat(1000), 'éa中a'.repeat(500)]) {
     const name = String.raw`📁/${word}\303\251\t\360\237\223\204.txt`
     const text = `diff --git "a/${name}" "b/${name}"\n`
     assert.equal(parsePatch(text).files[0]!.path, `📁/${word}é\t📄.txt`)

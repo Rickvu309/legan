@@ -105,7 +105,7 @@ function readQuoted(source: string, start: number): { value: string; end: number
     if (char === QUOTE) return { value: decoder.decode(bytes.subarray(0, size)), end: at + 1 }
     if (char >= 128) {
       const begin = at++
-      while (source.charCodeAt(at) >= 128) at++
+      while (at < source.length && source.charCodeAt(at) !== QUOTE && source.charCodeAt(at) !== BACKSLASH) at++
       size += encoder.encodeInto(source.slice(begin, at), bytes.subarray(size)).written
       continue
     }
