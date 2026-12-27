@@ -11,12 +11,12 @@ import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.tsx'
-import { documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.ts'
+import { documentRole, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
 import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
-import { activityStamp, ago, createStamp, createdOn, createdSort, dateGroup, dates, deletedDay, editStamp, lastEdit, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
+import { activityStamp, ago, createStamp, createdOn, createdSort, deletedDay, editStamp, lastEdit, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
@@ -53,7 +53,6 @@ const projectOrTeam = (d: Doc, projects: Projects, teams: Teams) =>
   (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
 const lastActivity = (d: Doc) => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityStamp(d)).replace('Today', 'today')
 const whereOf = (d: Doc, projects: Projects, teams: Teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
-const locationOf = (d: Doc, projects: Projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 const listTab = (tab: string | undefined): tab is 'recent' | 'mine' | 'shared' => tab === 'recent' || tab === 'mine' || tab === 'shared'
 
 const COLUMNS = {
@@ -71,7 +70,6 @@ const LISTS: Record<Tab, ListSpec> = {
   library: { columns: ['where', 'owner', 'edited'], end: 20, group: 'library', sort: { key: 'edited', dir: 'desc' }, toggles: ['parents'] },
 }
 const TOGGLES = { viewed: 'Show viewed documents', parents: 'Show non-matching parent documents' }
-const LIBRARY = ['Project files', 'Writing samples', 'Templates']
 const initialView = (tab: Tab): ListView => ({ sort: LISTS[tab].sort, group: LISTS[tab].group, hidden: LISTS[tab].hidden || [], closed: [], filters: [], viewed: true, parents: true })
 
 type TitleMenuProps = { allowPins: boolean }
@@ -153,16 +151,7 @@ export function Documents({ query, path }: DocumentsProps) {
     edited: lastEdit,
     created: createdSort,
   }
-  const groupKeys: Record<string, (d: Listed) => string | null | undefined> = {
-    date: tab === 'recent' ? recentGroup : dateGroup,
-    location: d => locationOf(d, projects),
-    library: d => d.libGroup,
-  }
-  const groupKey = groupKeys[group] || (() => '')
-  const order: string[] = group === 'date' ? dates : group === 'library' ? LIBRARY
-    : group === 'location' ? ['workspace', ...teams.map(t => t.id), 'private'] : ['']
-  const sorted = sortBy(rows, sort, getters)
-  const sections = order.map(id => ({ id, items: sorted.filter(d => groupKey(d) === id) })).filter(s => s.items.length)
+  const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams })
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
