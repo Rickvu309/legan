@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
-import type { Tx } from '../../platform/index.ts'
-import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
+import type { MachineId, Tx } from '../../platform/index.ts'
+import { HUB_JOBS_FROM, ownedBy } from '../machines/testing/install.ts'
 import { computerLocks, isHeld } from '../machines/testing/locks.ts'
 import type { StartInput } from './index.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { account, bench, REPO } from './testing/router.ts'
+import { newAccount } from './testing/setup.ts'
 
 const REPORT = { address: '100.64.0.9:47820', version: '9.0.0', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] }
 
@@ -85,21 +86,48 @@ test('builds hold the computer they go to and the one whose AI account they use,
   assert.deepEqual(rounds(s), [])
 })
 
-test('builds through a hub hold their computer, the hub and the join between them, and no other', async () => {
+async function joined(...names: string[]) {
   const open = new Set<string>()
   const s = await bench({ hub: { mode: 'list', accounts: open } })
-  open.add(s.person.accountId)
-  const [hub, laptop, other] = [await s.computer('Hub', []), await s.computer('Laptop', []), await s.computer('Other')]
+  const me = s.person.accountId
+  open.add(me)
+  const hub = await s.computer('Hub', [])
   await s.poll(hub, [], [], undefined, { version: HUB_JOBS_FROM, hub: { rev: null, state: REPORT } })
-  await s.poll(laptop, [], [], undefined, { version: HUB_JOBS_FROM, hub: { rev: null, state: null } })
-  const { join: { id } } = await (await s.request('PUT', `/api/machines/${laptop.machineId}/hub`, { headers: s.person.headers, body: { hub: hub.machineId } })).json() as { join: { id: string } }
-  assert.ok((await s.request('POST', '/api/runner/hub/offer', { token: laptop.token, body: { join: id, hash: 'a'.repeat(64), address: '100.64.0.7' } })).ok)
-  assert.ok((await s.request('POST', '/api/runner/hub/answer', { token: hub.token, body: { join: id, joined: true } })).ok)
-  await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(tx, s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: { source: `claude/hub/${hub.machineId}`, machine: laptop.machineId } }])
-    assert.deepEqual(await taken(s, [hub, laptop, other]), [true, true, false])
-    assert.equal(await isHeld(s.platform.db, 'join', id), true)
+  const callers: { machineId: MachineId; join: string }[] = []
+  for (const name of names) {
+    const caller = await s.computer(name, [])
+    await s.poll(caller, [], [], undefined, { version: HUB_JOBS_FROM, hub: { rev: null, state: null } })
+    const { join: { id } } = await (await s.request('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: hub.machineId } })).json() as { join: { id: string } }
+    assert.ok((await s.request('POST', '/api/runner/hub/offer', { token: caller.token, body: { join: id, hash: 'a'.repeat(64), address: '100.64.0.7' } })).ok)
+    assert.ok((await s.request('POST', '/api/runner/hub/answer', { token: hub.token, body: { join: id, joined: true } })).ok)
+    callers.push({ machineId: caller.machineId, join: id })
+  }
+  const other = await s.computer('Other')
+  const held = (...on: { machineId: string }[]) => s.platform.db.tx(async tx => {
+    await s.runs.holdBuilds(tx, me, on.map((_, i) => `wo-${i + 1}`), async () => on.map(({ machineId }, i) => ({ sessionId: `wo-${i + 1}`, repository: REPO, pick: { source: `claude/hub/${hub.machineId}`, machine: machineId } })))
+    const joins: boolean[] = []
+    for (const { join } of callers) joins.push(await isHeld(s.platform.db, 'join', join))
+    return { computers: await taken(s, [hub, ...callers, other]), joins }
   })
+  const offered = async () => (await s.machines.hubs.places(s.platform.db, me, await s.machines.list(me))).map(place => place.machine).toSorted()
+  return { s, callers, held, offered }
+}
+
+test('builds through a hub hold their computer, the hub and the join between them, and no other', async () => {
+  const { callers: [laptop], held } = await joined('Laptop')
+  assert.deepEqual(await held(laptop!), { computers: [true, true, false], joins: [true] })
+})
+
+test('builds of two computers through one hub hold both computers, the hub and both joins, and no other', async () => {
+  const { callers: [laptop, tower], held } = await joined('Laptop', 'Tower', 'Third')
+  assert.deepEqual(await held(laptop!, tower!), { computers: [true, true, true, false, false], joins: [true, true, false] })
+})
+
+test('a join between a computer and a hub of another person is neither offered nor held', async () => {
+  const { s, callers: [laptop, tower], held, offered } = await joined('Laptop', 'Tower')
+  assert.deepEqual(await offered(), [laptop!.machineId, tower!.machineId].toSorted())
+  await ownedBy(s.platform.db, laptop!.machineId, newAccount())
+  assert.deepEqual({ offered: await offered(), joins: (await held(laptop!, tower!)).joins }, { offered: [tower!.machineId], joins: [false, true] })
 })
 
 test('builds hold the computers of all the lost jobs in their conversations too', async () => {
