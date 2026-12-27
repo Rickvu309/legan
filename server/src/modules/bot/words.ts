@@ -64,8 +64,8 @@ export function givenIn(text: string | null): 'yes' | 'no' | null {
 }
 
 const AGREES = /^(?:yes|yep|yeah|yup|ok|okay|sure|agreed|please do|do (?:it|that|so)|go ahead|go for it|sounds good|đồng ý|dong y|vâng|vang|dạ|ừ|ừm|được|duyệt|làm đi|sửa đi|có|co)(?![\p{L}\p{N}])/iu
-const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks thank you do it that this so go ahead for sounds good fine great perfect exactly just now all both them i agree let s to of with me delete remove change cut fix make update edit apply the changes '
-  + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ hai bỏ xóa triển khai theo nói đó đấy lam di').split(' '))
+const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks thank you do it that this so go ahead for sounds good fine great perfect exactly just now all both them s with change cut fix make update edit apply the changes '
+  + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ triển khai theo đó đấy lam di').split(' '))
 const MOST_WORDS_OF_YES = 8
 
 export function onlyAgrees(text: string): boolean {
