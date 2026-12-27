@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
-import { buildInputs } from '../assist/sessions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = {
@@ -88,9 +87,7 @@ export const NewIssueBuildReadsItsProject: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'More create options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: /Create issue & build/ }))
     const id = (await screen.findByText(/^[A-Z]+-\d+ created$/)).textContent.split(' ')[0]!
-    const { sources } = buildInputs(getState(), id)
-    await expect(sources).not.toEqual([])
-    await waitFor(() => expect(getState().agentSessions.find(session => session.issue === id)?.sources).toEqual(sources))
+    await waitFor(() => expect(getState().agentSessions.find(session => session.issue === id)?.sources).toEqual(expect.arrayContaining(['q1-brief', 'customer-notes', 'review-notes'])))
   },
 }
 
