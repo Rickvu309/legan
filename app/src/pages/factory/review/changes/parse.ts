@@ -30,7 +30,7 @@ const HUNK = /^@@ -(\d{1,10})(?:,(\d{1,10}))? \+(\d{1,10})(?:,(\d{1,10}))? @@/
 const MODE = /^[0-7]{6}$/
 const HIDDEN = /(?<=\p{Extended_Pictographic})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic})|([\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800])/gu
 const ESCAPES: Partial<Record<string, number>> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 }
-const SPACE = 32, PLUS = 43, MINUS = 45, BACKSLASH = 92, CR = 13
+const SPACE = 32, PLUS = 43, MINUS = 45, BACKSLASH = 92, QUOTE = 34, CR = 13
 
 function escaped(char: string) {
   if (char === '\r') return '\\r'
@@ -90,29 +90,38 @@ export function safeEnd(text: string, end: number): number {
   return code >= 0xd800 && code <= 0xdbff ? end - 1 : end
 }
 
+const encoder = new TextEncoder()
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
+const scratch = new Uint8Array(4096)
+
 function readQuoted(source: string, start: number): { value: string; end: number } | null {
-  const bytes: Uint8Array[] = []
-  const encoder = new TextEncoder()
-  let raw = start + 1
-  let at = raw
-  const flush = () => { if (at > raw) bytes.push(encoder.encode(source.slice(raw, at))) }
+  if (source.indexOf('"', start + 1) < 0) return null
+  const capacity = source.length * 3
+  const bytes = capacity <= scratch.length ? scratch : new Uint8Array(capacity)
+  let size = 0
+  let at = start + 1
   while (at < source.length) {
-    const char = source[at]
-    if (char === '"') {
-      flush()
-      const all = new Uint8Array(bytes.reduce((sum, part) => sum + part.length, 0))
-      let offset = 0
-      for (const part of bytes) { all.set(part, offset); offset += part.length }
-      return { value: new TextDecoder('utf-8', { ignoreBOM: true }).decode(all), end: at + 1 }
+    const char = source.charCodeAt(at)
+    if (char === QUOTE) return { value: decoder.decode(bytes.subarray(0, size)), end: at + 1 }
+    if (char >= 128) {
+      const begin = at++
+      while (source.charCodeAt(at) >= 128) at++
+      size += encoder.encodeInto(source.slice(begin, at), bytes.subarray(size)).written
+      continue
     }
-    if (char !== '\\') { at++; continue }
-    flush()
-    const octal = /^[0-3][0-7]{2}/.exec(source.slice(at + 1, at + 4))?.[0]
-    const code = octal ? parseInt(octal, 8) : ESCAPES[source[at + 1] ?? '']
-    if (code == null) return null
-    bytes.push(Uint8Array.of(code))
-    at += octal ? 4 : 2
-    raw = at
+    if (char !== BACKSLASH) { bytes[size++] = char; at++; continue }
+    const a = source.charCodeAt(at + 1) - 48
+    const b = source.charCodeAt(at + 2) - 48
+    const c = source.charCodeAt(at + 3) - 48
+    if (a >= 0 && a < 4 && b >= 0 && b < 8 && c >= 0 && c < 8) {
+      bytes[size++] = a * 64 + b * 8 + c
+      at += 4
+    } else {
+      const code = ESCAPES[source[at + 1] ?? '']
+      if (code == null) return null
+      bytes[size++] = code
+      at += 2
+    }
   }
   return null
 }
@@ -199,8 +208,8 @@ function readHeader(at: Open, line: string): boolean {
   else if ((value = after('rename to ')) != null) { at.renamedTo = plainName(value); at.renamed = 'renamed' }
   else if ((value = after('copy from ')) != null) { file.from = plainName(value); at.renamed = 'copied' }
   else if ((value = after('copy to ')) != null) { at.renamedTo = plainName(value); at.renamed = 'copied' }
-  else if ((value = after('--- ')) != null && !file.hunks.length) at.before = plainName(value)
-  else if ((value = after('+++ ')) != null && !file.hunks.length) at.after = plainName(value)
+  else if ((value = after('--- ')) != null && !file.hunks.length) at.before = at.path == null ? plainName(value) : value
+  else if ((value = after('+++ ')) != null && !file.hunks.length) at.after = at.path == null ? plainName(value) : value
   else if (line === 'GIT binary patch') file.binary = at.data = true
   else if (line.startsWith('Binary files ') && line.endsWith(' differ')) file.binary = true
   else return false
