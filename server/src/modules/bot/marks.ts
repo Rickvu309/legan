@@ -23,6 +23,7 @@ const SENTENCE_END = /^(?:[.!?…]{1,3}(?=\s|$)|(?=[ \t]{0,20}(?:\n|$)))/
 const VIETNAMESE = /[ăâđêôơưạ-ỹ]/i
 
 export const isVietnamese = (text: string): boolean => {
+  if (!VIETNAMESE.test(text)) return false
   const words = text.match(/\p{L}+/gu) ?? []
   return words.filter(word => VIETNAMESE.test(word)).length * 4 > words.length
 }
@@ -37,15 +38,22 @@ function tagEnd(text: string, from: number): number {
   return from + (line.length < LINE_REACH ? line.length : 0)
 }
 
-export function withoutMarks(text: string, marks: readonly string[]): string {
-  if (!marks.length) return text
-  const found = [...text.matchAll(new RegExp(marks.join('|'), 'gi'))]
-  if (!found.length) return text
+function withoutFound(text: string, found: readonly RegExpExecArray[]): string {
   const [other, start] = isVietnamese(text) ? ['việc khác', 'Việc khác'] : ['other work', 'Other work']
   const kept: string[] = []
-  const keep = (part: string) => { for (let i = 0; i < part.length; i++) kept.push(part.charAt(i)) }
-  const tail = () => kept.slice(-REACH).join('')
-  const cut = (size: number) => { kept.length -= size }
+  const keep = (part: string) => { if (part) kept.push(part) }
+  const tail = () => {
+    let end = ''
+    for (let i = kept.length - 1; i >= 0 && end.length < REACH; i--) end = (kept[i] ?? '').slice(end.length - REACH) + end
+    return end
+  }
+  const cut = (size: number) => {
+    for (let left = size; left > 0 && kept.length;) {
+      const last = kept.pop() ?? ''
+      keep(last.slice(0, -left))
+      left -= last.length
+    }
+  }
   const remove = (from: number): number => {
     cut(sizeOf(/[ \t]*$/, tail()))
     const ahead = text.slice(from, from + REACH)
@@ -84,6 +92,14 @@ export function withoutMarks(text: string, marks: readonly string[]): string {
   }
   return (kept.join('') + text.slice(from)).trim()
 }
+
+export function unmarkWith(marks: readonly string[]): (text: string) => string {
+  if (!marks.length) return text => text
+  const pattern = new RegExp(marks.join('|'), 'gi')
+  return text => (text.search(pattern) < 0 ? text : withoutFound(text, [...text.matchAll(pattern)]))
+}
+
+export const withoutMarks = (text: string, marks: readonly string[]): string => unmarkWith(marks)(text)
 
 export function markStart(text: string, marks: readonly string[]): number {
   const low = text.toLowerCase()
