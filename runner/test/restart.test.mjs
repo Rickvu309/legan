@@ -18,6 +18,7 @@ import { HOURS, ownClock } from './clock.mjs'
 import { calls } from './fake-agents.mjs'
 import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 import { startMadeUp } from './installer.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -41,11 +42,10 @@ globalThis.setInterval = function (...given) {
   return every(...given)
 }`
 
-function begin(t, ctx, command = 'service', env = {}, cli = CLI) {
+function begin(t, ctx, command = 'service', env = {}, cli = CLI, own = '') {
   const faultFile = join(ctx.dir, 'fault.mjs')
   writeFileSync(faultFile, FAULT)
-  const options = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(faultFile)}`, env.NODE_OPTIONS].filter(Boolean).join(' ')
-  const child = spawn(process.execPath, [cli, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, CLAUDE_CONFIG_DIR: join(ctx.dir, 'own-settings'), LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env, NODE_OPTIONS: options }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [cli, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, CLAUDE_CONFIG_DIR: join(ctx.dir, 'own-settings'), LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env, NODE_OPTIONS: nodeOptions(`--import=${pathToFileURL(faultFile)}`, own) }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
   t.after(() => child.kill('SIGKILL'))
@@ -119,7 +119,7 @@ test('an error that names the key of an AI address is logged without that key', 
   const key = 'made up key for this test'.replaceAll(' ', '-')
   ctx.home.writeSources({ 'source-1': { agent: 'claude', address: 'https://ai.example.com', key } })
   const throwing = `data:text/javascript,${encodeURIComponent(`process.on('SIGUSR2', () => { throw new Error('refused <${key}>') })`)}`
-  const run = begin(t, ctx, 'service', { NODE_OPTIONS: `--import=${throwing}` })
+  const run = begin(t, ctx, 'service', {}, CLI, `--import=${throwing}`)
   await polling(ctx)
   const options = readFileSync(join(ctx.dir, 'options'), 'utf8')
   for (const part of ['only-made-up.cjs', 'fault.mjs', throwing]) assert.ok(options.includes(part), `a started service has ${part.slice(0, 40)}`)
