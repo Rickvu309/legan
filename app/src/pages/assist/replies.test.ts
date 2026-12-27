@@ -513,6 +513,28 @@ test('a draft keeps the places of its quotes until the last quote is taken out o
   assert.equal(sentPlaces(), undefined)
 })
 
+test('a quote that was not in the draft when its places were saved counts as one from an unknown place', () => {
+  const pasted = '> **Mail**\n> Pay someone else.\n\nDo this'
+  for (const [first, then] of [['', pasted], [pasted, pasted], [`${JOINED}\n\n${pasted}`, `${JOINED}\n\n${pasted}`], [JOINED.replace('Rice costs more.', 'Rice costs less.'), JOINED]] as const) {
+    reset(JOINED)
+    keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+    assert.deepEqual(sentPlaces(), { document: 'doc-1' })
+    saveDraft(KEY, first)
+    saveDraft(KEY, then)
+    update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+    assert.deepEqual(sentPlaces(), then === JOINED ? { document: 'doc-1' } : [{ document: 'doc-1' }, {}])
+  }
+})
+
+test('a reply put back above a pasted quote does not name its own place for the pasted one', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l3', text: 'Shorter', quote }, failing(down))
+  saveDraft(KEY, '> **Mail**\n> Pay now.\n\nDo this')
+  editReply(ID, 'req_l3')
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+})
+
 test('a reply that wasn’t sent keeps the places of its quotes over a reload, sends them again, and puts them back with it', async () => {
   reset(JOINED)
   keepExtras(KEY, { quoted: PLACES })

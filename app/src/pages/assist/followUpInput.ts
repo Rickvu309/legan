@@ -24,7 +24,13 @@ type FollowUp = {
 
 export const sentFileIds = (files: readonly (SentFile | null | undefined)[] | null | undefined): { fileId: string }[] => (files ?? []).filter((f): f is SentFile & { fileId: string } => !!f?.fileId).map(f => ({ fileId: f.fileId }))
 
-export const hasQuote = (text: string): boolean => text.split('\n').some((line, i, all) => !all[i - 1]?.trim() && splitQuote(`${line}\n\n.`) !== null)
+export const quotesIn = (text: string): string[] => text.split('\n').flatMap((line, i, all) => {
+  if (all[i - 1]?.trim() || !splitQuote(`${line}\n\n.`)) return []
+  const end = all.findIndex((next, at) => at > i && !next.startsWith('>'))
+  return [all.slice(i, end < 0 ? undefined : end).join('\n')]
+})
+
+export const hasQuote = (text: string): boolean => quotesIn(text).length > 0
 
 const sourceOf = ({ runId, documentId }: QuotedFrom): QuoteSource => (runId ? { run: runId } : documentId ? { document: documentId } : {})
 
