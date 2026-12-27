@@ -80,3 +80,10 @@ test('quick checks the runner version first for additions, edits and deletions, 
     assert.ok(!plan(path, [path]).includes(check))
   }
 })
+
+test('quick keeps separate TypeScript build information in each package and bypasses it with --fresh', () => {
+  const checks = fresh => quickPlan(['shared/types.ts'], { files, packs, fresh }).steps.filter(s => s.name.endsWith(' tsc'))
+  assert.deepEqual(checks(false).map(s => s.cwd), ['server', 'app'])
+  for (const check of checks(false)) assert.equal(check.cmd, 'bun run --silent typecheck --incremental --tsBuildInfoFile ./node_modules/.cache/legan-quick.tsbuildinfo')
+  assert.deepEqual(checks(true).map(s => s.cmd), ['bun run --silent typecheck', 'bun run --silent typecheck'])
+})
