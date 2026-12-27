@@ -45,7 +45,7 @@ import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
-import { toolSteps } from './toolSummary.ts'
+import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
 import { api, useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
@@ -174,6 +174,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
   const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
+  const inFactory = useContext(RecordLinks) !== null
+  const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
@@ -267,7 +269,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
               ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
-                  <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
+                  <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} note={unsaved?.get(run.id) ?? null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
                     {!whyOpen && <RunWhy run={run} />}
                     <RunWork items={work} run={run} />
                   </WorkedFor>
