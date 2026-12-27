@@ -19,6 +19,7 @@ export type Block =
   | { type: 'callout'; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'code'; id: string; text: string; by?: string | undefined }
   | { type: 'table'; id: string; rows: string[][]; cellHtml?: (string | null)[][] | undefined; text?: '' | undefined; by?: string | undefined }
+  | { type: 'picture'; id: string; file: string; alt: string; width: number; height: number; by?: string | undefined }
   | { type: 'issue'; id: string; ref: string; by?: string | undefined }
   | { type: 'doc'; id: string; ref: string; by?: string | undefined }
 export type BlockType = Block['type']

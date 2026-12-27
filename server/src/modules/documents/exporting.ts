@@ -5,6 +5,7 @@ import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts
 import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, DECK_OVER_LIMIT, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
+import type { Pictures } from './pictures.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
@@ -104,7 +105,7 @@ function deckNotMade(error: unknown): ConvertError {
   return new ConvertError(NO_PLACE.has(why) ? BUSY : TOO_LARGE.has(why) ? DECK_OVER_LIMIT : LOST, `deck engine: ${why}`)
 }
 
-export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
+export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
       const doc = await store.read(accountId, documentId)
@@ -129,7 +130,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       const titled = await withTitles(accountId, records, content.body, sharedOnly)
       const template = await exportTemplate(records, accountId, doc)
       const language = documentLanguage({ title, body: content.body, layout: template?.layout, fields: template?.fields })
-      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template }
+      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: await pictures.draw(accountId, titled.body), template }
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
       return { ...file, outside: outside || titled.outside }
     }

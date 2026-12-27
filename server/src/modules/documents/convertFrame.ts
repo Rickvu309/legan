@@ -2,6 +2,7 @@ import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, TIMEOUT, type ConvertReason
 import type { DocumentLanguage } from './documentLanguage.ts'
 import type { DocxTemplate } from './docxLayout.ts'
 import type { DocumentBody, Result, Slide } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
 
 export type ConvertJob =
   | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
@@ -15,6 +16,9 @@ export type ConvertReply =
   | { op: 'writeReports'; texts: string[] }
   | { op: 'file'; file: ExportedFile }
   | { op: 'failed'; reason: ConvertReason; detail: string }
+
+type Place = { from: number; to: number }
+type Sent = Omit<DrawnPicture, 'image'> & { image?: Place & Pick<NonNullable<DrawnPicture['image']>, 'type'> }
 
 const SIZE_BYTES = 4
 const REASONS: ReadonlySet<unknown> = new Set<ConvertReason>([OVER_LIMIT, TIMEOUT, BUSY, LOST, FAILED, NO_LETTERS])
@@ -33,6 +37,35 @@ export function isReply(message: unknown): message is ConvertReply {
 }
 
 export const isPastMemory = (message: string, code: unknown): boolean => PAST_MEMORY.has(code) || PAST_MEMORY_SAYS.test(message)
+
+const NOTHING = new Uint8Array()
+
+export function writeJob(job: ConvertJob): { text: string; bytes: Uint8Array } {
+  if (job.op !== 'docx' && job.op !== 'pdf') return { text: JSON.stringify(job), bytes: NOTHING }
+  const images: Uint8Array[] = []
+  let size = 0
+  const body = job.body.map(block => {
+    if (block.type !== 'picture') return block
+    const { image, ...picture }: DrawnPicture = block
+    if (!image) return block
+    const from = size
+    images.push(image.bytes)
+    size += image.bytes.length
+    return { ...picture, image: { type: image.type, from, to: size } } satisfies Sent
+  })
+  return { text: JSON.stringify({ ...job, body }), bytes: images.length ? Buffer.concat(images) : NOTHING }
+}
+
+export function readJob(text: string, bytes: Uint8Array): ConvertJob {
+  const job = JSON.parse(text) as ConvertJob
+  if (job.op !== 'docx' && job.op !== 'pdf') return job
+  const body = job.body.map(block => {
+    if (block.type !== 'picture') return block
+    const { image, ...picture } = block as Sent
+    return image ? { ...picture, image: { type: image.type, bytes: bytes.subarray(image.from, image.to) } } satisfies DrawnPicture : block
+  })
+  return { ...job, body }
+}
 
 export function writeReply(reply: ConvertReply): Buffer {
   const bytes = reply.op === 'file' ? reply.file.bytes : new Uint8Array()

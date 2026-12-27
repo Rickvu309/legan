@@ -8,6 +8,7 @@ import { GRID_INSET } from './letterhead.ts'
 import { filePages, fontStack, paginate, typeStyle } from './documentPages.ts'
 import type { PageBlock } from './documentPages.ts'
 import { px } from './pageLook.ts'
+import { srcOf } from './PictureBlock.tsx'
 import type { PageLook, PageSetup } from './pageLook.ts'
 import { templateOf } from './documentWork.ts'
 import { toHtml } from './richText.ts'
@@ -24,6 +25,14 @@ const pageColors = ({ colors: c }: PageLook): PageVars => ({
 })
 
 const spaced = ({ before, after }: { before: number; after: number }): CSSProperties => ({ paddingTop: before + 'pt', paddingBottom: after + 'pt' })
+
+function PrintPicture({ file, size }: { file: string; size: { width: number; height: number } }) {
+  const [lost, setLost] = useState(false)
+  const src = srcOf(file)
+  const box = { width: size.width + 'pt', height: size.height + 'pt' }
+  if (!src || lost) return <div className="dl-lost" style={box}>Picture missing. Its file can’t be opened.</div>
+  return <img src={src} alt="" style={box} onError={() => setLost(true)} />
+}
 
 function PrintBlock({ b, setup: { types, paper, look } }: { b: PageBlock; setup: PageSetup }) {
   const style = { marginTop: b.before + 'pt' }
@@ -45,6 +54,15 @@ function PrintBlock({ b, setup: { types, paper, look } }: { b: PageBlock; setup:
       })}</tbody>
     </table>
   )
+  if (b.type === 'picture') {
+    const alt = b.alt.trim()
+    return (
+      <figure className="dl-picture" data-block={b.id} style={{ ...style, ...typeStyle(types.p, paper.font) }}>
+        <PrintPicture key={b.file} file={b.file} size={b.size} />
+        {alt && <figcaption>{alt}</figcaption>}
+      </figure>
+    )
+  }
   const tags: Record<string, 'h1' | 'h2' | 'h3' | 'blockquote' | 'pre'> = { title: 'h1', h1: 'h2', h: 'h2', h3: 'h3', quote: 'blockquote', code: 'pre' }
   const Tag = tags[b.type] || 'p'
   const format = b.rest && b.type === 'p' ? { ...types.p, first: 0 } : types[b.type]
@@ -110,6 +128,12 @@ async function fontsSettled() {
   await frame()
   await Promise.race([document.fonts.ready, new Promise(done => setTimeout(done, FONT_WAIT))])
 }
+
+const PICTURE_WAIT = 10_000
+const picturesSettled = (root: HTMLElement | null) => Promise.race([
+  Promise.all([...root?.querySelectorAll('img') ?? []].map(image => image.decode().catch(() => undefined))),
+  new Promise(done => setTimeout(done, PICTURE_WAIT)),
+])
 
 type LayoutProps = {
   doc: Parameters<typeof filePages>[0] & Parameters<typeof templateOf>[0]
@@ -178,13 +202,13 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
   useEffect(() => {
     if (!print || !drawn) return
     let live = true
-    void fontsSettled().then(() => {
+    void fontsSettled().then(() => picturesSettled(root.current)).then(() => {
       if (!live) return
       setFontsIn(n => n + 1)
       setSettled(true)
     })
     return () => { live = false; setSettled(false) }
-  }, [print, drawn])
+  }, [print, drawn, root])
   useEffect(() => {
     if (!print || !settled) return
     const frame = requestAnimationFrame(() => { window.print(); onPrinted() })
