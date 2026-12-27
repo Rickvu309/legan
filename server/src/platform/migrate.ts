@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
-import type { Db } from './db.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { DatabaseTimeout, type Db } from './db.ts'
 
 export type MigrationSource = { name: string; migrations: URL }
 
 const PLATFORM: MigrationSource = { name: 'platform', migrations: new URL('./migrations/', import.meta.url) }
 const FILE = /^\d{3}_[a-z0-9_]+\.sql$/
 const LOCK = 7_280_193_741
+const ENDS_AFTER_MS = 240_000
+const TABLE_LOCK_MS = 5000
+const TRIES = 6
+const PAUSE_MS = 2000
+
+export type MigrateLimits = { endsAfterMs?: number; tableLockMs?: number; pauseMs?: number }
 
 type Migration = { module: string; file: string; sql: string; sha256: string }
 
@@ -27,15 +34,19 @@ async function read(source: MigrationSource): Promise<Migration[]> {
   }))
 }
 
-export async function migrate(db: Db, sources: readonly MigrationSource[]): Promise<string[]> {
+export async function migrate(db: Db, sources: readonly MigrationSource[], { endsAfterMs = ENDS_AFTER_MS, tableLockMs = TABLE_LOCK_MS, pauseMs = PAUSE_MS }: MigrateLimits = {}): Promise<string[]> {
   const all = [PLATFORM, ...sources]
   const names = all.map(source => source.name)
   const repeated = names.find((name, i) => names.indexOf(name) !== i)
   if (repeated) throw new Error(`Two modules are named ${repeated}. The name "platform" is taken by the platform.`)
   const pending = (await Promise.all(all.map(read))).flat()
 
-  return db.tx(async tx => {
+  const endsAt = performance.now() + endsAfterMs
+  const leftMs = () => Math.max(1, Math.ceil(endsAt - performance.now()))
+  const apply = () => db.tx(async tx => {
+    await tx.query("select set_config('lock_timeout', $1, true)", [`${leftMs()}ms`])
     await tx.query('select pg_advisory_xact_lock($1)', [LOCK])
+    await tx.query("select set_config('lock_timeout', $1, true)", [`${tableLockMs}ms`])
     await tx.query(`create table if not exists platform_migrations (
       module text not null,
       file text not null,
@@ -56,5 +67,14 @@ export async function migrate(db: Db, sources: readonly MigrationSource[]): Prom
       applied.push(key)
     }
     return applied
-  })
+  }, { work: 'migrations', queryMs: endsAfterMs, lockMs: tableLockMs, endsAt })
+
+  for (let tried = 1; ; tried++) {
+    try {
+      return await apply()
+    } catch (error) {
+      if (!(error instanceof DatabaseTimeout) || error.kind !== 'lock' || tried === TRIES || leftMs() <= pauseMs * tried) throw error
+      await sleep(pauseMs * tried)
+    }
+  }
 }
