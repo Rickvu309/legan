@@ -8,7 +8,7 @@ import { TEST_FACTORY_ORIGIN, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp } from
 const notes: Module = {
   name: 'notes',
   migrations: new URL('./fixtures/no-migrations/', import.meta.url),
-  start: () => ({
+  start: platform => ({
     routes(app) {
       app.get('/notes/missing', () => {
         throw new HttpError(404, 'note_missing', 'That note is gone.')
@@ -16,6 +16,7 @@ const notes: Module = {
       app.get('/notes/crash', () => {
         throw new Error('secret internals')
       })
+      app.get('/notes/busy', () => platform.db.tx(tx => tx.query('select pg_sleep(20)'), { queryMs: 100 }).then(() => new Response()))
       app.get('/notes/large', c => c.json({ items: Array.from({ length: 100 }, (_, i) => ({ id: i, text: 'hello world '.repeat(5) })) }))
       app.get('/notes/stream', () => new Response('event: ready\ndata: {}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8' } }))
       app.get('/notes/binary', () => new Response(new Uint8Array(2048).fill(7), { status: 200, headers: { 'content-type': 'application/octet-stream' } }))
@@ -57,6 +58,7 @@ test('every error answers with the envelope and a request id', async t => {
   await assertError(await app.request('/api/notes', { ...json({}), body: '{not json' }), 400, 'invalid_json')
   const crash = await assertError(await app.request('/api/notes/crash'), 500, 'internal')
   assert.ok(!crash.message.includes('secret internals'))
+  assert.match((await assertError(await app.request('/api/notes/busy'), 503, 'database_busy')).message, /Try again/)
 
   const logged = platform.logs.find(line => line['event'] === 'http.error')
   assert.ok(logged, 'the 500 is logged')

@@ -3,9 +3,9 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
 import days from './days.json' with { type: 'json' }
-import { createOutbox as openOutbox, migrate, type Outbox, type OutboxMessage } from './index.ts'
+import { createDb, createOutbox as openOutbox, migrate, type Outbox, type OutboxMessage } from './index.ts'
 import type { Need } from './outbox.ts'
-import { testPlatform } from './testing/index.ts'
+import { testPlatform, type TestPlatform } from './testing/index.ts'
 
 const run = promisify(execFile)
 
@@ -621,7 +621,7 @@ async function failing(t: test.TestContext) {
     if (isFailing?.(sql)) throw new Error('The database is away.')
     return query(sql, params)
   }
-  const one = createOutbox({ db: { ...db, query: guarded(db.query), tx: fn => db.tx(tx => fn({ ...tx, query: guarded(tx.query.bind(tx)) })) }, clock, log })
+  const one = createOutbox({ db: { ...db, query: guarded(db.query), tx: (fn, limits) => db.tx(tx => fn({ ...tx, query: guarded(tx.query.bind(tx)) }), limits) }, clock, log })
   one.on('note.saved', async ({ key }) => {
     seen.push(key)
     if (key === 'slow') await slow.promise
@@ -630,7 +630,7 @@ async function failing(t: test.TestContext) {
   one.start()
   await add('slow', 'acct_slow')
   await answered()
-  return { one, clock, logs, seen, asked, slow, add, fails: (when: typeof isFailing) => void (isFailing = when) }
+  return { platform, one, clock, logs, seen, asked, slow, add, fails: (when: typeof isFailing) => void (isFailing = when) }
 }
 
 for (const [what, isIt] of [
@@ -1199,4 +1199,91 @@ test('waiting for a place is no try: it raises no count, holds no lease, writes 
   assert.deepEqual(s.logs.filter(line => String(line['event']).startsWith('outbox.')), [])
   assert.equal(await s.endAll(), 6)
   assert.ok(s.looks() <= searched + 8, `${s.looks() - searched} more searches for five messages`)
+})
+
+const until = async (isSo: () => boolean) => {
+  for (let n = 0; !isSo(); n++) {
+    assert.ok(n < 500)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
+
+const holdingAccounts = <T>(platform: TestPlatform, accounts: readonly string[], act: () => Promise<T>) => platform.db.tx(async tx => {
+  for (const account of accounts) await tx.query("select pg_advisory_xact_lock(hashtextextended('outbox:' || $1, 0))", [account])
+  return act()
+})
+
+test('an account whose claim fails is passed by, the others go at once, and it goes when it can be claimed', async t => {
+  const { platform, seen } = await setup(t)
+  const { db, outbox, logs } = platform
+  outbox.on('note.saved', async message => void seen.push(message))
+  for (const n of [1, 2, 3]) await db.tx(tx => outbox.add(tx, 'note.saved', `n${n}`, { accountId: `acct_${n}` }))
+  assert.equal(await holdingAccounts(platform, ['acct_1'], () => outbox.drain()), 2)
+  assert.deepEqual(seen.map(message => message.key), ['n2', 'n3'])
+  assert.deepEqual(logs.filter(line => String(line['event']).startsWith('outbox.')).map(line => [line['event'], line['topic']]), [['outbox.step_failed', 'note.saved']])
+  assert.equal(await outbox.drain(), 1)
+  assert.deepEqual(seen.at(-1), { topic: 'note.saved', key: 'n1', payload: { accountId: 'acct_1' }, attempt: 1, waits: 0 })
+})
+
+test('an account that something else holds is asked for once in a while, not each time another message comes', async t => {
+  const s = await failing(t)
+  const claims = () => s.asked.filter(sql => sql.startsWith('select pg_advisory')).length
+  const failed = () => s.logs.filter(line => line['event'] === 'outbox.step_failed').length
+  await holdingAccounts(s.platform, ['acct_1'], async () => {
+    await s.add('held', 'acct_1')
+    await until(() => failed() === 1)
+    for (const n of [2, 3, 4]) {
+      await s.add(`n${n}`, `acct_${n}`)
+      await until(() => s.seen.includes(`n${n}`))
+    }
+  })
+  assert.deepEqual([s.seen, claims(), failed()], [['slow', 'n2', 'n3', 'n4'], 5, 1])
+  s.clock.advance(15_001)
+  await s.add('n5', 'acct_5')
+  await until(() => s.seen.includes('held'))
+  s.slow.resolve()
+  await s.one.stop()
+})
+
+test('several accounts that something else holds are passed by, and the others still go', async t => {
+  const { platform, seen } = await setup(t)
+  const { db, outbox } = platform
+  outbox.on('note.saved', async message => void seen.push(message))
+  for (const n of [1, 2, 3, 4]) await db.tx(tx => outbox.add(tx, 'note.saved', `n${n}`, { accountId: `acct_${n}` }))
+  assert.equal(await holdingAccounts(platform, ['acct_1', 'acct_2'], () => outbox.drain()), 2)
+  assert.deepEqual(seen.map(message => message.key), ['n3', 'n4'])
+  assert.equal(await outbox.drain(), 2)
+})
+
+test('two claims in a row that fail end the look, so a database that is away is asked no more than twice', async t => {
+  const { platform, seen } = await setup(t)
+  const { db, clock, log } = platform
+  let claims = 0
+  const broken: typeof db.tx = async () => {
+    claims++
+    throw new Error('the connection failed')
+  }
+  const outbox = createOutbox({ db: { ...db, tx: broken }, clock, log })
+  outbox.on('note.saved', async message => void seen.push(message))
+  for (const n of [1, 2, 3, 4]) await db.tx(tx => platform.outbox.add(tx, 'note.saved', `n${n}`, { accountId: `acct_${n}` }))
+  await assert.rejects(outbox.drain(), /the connection failed/)
+  assert.equal(claims, 2)
+  assert.deepEqual(seen, [])
+})
+
+test('a message whose handler met a database that took too long waits and keeps all its tries', async t => {
+  const { platform, seen } = await setup(t)
+  const { db, outbox } = platform
+  const quick = createDb(platform.config.databaseUrl, platform.log, { queryMs: 50 })
+  t.after(() => quick.close())
+  outbox.on('note.saved', async message => {
+    seen.push(message)
+    if (seen.length < 8) await quick.query('select pg_sleep(20)')
+  })
+  await db.tx(tx => outbox.add(tx, 'note.saved', 'n1', { accountId: 'acct_1' }))
+  for (let n = 0; n < 8; n++) {
+    await outbox.drain()
+    platform.clock.advance(60_001)
+  }
+  assert.deepEqual(seen.map(({ attempt, waits }) => [attempt, waits]), [0, 1, 2, 3, 4, 5, 6, 7].map(waits => [1, waits]))
 })

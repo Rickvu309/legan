@@ -5,4 +5,6 @@
 - Find code with `node ci/dev.mjs find "<query>"`.
 - Check locally with `node ci/run.mjs quick` and `node ci/run.mjs changed`. Heavy browser, Storybook, and full-server checks run on CI (`node ci/dev.mjs remote <lane>`).
 - Land via `node ci/dev.mjs land`; never push or merge directly to `main`.
+- Open a pull request only with `node ci/dev.mjs land --no-wait` or `node ci/dev.mjs pull open`, from a body that `node ci/dev.mjs body new` wrote and `node ci/dev.mjs body check` passes. Never open one with `gh pr create` or the pulls API: they skip that check and the pr-body CI job fails.
+- A change a person sees gets its before and after pictures before its pull request opens: `node ci/proof.mjs --ci --story <story id> --mark '<role> <name> = <note>'`, with no `--pr`. If the pictures cannot be taken, push the branch, stop and say so; do not open the pull request without them and do not write "No visible change:".
 - Commits and pull requests credit no AI tool: no AI co-author trailers and no "generated with" lines. The pr-body CI job fails them.

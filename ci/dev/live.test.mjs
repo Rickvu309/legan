@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { run } from './live.mjs'
+import { fakeClock, LIMITED } from './poll-fixture.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'legan-live-cmd-test-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -58,28 +59,21 @@ function setup(rules) {
   return { live, ghCalls }
 }
 
-const LIMITED = (args, seconds) => ({
-  args,
-  once: true,
-  status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
-  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
-})
 const RUN = { args: 'api repos/{owner}/{repo}/actions/runs/5', stdout: JSON.stringify({ id: 5, status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/5' }) }
 const DOWNLOAD = { args: 'run download 5', files: { 'live-site/summary.json': JSON.stringify({ verdict: 'passed', line: 'Every step passed.', failing: [] }) } }
 
 test('a live run whose read meets GitHub\'s API limit says until when, waits for the reset, and prints the verdict', async () => {
   const s = setup([
     { args: 'api -X POST repos/{owner}/{repo}/actions/workflows/live.yml/dispatches', stdout: JSON.stringify({ workflow_run_id: 5, html_url: 'https://github.com/o/r/actions/runs/5' }) },
-    LIMITED('api repos/{owner}/{repo}/actions/runs/5', 2),
+    LIMITED('api repos/{owner}/{repo}/actions/runs/5'),
     RUN,
     DOWNLOAD,
   ])
-  const began = Date.now()
-  const r = await s.live([])
+  const { at, limits } = fakeClock(2000)
+  const r = await s.live([], { limits })
   assert.equal(r.code, 0, r.text)
-  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
-  assert.ok(Date.now() - began >= 1000)
+  assert.deepEqual(r.lines.filter(line => line.startsWith("GitHub's API limit is reached")), ["GitHub's API limit is reached. Waiting until 21:36:04Z."])
+  assert.deepEqual(at.pauses, [2000])
   assert.equal(r.lines.at(-1), 'Passed: live site. Every step passed.')
 })
 
@@ -124,7 +118,9 @@ test('after a live start that gave no run id, a list that is not JSON or past th
     { ...LIMITED(LIST, 70 * 60), once: false },
   ]) {
     const s = setup([{ args: 'api -X POST repos/{owner}/{repo}/actions/workflows/live.yml/dispatches', stdout: '' }, look, RUN, DOWNLOAD])
-    const r = await s.live([])
+    const pauses = []
+    const r = await s.live([], { pace: { pause: async ms => pauses.push(ms) } })
+    assert.deepEqual(pauses, look.status ? [] : Array(19).fill(1000))
     assert.equal(r.code, 3, r.text)
     assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]

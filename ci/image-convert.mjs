@@ -25,5 +25,5 @@ const word = await exportFile({ op: 'docx', title: 'Doanh thu', body, template: 
 const pdf = await exportFile({ op: 'pdf', title: 'Doanh thu', body, template: null, at })
 const deck = await exportFile({ op: 'pptx', title: 'Doanh thu', slides: [{ id: 's1', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Q', unit: '%', series: [{ label: 'Q1', value: 12 }] } }], at })
 
-console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), pdf: kind(pdf), isLimited }))
+console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), pdf: kind(pdf), isLimited, isBuilt: CONVERTER_ARGS.at(-1).endsWith('/convert-process.built.js') }))
 process.exit(0)

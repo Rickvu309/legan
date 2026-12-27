@@ -7,6 +7,7 @@ export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
 const LOOK_TIMEOUT_MS = 3000
 const LOOK_KEPT_MS = 60_000
+const BOT_LIMITS = { work: 'changing a Telegram bot', lockMs: 2 * CONNECT_TIMEOUT_MS + 5000 }
 const UPDATES = 2
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
@@ -172,7 +173,7 @@ export function createBots(platform: Platform): Bots {
         log.warn('channels.telegram_unpoint_failed', { botId, status: error instanceof TelegramError ? error.status : null })
       }
       return null
-    })
+    }, BOT_LIMITS)
   }
 
   async function renew(tx: Tx, k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
@@ -246,7 +247,7 @@ export function createBots(platform: Platform): Bots {
       if (!TOKEN_SHAPE.test(token)) throw new HttpError(400, 'token_invalid', 'That does not look like a bot token. Copy the whole token BotFather sent you, like 123456789:AAH…')
       const bot = api(token, CONNECT_TIMEOUT_MS)
       const me = await asking(() => bot.getMe())
-      await db.query('update channels_telegram_bots set look_at = $3 where account_id = $1 and bot_id = $2', [accountId, me.id, new Date(clock.now().getTime() + LOOK_AFTER_MS)])
+      await db.tx(tx => tx.query('update channels_telegram_bots set look_at = $3 where account_id = $1 and bot_id = $2', [accountId, me.id, new Date(clock.now().getTime() + LOOK_AFTER_MS)]), BOT_LIMITS)
       let pointed: string | null = null
       let previous: BotRow | undefined
       let saved: BotRow
@@ -287,7 +288,7 @@ export function createBots(platform: Platform): Bots {
           const row = rows[0]
           if (!row) throw new Error('The bot row was not written.')
           return row
-        })
+        }, BOT_LIMITS)
       } catch (error) {
         if (!pointed) throw error
         log.error('channels.telegram_connect_unanswered', { accountId, botId: me.id, error })
@@ -315,7 +316,7 @@ export function createBots(platform: Platform): Bots {
         await tx.query('delete from channels_telegram_bots where account_id = $1', [accountId])
         log.info('channels.telegram_disconnected', { accountId, botId: row.bot_id })
         return told ? 'told' : 'not_told'
-      })
+      }, BOT_LIMITS)
     },
 
     async byHook(hookId) {
@@ -360,7 +361,7 @@ export function createBots(platform: Platform): Bots {
         const row = (await tx.query<BotRow>(`select * from channels_telegram_bots where ${DUE} and account_id = $3`, [clock.now(), c.telegramButtons, next.account_id])).rows[0]
         const bot = row && (await renew(tx, k, row))
         return bot ? { bot, botId: Number(row.bot_id) } : null
-      })
+      }, BOT_LIMITS)
       if (renewed) await showCommands(renewed.bot, renewed.botId)
       return true
     },
