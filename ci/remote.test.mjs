@@ -63,6 +63,12 @@ test('a story task passes the pattern and shard as their own arguments', () => {
   assert.equal(describeTask(checked), 'stories --only ^components-button-- --shard 2/3')
 })
 
+test('only story jobs use a shallow checkout, so proof and bench keep their merge base', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
+  const depth = workflow.split('\n  remote:\n')[1].match(/fetch-depth: \$\{\{ contains\(fromJSON\('([^']+)'\), inputs.task\) && 1 \|\| 0 \}\}/)
+  assert.deepEqual(JSON.parse(depth[1]), ['storybook', 'stories', 'a11y', 'parity'])
+})
+
 test('each machine runs a different shard of the full story suite', () => {
   const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
   assert.ok(workflow.includes('REMOTE_COPY: ${{ matrix.copy }}'))
