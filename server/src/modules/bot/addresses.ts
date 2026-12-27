@@ -1,3 +1,5 @@
+import { nfc } from '../../platform/whole.ts'
+
 const HIDDEN = /\p{DI}|\p{Cf}|\u2800|(?!\s)\p{Cc}/u
 const STYLE = /[*`~\\]/
 const ENTITY = /^&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/i
@@ -63,7 +65,7 @@ function find(text: string, skipTags = false): Found[] {
     let address = match[0].replace(/(?<![.,;:!?'’…])[.,;:!?'’…]+$/u, '')
     if (FILE.test(address) || SIMPLE_FILE.test(address) || CITY.test(address)) return []
     if (address.length <= LONGEST_NAME && BARE.test(address)) {
-      while (JOINED.test(address.normalize('NFC'))) address = address.slice(0, address.lastIndexOf('.'))
+      while (JOINED.test(nfc(address))) address = address.slice(0, address.lastIndexOf('.'))
       if (!BARE.test(address)) return []
     }
     const from = read.from[match.index] ?? 0

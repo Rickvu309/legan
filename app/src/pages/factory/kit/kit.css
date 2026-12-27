@@ -31,6 +31,8 @@
 .fac-crit-text { flex: 1; min-width: 0; margin: 0; color: var(--body); overflow-wrap: anywhere; resize: none; }
 .fac-crit-text::placeholder { color: var(--caption); }
 .fac-crit-text:focus-visible { outline: none; }
+.fac-left { margin-top: var(--space-5); }
+.fac-left-before { display: block; }
 .fac-crit-x { opacity: 0; }
 .fac-crit:is(:hover, :focus-within) .fac-crit-x { opacity: 1; }
 @media (hover: none) {
@@ -45,18 +47,20 @@
 .fac-ref { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); }
 .fac-ref:hover { background: var(--hover-row); }
 .fac-ref-id { flex: none; color: var(--muted); }
-.fac-ref-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
-.fac-ref-end { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--muted); }
+.fac-ref-title { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-ref-end { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--muted); }
 
 .fac-ni-name { padding-inline-start: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .fac-ni-fields { overflow-y: auto; }
-.fac-ni-fields .ni-desc { flex: none; }
+.fac-ni-fields > * { flex: none; }
+.dialog.ni .ni-frame:has(.fac-ni-fields) { display: flex; flex-direction: column; min-height: 0; }
+.ni-frame:has(.fac-ni-fields) :is(.ni-head, .ni-foot, .fac-ni-error) { flex: none; }
 .fac-ni-fields .fac-criteria { margin-top: var(--space-2); }
 .fac-ni-fields .fac-head { font: var(--type-caption); color: var(--caption); }
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
 
 .crumb-label > .fac-crumb:only-child { display: inline-flex; align-items: baseline; vertical-align: top; gap: var(--space-2); min-width: 0; max-width: 100%; }
-.fac-crumb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fac-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .fac-crumb-key { flex: none; font-weight: var(--weight-normal); color: var(--caption); }
 @container fac-module (max-width: 560px) {
   .fac-crumb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

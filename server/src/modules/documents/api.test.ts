@@ -6,12 +6,12 @@ import { afterEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import JSZip from 'jszip'
 import { HttpError, type AccountId, type FileId, type Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, holdBack, outboxMessages, secondIn, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, holdBack, inThisOrder, outboxMessages, secondIn, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
-import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
+import { workspace, WORKSPACE_LIMITS, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
 import { FILE_FOR } from './agent.ts'
 import { inTurn } from './convert.ts'
@@ -190,6 +190,35 @@ test('two tabs save from the same base: the first wins, the second is kept as a 
   assert.equal(bad.status, 400)
   const wrongKind = await s.call(browser, 'POST', '/api/documents/doc-1/save', { requestId: 'tab-a-deck', baseRev: 2, slides: SLIDES })
   assert.equal(wrongKind.status, 400)
+})
+
+test('a save with a title over the limit stores the text and cuts the repaired title, in the document and its version alike', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Memo', body: BODY })
+  const title = `${'a'.repeat(498)}\0😀 and more`
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'long-1', baseRev: 1, title, body: TAB_A })).status, 'saved')
+  const saved = await s.doc(browser.accountId, 'doc-1')
+  assert.deepEqual([saved.data['title'], saved.data['body']], [`${'a'.repeat(498)}😀`, TAB_A])
+  assert.equal((await s.versions(browser, 'doc-1'))[0]?.title, saved.data['title'])
+  const count = (await s.versions(browser, 'doc-1')).length
+  await s.save(browser, 'doc-1', { requestId: 'long-2', baseRev: saved.rev, title, body: TAB_A, newVersion: true })
+  assert.deepEqual([(await s.doc(browser.accountId, 'doc-1')).rev, (await s.versions(browser, 'doc-1')).length], [saved.rev, count])
+})
+
+test('a longer title that a document already has stays when its text is saved with it', async t => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const title = 'a'.repeat(620)
+  const { titleChars } = WORKSPACE_LIMITS
+  t.after(() => void (WORKSPACE_LIMITS.titleChars = titleChars))
+  WORKSPACE_LIMITS.titleChars = title.length
+  await s.newDocument(browser, 'doc-1', { title, body: BODY })
+  WORKSPACE_LIMITS.titleChars = titleChars
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'kept-1', baseRev: 1, title, body: TAB_A })).status, 'saved')
+  const saved = await s.doc(browser.accountId, 'doc-1')
+  assert.deepEqual([saved.data['title'], saved.data['body']], [title, TAB_A])
+  assert.equal((await s.versions(browser, 'doc-1'))[0]?.title, title)
 })
 
 test('Save version adds a version when something changed since the last one, answers the last one when nothing did, and later saves never fold into it', async () => {
@@ -377,6 +406,25 @@ test('a result that arrives after someone edited the document is kept as a versi
   assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
 })
 
+test('work on a document that is edited while the work waits gets the text as it was when asked, and its result is kept as a version, not applied', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const { run } = await s.ask(browser, 'doc-1')
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })).status, 'saved')
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.state, 'queued')
+
+  const spec = await runner.claim()
+  assert.equal(spec.id, run.id)
+  const given = await runner.input(spec, 'report.md')
+  assert.match(given, /Đoạn mở đầu\./)
+  assert.doesNotMatch(given, /Tab A viết thêm\./)
+  await runner.finish(spec, { 'report.md': '# Báo cáo của Legan\n\nNội dung mới.\n' })
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.applied]), [[3, 'agent_not_applied', false], [2, 'saved', true], [1, 'saved', true]])
+})
+
 test('a result is applied when only the record changed while Legan worked: a field value, a link, a viewed stamp or the title', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -546,16 +594,134 @@ test('without a work item, the conversation says when a text was edited or delet
   ]])
 })
 
-test('a run with a work item gets the comment there and nothing more in the conversation, and a change that was applied is not explained', async () => {
+test('with a work item, the comment and the conversation both say once why a deck was not changed, and a change that was applied is not explained', async () => {
   const { s, browser, runner } = await withDeck()
   const { run } = await s.ask(browser, 'deck-1', { issueId: 'MKT-3', sessionId: 'ses-issue' })
   await runner.finish(await runner.claim(), { 'deck.json': BROKEN })
   const comments = (await s.activity(browser.accountId)).filter(a => a['run'] === run.id && a['document'] === 'deck-1')
   assert.deepEqual(comments.map(a => [a['text'], (a['attach'] as { path: string }[]).map(f => f.path)]), [[`${BROKEN_WORDS} The file is attached.`, ['deck.json']]])
-  assert.deepEqual(await toldIn(s, browser.accountId, 'ses-issue', run.id), [])
+  const told = await toldIn(s, browser.accountId, 'ses-issue', run.id)
+  assert.deepEqual(told.map(a => [a.body, a.attach?.map(f => f.name)]), [[`${BROKEN_WORDS} The file is attached.`, ['deck.json']]])
+  await s.redeliver(browser.accountId, run)
+  assert.deepEqual(await toldIn(s, browser.accountId, 'ses-issue', run.id), told)
+  const onItem = (await s.ask(browser, 'deck-1', { issueId: 'MKT-3', sessionId: 'ses-issue' })).run
+  await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides: [{ ...SLIDES[0], title: 'Khác' }] }) })
+  assert.deepEqual(await toldIn(s, browser.accountId, 'ses-issue', onItem.id), [])
   const fine = (await s.ask(browser, 'deck-1', { sessionId: 'ses-fine' })).run
   await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides: [{ ...SLIDES[0], title: 'Mới' }] }) })
   assert.deepEqual(await toldIn(s, browser.accountId, 'ses-fine', fine.id), [])
+})
+
+test('with a work item, why a deck was not changed is kept when something else about the same run is written at the same moment', async () => {
+  const { s, browser, runner } = await withDeck()
+  const { run } = await s.ask(browser, 'deck-1', { issueId: 'MKT-3', sessionId: 'ses-same-moment' })
+  await runner.finish(await runner.claim(), { 'deck.json': BROKEN }, false)
+  const [, written] = await inThisOrder(s.platform, tx => s.records.mutate(browser.accountId, 'browser', [], { tx }), [
+    () => s.platform.outbox.drain(),
+    () => s.platform.db.tx(async tx => {
+      await s.runs.holdRunning(tx, browser.accountId, run.id)
+      await s.records.mutate(browser.accountId, 'browser', [], { tx })
+    }).then(() => 'written', (error: { code: string }) => error.code),
+  ])
+  assert.equal(written, 'written')
+  assert.deepEqual(s.platform.logs.filter(entry => entry['event'] === 'outbox.handler_failed'), [])
+  assert.equal((await toldIn(s, browser.accountId, 'ses-same-moment', run.id)).length, 1)
+})
+
+test('with a work item, the conversation says when a text was edited or deleted while Legan worked', async () => {
+  const { s, browser, runner } = await withDeck()
+  await s.sync(browser, [{ mutationId: 'i-41', collection: 'issues', id: 'MKT-41', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } }])
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY, issue: 'MKT-41' })
+  const commentOf = async (runId: string) => (await s.records.get<string>(browser.accountId, 'activity', `act-${runId}-document`))?.data
+  const edited = (await s.ask(browser, 'doc-1', { sessionId: 'ses-edited' })).run
+  assert.equal(edited.issueId, 'MKT-41')
+  const spec = await runner.claim()
+  await s.save(browser, 'doc-1', { requestId: 'person', baseRev: 1, body: TAB_A })
+  await runner.finish(spec, { 'report.md': '# Khác\n\nLegan viết lại.\n' })
+  const [line, ...more] = await toldIn(s, browser.accountId, 'ses-edited', edited.id)
+  assert.match(line?.body ?? '', /^“Báo cáo” was edited while Legan worked, so Legan’s version was not applied/)
+  assert.deepEqual([(await commentOf(edited.id))?.['text'], more], [line?.body, []])
+
+  const deleted = (await s.ask(browser, 'doc-1', { sessionId: 'ses-deleted' })).run
+  const last = await runner.claim()
+  await s.sync(browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
+  await runner.finish(last, { 'report.md': '# Khác\n' })
+  const words = 'Legan finished, but the document was deleted while it worked, so its changes were not applied. The file is attached.'
+  assert.deepEqual((await toldIn(s, browser.accountId, 'ses-deleted', deleted.id)).map(a => [a.body, a.attach?.map(f => f.name)]), [[words, ['report.md']]])
+  assert.equal((await commentOf(deleted.id))?.['text'], words)
+})
+
+const REPORT_MD = 'Giá thuê tăng.\n'
+const SAVED_DECK = JSON.stringify({ slides: [{ layout: 'title', title: 'Giá thuê' }] })
+
+async function withBoth(titles: { report: string; deck: string }) {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'i-42', collection: 'issues', id: 'MKT-42', op: 'put', data: { title: 'Quý 1', team: 'mkt', document: 'doc-both' } }])
+  await s.newDocument(browser, 'doc-both', { title: titles.report, body: BODY, issue: 'MKT-42' })
+  await s.newDocument(browser, 'deck-both', { kind: 'deck', title: titles.deck, body: [], slides: SLIDES, issue: 'MKT-42' })
+  const talk = async (on: 'doc-both' | 'deck-both', saved: Record<string, string>, { sessionId = 'ses-both', issueId = 'MKT-42' as string | null } = {}) => {
+    const run = await startWork(s, browser, { sessionId, issueId, documentId: on, message: 'Sửa giúp tôi' })
+    await runner.finish(await runner.claim(), saved)
+    return run
+  }
+  await talk('doc-both', { 'report.md': 'Bản đầu.\n' })
+  await talk('deck-both', { 'deck.json': JSON.stringify({ slides: SLIDES }) })
+  assert.deepEqual(((await sessionOf(s, browser.accountId, 'ses-both'))['documents'] as string[]).toSorted(), ['deck-both', 'doc-both'])
+  return { s, browser, runner, talk }
+}
+
+for (const [saved, on, file, body, words] of [
+  ['slides', 'doc-both', 'deck.json', SAVED_DECK, 'Legan saved slides, but could change only “Báo cáo thuê nhà” here. To change “Slide thuê nhà”, open it in Legan and ask there. The file is attached.'],
+  ['a report', 'deck-both', 'report.md', REPORT_MD, 'Legan saved a report, but could change only “Slide thuê nhà” here. To change “Báo cáo thuê nhà”, open it in Legan and ask there. The file is attached.'],
+] as const) test(`when Legan saved ${saved} but could change only the other document, the work item and the conversation say so, with the file`, async () => {
+  const { s, browser, talk } = await withBoth({ report: 'Báo cáo thuê nhà', deck: 'Slide thuê nhà' })
+  const before = [await s.doc(browser.accountId, 'doc-both'), await s.doc(browser.accountId, 'deck-both')]
+  const run = await talk(on, { [file]: body })
+  const comment = (await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document`))?.data
+  assert.deepEqual([comment?.['text'], comment?.['issue'], (comment?.['attach'] as { path: string }[] | undefined)?.map(f => f.path), comment?.['document']], [words, 'MKT-42', [file], undefined])
+  const told = await toldIn(s, browser.accountId, 'ses-both', run.id)
+  assert.deepEqual(told.map(a => [a.body, a.attach?.map(f => f.name)]), [[words, [file]]])
+  const read = await s.app.request(`/api/files/${told[0]?.attach?.[0]?.fileId}`, { headers: browser.headers })
+  assert.equal(await read.text(), body)
+  assert.deepEqual([await s.doc(browser.accountId, 'doc-both'), await s.doc(browser.accountId, 'deck-both')], before)
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: null, applied: false, results: [{ document: null, version: null, applied: false, file: null, checks: null }] })
+
+  const all = await s.records.changesSince(browser.accountId, 0)
+  await s.redeliver(browser.accountId, run)
+  assert.deepEqual(await s.records.changesSince(browser.accountId, 0), all)
+
+  const alone = await talk(on, { [file]: body }, { sessionId: 'ses-both', issueId: null })
+  assert.deepEqual((await toldIn(s, browser.accountId, 'ses-both', alone.id)).map(a => a.body), [words])
+})
+
+for (const [on, results] of [
+  ['doc-both', ['report.md', 'deck.json']],
+  ['deck-both', ['deck.json', 'report.md']],
+] as const) test(`a run that changes ${on === 'doc-both' ? 'the report' : 'the deck'} and also saves the other file says so beside the change`, async () => {
+  const { s, browser, talk } = await withBoth({ report: 'Thuê nhà', deck: 'Thuê nhà' })
+  const run = await talk(on, { 'report.md': REPORT_MD, 'deck.json': SAVED_DECK })
+  const [first, second] = await Promise.all(['', '-new'].map(async slot => (await s.records.get<string>(browser.accountId, 'activity', `act-${run.id}-document${slot}`))?.data))
+  assert.match(String(first?.['text']), /^Legan updated “Thuê nhà”\./)
+  const words = on === 'doc-both'
+    ? 'Legan saved slides, but could change only the document “Thuê nhà” here. To change the deck “Thuê nhà”, open it in Legan and ask there. The file is attached.'
+    : 'Legan saved a report, but could change only the deck “Thuê nhà” here. To change the document “Thuê nhà”, open it in Legan and ask there. The file is attached.'
+  assert.equal(second?.['text'], words)
+  assert.deepEqual((await toldIn(s, browser.accountId, 'ses-both', run.id)).map(a => [a.body, a.attach?.map(f => f.name)]), [[words, [results[1]]]])
+  assert.deepEqual((await s.documents.agentOutcome(browser.accountId, run.id))?.results.map(r => [r.document, r.applied, r.file]), [[on, true, results[0]], [null, false, results[1]]])
+})
+
+for (const [gone, words] of [
+  ['doc-both', 'Legan saved slides, but the document it worked on was deleted. To change “Slide thuê nhà”, open it in Legan and ask there. The file is attached.'],
+  ['deck-both', 'Legan saved slides, but could change only “Báo cáo thuê nhà” here. The file is attached.'],
+] as const) test(`slides saved while ${gone === 'doc-both' ? 'the document Legan worked on' : 'the deck'} was deleted name only what is still there`, async () => {
+  const { s, browser, runner } = await withBoth({ report: 'Báo cáo thuê nhà', deck: 'Slide thuê nhà' })
+  const run = await startWork(s, browser, { sessionId: 'ses-both', issueId: 'MKT-42', documentId: 'doc-both', message: 'Sửa giúp tôi' })
+  const spec = await runner.claim()
+  await s.sync(browser, [{ mutationId: 'gone', collection: 'documents', id: gone, op: 'delete' }])
+  await runner.finish(spec, { 'deck.json': SAVED_DECK })
+  assert.deepEqual((await toldIn(s, browser.accountId, 'ses-both', run.id)).map(a => a.body), [words])
 })
 
 test('delivering an applied result twice applies it once', async () => {
@@ -695,6 +861,20 @@ test('a new document drops a first heading that only repeats its title; another 
   await runner.finish(await runner.claim(), { 'report.md': '## Tóm tắt\n\nNội dung.\n' })
   const kept = await s.doc(browser.accountId, `doc-${other.id}`)
   assert.deepEqual((kept.data['body'] as Array<{ type: string; text: string }>).map(b => [b.type, b.text]), [['h', 'Tóm tắt'], ['p', 'Nội dung.']])
+})
+
+test('a document from an agent whose first heading is over the title limit is made: the title is cut, and the heading stays whole in the text', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-40', op: 'put', data: { title: 'Memo', team: 'mkt' } }])
+  const heading = `${'a'.repeat(499)}😀 and more`
+  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-long', issueId: 'MKT-40', agent: 'claude', message: 'Viết' })
+  await runner.finish(await runner.claim(), { 'report.md': `# ${heading}\n\nNội dung.\n` })
+  const made = await s.doc(browser.accountId, `doc-${run.id}`)
+  assert.equal(made.data['title'], 'a'.repeat(499))
+  assert.deepEqual((made.data['body'] as Array<{ text: string }>).map(b => b.text), [heading, 'Nội dung.'])
+  assert.equal((await s.versions(browser, `doc-${run.id}`))[0]?.title, 'a'.repeat(499))
 })
 
 test('export returns DOCX and PPTX with an encoded Vietnamese file name, the platform date, and linked items by their titles', async () => {
@@ -3011,6 +3191,20 @@ test('how often a result was tried is told only to the account of its run, until
   assert.equal(await s.documents.resultTries(other.accountId, s.runId), null)
   await s.settle(1, 5_000)
   assert.equal(await s.documents.resultTries(s.browser.accountId, s.runId), null)
+})
+
+test('a result that waited for its turn before still gets all its tries when the converter ends', { skip: !isLinux }, async () => {
+  const s = await finishedRun()
+  await withMessageMs(50, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(6, 5_000)
+  }))
+  await whileLimited(NOT_STARTING, async () => {
+    await s.settle(3, 60_000)
+    assert.deepEqual(await s.said(), [])
+  })
+  await s.settle(1, 60_000)
+  assert.match(await s.body(), /Bản mới/)
 })
 
 test('work on a document that cannot be handed over does not start, and says why', async () => {

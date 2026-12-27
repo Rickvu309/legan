@@ -18,7 +18,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
   workspace: ['/issues', '/sync'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],
@@ -30,6 +30,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
 
 const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/platform/config.ts': 'server/package.json',
+  'server/src/platform/testing/ends-with-test.ts': 'runner/test/only-made-up.cjs',
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',

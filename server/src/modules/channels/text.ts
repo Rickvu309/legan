@@ -1,9 +1,9 @@
 import EmailReplyParser from 'email-reply-parser'
+import { cut } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 
 export const TELEGRAM_TEXT_LIMIT = 4096
 export const TELEGRAM_CAPTION_LIMIT = 1024
-
-export const cut = (text: string, most: number): string => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')
 
 export const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
@@ -14,10 +14,10 @@ const prefixes = (words: string): RegExp => new RegExp(`^(?:(?:\\[(?:ext|externa
 const REPLY_PREFIX = prefixes(`${REPLIES}|${FORWARDS}`)
 const ANSWER_PREFIX = prefixes(REPLIES)
 
-const withoutPrefix = (subject: string, prefix: RegExp): string => oneLine(oneLine(subject.normalize('NFC')).replace(prefix, ''))
+const withoutPrefix = (subject: string, prefix: RegExp): string => oneLine(oneLine(nfc(subject)).replace(prefix, ''))
 export const withoutReplyPrefix = (subject: string): string => withoutPrefix(subject, ANSWER_PREFIX)
 
-export const hasReplyPrefix = (subject: string): boolean => REPLY_PREFIX.test(subject.normalize('NFC').trim())
+export const hasReplyPrefix = (subject: string): boolean => REPLY_PREFIX.test(nfc(subject).trim())
 
 const HEADER_LIMIT = 400
 const DATED = String.raw`vào (?:(?:thứ \p{L}{2,4}|th [2-7]|t[2-7]|chủ nhật|cn),? )?\d{1,2} (?:thg|tháng) \d{1,2},? (?:năm )?\d{4},? (?:vào )?lúc \d{1,2}:\d{2}(?: (?:sa|ch))?,?`
@@ -25,7 +25,7 @@ const SENDER = String.raw`(?: [^<>:]{1,80})? ?<[^<>\s@]+@[^<>\s@]+>`
 const VIETNAMESE_HEADER = new RegExp(`^${DATED}${SENDER} đã viết:$`, 'iu')
 const WRAPPED = /^(?:<|đã viết:$|viết:$)/iu
 
-const plain = (line: string | undefined): string => (line === undefined || line.length > HEADER_LIMIT ? '' : oneLine(line.normalize('NFC')))
+const plain = (line: string | undefined): string => (line === undefined || line.length > HEADER_LIMIT ? '' : oneLine(nfc(line)))
 
 function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
   const found = new Set<string>()
@@ -91,7 +91,7 @@ const withoutDot = (text: string): string => text.replace(/(?<!\.)\.$/, '')
 
 function firstSentence(text: string): string {
   const line = text.split('\n').find(l => l.trim())
-  const flat = line ? oneLine(line.normalize('NFC')).replace(LIST_SIGN, '') : ''
+  const flat = line ? oneLine(nfc(line)).replace(LIST_SIGN, '') : ''
   const sentence = SENTENCE.exec(flat)?.[1] ?? flat
   return withoutDot(sentence)
 }
@@ -116,6 +116,7 @@ const GOES_ON = /^(?:for|off|out|on|upon|by|in|at|after|as|from|to|what|whatever
 const PLACE = /^,? (?:in|on|at|to|into|under|trong|trên|ở|vào)(?!\p{L})/iu
 const NAME_IS_OVER = /^(?:$|[.,;:!?…–—]| ?[–—-] | (?:please|thanks|thank you|for me|(?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị)|nhé|nha|ạ)(?![\p{L}\p{N}]))/iu
 const SHORT_WORD = /^\p{L}{1,4}\.$/u
+const ONE_OF_A_LIST = /^(?:[-*•–—+]|\d{1,3}[.)])\s+/
 const POINTS_BACK = /^(?:it|this|that|nó|này|cái này|việc này)$/iu
 
 const isWritten = (words: string): boolean => /^\p{Lu}\p{Ll}/u.test(words)
@@ -128,13 +129,22 @@ function quotedName(rest: string, isClosed: RegExp, isNamed: boolean): string | 
   return rest.slice(1, end.index + 1)
 }
 
+function lineBelow(below: string): string | null {
+  const start = below.trimStart()
+  const [next, ...more] = start.slice(0, NAME_WITHIN).split('\n').map(line => oneLine(nfc(line))).filter(line => /\p{L}/u.test(line))
+  if (!next || /[:,;]$/.test(next)) return null
+  if (!ONE_OF_A_LIST.test(next)) return next
+  return more.length || start.length > NAME_WITHIN ? null : next.replace(ONE_OF_A_LIST, '')
+}
+
 function nameAsked(text: string): string | null {
-  const [first = ''] = text.trimStart().slice(0, NAME_WITHIN).split('\n', 1)
-  const line = oneLine(first.normalize('NFC'))
+  const start = text.trimStart()
+  const [first = ''] = start.slice(0, NAME_WITHIN).split('\n', 1)
+  const line = oneLine(nfc(first))
   const asked = ASKS_FOR_A_TASK.map(form => form.exec(line)).find(Boolean)
   if (!asked) return null
   const { asks, named, colon } = asked.groups ?? {}
-  const after = line.slice(asked[0].length)
+  const after = line.slice(asked[0].length) || (colon ? ` ${lineBelow(start.slice(first.length)) ?? ''}` : '')
   const rest = after.trimStart()
   const isClosed = CLOSED_BY[rest[0] ?? '']
   if (!isClosed && (after === rest || !(named || colon))) return null

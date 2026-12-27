@@ -9,7 +9,7 @@ import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import type { OrderGroup } from './arrange.ts'
 import { missingOf } from './missing.ts'
 import type { OrderRow } from './row.ts'
-import { refusalOf } from './useOrderAction.ts'
+import { refusalOf } from '../kit/refusal.ts'
 
 export type StageChange = 'ready' | 'draft' | 'cancel' | 'reopen'
 
@@ -62,7 +62,7 @@ export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 's
     title: `Cancel ${key}?`,
     body: stageIs(stage, 'beingBuilt') ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
     confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
-    onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error), { cause: error }) }),
+    onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error, 'Look at the stage before you try again.'), { cause: error }) }),
   })
 }
 

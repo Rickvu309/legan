@@ -2,7 +2,7 @@ import { Button } from '../../../design-system/index.ts'
 import type { OpenEdit } from './slideEdits.ts'
 import './EditNotice.css'
 
-type NoticeProps = { entry: Pick<OpenEdit, 'status' | 'reason'>; gone?: boolean; moved?: boolean; noun?: 'text' | 'chart'; onSave: () => void; onClose: () => void }
+type NoticeProps = { entry: Pick<OpenEdit, 'status' | 'reason'>; gone?: boolean; moved?: boolean; noun?: 'text' | 'chart'; onSave?: (() => void) | undefined; onClose: () => void }
 
 export function EditNotice({ entry, gone = false, moved = false, noun = 'text', onSave, onClose }: NoticeProps) {
   if (entry.status !== 'changed' && entry.status !== 'failed') return null
@@ -19,7 +19,7 @@ export function EditNotice({ entry, gone = false, moved = false, noun = 'text', 
     <div className="se-notice" role="alert">
       <p>{changed ? `This ${noun} changed while you were editing.` : entry.reason}</p>
       <div>
-        <Button size="sm" kind="primary" onClick={onSave}>{changed ? 'Save mine' : 'Try again'}</Button>
+        {onSave && <Button size="sm" kind="primary" onClick={onSave}>{changed ? 'Save mine' : 'Try again'}</Button>}
         <Button size="sm" onClick={onClose}>{changed ? 'Use theirs' : 'Discard'}</Button>
       </div>
     </div>
