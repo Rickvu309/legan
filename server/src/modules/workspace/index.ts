@@ -74,7 +74,7 @@ export type WorkspaceHandle = {
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>

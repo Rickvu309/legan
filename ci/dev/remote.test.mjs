@@ -186,6 +186,22 @@ test('--machines dispatches a single suite across one matrix and follows the wor
   assert.equal(result.tally, undefined)
 })
 
+test('server --machines sends one matrix and refuses partial suites or repeats before pushing', async () => {
+  const s = setup([DISPATCH(77), RUN(77, 'completed', 'success'), { args: 'run download 77', mkdir: ['remote-server-1', 'remote-server-2'] }])
+  for (const extra of [['src/a.test.ts'], ['--repeat', '2'], ['--shard', '1/2']]) {
+    const r = await s.remote(['server', '--machines', '2', ...extra])
+    assert.equal(r.code, 2, r.text)
+  }
+  assert.deepEqual(s.ghCalls(), [])
+  const r = await s.remote(['server', '--machines', '2', '--json'])
+  assert.equal(r.code, 0, r.text)
+  const posts = s.ghCalls().filter(c => c.includes('POST'))
+  assert.equal(posts.length, 1)
+  assert.ok(posts[0].includes('inputs[copies]=[1,2]'))
+  assert.ok(posts[0].includes('inputs[options]={"machines":2}'))
+  assert.equal(JSON.parse(r.text).label, 'server --machines 2')
+})
+
 test('--machines refuses explicit shards, repeats and invalid counts before pushing', async () => {
   const s = setup([])
   for (const args of [['0'], ['1'], ['1.5'], ['13'], ['many'], ['2', '--shard', '1/2'], ['2', '--repeat', '2']]) {

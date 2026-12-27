@@ -17,7 +17,11 @@ async function asking() {
     const [result] = await s.records.mutate(by, 'browser', [{ mutationId: randomUUID(), collection, id, op: 'put', data }])
     assert.equal(result?.status, 'applied')
   }
-  const file = async (by = person.accountId) => ({ fileId: String((await s.files.put(by, { name: 'brief.txt', body: new TextEncoder().encode(randomUUID()), source: 'upload' })).id) })
+  const file = async (by = person.accountId) => {
+    const { id } = await s.files.put(by, { name: 'brief.txt', body: new TextEncoder().encode(randomUUID()), source: 'upload' })
+    await s.files.text(by, id)
+    return { fileId: String(id) }
+  }
   const ask = async (work: Work, pick: SourcePick | null = null, kind = work.documentId ? 'document' : 'chat') => {
     const res = await s.request('POST', '/api/runs/resolve', { headers: person.headers, body: { kind, pick, ...work } })
     assert.equal(res.status, 200)
