@@ -116,6 +116,20 @@ test('a yes that names nothing answers the newest question, unless the words of 
   for (const recent of [[], [own(0, 'Hello')], [leftOut], [first!, leftOut]]) assert.ok(!promptOf(context({ ...yes, recent }), mark).includes(NEWEST))
 })
 
+const times = (prompt: string, words: string) => prompt.split(words).length - 1
+
+test('one sentence says what a yes answers, and where it is not shown Legan asks which work is meant', () => {
+  const asks: Past = { is: 'legan', at, text: 'In Office rules I would cut Rule 3. Shall I?' }
+  for (const mayRead of [true, false]) for (const [recent, isShown] of [[[asks], true], [[asks, { is: 'named', at, work: [] }], false], [[], false]] as [Past[], boolean][]) {
+    const prompt = promptOf(context({ mayRead, recent, answering: [own(1, 'Yes, change it.')] }), mark)
+    assert.equal(times(prompt, 'If two pieces of work could be meant, ask which one, and change nothing, unless a sentence below says what a yes answers.'), 1)
+    assert.equal(times(prompt, 'could be meant'), 1)
+    assert.equal(times(prompt, NEWEST), isShown ? 1 : 0)
+    assert.equal(times(prompt, 'A yes or no that names nothing answers'), isShown ? 1 : 0)
+    if (isShown) assert.ok(prompt.indexOf(NEWEST) > prompt.indexOf('could be meant'))
+  }
+})
+
 test('the hint for a yes takes its room from the earlier messages, not from the caps', () => {
   const long = 'Việc này rất dài và cần được cắt ngắn. '.repeat(2000)
   const recent: Past[] = Array.from({ length: 300 }, () => ({ is: 'legan', at, text: long }))

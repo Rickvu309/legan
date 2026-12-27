@@ -76,12 +76,12 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
   const noted = (turn: Turn, item: string | null, messages: readonly string[]) => whileOpen(turn, tx => steps.propose(tx, turn.account_id, turn.id, item, messages))
 
   const steering = (turn: Turn): Tool[] => [
-    tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words.', {
+    tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words. A yes to what you proposed is new work too, unless an open item is already about that same document or matter.', {
       reads: false,
       input: z.strictObject({ messages: asking }),
       use: given => noted(turn, null, given.messages),
     }),
-    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words.', {
+    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
       reads: false,
       input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking }),
       use: given => noted(turn, given.item, given.messages),
