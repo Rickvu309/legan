@@ -1652,7 +1652,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sent: RunFile[] = []
     const damaged: string[] = []
     const cutShort: string[] = []
-    const ready = inputs.length > 1 ? await stored.readyMeta(accountId, inputs.map(input => input.fileId)) : null
+    const ready = inputs.length > 1 ? await stored.readyUploads(accountId, inputs.map(input => input.fileId)) : null
     for (const input of inputs) {
       const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
       const meta = ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId)

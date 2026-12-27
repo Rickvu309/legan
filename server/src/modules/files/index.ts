@@ -11,7 +11,7 @@ export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.
 export type FilesHandle = {
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
-  readyMeta(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
+  readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
@@ -32,7 +32,7 @@ export const files: Module<FilesHandle> = {
     return {
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
       meta: store.meta,
-      readyMeta: store.readyMeta,
+      readyUploads: store.readyUploads,
       present: store.present,
       origins: store.origins,
       open: store.open,
