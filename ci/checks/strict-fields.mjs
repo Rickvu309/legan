@@ -69,22 +69,29 @@ export function clientStrict(src) {
   return out
 }
 
+function moduleConstants(asts, parse) {
+  const consts = {}
+  for (const [i, ast] of asts.entries()) {
+    walk(ast ?? parse(i), node => {
+      if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
+        const val = stringValue(node.init)
+        if (val !== null) consts[node.id.name] = val
+      }
+    })
+  }
+  return consts
+}
+
 export function serverStrict(moduleSources) {
   const out = {}
   const unresolved = []
   for (const files of moduleSources) {
     const list = Array.isArray(files) ? files : [files]
-    const asts = list.map((src, i) => parseSync(`mod_${i}.ts`, src).program)
-    const consts = {}
+    const parse = i => parseSync(`mod_${i}.ts`, list[i]).program
+    const asts = list.map((src, i) => /policy|\\u/.test(src) ? parse(i) : null)
+    let consts
     for (const ast of asts) {
-      walk(ast, node => {
-        if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier') {
-          const val = stringValue(node.init)
-          if (val !== null) consts[node.id.name] = val
-        }
-      })
-    }
-    for (const ast of asts) {
+      if (!ast) continue
       walk(ast, node => {
         if (node.type !== 'CallExpression') return
         if (node.callee?.type !== 'MemberExpression' || node.callee.property?.type !== 'Identifier' || node.callee.property.name !== 'policy') return
@@ -99,6 +106,7 @@ export function serverStrict(moduleSources) {
         }
         const strictProp = secondArg.properties.find(p => p.type === 'Property' && propName(p) === 'strictFields')
         if (!strictProp) return
+        if (firstArg?.type === 'Identifier') consts ??= moduleConstants(asts, parse)
         const collection = stringValue(firstArg, consts)
         const fields = stringArray(strictProp.value)
         if (!collection || !fields) {

@@ -37,3 +37,39 @@ click button Try again
 server new agentSessions has List what runs out first in the kiosk
 wait run settled done
 see-no Not sent
+note Replies that were not sent from two tabs all stay, and each is sent or discarded alone
+tab B
+go /workbench
+click link ~List what runs out first
+find textbox Reply
+offline
+fill textbox Reply = [stand-in:report] From the second tab
+press Enter
+see Not sent
+online
+tab A
+offline
+fill textbox Reply = [stand-in:report] From the first tab
+press Enter
+see Not sent
+online
+reload
+see From the first tab
+see From the second tab
+tab B
+reload
+see From the first tab
+see From the second tab
+shot two-tabs-not-sent
+tab A
+click button Discard
+see-no From the second tab
+see From the first tab
+click button Try again
+server new agentSessions has From the first tab
+wait run settled done
+see-no Not sent
+reload
+see From the first tab
+see-no From the second tab
+see-no Not sent

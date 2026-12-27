@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const PACKAGES = ['app', 'server', 'site', 'runner']
@@ -28,8 +28,10 @@ export function prepareSource({ repo, commit, into, say = () => {}, install = de
     const lock = join(into, name, lockName)
     const own = join(repo, name, 'node_modules')
     if (sameFile(lock, join(repo, name, lockName)) && existsSync(own)) {
-      symlinkSync(own, join(into, name, 'node_modules'), 'dir')
-      packages[name] = 'linked'
+      const to = join(into, name, 'node_modules')
+      if (name === 'server') cpSync(realpathSync(own), to, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE })
+      else symlinkSync(own, to, 'dir')
+      packages[name] = name === 'server' ? 'copied' : 'linked'
       continue
     }
     if (name === 'site' || name === 'runner') {

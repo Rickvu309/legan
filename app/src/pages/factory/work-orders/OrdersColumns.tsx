@@ -8,7 +8,7 @@ import { useRecords } from '../kit/useEdits.ts'
 import type { OrderFacts } from './arrange.ts'
 import { editOrder, pickBlueprint } from './changes.ts'
 import { assigneeItems, blueprintItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
-import { blockerWords } from './waiting.ts'
+import { blockersOf, blockerWords } from './waiting.ts'
 import { typeLabel, type OrderRow } from './row.ts'
 import { RowMark } from './OrderStage.tsx'
 import { sentence } from '../press/words.ts'
@@ -74,7 +74,7 @@ function Why({ icon, children }: { icon?: string; children: string }) {
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
   const alone = useRowAlone()
-  const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
+  const blockers = blockersOf(row).map(blockerWords)
   return (
     <>
       <CellText trail={(
@@ -126,7 +126,7 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const names = new Map(people.map(one => [one.id, one.name]))
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
-      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', (row.why ?? row.conflict ? 220 : 0) + 52 + 24 * [needsYou(row), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', (row.why ?? row.conflict ? 220 : 0) + 52 + 24 * [needsYou(row), folds.count(row.id) > 0, folds.count(row.id) > 0, blockersOf(row).length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
       { key: 'stage', label: 'Stage', sortable: true, width: 'var(--ot-stage, clamp(118px, 36cqi, 140px))', minWidth: 104, foldBelow: 330, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
         key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 812,

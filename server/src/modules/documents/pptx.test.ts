@@ -42,7 +42,7 @@ test('every layout exports as editable PowerPoint objects', async () => {
   assert.deepEqual(texts(slide(1)), ['Báo cáo thẩm định – Phúc An', 'Target company', 'Prepared for the investment committee', 'Draft'])
   assert.deepEqual(texts(slide(2)), ['Bán lẻ tiện lợi là con đường nhanh nhất', 'Nguồn: Legan', '2', 'Lý do một', 'Lý do hai'])
   assert.deepEqual(texts(slide(3)), ['Thị trường', '3', '01', 'Phần này chứng minh điều gì'])
-  assert.deepEqual(texts(slide(4)), ['Doanh thu tăng đều', 'Nguồn: BCTC', '4', 'Doanh thu, tỷ đồng', 'KEY TAKEAWAY', 'Tăng 18% mỗi năm'])
+  assert.deepEqual(texts(slide(4)), ['Doanh thu tăng đều', 'Nguồn: BCTC', '4', 'Doanh thu, tỷ đồng', 'ĐIỂM CHÍNH', 'Tăng 18% mỗi năm'])
   assert.deepEqual(texts(slide(5)), ['Điểm mạnh và rủi ro', '5', 'Điểm mạnh', 'Một', 'Hai', 'Rủi ro', 'Ba'])
   assert.deepEqual(texts(slide(6)), ['Kết quả so với kế hoạch', '6', 'Chỉ tiêu', 'Kế hoạch', 'Doanh thu', '1.480', 'EBITDA', '148'])
   assert.deepEqual(texts(slide(7)), ['Bố cục cũ giữ lại', '7', 'x'])
@@ -125,7 +125,7 @@ test('a very long table continues on following slides with its header row and ti
   const slides = slidePaths(parts)
   assert.equal(slides.length, found.length + 1)
   assert.ok(found.length > 1)
-  assert.deepEqual(found.map(t => t.title), found.map((_, i) => (i ? 'Bảng dài (continued)' : 'Bảng dài')))
+  assert.deepEqual(found.map(t => t.title), found.map((_, i) => (i ? 'Bảng dài (tiếp theo)' : 'Bảng dài')))
   for (const t of found) {
     assert.equal(count(part(parts, t.path), /<a:tbl>/), 1)
     assert.deepEqual(t.rows[0], ['Tên', 'Số'])
@@ -144,8 +144,8 @@ test('a chart without a takeaway draws no empty panel', async () => {
     { id: 'a', layout: 'chart', title: 'Tháng 3 cao nhất', body: '', notes: '', source: '', chart: chart('triệu đồng') },
     { id: 'b', layout: 'chart', title: 'Tăng trưởng', body: 'Tăng đều', notes: '', source: '', chart: chart('%') },
   ])
-  assert.ok(!texts(part(parts, 'ppt/slides/slide1.xml')).includes('KEY TAKEAWAY'))
-  assert.ok(texts(part(parts, 'ppt/slides/slide2.xml')).includes('KEY TAKEAWAY'))
+  assert.ok(!texts(part(parts, 'ppt/slides/slide1.xml')).includes('ĐIỂM CHÍNH'))
+  assert.ok(texts(part(parts, 'ppt/slides/slide2.xml')).includes('ĐIỂM CHÍNH'))
 })
 
 const EN = { group: ',', decimal: '.' }

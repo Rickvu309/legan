@@ -13,7 +13,7 @@
 .tree-state:empty { display: none; }
 .tree-tip { display: grid; gap: var(--space-0-5); }
 .tree-tip > :last-child { font-size: var(--text-xs); }
-.tree-label { line-height: 1.4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-label { line-height: 1.4; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .tree-row:not(.tree-section) .tree-label { flex: 1; }
 .tree-row:is(:hover, .is-current, .is-open) { --caption: var(--row-caption); }
 .tree-row .ico { color: var(--muted); }

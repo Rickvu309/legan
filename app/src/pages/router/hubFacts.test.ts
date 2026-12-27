@@ -72,6 +72,16 @@ test('every reason names a computer and a way out, and a reason of a newer serve
   assert.equal(refusalText({ by: 'caller', reason: 'a_new_one' } as unknown as HubRefusal, 'Laptop', 'Desktop'), 'Laptop refused. Check Tailscale on both computers, then try again.')
 })
 
+test('a refusal between two computers of the same name says which one is the hub', () => {
+  const twin = computer('laptop', 'Desktop')
+  const says = (refusal: HubRefusal) => laptop(caller({ state: 'refused', refusal }), { computers: [DESKTOP, twin] })[1]
+  assert.equal(says({ by: 'hub', reason: 'other_user' }), 'Desktop and Desktop (the hub) use different Tailscale accounts. Sign in to both with the same one, then try again.')
+  assert.equal(says({ by: 'hub', reason: 'not_found' }), 'Tailscale on Desktop (the hub) doesn’t know Desktop. Sign in to both with the same Tailscale account, then try again.')
+  assert.equal(says({ by: 'caller', reason: 'tailscale_off' }), 'Tailscale is off on Desktop. Turn it on and try again.')
+  const own = hub([caller({ machine: 'desktop', name: 'Desktop', state: 'refused', refusal: { by: 'hub', reason: 'tagged' } })])
+  assert.equal(callerRows(own, [own], [DESKTOP], NOW)[0]!.line, 'Desktop has a tag in Tailscale, so it belongs to nobody there. Remove the tag, then try again.')
+})
+
 test('the hub is off, offline or online, and counts only computers that can use it', () => {
   const says = (own: Hub, computers = [DESKTOP, LAPTOP]) => { const { label, line } = hubView(own, computers, NOW); return [label, line] }
   assert.deepEqual(says(hub([caller(), caller({ join: 'b', refusal: { by: 'hub', reason: 'tagged' } }), caller({ join: 'c', state: 'asked' })])), ['Online', '1 account. 1 computer uses it.'])

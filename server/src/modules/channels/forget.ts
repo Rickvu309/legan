@@ -1,7 +1,7 @@
 import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
-import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
+import { goneKey, noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
 import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
@@ -45,7 +45,7 @@ async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[
   await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
 }
 
-const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys) => {
+const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys, unsent) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
   await lockInbound(tx, accountId, which)
@@ -62,6 +62,11 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
     `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or said = any($2) or (said is null and (regexp_replace(key, ':[0-9]+$', '') = any($2) or regexp_replace(key, ':[0-9]+:[0-9]+$', '') = any($2))))`,
     [accountId, which, now],
   )
+  await tx.query(
+    `insert into channels_sends (key, account_id, channel, status, payload, created_at, recorded, said, text_deleted_at)
+     select key, $1, channel, 'sending', '{}', $4, true, key, $4 from unnest($2::text[], $3::text[]) as gone(key, channel) on conflict (key) do nothing`,
+    [accountId, unsent.map(message => message.key), unsent.map(message => message.channel), now],
+  )
 }
 
 export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channels: Channels): Sent => ({
@@ -70,7 +75,7 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     return [
       ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, 'private'), noticeKey(id, 'late'), noticeKey(id, 'refused'), tellKey(id, 'failed'), tellKey(id, 'limit'), tellKey(id, 'answers_notice')]),
-      ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
+      ...runs.flatMap(run => [waitingKey(run), goneKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },
   lock: (tx, accountId) => lockInbound(tx, accountId, null),
