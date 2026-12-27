@@ -5,6 +5,9 @@ import { FormDialog, Field, Input } from '../../index.ts'
 import { expect, waitFor, fn, screen, userEvent, within } from 'storybook/test'
 import { Row, type RowProps } from './Row.tsx'
 import { Icon } from '../../icons/Icon.tsx'
+import { IssueRow } from '../IssueRow/IssueRow.tsx'
+import { GroupHead } from '../List/GroupHead.tsx'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 
 interface RowStoryArgs extends RowProps {
   title: string
@@ -114,5 +117,57 @@ export const CutTitle: Story = {
     await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG)
     await userEvent.tab()
     await expect(canvasElement.contains(document.activeElement), 'each row is one stop').toBe(false)
+  },
+}
+
+const tipOver = async (el: Element, text: string) => {
+  await userEvent.hover(el)
+  await waitFor(() => expect(screen.getAllByRole('tooltip').map(tip => tip.textContent)).toEqual([text]), { timeout: 3000 })
+}
+const tipGone = async (el: Element) => {
+  await userEvent.unhover(el)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+
+export const CutTitleOfSeveralParts: Story = {
+  name: 'A cut title of several parts shows its whole text in one tooltip',
+  render: () => (
+    <div style={{ width: 320, maxWidth: '100%' }}>
+      <Row data-testid="row" onOpen={fn()} title={<>{LONG} <small>WO-7</small><span className="sr-only">, Needs you</span></>} />
+      <Row data-testid="part" onOpen={fn()} title={<><span style={{ display: 'inline-block', width: 80, overflow: 'var(--shorten)', textOverflow: 'ellipsis', verticalAlign: 'bottom' }}>Pricing FAQ for partners</span><small>WO-8</small></>} />
+      <Row data-testid="own" onOpen={fn()} titleTooltip={() => 'Quyết toán thuế'} title={<>{LONG} <small>WO-9</small></>} />
+      <IssueRow data-testid="issue" id="ADV-97" title={<>Answer <b>the client</b></>} parentTitle={LONG} onOpen={fn()} />
+      <div data-testid="group"><GroupHead label={<><Icon name="project" />{LONG} <b>2026</b></>} onToggle={fn()} /></div>
+      <div style={{ width: 'max-content' }}><Row data-testid="fits" onOpen={fn()} title={<><b>Pricing</b> FAQ<span className="sr-only">, Needs you</span></>} /></div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    const titleIn = (row: string) => within(c.getByTestId(row)).getByRole('button')
+    for (const [row, text] of [
+      ['row', LONG + ' WO-7'], ['part', 'Pricing FAQ for partners WO-8'], ['own', 'Quyết toán thuế'], ['issue', 'Answer the client › ' + LONG], ['group', LONG + ' 2026'],
+    ] as const) {
+      await tipOver(titleIn(row), text)
+      await tipGone(titleIn(row))
+    }
+    await userEvent.hover(titleIn('fits'))
+    await new Promise(done => setTimeout(done, 900))
+    await expect(screen.queryByRole('tooltip'), 'a title that fits shows no tooltip').toBeNull()
+  },
+}
+
+export const CutTitleBesideAnotherTooltip: Story = {
+  name: 'A part of a cut title that has its own tooltip shows only that one',
+  render: () => <div style={{ width: 320, maxWidth: '100%' }}><Row title={<><Tooltip label="Overdue"><b data-testid="mark">Late</b></Tooltip> {LONG}</>} onOpen={fn()} /></div>,
+  play: async ({ canvasElement }) => {
+    const mark = within(canvasElement).getByTestId('mark')
+    const title = within(canvasElement).getByRole('button')
+    await tipOver(mark, 'Overdue')
+    await new Promise(done => setTimeout(done, 700))
+    await expect(screen.getAllByRole('tooltip').map(tip => tip.textContent)).toEqual(['Overdue'])
+    await tipOver(title, 'Late ' + LONG)
+    await tipOver(mark, 'Overdue')
+    await tipGone(mark)
   },
 }

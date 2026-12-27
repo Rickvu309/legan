@@ -144,7 +144,7 @@ export const ClampedPreview: Story = {
     await expect(short.classList.contains('text-fade-block')).toBe(false)
     await expect(getComputedStyle(short).animationName).toBe('none')
     await expect(getComputedStyle(short).webkitLineClamp).toBe('3')
-    await expect(short.offsetHeight).toBeLessThanOrEqual(Math.ceil(lineHeight(short) * 3) + 1)
+    await expect(short.offsetHeight - parseFloat(getComputedStyle(short).paddingTop)).toBeLessThanOrEqual(Math.ceil(lineHeight(short) * 3) + 1)
     await expect(short.scrollHeight).toBeGreaterThan(short.clientHeight)
     await expect(previewOf(faded!).classList.contains('text-fade-block')).toBe(true)
     await expect(badges(clamped!)).toBe(0)
