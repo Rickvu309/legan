@@ -374,7 +374,7 @@ export function answer(workspace: AppState, prompt: string, { sources = [], issu
     return { text, cites: list.map(issueCite) }
   }
   if (wantsDue) {
-    const open = state.issues.filter(i => i.status !== 'done' && i.status !== 'canceled').sort((a, b) => (a.dueSort ?? 99) - (b.dueSort ?? 99)).slice(0, 4)
+    const open = state.issues.filter(i => i.status !== 'done' && i.status !== 'canceled').sort((a, b) => (a.dueSort ?? Infinity) - (b.dueSort ?? Infinity)).slice(0, 4)
     return { text: 'These are due next: ' + open.map(i => `${i.id} (${i.due || 'no date'})`).join(', ') + '.', cites: open.map(issueCite) }
   }
   if (wantsWho && projects.length) {

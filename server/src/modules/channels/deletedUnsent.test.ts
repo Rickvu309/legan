@@ -75,7 +75,7 @@ async function told(t: TestContext, by: 'email' | 'telegram') {
   const remove = async (path: string) => assert.ok((await s.app.request(`/api/bot/${path}`, { method: 'DELETE', headers })).ok)
   const undelivered = () => platform.outbox.waiting(['channels.tell', 'channels.telegram.say', SETTLED_TOPIC])
   const isAnyoneWaiting = async () => (await platform.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount > 0
-  return { s, says, sent, settle, remove, undelivered, isAnyoneWaiting, entries: () => history(s, headers) }
+  return { s, accountId, says, sent, settle, remove, undelivered, isAnyoneWaiting, entries: () => history(s, headers) }
 }
 
 const WAYS = [['the result of the work', 'telegram'], ['the result of the work', 'email'], ['a line about a message Legan could not read', 'telegram'], ['a line about a message Legan could not read', 'email'], ['a short answer in the chat', 'telegram']] as const
@@ -98,6 +98,27 @@ for (const [what, by] of WAYS) for (const deletes of ['nothing', 'the message', 
   assert.deepEqual(await c.undelivered(), [])
   await c.settle()
   assert.equal(c.sent() - before.sent, deletes === 'nothing' ? 1 : 0)
+})
+
+test('a short answer in the chat that is deleted before it goes out is sent to nobody when another chat is linked before the restart', async t => {
+  const c = await told(t, 'telegram')
+  const known = new Set((await c.entries()).map(entry => entry.id))
+  const isStopped = stopAfterWriting(t, c.s.platform)
+  await c.says['a short answer in the chat']()
+  await c.s.platform.outbox.drain()
+  assert.ok(isStopped())
+  const written = (await c.entries()).find(entry => !known.has(entry.id))
+  assert.ok(written?.text)
+  await c.remove(`entries/${written.id}`)
+  assert.equal(await c.s.handle.disconnectTelegram(c.accountId), true)
+  c.s.platform.clock.advance(1000)
+  await linkBot(c.s, c.accountId, { id: 7000000002, username: 'binh_vn' })
+  c.s.telegramCalls.length = 0
+  await c.settle()
+  await c.settle()
+  assert.deepEqual(c.s.telegramCalls.filter(call => call.method === 'sendMessage').map(call => [call.body['chat_id'], String(call.body['text']).startsWith('Linked.')]), [[7000000002, true]])
+  assert.equal((await c.entries()).some(entry => entry.text === written.text), false)
+  assert.deepEqual(await c.undelivered(), [])
 })
 
 function pauseIn(t: TestContext, { db }: Setup['platform'], after: RegExp): { reached: Promise<void>; go: () => void } {

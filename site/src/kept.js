@@ -38,6 +38,14 @@
     return names?.filter(name => name.startsWith(prefix) && !names.includes(`legan.visit.${name.slice(prefix.length)}`)) ?? null
   }
 
+  const markOf = account => (/^\d{13}$/.test(localStorage.getItem(LEFT + account) ?? '') ? localStorage.getItem(LEFT + account) : null)
+  const mayBeLeaving = async account => (await heldNames())?.includes(`legan.leaving.${account}`) ?? true
+
+  async function signedInHere() {
+    const res = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(SESSION_WITHIN_MS) })
+    return res.status === 200 ? (await res.json())?.account?.id : null
+  }
+
   const newTabs = (account, names, split) => names.filter(name => name.startsWith(`${NEW_TAB}${split ? 'split' : 'one'}.${account}.`)).map(name => name.split('.').at(-1))
   const switchedSince = (account, names) => newTabs(account, names, !APPS).length > 0
 
@@ -205,6 +213,7 @@
   const NEW_TAB = 'legan.new.'
   const AGAIN_MS = 1000
   const QUIET_MS = 2000
+  const SESSION_WITHIN_MS = 5000
   const TRIES = 300
   const later = () => new Promise(resolve => setTimeout(resolve))
   const writing = work => (navigator.locks?.request ? navigator.locks.request('legan.text', async () => {
@@ -358,6 +367,12 @@
       memory.looks.set(++looks, handed)
       if (memory.looks.size > MOST_LOOKS) memory.looks.delete(memory.looks.keys().next().value)
       return { drafts, held: heldBack(account, open, wanted), look: looks, ...unread }
+    },
+    async 'came-back'({ account }) {
+      const mark = markOf(account)
+      if (!APP_LIVES_HERE || mark === null || (await mayBeLeaving(account)) || (await signedInHere()) !== account) return {}
+      if (!(await mayBeLeaving(account)) && markOf(account) === mark) localStorage.removeItem(LEFT + account)
+      return {}
     },
     async confirm({ account, places, look }, memory) {
       const handed = look === undefined ? new Map(memory.handed) : memory.looks.get(look) ?? new Map()
