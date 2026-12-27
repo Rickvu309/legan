@@ -11,7 +11,7 @@ let visiting: { id: string; workspace: string } | null = null
 onRoute(() => {
   if (!visiting) return
   const { path, raw } = getRoute()
-  const id = match('/issue/:id', path)?.id
+  const id = match('/issue/:id', path)?.['id']
   if (visiting.workspace !== getState().session.workspace) visiting = null
   else if (id && listOf(id)) visiting.id = id
   else if (raw !== from?.to) visiting = null
