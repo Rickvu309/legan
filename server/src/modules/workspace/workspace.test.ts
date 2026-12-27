@@ -615,6 +615,25 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 
+test('listing conversations by issue matches only that string on live records before projecting fields', async () => {
+  const a = account()
+  const b = account()
+  await ws.mutate(a, 'browser', [
+    put('agentSessions', 's2', { issue: '12', title: 'second' }),
+    put('agentSessions', 's1', { issue: '12', title: 'first' }),
+    put('agentSessions', 'number', { issue: 12 }),
+    put('agentSessions', 'replacement', { issue: '\ufffd' }),
+    put('agentSessions', 'missing', {}),
+    put('agentSessions', 'gone', { issue: '12' }),
+  ])
+  await ws.mutate(a, 'browser', [del('agentSessions', 'gone')])
+  await ws.mutate(b, 'browser', [put('agentSessions', 'other', { issue: '12' })])
+  assert.deepEqual(await ws.list(a, 'agentSessions', { issue: '\ud800' }), [])
+  assert.deepEqual(await ws.list(a, 'agentSessions', { issue: '12\0' }), [])
+  assert.deepEqual((await ws.list(a, 'agentSessions', { issue: '12' })).map(r => r.id), ['s1', 's2'])
+  assert.deepEqual((await ws.list(a, 'agentSessions', { issue: '12', ids: ['number', 's2'], fields: ['title'] })).map(r => r.data), [{ title: 'second' }])
+})
+
 test('a list of named or due issues reads only the matching live rows of that account, once each', async () => {
   const a = account()
   const today = '2026-01-03'
