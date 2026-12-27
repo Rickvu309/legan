@@ -36,6 +36,10 @@ export async function benchBackend({ holdMs = 25000 } = {}) {
     const parts = new URL(req.url, 'http://x').pathname.split('/').filter(Boolean)
     const json = () => { try { return JSON.parse(raw.toString('utf8')) } catch { return {} } }
 
+    if (req.method === 'GET' && parts.join('/') === 'api/runner/me') {
+      entry.route = 'me'
+      return send(200, { machineId, name: 'bench' })
+    }
     if (req.method === 'POST' && parts.join('/') === 'api/runner/poll') {
       entry.route = 'poll'
       const body = json()

@@ -499,6 +499,8 @@ export function checksOf(entries) {
 
 const ofRun = c => c.workflow === REQUIRED_CHECK || c.name === REQUIRED_CHECK
 
+export const downloadProblem = text => firstLine(text).replace(/https?:\/\/[^\s"'<>]+/gi, '[download URL]')
+
 export function failuresOf(gh, checks) {
   const red = checks.filter(c => c.state === 'fail')
   const own = red.some(c => c.name !== 'ci') ? red.filter(c => c.name !== 'ci') : red
@@ -507,7 +509,7 @@ export function failuresOf(gh, checks) {
     if (!job) return { name: check.name, lines: [`No job log to read. Open ${check.url ?? 'the PR checks page'}.`] }
     const route = `repos/{owner}/{repo}/actions/jobs/${job}/logs`
     const log = await gh('api', route)
-    if (!log.ok) return { name: check.name, lines: [`Could not read the log (${firstLine(log.stderr)}). Try: gh api ${route}`] }
+    if (!log.ok) return { name: check.name, lines: [`Could not read the log (${downloadProblem(log.stderr)}). Try: gh api ${route}`] }
     const found = failingLines(log.stdout)
     const lines = found.length ? found.flatMap(f => [f.title, ...f.lines.map(l => `  ${l}`)]) : ['The log names no failing line.']
     return { name: check.name, lines: [...lines, `Whole log: gh api ${route}`] }
