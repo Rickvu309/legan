@@ -56,6 +56,7 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
     if (typeof product.open !== 'boolean') say('open is not true or false')
     if (product.open && !product.icon) say('is open, so the choose page needs its icon')
     if (product.home !== '' && !/^\/[a-z][a-z/-]*$/.test(product.home)) say(`its home is not a path inside a workspace: ${product.home}`)
+    if (product.about !== undefined && !/^\/[a-z][a-z-]*$/.test(product.about)) say(`about is not the path of a page at ${host}: ${product.about}`)
     if (product.pages === REST ? product.drafts !== REST : !Array.isArray(product.drafts)) say(product.pages === REST ? `takes every page no other product names, so it takes the unsent text too, written "drafts": "${REST}"` : 'drafts does not say which first words of a draft key are its own. Write [] when it keeps no unsent text')
     else if (product.drafts !== REST) for (const word of product.drafts) if (typeof word !== 'string' || !WORD.test(word)) say(`${word} is not the first word of a draft key`)
     if (Boolean(product.fullLine) !== Boolean(product.setting)) say('fullLine and setting come together')
@@ -111,8 +112,10 @@ export const NAMES: Partial<Record<string, string>> = ${literal(Object.fromEntri
     return `export const MOVED: { from: string; to: string } | null = ${old ? `{ from: '${nameOf(old)}', to: '${nameOf(address)}' }` : 'null'}
 `
   },
-  'app/src/auth/products.ts': ({ products }) => `export const PRODUCT_AT: ReadonlyMap<string, string> = new Map([
-${products.filter(product => product.open).flatMap(({ name, address, nextAddress, oldAddresses }) => [address, nextAddress, ...oldAddresses].filter(Boolean).map(at => `  ${JSON.stringify([nameOf(at), name])},\n`)).join('')}])
+  'app/src/auth/products.ts': ({ site, products }) => `export type ProductThere = { name: string; about?: string }
+
+export const PRODUCT_AT: ReadonlyMap<string, ProductThere> = new Map<string, ProductThere>([
+${products.filter(product => product.open).flatMap(({ name, about, address, nextAddress, oldAddresses }) => [address, nextAddress, ...oldAddresses].filter(Boolean).map(at => `  ${JSON.stringify([nameOf(at), { name, ...(about && { about: site + about }) }])},\n`)).join('')}])
 `,
   'app/src/choose/products.ts': ({ products, onForEveryone }) => `export const PRODUCTS = ${table(products.filter(product => product.open).map(product => ({ key: product.key, name: product.name, icon: product.icon, line: chooseLineOf(product, onForEveryone), home: product.home, stage: product.stage, minor: product.minor ?? false })))} as const
 

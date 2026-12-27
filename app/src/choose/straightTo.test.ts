@@ -25,6 +25,13 @@ test('before the answer about the Factory only a remembered other product opens'
   assert.equal(straightTo(both, null, null), null)
 })
 
+test('a small product with its own address opens when remembered, and never keeps a person from going straight into the one large product', () => {
+  const minor = { ...bot, minor: true }
+  assert.equal(straightTo([...both, minor], null, false), task)
+  assert.equal(straightTo([...both, minor], 'bot', false), minor)
+  assert.equal(straightTo([...both, minor], null, true), null)
+})
+
 test('an Office shortcut opens when remembered and still lets Office open by default when Factory is off', () => {
   const shortcut = { ...bot, shortcut: true }
   const apps = [...both, shortcut]

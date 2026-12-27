@@ -87,7 +87,8 @@ test('a list that is not whole says what is wrong', () => {
   assert.match(wrong(now => (product(now, 'task').nextAddress = 'https://office.example.com')), /not an address like/)
   assert.match(wrong(now => (product(now, 'task').nextAddress = '')), /not an address like/)
   assert.match(wrong(now => (product(now, 'factory').nextAddress = 'https://plant.legan.app')), /only the main product/)
-  assert.match(wrong(now => (product(now, 'bot').open = true)), /needs its icon/)
+  assert.match(wrong(now => Object.assign(product(now, 'bot'), { open: true, icon: undefined })), /needs its icon/)
+  for (const about of ['', 'bot', 'https://legan.app/bot', '/bot/x']) assert.match(wrong(now => (product(now, 'bot').about = about)), /bot: about is not the path of a page at legan\.app/)
   for (const { key } of list().products) assert.match(wrong(now => delete product(now, key).drafts), new RegExp(`${key}: .*unsent text`))
   for (const drafts of ['bot', '*', null, {}]) assert.match(wrong(now => (product(now, 'bot').drafts = drafts)), /bot: drafts does not say/)
   assert.match(wrong(now => (product(now, 'task').drafts = ['work'])), /task: .*takes the unsent text too/)
@@ -130,7 +131,18 @@ test('the site copy gives the full line only when its setting is on for everyone
 test('the sign-in page knows an open product by every address it has or had, and never one that is not open', () => {
   const now = list()
   Object.assign(product(now, 'task'), { address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] })
-  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office","Office"\],\n  \["task","Office"\],\n  \["factory","Factory"\],\n\]\)/)
+  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office",\{"name":"Office"\}\],\n  \["task",\{"name":"Office"\}\],\n  \["factory",\{"name":"Factory"\}\],\n\]\)/)
+})
+
+test('each product of the list opens by its one line "open": true: the sign-in names it with a link to its page, and its unsent text is its own', () => {
+  for (const { key } of list().products.filter(one => !one.open)) {
+    const now = list()
+    product(now, key).open = true
+    assert.deepEqual(problemsIn(now), [], key)
+    const { name, about, address, drafts } = product(now, key)
+    assert.ok(COPIES['app/src/auth/products.ts'](now).includes(JSON.stringify([new URL(address).hostname.split('.')[0], { name, about: now.site + about }])), key)
+    assert.equal(COPIES['app/src/lib/remote/owners.ts'](now).includes(JSON.stringify([key, drafts])), drafts.length > 0, key)
+  }
 })
 
 test('a new open product is on the choose page with its own words, from the list alone', () => {

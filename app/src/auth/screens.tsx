@@ -107,7 +107,7 @@ export function EmailStep({
   const recent = !signup && !busy && onGoogle && lastMethod
   return (
     <>
-      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && COPY.emailLead(product))} />
+      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && <>{COPY.emailLead(product.name)}{product.about && <> <a href={product.about} target="_blank" rel="noreferrer" aria-label={`About ${product.name}, opens in a new tab`}>About {product.name}</a></>}</>)} />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={error}>
           <Input size="lg" pill ref={ref} id="email" name="email" type="email" autoComplete="email" inputMode="email"

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { PRODUCT_AT } from './products.ts'
+import type { ProductThere } from './products.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
 export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
@@ -40,7 +41,7 @@ type Method = 'email' | 'google'
 export type EmailProps = {
   email?: string
   notice?: string
-  product?: string | undefined
+  product?: ProductThere | undefined
   error?: string
   busy?: boolean
   focus?: number
@@ -161,7 +162,7 @@ function goalIn(search: string): Goal {
   return app ? { app, ...(next ? { next } : {}) } : {}
 }
 
-const productAt = ({ search, origin }: SignInPlace): string | undefined => PRODUCT_AT.get(goalIn(search).app ?? new URL(origin).hostname.split('.')[0]!)
+const productAt = ({ search, origin }: SignInPlace): ProductThere | undefined => PRODUCT_AT.get(goalIn(search).app ?? new URL(origin).hostname.split('.')[0]!)
 
 function onwardFrom(search: string): string | null {
   const goal = goalIn(search)
