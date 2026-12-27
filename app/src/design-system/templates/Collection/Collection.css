@@ -28,9 +28,9 @@
 .collection-search > * { max-width: 100%; }
 .collection-search input { text-overflow: ellipsis; }
 .collection .panel-tools .pinput-clear { width: var(--control-sm); height: var(--control-sm); margin-right: 0; }
-.collection .panel-tools:has(> .collection-pick.is-compact) > :not(.collection-pick, .collection-tools) { flex-shrink: 1; min-width: 0; }
+.collection .panel-tools > .collection-pick.is-compact ~ :not(.collection-pick, .collection-tools) { flex-shrink: 1; min-width: 0; }
 .collection-tools.is-compact .btn[aria-label]:has(> .ico:first-child) { width: var(--control-md); padding: 0; }
-.collection-tools.is-compact .btn[aria-label]:has(> .ico:first-child) > span:not(.ico) { display: none; }
+.collection-tools.is-compact .btn[aria-label] > .ico:first-child ~ span:not(.ico) { display: none; }
 .collection .collection-body { display: flex; overflow: hidden; }
 .collection-main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .collection-main > .selbar:not(.is-inline) { position: absolute; bottom: var(--space-4); }
