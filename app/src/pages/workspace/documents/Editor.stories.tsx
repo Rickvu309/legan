@@ -262,7 +262,7 @@ export const PasteCodeOnce: Story = {
     const code = at(canvasElement, 'code')
     caretAt(code, 5)
     getSelection()!.extend(code.firstChild!, 8)
-    const snippet = Array.from({ length: 50 }, (_, i) => `\t<item> ${i} &lt; 50\n`).join('\n')
+    const snippet = Array.from({ length: 50 }, (_, i) => `\t</pre><item> ${i} &lt; 50\n`).join('\n')
     const paste = (value: string) => {
       const clipboardData = new DataTransfer()
       clipboardData.setData('text/plain', value)
@@ -282,11 +282,13 @@ export const PasteCodeOnce: Story = {
     await expect(code.textContent).toBe(text)
 
     caretAt(code, text.length)
+    paste('\u200b')
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b']]))
     paste('\n')
-    await waitFor(() => expect(shape()).toEqual([['code', text + '\n']]))
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\n']]))
     paste('last')
-    await waitFor(() => expect(shape()).toEqual([['code', text + '\nlast']]))
-    await expect(caret()).toEqual(['code', text.length + 5])
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\nlast']]))
+    await expect(caret()).toEqual(['code', text.length + 6])
   },
 }
 

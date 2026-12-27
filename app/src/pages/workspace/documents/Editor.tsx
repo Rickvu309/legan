@@ -160,6 +160,22 @@ function typingMarks(el: HTMLElement, runs: Run[], at: number): Marks {
 }
 const codeDom = (text: string) => text + (text.endsWith('\n') ? '\n' : '')
 const codeText = (el: HTMLElement) => el.textContent.replace(/\n$/, '')
+function pasteCode(el: HTMLElement | null | undefined, plain: string) {
+  const selection = getSelection()
+  if (!plain || !el || !selection?.rangeCount || !el.contains(selection.anchorNode) || !el.contains(selection.focusNode)) return
+  const gecko = navigator.userAgent.includes('Gecko/')
+  const range = selection.getRangeAt(0).cloneRange()
+  range.setStart(el, 0)
+  const keepsLastLine = !gecko && el.lastChild?.nodeType === Node.TEXT_NODE && el.textContent.endsWith('\n')
+  const needsLastLine = plain.endsWith('\n') && !keepsLastLine && range.toString().length === el.textContent.length
+  const text = needsLastLine ? codeDom(plain) : plain
+  if (gecko) document.execCommand('insertText', false, text)
+  else document.execCommand('insertHTML', false, '<pre>\n' + escapeText(text) + '<br></pre>')
+  if (needsLastLine) {
+    const last = textNodes(el).at(-1)
+    if (last?.data.endsWith('\n')) selection.collapse(last, last.length - 1)
+  }
+}
 function dropPlaceholder(el: HTMLElement) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
@@ -683,14 +699,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     e.preventDefault()
     const el = refs.current[b.id]
     const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
+    if (b.type === 'code') return pasteCode(el, plain)
     const length = (b.text || '').length
     const sel = selectionIn(el) || { start: length, end: length, collapsed: true }
-    if (b.type === 'code') {
-      if (!plain) return
-      const atEnd = sel.end === length && !el?.textContent.endsWith('\n')
-      document.execCommand('insertHTML', false, escapeText(atEnd ? codeDom(plain) : plain))
-      return
-    }
     const runs = blockRuns(b)
     const url = plain.trim()
     if (!sel.collapsed && /^(https?:\/\/|mailto:)\S+$/i.test(url) && safeHref(url)) {
