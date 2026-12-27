@@ -45,7 +45,7 @@ export const BulkShortcutAfterScroll: Story = {
     list.scrollTop = list.scrollHeight
     await waitFor(() => expect(first).not.toBeInTheDocument())
     await userEvent.keyboard('{Control>}a{/Control}')
-    await expect(await within(canvasElement).findByText('240 selected')).toBeVisible()
+    await waitFor(() => expect(within(canvasElement).getByText('240 selected')).toBeVisible())
     await userEvent.keyboard('p')
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /Urgent/ }))
     await waitFor(() => expect(getState().issues.filter(i => i.priority === 'urgent')).toHaveLength(240))
