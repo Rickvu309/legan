@@ -142,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -629,12 +629,14 @@ test('a point names a file as the person gave it, not Legan’s text copy, and a
   const spec = await s.claim(run.id)
   const copy = spec.inputs.find(input => input.path.endsWith('Q4 report.docx.txt'))
   assert.ok(copy)
-  const queries = t.mock.method(s.platform.db, 'query')
+  const meta = t.mock.method(s.files, 'meta')
+  const origins = t.mock.method(s.files, 'origins')
   const said = { says: 'Q4 report.docx.txt gives 612, Q4 report.txt gives 597.', where: 'Total', source: 'inputs/Q4 report.docx.txt, page 2', quote: 'see Q4 report.docx.txt' }
   await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2' }] }) })
-  const reads = queries.mock.calls.filter(({ arguments: [sql, params] }) =>
-    sql.includes('from files_files') && [params?.[1]].flat().some(fileId => fileId === copy.fileId || fileId === ownCopy.id))
-  assert.equal(reads.length, 1)
+  const copies = new Set([copy.fileId, ownCopy.id])
+  assert.equal(meta.mock.calls.some(({ arguments: [, fileId] }) => copies.has(fileId)), false)
+  const batches = origins.mock.calls.map(({ arguments: [, ids] }) => ids.filter(fileId => copies.has(fileId))).filter(ids => ids.length)
+  assert.deepEqual(batches.map(ids => new Set(ids)), [copies])
   const [checks] = await checksOf(`doc-${run.id}`)
   assert.ok(checks?.ran)
   assert.deepEqual(checks.entries.map(({ says, source, quote }) => [says, source, quote]), [
