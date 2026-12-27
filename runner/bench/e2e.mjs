@@ -47,7 +47,7 @@ const cookieOf = file => {
 export async function stackUp(account = 'bench@example.com') {
   const info = up([])
   const cookie = cookieOf(join(ROOT, '.legan', 'cookie'))
-  const res = cookie && await fetch(`${info.site}/api/machines`, { headers: { cookie, origin: info.site } })
+  const res = cookie && await fetch(`${info.site}/api/machines`, { headers: { cookie, origin: info.site }, signal: AbortSignal.timeout(30_000) })
   if (res?.ok) return { site: info.site, cookie }
   const signed = up(['--account', account])
   return { site: signed.site, cookie: cookieOf(signed.cookie) }
@@ -58,7 +58,7 @@ export function openStack({ site, cookie }) {
   const headers = extra => ({ cookie, origin: site, ...extra })
   async function call(method, path, body, extra = {}) {
     const json = body !== undefined && !(body instanceof FormData)
-    const res = await fetch(site + path, { method, headers: headers({ ...(json && { 'content-type': 'application/json' }), ...extra }), body: json ? JSON.stringify(body) : body })
+    const res = await fetch(site + path, { method, headers: headers({ ...(json && { 'content-type': 'application/json' }), ...extra }), body: json ? JSON.stringify(body) : body, signal: AbortSignal.timeout(30_000) })
     const text = await res.text()
     if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}: ${text.slice(0, 300)}`)
     return text ? JSON.parse(text) : {}
@@ -121,10 +121,10 @@ export async function e2eOnce({ stack, runnerDir, timeline, timelineFile, eventL
       child.once('exit', c => no(new Error(`The runner exited (${c}) before "${type}": ${stderr}`)))
     })
     await message('ready')
-    for (const end = Date.now() + 30000; ; await sleep(100)) {
+    for (const end = performance.now() + 30000; ; await sleep(100)) {
       const { computers = [] } = await stack.call('GET', '/api/machines')
       if (computers.some(m => m.id === machineId && m.status === 'online' && m.agents?.length)) break
-      if (Date.now() > end) throw new Error('The runner did not come online with its agents within 30 s.')
+      if (performance.now() > end) throw new Error('The runner did not come online with its agents within 30 s.')
     }
     const files = []
     for (const input of inputs) files.push({ fileId: await stack.upload(input.path, input.bytes) })
@@ -169,10 +169,10 @@ export async function e2eOnce({ stack, runnerDir, timeline, timelineFile, eventL
     const { run } = await stack.call('POST', '/api/runs', { requestId: `bench-${randomBytes(6).toString('hex')}`, sessionId: `bench-${randomBytes(6).toString('hex')}`, agent: timeline.agent, model: timeline.model, machineId, message: timeline.prompt, files })
     runId = run.id
     for (const [change, at] of backlog.splice(0)) onChange(change, at)
-    const deadline = Date.now() + timeline.exitMs + 90000
+    const deadline = performance.now() + timeline.exitMs + 90000
     const onScreen = () => seen.state && have >= wanted && !fetching
     while (!onScreen()) {
-      if (Date.now() > deadline) throw new Error(`Run ${runId} did not end on screen: ${stderr}`)
+      if (performance.now() > deadline) throw new Error(`Run ${runId} did not end on screen: ${stderr}`)
       await sleep(20)
     }
     const report = message('report')

@@ -541,7 +541,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
             return (now === step.text) !== step.absent
           }, `${step.role} "${step.name}" to ${step.absent ? 'stop holding' : 'hold'} "${step.text}"`)
         } catch (error) {
-          throw new Error(now === null ? error.message : `${error.message}; it holds "${now.slice(0, 120)}"`)
+          throw new Error(now === null ? error.message : `${error.message}; it holds "${now.slice(0, 120)}"`, { cause: error })
         }
         return
       }
@@ -565,7 +565,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
           }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : step.once ? 'hold exactly once' : 'hold'} "${words}"`, Math.max(timeout, reconnecting), live ? 2000 : 150)
         } catch (error) {
           const names = rows.map(r => String(r.data?.title ?? r.data?.name ?? r.data?.state ?? '').slice(0, 60)).filter(Boolean)
-          throw new Error(`${error.message}; ${rows.length} live ${step.fresh ? 'new ' : ''}${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
+          throw new Error(`${error.message}; ${rows.length} live ${step.fresh ? 'new ' : ''}${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`, { cause: error })
         }
         const hits = rows.filter(holds)
         const of = `${rows.length}${step.fresh ? ' new' : ''} ${step.collection}`
