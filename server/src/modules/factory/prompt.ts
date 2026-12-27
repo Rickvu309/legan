@@ -103,8 +103,6 @@ function filesNow(earlier: Earlier | null): string {
     : `This folder already holds the changes of attempt ${attempt}. Keep what is right and correct the rest.`
 }
 
-const PICTURES = 'The sections below hold pictures, each on a line of its own such as [Picture: what it shows]. A build can’t be given pictures yet, so Legan left them out and you have only the words under them. Don’t guess what they show. If the work depends on one, ask before you edit, and name in your report what you could not see.'
-
 function startingFrom(n: number, feedback: readonly WorkFeedback[], answers: readonly WorkAnswer[], earlier: Earlier | null): string {
   if (n === 1) return ''
   const asked = feedback.length ? 'The person reviewed earlier attempts and asked for the changes under feedback. Meet the newest feedback first, and make sure what was already met still is.' : ''
@@ -156,7 +154,7 @@ export const bodiesOf = ({ body, blueprint, requirements }: BuildPrompt['inputs'
   [body, body.filter(block => block.type !== 'quote' && block.type !== 'picture'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
 
 export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
-  const { order, n, title, body, outOfScope, criteria, blueprint, requirements } = inputs
+  const { order, n, title, outOfScope, criteria, blueprint, requirements } = inputs
   const [words, ownWords, designed, ...needed] = texts
   if (words === undefined || ownWords === undefined || designed === undefined || needed.length !== requirements.length) throw new Error(`The prompt of ${order.key} needs ${requirements.length + 3} texts and got ${texts.length}.`)
   const spec = (tag: string, { key, n: revision, title: name, criteria: own }: SpecRevisionContent, text: string) =>
@@ -168,7 +166,6 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
   const parts = [
     rules(questionPrefix, checks.length > 0, list ? listRules(n > 1) : '', answers.some(({ question }) => question) || (earlier !== null && !earlier.head)),
     startingFrom(n, feedback, answers, earlier),
-    [body, blueprint.body, ...requirements.map(item => item.body)].some(holdsPicture) && PICTURES,
     section('work-order', { key: order.key, title }, `${title}\n\n${words}`),
     section('acceptance-criteria', {}, listedCriteria),
     outOfScope.trim() && section('not-included', {}, outOfScope),

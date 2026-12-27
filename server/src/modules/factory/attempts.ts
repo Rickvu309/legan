@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import type { RunView } from '../runs/index.ts'
+import type { RunPictures, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
 import { recordId, requestId } from './content.ts'
@@ -66,7 +66,7 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
 
-type Written = { bodies: Block[][]; texts: string[] }
+type Written = { bodies: Block[][]; texts: string[]; pictures: RunPictures | null }
 export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
 
 export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
@@ -129,7 +129,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
   const textsOf = async (accountId: AccountId, inputs: AttemptInputs): Promise<Written | HttpError> => {
     const bodies = bodiesOf(inputs)
     const [body = 0, , blueprint = 0, ...requirements] = bodies.map(bytesOf)
-    return documents.markdown(accountId, bodies).then(texts => ({ bodies, texts }), (error: unknown) => {
+    const pictured = [{ of: inputs.order.key, body: inputs.body }, ...[inputs.blueprint, ...inputs.requirements].map(({ key, body: own }) => ({ of: key, body: own }))]
+    return documents.markdown(accountId, bodies).then(async texts => ({ bodies, texts, pictures: await runs.buildPictures(accountId, pictured) }), (error: unknown) => {
       const refusal = refusalOf(error)
       return refusal.status === 422 ? tooLong(inputs.order.key, { body, blueprint, requirements: requirements.reduce((sum, one) => sum + one, 0) }) : refusal
     })
@@ -181,7 +182,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       written.texts,
     )
     const run = await runs.start(accountId, {
-      sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
+      sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt, pictures: written.pictures,
       pick, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     }, { tx })
