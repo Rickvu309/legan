@@ -92,6 +92,20 @@ test('when Telegram makes the change but its answer is lost, no message is refus
   assert.equal(await arrives(secret), 'accepted')
 })
 
+for (const answer of ['refuses the token', 'gives no answer'] as const) test(`a day after the change the old secret no longer works, also when Telegram ${answer}`, async t => {
+  const { s, old, arrives } = await connectedEarlier(t)
+  assert.equal(await s.renewNext(), true)
+  const { secret } = webhookOf(s)
+  assert.equal(await arrives(old), 'accepted')
+  if (answer === 'refuses the token') s.rejected.add(BOT_TOKEN)
+  for (let day = 1; day <= 3; day++) {
+    if (answer === 'gives no answer') s.telegramAnswer.next = () => ({ status: 502, body: null })
+    s.platform.clock.advance(24 * HOUR)
+    assert.equal(await s.renewNext(), true)
+    assert.deepEqual([await arrives(old), await arrives(secret)], [401, 'accepted'], `day ${day}`)
+  }
+})
+
 test('a bot whose token no longer works is tried once a day, and does not hold up the next bot', async t => {
   const { s } = await connectedEarlier(t)
   await linkBot(s, account(), binh, OTHER_TOKEN)

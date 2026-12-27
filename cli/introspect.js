@@ -927,7 +927,6 @@ function fallbackTokenRole(name, value, category) {
   if (name === '--row-focus-edge') return 'Keyboard-focused row border'
   if (name === '--selected-line') return 'Selected row divider'
   if (name === '--shadow-bar') return 'Floating toolbar shadow'
-  if (name === '--shadow-paper') return 'Document preview page shadow'
   if (name === '--group-glyph-gap') return 'Gap between group icon and label'
   if (name === '--issue-key-width') return 'Aligned width for issue IDs'
   return category[0].toUpperCase() + category.slice(1) + ' token'
