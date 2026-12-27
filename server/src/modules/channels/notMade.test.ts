@@ -149,7 +149,7 @@ test('a reply whose document waits on and on goes out five minutes after the run
   assert.equal(c.mails().length, 0)
   await c.passes(15)
   const sent = c.mails()
-  assert.deepEqual(sent.map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+  assert.deepEqual(sent.map(([text, names]) => [text.includes('could not make the Word or PowerPoint file yet'), names]), [[true, ['report.md']]])
   assert.notEqual(await madeDocument(), `doc-${c.spec.id}`)
   isWaiting = false
   await c.passes(15)
@@ -164,7 +164,7 @@ test('a reply whose document failed six times goes out with what there is', asyn
   await c.passes(5, 20)
   assert.deepEqual([c.taken(), c.mails().length], [10, 0])
   await c.passes(5, 2)
-  assert.deepEqual(c.mails().map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+  assert.deepEqual(c.mails().map(([text, names]) => [text.includes('could not make the Word or PowerPoint file yet'), names]), [[true, ['report.md']]])
 })
 
 test('of two results the one that can be made comes as a file, and the line is about the other', async t => {
@@ -258,7 +258,7 @@ test('a reply with a deck that is made on a later try goes out once, with the de
   assert.equal(c.tries(), 3)
 })
 
-test('a download of a deck is refused with the codes of a Word file, the log says what the engine answered, and a deck that is gone is not found', async t => {
+test('a download of a deck is refused with the codes of a Word file, the log says what kind of failure it was, and a deck that is gone is not found', async t => {
   let failure: Error | null = null
   const c = await withEngine(t, () => failure)
   await c.computer.finish(c.spec, 'Done.', FILES)
@@ -271,8 +271,8 @@ test('a download of a deck is refused with the codes of a Word file, the log say
     [new DeckEngineError('stopped'), busy, ['busy', undefined]],
     [new DeckEngineError('memory'), notMade, ['lost', 'deck engine: memory']],
     [new DeckEngineError('timeout'), notMade, ['lost', 'deck engine: timeout']],
-    [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: This shape has no size']],
-    [new TypeError('no such slide'), notMade, ['lost', 'deck engine: TypeError: no such slide']],
+    [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: engine_error']],
+    [new TypeError('no such slide'), notMade, ['lost', 'deck engine: other']],
   ] as const) {
     failure = error
     for (const format of ['', '?format=pdf']) {

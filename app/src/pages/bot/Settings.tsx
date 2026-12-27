@@ -97,7 +97,7 @@ function Zone({ now: { zone }, change }: Shown) {
   )
 }
 
-export function Settings({ source, said, on, clear }: { source: Source; said: string; on: boolean; clear: (() => void) | null }) {
+export function Settings({ source, said, on, back, clear }: { source: Source; said: string; on: boolean; back: () => void; clear: (() => void) | null }) {
   const { status, now, change: save, retry } = useControls(source, said, couldNotSave)
   if (!now) return status === 'failed'
     ? <Stack className="bot-settings" padding={4}><Callout role="alert" tone="error" title="Couldn’t load Bot settings"><Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void retry()}>Try again</Button></Stack></Callout></Stack>
@@ -110,6 +110,7 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
     <Stack className="bot-settings" padding={4} gap={6}>
       <SettingsSection title="Notices">
         <SettingsCard>
+          {!on && <SettingsRow label="Your notices" description="What Legan has written to you."><Button size="sm" onClick={back}>Show</Button></SettingsRow>}
           {KINDS.map(({ kind, label, description }) => (
             <SettingsRow key={kind} label={label} description={description}>
               <Select size="sm" ariaLabel={label} align="end" value={now.kinds[kind]} options={modes.filter(mode => kind !== 'due' || mode.value !== 'at_once')}

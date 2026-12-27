@@ -22,6 +22,8 @@ export type PromptInput = {
   files: string[]
   earlierFiles: string[]
   notReadNow?: readonly string[]
+  damaged?: readonly string[]
+  cutShort?: readonly string[]
   message: string
   quoted?: readonly Span[]
   answer?: Span | null
@@ -53,7 +55,7 @@ const rules = ({ noWeb, outside, earlier, message, quoted }: PromptInput) => [
   'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
   (outside || quoted?.length || marked(earlier).length > 0) && OUTSIDE,
   (marked(earlier).some(said => said.from === 'legan' || quotesMarked(said)) || quotesMarked({ text: message, ...(quoted && { quoted }) })) && OWN + (askedMarked(earlier) ? ` ${ANSWER_DECIDES} If it is not clear which lines the answer agrees to, ask.` : ''),
-  noWeb && `You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow and say in your answer that ${noWeb.allowOn ? `the web was not used, and that the person can allow it on ${noWeb.allowOn} in Legan` : 'the web was not used'}.`,
+  noWeb && `You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow${noWeb.allowOn ? `, say in your answer that the web was not used, and tell the person directly: “you can allow it on ${noWeb.allowOn} in Legan”` : ' and say in your answer that the web was not used'}.`,
   `If you need information you cannot find in these files${noWeb ? '' : ' or on the web'}, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.`,
 ]
 
@@ -69,14 +71,19 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [] }: PromptInput, resuming: boolean): string {
+function filesLine({ files, earlierFiles: earlier, notReadNow = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
   const all = new Set([...files, ...earlier])
   const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
+  const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
+  const partly = copied(damaged)
+  const early = copied(cutShort)
   return [
     files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
     earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
     [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
     without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,
+    partly && `Legan could not read a part of these files, so their text copies are not complete: ${partly}. Open the file itself for the missing part, and say so in your answer if you cannot get it.`,
+    early && `Legan kept only the start of the text of these files, so their text copies end early: ${early}. Open the file itself for the rest.`,
   ].filter(Boolean).join('\n')
 }
 

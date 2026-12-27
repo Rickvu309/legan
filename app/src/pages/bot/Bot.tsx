@@ -7,7 +7,7 @@ import type { Source } from './conversation.ts'
 import { Conversation } from './Conversation.tsx'
 import { Find } from './Find.tsx'
 import { removeConversation } from './removing.tsx'
-import { addressOf, paneAt, type Pane } from './pane.ts'
+import { addressOf, isPlain, paneAt, type Pane } from './pane.ts'
 import { saidIn } from './controls.ts'
 import { Settings } from './Settings.tsx'
 import { AllWork, Now } from './Work.tsx'
@@ -71,11 +71,18 @@ const TITLES: Record<Pane, string> = { work: 'All work', settings: 'Bot settings
 export function Bot({ source }: { source: Source }) {
   const { store, loaded } = useConversation(source)
   const { needs, failed } = useNeeds(source)
-  const pane = paneAt(useRoute().query)
+  const route = useRoute()
+  const pane = paneAt(route.query)
   const setPane = (next: Pane | null) => navigate(addressOf(next), { replace: !next })
   const now = useNow()
   const rows = useMemo(() => needs && nowRows(needs), [needs])
   const isReady = loaded.status === 'ready'
+  const hasArrived = useRef(false)
+  useEffect(() => {
+    if (!isReady || hasArrived.current) return
+    hasArrived.current = true
+    if (loaded.state?.on === false && isPlain(route)) navigate(addressOf('settings'), { replace: true })
+  }, [isReady])
   const page = useRef<HTMLDivElement>(null)
   useHotkey('/', () => {
     const field = page.current?.querySelector<HTMLInputElement>('.bot-find input')
@@ -101,7 +108,7 @@ export function Bot({ source }: { source: Source }) {
       {pane && <SidePane id="bot" initial={432} title={TITLES[pane]} onClose={() => setPane(null)}>
         {pane === 'work' ? <AllWork rows={rows ?? []} />
           : pane === 'search' ? <Find source={source} picked={loaded.found?.id ?? null} now={now} open={(id, isBeside) => void find(id, isBeside)} />
-            : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} clear={loaded.entries.length ? () => void removeConversation(source, store) : null} />}
+            : <Settings source={source} said={saidIn(loaded.entries)} on={loaded.state?.on ?? false} back={() => setPane(null)} clear={loaded.entries.length ? () => void removeConversation(source, store) : null} />}
       </SidePane>}
     </div>
   )

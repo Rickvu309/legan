@@ -1,4 +1,4 @@
-import type { AccountId, FileId, Queryable, Tx } from '../../platform/index.ts'
+import { cut, type AccountId, type FileId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
@@ -10,7 +10,7 @@ import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine,
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
-import { folded, idsIn, safeTitle, whole } from './words.ts'
+import { folded, idsIn, safeTitle } from './words.ts'
 
 const ROWS = 30
 const COMMENTS = 30
@@ -67,7 +67,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   const ownDocuments = (accountId: AccountId, ids: string[], fields?: string[]) => readableDocuments({ records, documents }, db, accountId, ids, { fields })
 
   async function wordsOfDocument(accountId: AccountId, doc: Doc): Promise<string> {
-    if (doc.design) return (await decks.outline(doc.design as Parameters<DecksHandle['outline']>[0])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
+    if (doc.design) return (await decks.outline(accountId, doc.design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
     if (doc.slides) return doc.slides.map(({ title, body, notes, columns, table }, i) => text([`Slide ${i + 1}: ${title}`, body, ...(columns ?? []).map(column => `${column.heading}\n${column.text}`), table && [table.columns, ...table.rows].map(row => row.join(' | ')).join('\n'), notes && `Notes: ${notes}`])).join('\n\n')
     return (await documents.markdown(accountId, [doc.body ?? []])).join('')
   }
@@ -151,17 +151,19 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const opened = await open(accountId, id)
       if (!opened) return null
       let { text: words, outside } = opened
+      let isDamaged = false
       if (file !== null) {
         const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
         if (!read) return null
         const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
+        isDamaged = !!read.damaged
         outside = true
       }
-      const part = whole(words.slice(from, from + PART_CHARS))
+      const part = cut(words.slice(from), PART_CHARS)
       const next = from + part.length
-      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
+      return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
     },
 
     async named(tx, accountId, said) {

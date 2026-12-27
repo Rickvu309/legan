@@ -93,7 +93,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
     platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
-    answerInChat(platform, bots, conversation)
+    answerInChat(platform, bots, conversation, kit)
     tellPeople(platform, kinds, conversation)
     joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
 
@@ -112,7 +112,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     }
     if (c.worker) {
       startWorker(platform, processNext)
-      if (c.telegramButtons) startRenewing(platform, bots)
+      startRenewing(platform, bots)
       startDeleting(platform, startCopy(platform, createCopy(platform, conversation, kinds)))
     }
 
