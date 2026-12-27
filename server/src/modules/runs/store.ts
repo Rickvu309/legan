@@ -1753,7 +1753,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without' | 'document_id'> & { n: string; given: string[]; named: string[] }
 
-  const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => (await Promise.all(rules.handed.map(provider => provider(accountId, runIds, tx)))).flat()
+  const handedTo = async (accountId: AccountId, runIds: readonly RunId[], tx: Queryable = db) => {
+    const out: Awaited<ReturnType<(typeof rules.handed)[number]>> = []
+    for (const provider of rules.handed) out.push(...(await provider(accountId, runIds, tx)))
+    return out
+  }
 
   async function givenIn(accountId: AccountId, runIds: readonly string[], tx: Queryable = db): Promise<Given[]> {
     if (!runIds.length) return []

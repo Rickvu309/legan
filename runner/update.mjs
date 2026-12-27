@@ -102,7 +102,7 @@ function putBack(old, current, error) {
     symlinkSync(old, current, 'junction')
   } catch (again) {
     if (linkedTo(current) === old) return
-    throw new Error(`${error.message}. The link to the version in use could not be put back either: ${again.message}. If Legan does not start again on this computer, run the command from Legan (Router) again.`, { cause: error })
+    throw new Error(`${error.message}. The link to the version in use could not be put back either: ${again.message}. If Legan does not start again on this computer, run the command from Legan (Router) again.`, { cause: again })
   }
 }
 

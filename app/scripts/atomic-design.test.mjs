@@ -107,7 +107,7 @@ test('aliases, template literals, require and missing modules are inspected', ()
 test('native text editing and copied control classes cannot bypass shared UI', () => {
   const { controls } = inspectModule(`<>
     <textarea /><input type="email" /><button className={'btn ' + variant} />
-    <span className={on ? 'chip' : 'label'} /><div className={\`panel \$\{kind\}\`} />
+    <span className={on ? 'chip' : 'label'} /><div className={\`panel \${kind}\`} />
     <input type="file" /><input type={'color'} /><input type="range" />
     <Row /><Button /><div className="row-detail" />{'<input />'}
   </>`)

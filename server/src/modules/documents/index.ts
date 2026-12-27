@@ -97,7 +97,7 @@ const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, 
 }
 
 const markdown: DocumentsHandle['markdown'] = (accountId, bodies) =>
-  writeReports(bodies as DocumentBody[], { line: 'starts', account: accountId }).catch((error: unknown) => Promise.reject(notOpened(error)))
+  writeReports(bodies as DocumentBody[], { line: 'starts', account: accountId }).catch((error: unknown) => { throw notOpened(error) })
 
 export const documents: Module<DocumentsHandle> = {
   name: 'documents',
@@ -112,7 +112,7 @@ export const documents: Module<DocumentsHandle> = {
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
-    const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => Promise.reject(notOpened(error)))
+    const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const store = createStore(platform, records, wroteOutside, behind)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))

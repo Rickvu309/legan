@@ -58,11 +58,11 @@ function doorCount() {
   const asking = new Map()
   return {
     tooManyTries(from) {
-      const since = Date.now() - TRIES_MS
+      const since = performance.now() - TRIES_MS
       for (const [who, at] of tries) if (at.every(t => t <= since)) tries.delete(who)
       return (tries.get(from) ?? []).filter(t => t > since).length >= MAX_TRIES
     },
-    missed: from => void tries.set(from, [...(tries.get(from) ?? []), Date.now()].slice(-MAX_TRIES)),
+    missed: from => void tries.set(from, [...(tries.get(from) ?? []), performance.now()].slice(-MAX_TRIES)),
     askingTooMuch: from => [...asking.values()].reduce((sum, n) => sum + n, 0) >= MAX_ASKING || (asking.get(from) ?? 0) >= MAX_ASKING_EACH,
     asks: (from, by) => count(asking, from, by),
   }

@@ -140,7 +140,7 @@ export function scripted({ entries = [...talk(48), ...day()], work = needs(), st
     },
     newer: after => Promise.resolve(place(Number(after) - size, Number(after))),
     search: (words, before) => {
-      const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
       const from = Number(before ?? 0)
       const found = newest.filter(({ text }) => text && plain(text).includes(plain(words)))
       const hits = found.slice(from, from + size).map(({ id, at, kind, subkind, author, origin, channel, itemId, text }) => ({ id, at, kind, subkind, author, origin, channel, itemId, text: text ?? '' }))
