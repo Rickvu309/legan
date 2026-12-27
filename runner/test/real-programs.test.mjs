@@ -47,7 +47,7 @@ test('outside CI no test reaches a service manager of this computer, nor does a 
     assert.equal(await ran(below), 'true', name)
     writeFileSync(join(dir, name), '#!/bin/sh\necho stand-in\n', { mode: 0o755 })
     assert.equal(await ran(`process.env.PATH = [${JSON.stringify(dir)}, process.env.PATH].join(${JSON.stringify(delimiter)})\n${asks(name)}`), 'false stand-in', name)
-    const first = `import { existsSync } from 'node:fs'\nimport { delimiter, join } from 'node:path'\nconsole.log(existsSync(join(process.env.PATH.split(delimiter)[0], '${name}')))`
+    const first = `import { existsSync } from 'node:fs'\nimport { delimiter, join } from 'node:path'\nconsole.log(String(existsSync(join(process.env.PATH.split(delimiter)[0], '${name}'))))`
     assert.deepEqual([await ran(first), await ran(first, { [SWITCH]: '1' })], ['true', 'false'], name)
   }
 })
