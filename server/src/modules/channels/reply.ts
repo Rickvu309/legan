@@ -33,6 +33,7 @@ type NotSent = { attempts: number; why: string } | { waits: number; why: string 
 
 const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
   ['document_too_large', { attempts: 1, why: 'is too large to send' }],
+  ['deck_too_large', { attempts: 2, why: 'is too large to send' }],
   ['document_too_slow', { attempts: 1, why: 'took too long to make' }],
   ['files_busy', { waits: MOST_WAITS, why: 'could not be made just now' }],
   ['file_not_made', { attempts: DOCUMENT_WAIT_ATTEMPTS, why: 'could not be made just now' }],
