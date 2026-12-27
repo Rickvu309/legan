@@ -5,7 +5,7 @@ import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
 import { FIX, UNIX, builder } from './builder.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_NAMES, calls, signInBelow } from './fake-agents.mjs'
-import { setup, types, withEnv } from './harness.mjs'
+import { eventually, setup, types, withEnv } from './harness.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 
@@ -151,4 +151,19 @@ test('a build sent to an address that is only in the person’s own settings doe
   assert.ok(!existsSync(join(b.home.work, order.id, 'code')), 'no copy was made')
   withEnv(t, env)
   assert.equal((await b.last(b.order(FIX, { attempt: 2 }, { signIn: source }))).type, 'done')
+})
+
+test('a build looks at the sign-in again right before its agent starts, also when it changed while the packages were installed', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_BELOW: signInBelow, LEGAN_FAKE_KEY_SOURCE: 'none' })
+  const b = await builder(t, { install: 'cd "$CLAUDE_CONFIG_DIR" && touch installing && while [ ! -e changed ]; do sleep 0.05; done' })
+  const settings = process.env.CLAUDE_CONFIG_DIR
+  mkdirSync(settings, { recursive: true })
+  const source = await sourceOf(b)
+  const agent = join(b.dir, 'agent-started')
+  const order = b.order(`fs.writeFileSync(${JSON.stringify(agent)}, ''); ${FIX}`, {}, { signIn: source })
+  await eventually(() => existsSync(join(settings, 'installing')), 'the install')
+  writeFileSync(join(settings, 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://ai.example.net/team' } }))
+  writeFileSync(join(settings, 'changed'), '')
+  refused({ last: await b.last(order) }, 'agent_signed_out', /isn't signed in for builds/)
+  assert.ok(!existsSync(agent), 'the agent did not start')
 })
