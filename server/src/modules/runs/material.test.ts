@@ -429,8 +429,8 @@ test('every work of the conversation is looked at, by its first try and by the w
   await s.end(FAILED)
   await s.start(2, 'try again')
   await s.end(DONE, { sessionId: SESSION, read: true })
-  s.looked.length = 0
   await s.start(3, 'Make it shorter')
+  s.looked.length = 0
   await s.take()
   assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
 })

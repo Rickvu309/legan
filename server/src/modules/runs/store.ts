@@ -1129,11 +1129,12 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, without: readonly string[], clean: ReadonlySet<string> | null): Promise<{ earlier: PromptMessage[] } & Pick<Activity, 'quoted' | 'answer'>> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, { without, groundless, clean }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
   const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && a.body === input.message)
+  let dropped = 0
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
     if (!a.body?.trim() || a.signal || a.about === 'result') return []
     const isLeftOut = !!a.runId && without.includes(a.runId)
@@ -1144,11 +1145,37 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, witho
     if (isLeftOut) return []
     const asks = a.type === 'elicitation'
     if (!asks && a.type !== 'response') return []
+    if (a.runId && groundless.has(a.runId)) {
+      dropped += 1
+      return []
+    }
     const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
     return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
   })
   const { quoted, answer } = input.quoted ? { quoted: input.quoted, answer: input.answer ?? undefined } : (activities[asked] ?? {})
-  return { earlier, ...(quoted && { quoted }), ...(answer && { answer }) }
+  return { earlier, groundless: dropped, ...(quoted && { quoted }), ...(answer && { answer }) }
+}
+
+type Based = Pick<RunRow, 'id' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_session_id' | 'resume_session_id'>
+
+const agreementOf = ({ id, repeats, agreed, agreed_from: from }: Based): RunId | null =>
+  (agreed === 'own' ? repeats ?? id : agreed === 'held' ? from : null) as RunId | null
+
+function basedOn(runs: readonly Based[], gone: ReadonlySet<RunId>): Set<string> {
+  const based = new Set<string>()
+  const conversations = new Set<string>()
+  const known = new Set<string>()
+  for (const run of runs) {
+    const agreement = agreementOf(run)
+    const from = run.agreed === 'asked' ? null : run.resume_session_id
+    const goesOn = from !== null && (conversations.has(from) || (based.size > 0 && !known.has(from)))
+    if (goesOn || (agreement && gone.has(agreement))) {
+      based.add(run.id)
+      for (const conversation of [from, run.agent_session_id]) if (conversation) conversations.add(conversation)
+    }
+    if (run.agent_session_id) known.add(run.agent_session_id)
+  }
+  return based
 }
 
 async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }): Promise<RunFile[]> {
@@ -1644,7 +1671,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & { inputs: RunFile[] | null }>("select id, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n", [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id'> & Based & { inputs: RunFile[] | null }>("select id, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n", [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -1839,6 +1866,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return behind.length > 0 ? (await refusedFor(accountId, behind.flat().map(id => ({ id, at: clock.now() })))) ?? NOT_SHARED : null
   }
 
+  async function groundlessOf(accountId: AccountId, earlier: Earlier): Promise<ReadonlySet<string>> {
+    const ask = rules.standing
+    const agreements = [...new Set(earlier.flatMap(run => agreementOf(run) ?? []))]
+    if (!ask || !agreements.length) return new Set()
+    return db.tx(async tx => {
+      const stand = (ids: readonly RunId[]) => ask(tx, accountId, ids.map(id => ({ id, agreed: true })))
+      if (await stand(agreements)) return new Set()
+      if (agreements.length === 1) return basedOn(earlier, new Set(agreements))
+      const gone = new Set<RunId>()
+      for (const id of agreements) if (!(await stand([id]))) gone.add(id)
+      return basedOn(earlier, gone)
+    })
+  }
+
   async function gather(accountId: AccountId, input: About) {
     const { sourceIds, projectId, factory, earlier } = await sessionContext(accountId, input)
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
@@ -1914,6 +1955,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (repeat) return view(repeat)
       throw new HttpError(409, gathered.refused.reason, gathered.refused.text)
     }
+    const groundless = await groundlessOf(accountId, earlier)
     if (input.tool && (chat || factory)) throw new HttpError(422, 'chat_takes_no_tool', 'A tool can’t start in this chat. Open an issue and choose the tool there.')
     if (factory && !platform.config.router && input.agent && input.agent !== 'claude') throw new HttpError(422, 'factory_needs_claude', 'A Factory chat works with Claude Code only. Choose Claude Code, then send it again.')
     const kind: WorkKind = factory ? 'factory_chat' : input.kind
@@ -1991,7 +2033,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const single = from.length === 1 && quotes.length === 1 && quotes[0]![0] === 0
       const plain = single && !pages.outside && (wrote ? clean.has(wrote) : pages.ids.length > 0)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
-      const said = await saidBefore(tx, accountId, asking, without, outsideRules.on ? clean : null)
+      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null })
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -2002,6 +2044,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],
         earlier: session ? [] : said.earlier,
+        groundless: said.groundless,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         notReadNow: inputs.filter(f => f.text === 'waiting' || f.text === 'unread').map(f => f.path),
