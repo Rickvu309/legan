@@ -4,7 +4,7 @@ import { confined, createPool, type Ran } from '../../platform/ownProcess/pool.t
 import { createTurns, type TurnOptions } from '../../platform/turns/turns.ts'
 import { readReply, type ConvertJob, type ConvertReply } from './convertFrame.ts'
 import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
-import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
+import { CONVERT_HEAP_MB, CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
 type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
@@ -22,7 +22,7 @@ export class ConvertError extends Error {
 
 const HERE = import.meta.dirname
 export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), ['--allow-worker'])
+export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), CONVERT_HEAP_MB)
 
 const NOTHING = new Uint8Array()
 const log = createLog()
@@ -31,7 +31,7 @@ const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CON
 function reasonOf({ ended, lastMb }: Exclude<Ran<ConvertReply>, { answer: ConvertReply }>): ConvertReason {
   if (ended === 'timeout') return TIMEOUT
   if (ended === 'memory' || ended === 'too_long') return OVER_LIMIT
-  return ended === 'exit_SIGABRT' && lastMb > CONVERT_LIMITS.memoryMb / 2 ? OVER_LIMIT : LOST
+  return ended === 'exit_SIGABRT' && lastMb > CONVERT_HEAP_MB / 2 ? OVER_LIMIT : LOST
 }
 
 const { waiting, waitingEach, waitMs } = CONVERT_TURNS
@@ -45,8 +45,8 @@ export type ConvertTurn = TurnOptions<keyof typeof LINES>
 export const inTurn = createTurns(() => ({ atOnce: CONVERT_LIMITS.concurrent, lines: LINES }), why => new ConvertError(BUSY, why))
 type KeepPlace = Parameters<Parameters<typeof inTurn>[0]>[0]
 
-async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, keepPlace: KeepPlace): Promise<Extract<ConvertReply, { op: O }>> {
-  const done = await ran(JSON.stringify(job), NOTHING)
+async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, keepPlace: KeepPlace, bytes: Uint8Array = NOTHING): Promise<Extract<ConvertReply, { op: O }>> {
+  const done = await ran(JSON.stringify(job), bytes)
   if (done.exited) keepPlace(done.exited)
   if (!('answer' in done)) throw new ConvertError(reasonOf(done), done.ended)
   const reply = done.answer
