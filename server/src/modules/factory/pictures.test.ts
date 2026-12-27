@@ -54,6 +54,24 @@ test('an agent can move or remove a picture that is there, and is told why it ca
   assert.deepEqual({ ...body[0], id: 'pic' }, PICTURE)
 })
 
+test('an agent that removes or moves one of two pictures with the same words changes that one, not the other', async () => {
+  for (const alt of ['', 'The screen']) {
+    const [first, second] = [{ ...PICTURE, id: 'first', alt }, { ...PICTURE, id: 'second', alt, file: 'file_01kdvdna00j8bvsbvvq2yea2h7' }] as const
+    const body: Block[] = [{ id: 'a', type: 'p', text: 'One.' }, first, { id: 'b', type: 'p', text: 'Two.' }, second]
+    const t = await setupAgent()
+    await t.type({ body })
+    const spec = await t.start()
+    const read = (await t.use(spec, 'read_record', { key: 'REQ-1' })).text
+    const [one = '', two = ''] = read.match(/^\[Picture.*\]$/gm) ?? []
+    assert.notEqual(one, two)
+    assert.equal((await t.suggest(spec, { edits: [{ find: `${one}\n\n`, replace: '' }] })).refused, false)
+    const [removed] = await t.suggestions()
+    assert.deepEqual(removed?.changes.map(change => change.part === 'body' && [change.before?.id, change.after]), [['first', null]])
+    await t.decide('accept', [{ suggestion: removed?.id ?? '' }])
+    assert.deepEqual((await t.readRequirement()).body, [body[0], body[2], second])
+  }
+})
+
 test('an agent reads what a picture shows and never its file, in a chat, a build and beside words that look like one', async () => {
   const words: Block[] = [
     { ...PICTURE, id: 'plain', alt: '' },
@@ -98,7 +116,7 @@ test('a file id of another account, or a size that is no size, shows nothing and
   assert.equal((await t.request(`/api/files/${file}`, { headers: t.person.headers })).status, 404)
   const spec = await t.start()
   const read = (await t.use(spec, 'read_record', { key: 'REQ-1' })).text
-  assert.equal(read.match(/^\[Picture: The screen with a reminder\]$/gm)?.length, 5)
+  assert.equal(read.match(/^\[Picture(?: [2-5])?: The screen with a reminder\]$/gm)?.length, 5)
   assert.doesNotMatch(read, /Private words|file_/)
   assert.equal((await t.suggest(spec, { edits: [{ find: 'Once is enough.', replace: 'Twice.' }] })).refused, false)
   assert.equal((await t.approve(t.person, t.blueprintId, 'odd')).status, 200)
