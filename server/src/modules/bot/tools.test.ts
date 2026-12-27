@@ -186,6 +186,18 @@ test('with reading turned off a turn can’t look anything up and knows why, and
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })
 
+test('continue_work is only for what the item is about, and a yes to a proposal about something else is new work', async t => {
+  const c = await reading(t)
+  const turn = await c.turn()
+  const { rows: [asked] } = await c.db.query<{ id: string }>("select id from bot_entries where author = 'person' order by seq desc limit 1")
+  const { result } = (await (await turn.post({ method: 'tools/list' })).json()) as { result: { tools: { name: string; description: string }[] } }
+  const about = (name: string) => result.tools.find(one => one.name === name)?.description ?? ''
+  assert.match(about('continue_work'), /Use it only for what that item is already about, or to answer a question from that item\./)
+  assert.match(about('continue_work'), /A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar\./)
+  assert.match(about('start_work'), /A yes to what you proposed is new work too, unless an open item is already about that same document or matter\./)
+  assert.match(await turn.use('continue_work', { item: 'doc-none', messages: [asked?.id] }), /^REFUSED: doc-none is not an open item\. For new work, call start_work\./)
+})
+
 test('find_messages finds with and without accents, own messages and Legan’s answers, never outside text', async t => {
   const c = await reading(t)
   const forward = await c.write('Ngân sách quý Đông là 40 triệu', { origin: 'outside' })
