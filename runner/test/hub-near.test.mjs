@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { connect, createServer as tcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test as run } from 'node:test'
 import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
@@ -13,6 +13,7 @@ import { createDoor } from '../hub.mjs'
 import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
+const test = (name, body) => run(name, { timeout: 30_000 }, body)
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const PROVIDER_KEY = 'made-up-provider-key'
 const MB = 1024 * 1024

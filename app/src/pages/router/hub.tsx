@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Computer, Hub, HubUse } from '../../../../shared/index.ts'
+import type { Hub, HubUse } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -10,10 +10,9 @@ import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { UsedHubRow } from './hubUsed.tsx'
+import { useMyComputers, useMyHubs } from './mine.ts'
 import { ROUTER, hubPath } from './moved.ts'
 
-const NO_COMPUTERS: Computer[] = []
-const NO_HUBS: Hub[] = []
 const NO_USES: HubUse[] = []
 
 const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
@@ -51,8 +50,8 @@ function HubRow({ view }: { view: HubView }) {
 }
 
 export function HubHome() {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
-  const hubs = useStore(s => s.hubs) ?? NO_HUBS
+  const computers = useMyComputers()
+  const hubs = useMyHubs()
   const uses = useStore(s => s.hubUses) ?? NO_USES
   const mayHave = useMayHaveHub(!hubs.length && computers.length > 0)
   const starts = !hubs.length && mayHave && computers.length > 0
@@ -139,8 +138,8 @@ function CallerLine({ hub, name, row }: { hub: Hub; name: string; row: CallerRow
 }
 
 function Callers({ hub, name }: { hub: Hub; name: string }) {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
-  const hubs = useStore(s => s.hubs) ?? NO_HUBS
+  const computers = useMyComputers()
+  const hubs = useMyHubs()
   const rows = callerRows(hub, hubs, computers)
   return (
     <SettingsSection className="s-section" title="Computers" description="Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer.">
@@ -180,7 +179,7 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
 }
 
 export function HubPage({ id }: { id: string }) {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
+  const computers = useMyComputers()
   const hub = useStore(s => s.hubs?.find(one => one.machine === id))
   if (hub) return <HubDetail hub={hub} view={hubView(hub, computers)} />
   return (
@@ -194,7 +193,6 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
   const { id, name, state, tone, label } = view
   const current = thisWeek()
   const now = useHubWeek(id, current)
-  const [place] = hubPlaces([hub])
   return (
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<BackToRouter />}
       description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{withRequests(view, now)}</span></Inline>}>

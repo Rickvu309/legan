@@ -4,6 +4,8 @@ import { newRun, patchRun } from './runs.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { holdAnswers } from './chat.tsx'
+import { navigate } from '../../lib/router.ts'
+import { expectNoEntranceOnLoad, watchEntrances } from '../../design-system/testing/motion.ts'
 import './assist.css'
 import './session.css'
 import type { ChatMessage } from '../../../../shared/index.ts'
@@ -24,6 +26,7 @@ const PARAGRAPH = 'The alert email waits on the new fee table and the legal revi
 const answerText = (lines: number) => Array.from({ length: lines }, () => PARAGRAPH).join('\n\n')
 
 let chatId: string | null = null
+let otherChat = ''
 function longChat() {
   chatId = newRun({ prompt: 'Which issues are blocking the tax alert email?' })
   const messages: ChatMessage[] = []
@@ -54,6 +57,60 @@ async function scroller(canvasElement: HTMLElement) {
 const scrollUp = (el: HTMLElement, by: number) => {
   el.scrollTop = Math.max(0, el.scrollTop - by)
   el.dispatchEvent(new WheelEvent('wheel', { deltaY: -by, bubbles: true }))
+}
+
+const threadOf = async (canvasElement: HTMLElement) => (await scroller(canvasElement)).querySelector('.as-thread')!
+
+export const OpenedChatHoldsStill: Story = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: an opened chat moves nothing, and a new message slides in once',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expectNoEntranceOnLoad(thread)
+    const watch = watchEntrances(thread)
+    arrive()
+    await waitFor(() => expect(watch.entered).toHaveLength(1))
+    expect(watch.entered[0]).toBe(thread.querySelector('.as-msg:last-child'))
+    arrive(answerText(2))
+    await waitFor(() => expect(watch.entered).toHaveLength(2))
+    await wait(250)
+    watch.stop()
+    expect(watch.entered).toHaveLength(2)
+    expect(watch.entered[1]).toBe(thread.querySelector('.as-msg:last-child'))
+  },
+}
+
+export const SwitchedChatHoldsStill: Story = {
+  ...page('/workbench', { setup: () => { longChat(); otherChat = chatId!; return longChat() } }),
+  name: 'Thread: switching to another chat and back moves nothing',
+  play: async ({ canvasElement }) => {
+    const first = await threadOf(canvasElement)
+    const back = chatId!
+    for (const id of [otherChat, back]) {
+      const before = canvasElement.ownerDocument.querySelector('.as-thread')
+      navigate('/workbench/' + id)
+      await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.as-thread')).not.toBe(before))
+      await expectNoEntranceOnLoad(await threadOf(canvasElement))
+    }
+    expect(first.isConnected).toBe(false)
+  },
+}
+
+export const AnswerSlidesInOnce: Story = {
+  ...page('/workbench', { setup: longChat }),
+  name: 'Thread: a sent message and its answer each slide in once',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expectNoEntranceOnLoad(thread)
+    const watch = watchEntrances(thread)
+    await userEvent.type(within(canvasElement.ownerDocument.body).getByRole('textbox', { name: 'Reply' }), 'And the legal review?')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(thread.querySelector('.as-msg.agent.live')).not.toBeNull())
+    await waitFor(() => expect(thread.querySelector('.as-msg.agent.live')).toBeNull(), { timeout: 2000 })
+    await wait(250)
+    watch.stop()
+    expect(watch.entered.filter(el => el.matches('.as-msg'))).toEqual([...thread.querySelectorAll('.as-msg')].slice(-2))
+  },
 }
 
 export const SmallScrollUpHolds: Story = {

@@ -1,4 +1,9 @@
 export const PRODUCTS = [
-  {"key":"task","name":"Office","icon":"checkCircle","line":"Track issues, projects and documents.","home":"","stage":"Beta","minor":false},
+  {"key":"task","name":"Office","icon":"checkCircle","line":"Plan projects, assign tasks and create docs and slides.","home":"","stage":"Beta","minor":false},
   {"key":"factory","name":"Factory","icon":"project","line":"Turn requirements into code with agents.","home":"/factory","stage":"Beta","minor":false},
+] as const
+
+export const SHORTCUTS = [
+  {"key":"router","name":"Router","line":"Connect computers and AI accounts to run tasks.","home":"/router","stage":"Beta","minor":true},
+  {"key":"bot","name":"Bot","line":"Send work by email or Telegram and get the result back.","home":"/bot","stage":"Beta","minor":true},
 ] as const

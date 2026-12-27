@@ -3,7 +3,10 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
 import type { Block, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
+import { factoryApi, standIn } from '../api.ts'
+import { editRecord } from '../kit/useEdits.ts'
 import { SuggestionBox } from './SuggestionBox.tsx'
 import { decide, undo, useNewSuggestions, useOpenCounts, useSuggestions, withChanges } from './index.ts'
 
@@ -99,5 +102,48 @@ export const FocusedRowSaysWhatItIs: StoryObj<typeof meta> = {
     await expect(text).toHaveAccessibleName(/Remind clients.*1 of 3 outdated$/)
     order!.focus()
     await expect(order).toHaveAccessibleName(/Send one reminder.*New work order$/)
+  },
+}
+
+const decideIds: string[] = []
+const firstUnanswered = () => {
+  seed()
+  const all = factoryApi()
+  const before = all.decideSuggestions
+  decideIds.length = 0
+  all.decideSuggestions = async input => {
+    decideIds.push(input.requestId)
+    if (decideIds.length === 1) throw new ApiError({ code: 'internal', message: '', status: 502 })
+    return before(input)
+  }
+  return () => {
+    all.decideSuggestions = before
+    standIn.reachable = true
+    reset()
+  }
+}
+
+export const DecideUnanswered: StoryObj<typeof meta> = {
+  name: 'Accepting without an answer points to the suggestions, and asks again with the same id',
+  beforeEach: firstUnanswered,
+  parameters: { layout: 'fullscreen' },
+  render: () => <main style={{ maxWidth: 400, padding: 'var(--space-4)' }}><SuggestionBox session="ses-story" /></main>,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const accept = canvas.getByRole('button', { name: 'Accept 3 changes to Remind clients' })
+    await userEvent.click(accept)
+    await waitFor(() => expect(canvas.getByRole('status')).toHaveTextContent('No answer from Legan. Look at the suggestions before you try again.'))
+    standIn.reachable = false
+    editRecord('requirements', ID, { title: 'Remind clients early' })
+    await waitFor(() => expect(accept).toBeEnabled())
+    await userEvent.click(accept)
+    await waitFor(() => expect(canvas.getByRole('status')).toHaveTextContent('Legan can’t be reached. Nothing changed. Try again when you’re online.'))
+    await expect(decideIds).toHaveLength(1)
+    standIn.reachable = true
+    await waitFor(() => expect(accept).toBeEnabled())
+    await userEvent.click(accept)
+    await waitFor(() => expect(decideIds).toHaveLength(2))
+    await expect(decideIds[0]).toBe(decideIds[1])
+    await waitFor(() => expect(getState().requirements?.find(one => one.id === ID)?.body.some(block => 'text' in block && block.text === 'One client in ten pays late.')).toBe(true))
   },
 }

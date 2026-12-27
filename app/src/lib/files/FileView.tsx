@@ -12,7 +12,7 @@ type NoteInput = NonNullable<Parameters<typeof fileNote>[0]>
 
 type FileId = string | null | undefined
 
-type TextRead = { status: string; lines: string[]; truncated?: boolean }
+type TextRead = { status: string; lines: string[]; truncated?: boolean; damaged?: true }
 
 type MenuItems = NonNullable<ComponentProps<typeof ContextMenu>['items']>
 
@@ -71,8 +71,8 @@ function useStoredText(fileId: FileId): TextRead | null {
     const controller = new AbortController()
     api().files.text(fileId, { signal: controller.signal }).then(
       answer => {
-        const t = answer as { status: string; lines?: { text: string }[]; truncated?: boolean }
-        setRead({ status: t.status, lines: (t.lines || []).map(l => l.text), truncated: !!t.truncated })
+        const t = answer as { status: string; lines?: { text: string }[]; truncated?: boolean; damaged?: true }
+        setRead({ status: t.status, lines: (t.lines || []).map(l => l.text), truncated: !!t.truncated, ...(t.damaged && { damaged: true }) })
       },
       (error: unknown) => (error as Error | null)?.name !== 'AbortError' && setRead({ status: 'error', lines: [] }),
     )
@@ -122,7 +122,7 @@ function useCurrent(file: ShownFile): ShownFile {
   const isWaiting = file.text === 'waiting'
   const read = useStoredText(isWaiting ? file.fileId : null)
   if (!isWaiting || !read || read.status === 'error') return file
-  return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated }
+  return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated, damaged: read.damaged }
 }
 
 export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {

@@ -84,6 +84,20 @@ test('at the limit an answer stays as it is, and one byte more shortens it', () 
   assert.equal(shortened({ type: 'question', text: 'a'.repeat(EVENT_BYTES) }, where), null)
 })
 
+test('mixed text stops at the last whole character whose JSON bytes fit', () => {
+  const pieces = ['a', '"', '\\', '\r\n', '\0', 'ế', 'e\u0301', '👩🏽‍🚀', '🇻🇳', '\ud800', '!', '\udc00', 'x' + '\u0301'.repeat(2000), 'z']
+  const event = { seq: 3, type: 'done', text: pieces.join('') + 'a'.repeat(8000), ...COST }
+  const shown = head => [head.trimEnd(), SAYS].filter(Boolean).join('\n\n')
+  let head = ''
+  for (const piece of pieces) {
+    const next = head + piece
+    const limit = bytes({ ...event, text: [next, SAYS].join('\n\n') })
+    assert.equal(shortened(event, where, limit - 1).text, shown(head))
+    assert.equal(shortened(event, where, limit).text, shown(next))
+    head = next
+  }
+})
+
 const lines = (n, word = 'const a = 1') => `${word}\n`.repeat(n)
 const cutIn = text => {
   const event = { seq: 3, type: 'done', text }
