@@ -199,7 +199,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
           <div>{h}</div>
-          <div className="val" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 12 }}>{draft.rows[0]?.[i]}</div>
+          <div className="val" style={{ minWidth: 0, overflow: 'var(--shorten)', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 12 }}>{draft.rows[0]?.[i]}</div>
           <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}

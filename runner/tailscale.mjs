@@ -10,6 +10,7 @@ const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
 
 const EVERYWHERE = new Set(['0.0.0.0/0', '::/0'])
 const ASK_MS = 5000
+const PING_MS = 4000
 
 const tailnet = new BlockList()
 tailnet.addSubnet('100.64.0.0', 10, 'ipv4')
@@ -35,7 +36,7 @@ export function tailnetOf(server, standIn = STAND_IN) {
   const allowed = address => onTailnet(address) || (local && loopback.check(plainAddress(address)))
   const held = local ? () => true : heldHere
   const command = standIn ? { command: standIn } : {}
-  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command) }
+  return { allowed, held, address: () => tailscaleAddress({ ...command, allowed, held }), whois: address => whois(address, command), devices: () => devices(command), funnel: () => funnel(command), state: () => tailscaleState(command), ping: address => ping(address, command) }
 }
 
 const installed = () => (process.platform === 'darwin' && existsSync(APP) ? APP : 'tailscale')
@@ -89,6 +90,13 @@ export async function tailscaleState({ command = installed(), patienceMs = ASK_M
     blocksIncoming: { true: true, false: false }[shields] ?? null,
     network: typeof network === 'string' && network ? network : null,
   }
+}
+
+export async function ping(address, { command = installed(), patienceMs = PING_MS } = {}) {
+  const plain = plainAddress(address)
+  if (!isIP(plain)) return false
+  const { stdout } = await read(command, ['ping', '--c=1', '--until-direct=false', '--timeout=3s', plain], patienceMs)
+  return /^pong from /m.test(stdout)
 }
 
 const bare = network => plainAddress(network).replace(/^([\d.]+)\/32$|^([\da-f:]+)\/128$/, '$1$2')

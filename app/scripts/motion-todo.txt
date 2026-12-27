@@ -1,7 +1,5 @@
 css/enter-needs-exit | src/design-system/overlays/CommandMenu/CommandMenu.css | .cmdm { animation }
 css/enter-needs-exit | src/design-system/overlays/SelectionBar/SelectionBar.css | .selbar { animation }
-css/entrance-on-arrival | src/pages/assist/assist.css | animation: enter var(--duration-slow) var(--ease-quart-out)
-css/entrance-on-arrival | src/pages/assist/session.css | animation: enter var(--duration-slow) var(--ease-quart-out)
 css/no-layout-transition | src/design-system/components/disclosure/Collapse/Collapse.css | transition: grid-template-rows var(--duration-shift) var(--ease-out), opacity var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/components/navigation/SegmentedControl/SegmentedControl.css | transition: transform var(--duration-medium) var(--ease-out), width var(--duration-medium) var(--ease-out)
 css/no-layout-transition | src/design-system/layout/Sidebar/Sidebar.css | transition: margin-left var(--duration-spring) var(--ease-spring), width var(--duration-spring) var(--ease-spring)

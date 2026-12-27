@@ -3,6 +3,7 @@ import { beforeEach, test } from 'node:test'
 import type { Doc, DocAccess } from '../../../../../shared/index.ts'
 import { getState, update, type AppState } from '../../../lib/store.ts'
 import { added, passDocument, shareDocument, withRole } from './documentAccess.ts'
+import { documentLocationChange, toPrivate } from './documentState.ts'
 
 type Roles = Record<string, DocAccess['role']>
 
@@ -31,7 +32,38 @@ test('a person added, given a role or taken off changes only that person, and op
   assert.deepEqual([rolesOf(doc()), doc()?.visibility, doc()?.draft], [{ me: O, a: V, 'x@y.test': V }, 'Workspace', false])
 })
 
+test('passing on a document starts from its list as it is at the click', () => {
+  now({ me: O, b: V, c: E })
+  assert.equal(passDocument('plan', 'b'), true)
+  assert.deepEqual([doc()?.owner, rolesOf(doc())], ['b', { b: O, me: E, c: E }])
+  assert.equal(passDocument('plan', 'b'), false)
+})
+
+test('giving a role, taking a person off and opening a document start from its list as it is at the click', () => {
+  const [, a] = doc()!.access!
+  now({ me: O, b: V, c: E })
+  shareDocument('plan', list => withRole(list, a!, V))
+  shareDocument('plan', list => list, { visibility: 'Workspace' })
+  assert.deepEqual([rolesOf(doc()), doc()?.visibility], [{ me: O, b: V, c: E }, 'Workspace'])
+  shareDocument('plan', list => withRole(list, { person: 'c', role: E }, null))
+  shareDocument('plan', list => added(list, { person: 'd', role: E }))
+  assert.deepEqual(rolesOf(doc()), { me: O, b: V, d: E })
+})
+
+test('a person who is on the list keeps their role when added again, and the owner stays the owner', () => {
+  now({ b: O, me: E, 'x@y.test': V }, 'b')
+  shareDocument('plan', list => added(list, { person: 'me', role: V }))
+  shareDocument('plan', list => added(list, { email: 'X@y.test', role: E }))
+  shareDocument('plan', list => withRole(withRole(list, { person: 'b', role: E }, V), { person: 'b', role: E }, null))
+  assert.deepEqual(rolesOf(doc()), { b: O, me: E, 'x@y.test': V })
+})
+
 test('a document that is gone is not passed on, shared or made again', () => {
   update({ documents: [] })
   assert.deepEqual([passDocument('plan', 'a'), shareDocument('plan', list => list), getState().documents], [false, false, []])
+})
+
+test('a document made private is a draft only while nobody else has it at the click', () => {
+  const place = (access?: DocAccess[]) => documentLocationChange({ ...(access && { access }) }, toPrivate, []).draft
+  assert.deepEqual([place(), place(listOf({ me: O, a: E }))], [true, false])
 })

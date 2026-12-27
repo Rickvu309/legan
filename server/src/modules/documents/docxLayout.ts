@@ -1,6 +1,7 @@
 import { AlignmentType, BorderStyle, LineRuleType, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
 import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
 import { nfc } from '../../platform/whole.ts'
+import { MEMO_WORDS, type DocumentLanguage } from './documentLanguage.ts'
 import { withoutControls } from './inline.ts'
 
 export type PageFormat = {
@@ -191,15 +192,16 @@ function congVan(_title: string, t: DocxTemplate): Layout {
   return { before: [header, ...to], after: [signature], numbering: NUMBERING['cong-van'] }
 }
 
-function legalMemo(_title: string, t: DocxTemplate): Layout {
+function legalMemo(_title: string, t: DocxTemplate, language: DocumentLanguage): Layout {
   const { format } = t
+  const words = MEMO_WORDS[language]
   const f = (k: string) => t.fields[k] ?? ''
   const C = AlignmentType.CENTER
   return {
     before: [
-      line(format, 'BẢN GHI NHỚ PHÁP LÝ', { align: C, size: format.size + 2, bold: true, after: 120 }),
-      ...(t.guidelines.includes('confidential') ? [line(format, 'Bảo mật, đặc quyền luật sư và khách hàng', { align: C, italics: true, after: 240 })] : []),
-      memoFields(format, [['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')], ['V/v:', f('re')]]),
+      line(format, words.legalMemo, { align: C, size: format.size + 2, bold: true, after: 120 }),
+      ...(t.guidelines.includes('confidential') ? [line(format, words.confidential, { align: C, italics: true, after: 240 })] : []),
+      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')], [words.about, f('re')]]),
       line(format, '', { border: { bottom: LINE }, after: 240 }),
     ],
     after: [],
@@ -207,14 +209,15 @@ function legalMemo(_title: string, t: DocxTemplate): Layout {
   }
 }
 
-function consultingMemo(title: string, t: DocxTemplate): Layout {
+function consultingMemo(title: string, t: DocxTemplate, language: DocumentLanguage): Layout {
   const { format } = t
+  const words = MEMO_WORDS[language]
   const f = (k: string) => t.fields[k] ?? ''
   return {
     before: [
-      line(format, 'GHI NHỚ', { size: format.size - 1, bold: true, after: 60 }),
+      line(format, words.memo, { size: format.size - 1, bold: true, after: 60 }),
       line(format, title, { size: format.size + 5, bold: true, after: 200 }),
-      memoFields(format, [['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')]]),
+      memoFields(format, [[words.to, f('to')], [words.from, f('from')], [words.date, f('date')]]),
       line(format, '', { border: { bottom: LINE }, after: 200 }),
     ],
     after: [],
@@ -226,8 +229,8 @@ function plain(title: string, t: DocxTemplate): Layout {
   return { before: [line(t.format, title, { size: t.format.size + 7, bold: true, after: 240 })], after: [], numbering: NUMBERING.plain }
 }
 
-const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }
+const LAYOUTS: Readonly<Record<string, (title: string, t: DocxTemplate, language: DocumentLanguage) => Layout>> = { 'cong-van': congVan, 'legal-memo': legalMemo, 'consulting-memo': consultingMemo }
 
-export function layoutFor(title: string, template: DocxTemplate): Layout {
-  return (LAYOUTS[template.layout] ?? plain)(clean(title), template)
+export function layoutFor(title: string, template: DocxTemplate, language: DocumentLanguage): Layout {
+  return (LAYOUTS[template.layout] ?? plain)(clean(title), template, language)
 }

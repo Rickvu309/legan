@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { test } from 'node:test'
+import type { AppState } from '../../lib/store.ts'
+
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: 'export const statusLabel = id => id' }
+    return next(url, context)
+  },
+})
+const { minutesSince, searchAll } = await import('./match.ts')
+hooks.deregister()
+
+const state = {
+  session: { me: 'me' }, people: [], teams: [{ id: 'a', name: 'Finance' }],
+  issues: [
+    { id: 'A-1', title: 'First report', team: 'b', project: 'p', updated: 'Jan 15' },
+    { id: 'A-1', title: 'Second report', team: 'c', project: 'q', updated: 'Jan 12' },
+    { id: 'A-2', title: 'Closed report', project: 'q', created: 'Jan 13', status: 'done' },
+    { id: 'A-3', title: 'Undated report', project: 'q' },
+    { id: 'A-4', title: 'Orphan report', project: 'gone', updated: 'Jan 15' },
+  ],
+  projects: [
+    { id: 'p', name: 'Report launch', team: 'a' }, { id: 'q', name: 'Report followup' },
+    { id: 'p', name: 'Report copy', team: 'c' }, { id: 'empty', name: 'Report plan' },
+  ],
+  initiatives: [{ id: 'n', name: 'Report', projects: ['p', 'gone', 'q'] }, { id: 'm', name: 'Report', projects: ['empty', 'gone'] }],
+  documents: [
+    { id: 'd', title: 'Report', project: 'p', issue: 'A-1', team: 'b' },
+    { id: 'made', title: 'Report', project: 'p', issue: 'A-1' },
+    { id: 'private', title: 'Report', owner: 'other', visibility: 'Only you' },
+  ],
+  reviews: [{ id: 'r', title: 'Report', issue: 'A-1', owner: 'me', status: 'draft' }, { id: 'other', title: 'Report', owner: 'other' }],
+  runs: [{ id: 'chat', title: 'Report', project: 'gone', issue: 'A-1' }],
+  agentSessions: [{ id: 's', title: 'Report session', project: 'p', issue: 'A-1', documents: ['made'] }, { id: 'hidden', title: 'Report', creator: 'other' }],
+} as unknown as AppState
+
+test('project and initiative dates use the newest known issue age, including completed issues and excluding missing projects', () => {
+  const ages = (type: string) => searchAll(state, 'report', { type, done: false, order: 'updated' }).map(hit => [hit.title, hit.updated])
+  assert.deepEqual(ages('projects'), [
+    ['Report followup', minutesSince('Jan 13')], ['Report launch', minutesSince('Jan 12')], ['Report copy', minutesSince('Jan 12')], ['Report plan', null],
+  ])
+  assert.deepEqual(ages('initiatives'), [['Report', minutesSince('Jan 13')], ['Report', null]])
+})
+
+test('linked results take the first matching issue and project and keep visibility and context precedence', () => {
+  const hits = searchAll(state, 'report').filter(hit => ['documents', 'chats', 'reviews'].includes(hit.type))
+  assert.deepEqual(hits.map(hit => [hit.id, hit.team, hit.context]), [
+    ['r', 'b', undefined], ['d', 'a', 'A-1 First report'], ['made', 'a', 'Report session'], ['chat', 'b', undefined], ['s', 'a', undefined],
+  ])
+  assert.deepEqual(searchAll(state, 'launch finance', { type: 'documents' }).map(hit => hit.id), ['d', 'made'])
+  assert.deepEqual(searchAll(state, 'first', { type: 'reviews' }).map(hit => hit.ref), ['A-1'])
+})
+
+test('search tabs keep the same results and ordering as the corresponding global hits', () => {
+  const all = searchAll(state, 'report')
+  for (const type of ['issues', 'reviews', 'documents', 'chats', 'projects', 'initiatives']) {
+    assert.deepEqual(searchAll(state, 'report', { type }), all.filter(hit => hit.type === type), type)
+  }
+})
+
+test('team filters prefer a linked project and fall back to the document or chat issue team', () => {
+  const documents = [...state.documents, { id: 'local', title: 'Report', project: 'gone', team: 'b', owner: 'me' }]
+  const ids = (team: string) => searchAll({ ...state, documents }, 'report', { filters: [{ key: 'team', val: team }] })
+    .filter(hit => ['documents', 'chats'].includes(hit.type)).map(hit => hit.id)
+  assert.deepEqual(ids('a'), ['d', 'made', 's'])
+  assert.deepEqual(ids('b'), ['local', 'chat'])
+})
+
+test('project search reads issue links a bounded number of times as the project count grows', () => {
+  let reads = 0
+  const issues = state.issues.map(issue => ({ ...issue, get project() { reads++; return issue.project } }))
+  const projects = Array.from({ length: 100 }, (_, i) => ({ ...state.projects[0]!, id: String(i) }))
+  assert.equal(searchAll({ ...state, issues, projects }, 'report', { type: 'projects' }).length, projects.length)
+  assert.ok(reads <= 5 * issues.length)
+})

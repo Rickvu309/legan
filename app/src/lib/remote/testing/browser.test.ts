@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import type { LoadFnOutput } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers'
@@ -19,11 +19,13 @@ export type Net = (path: string, method: string, page: Page) => { before?: numbe
 const ACCOUNT = 'acct_1'
 const HOME = 'https://legan.test'
 const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
+export const KEPT_WITH_ONE_MEMORY = KEPT.replace(', apart: true', '').replace("memoryOf(ask.asker ?? '')", "memoryOf('')").replace(' look: looks,', '')
 export const owning: { owners: [string, string[]][] | null } = { owners: null }
 const owned = (code: string) => (owning.owners ? code.replace(/OWNERS(:.*)? = \[[^]*?\]\n(?=\n| )/, (_, type = '') => `OWNERS${type} = ${JSON.stringify(owning.owners)}\n`) : code)
 const pages = new Map<string, object>()
 const sharing = new Set<string>()
 const sources = new Map<string, LoadFnOutput>()
+const javascript = new Map<string, string>()
 const found = new Map<string, string>()
 Object.assign(globalThis, { leganPages: pages })
 let nextPage = 0
@@ -49,7 +51,15 @@ registerHooks({
     const file = sharing.has(page) ? url.split('?')[0]! : url
     const loaded = sources.get(file) ?? next(url, context)
     if (sharing.has(page)) sources.set(file, loaded)
-    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${url.includes('/owners.ts') ? owned(String(loaded.source)) : String(loaded.source)}`, shortCircuit: true }
+    let { format } = loaded
+    let source = String(loaded.source)
+    if (url.includes('/owners.ts')) source = owned(source)
+    if (format === 'module-typescript') {
+      if (!javascript.has(source)) javascript.set(source, stripTypeScriptTypes(source))
+      source = javascript.get(source)!
+      format = 'module'
+    }
+    return { ...loaded, format, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${source}`, shortCircuit: true }
   },
 })
 Object.assign(globalThis, { self: globalThis })
@@ -167,6 +177,7 @@ export class Browser {
   allowed = new Set<string>()
   net: Net = () => null
   keptPage: string | null = null
+  keptCode = KEPT
   answerKept({ page = null, ...how }: { page?: string | null; before?: number; fail?: 'refused' | 'cut' }) {
     this.keptPage = page
     const { net } = this
@@ -440,12 +451,13 @@ export class Page {
     kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
+    frame['remove'] = () => kept.close()
     frame['contentWindow'] = { postMessage: (data: unknown) => { const copy = structuredClone(data); kept.soon(() => kept.fire('message', { source: parent, origin: this.origin, data: copy })) } }
     const window = kept.window() as Json
     const { storage } = kept.device
-    const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener']
+    const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener', 'fetch', 'AbortSignal']
     const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
-    vm.runInNewContext(`var window = globalThis;${owned(KEPT)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
+    vm.runInNewContext(`var window = globalThis;${owned(this.browser.keptCode)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
@@ -587,8 +599,9 @@ export class Page {
     for (const other of this.browser.pages) if (other !== this && other.origin === this.origin) for (const channel of other.channels) other.soon(() => channel.onmessage?.({ data: { ...message, from: this.id } }))
     return this.id
   }
-  private leave(path: string) {
+  private leave(address: string) {
     if (this.path) return
+    const path = address.replace(/^\/logout\?by=[\w-]{36}$/, '/logout')
     this.path = path
     if (path === '/logout') {
       if (this.browser.cookie && this.pressedAt < this.browser.signedInAt) this.browser.endedNew.push(this.id)
@@ -604,6 +617,8 @@ test('two pages of the test browser are two copies of the app on one device', as
   const [one, two] = [await browser.open(), await browser.open()]
   await browser.clock.run(3000)
   assert.ok(one.type('message', 'typed') && one.started && two.started)
+  assert.equal(one.draft('session:typed'), 'typed')
+  assert.equal(two.draft('session:typed'), undefined)
   await browser.clock.run(400)
   assert.match(browser.texts(), /typed/)
   assert.equal(browser.locks.held.length, 6)

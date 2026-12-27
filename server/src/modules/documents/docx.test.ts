@@ -146,6 +146,7 @@ test('a very long table and a document made from Markdown export', async () => {
   const rows = [['STT', 'Tên'], ...Array.from({ length: 3000 }, (_, i) => [String(i + 1), `Hàng ${i + 1}`])]
   const { xml } = await exported('Bảng dài', [{ id: 't', type: 'table', rows }])
   assert.equal(count(xml, /<w:tr>|<w:tr /), 3001)
+  assert.match(xml, /Hàng 1<.*Hàng 1500<.*Hàng 3000</s)
   assert.equal(count(xml, /<w:tblHeader\/>/), 1)
 
   const body = markdownToBlocks('# Tiêu đề\n\n- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |\n')

@@ -42,7 +42,7 @@ const ROWS = [
   },
   {
     name: 'document rules the export shares with the app',
-    match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
+    match: p => ['chartValues.json', 'docxText.ts', 'documentLanguage.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
     selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {

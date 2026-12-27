@@ -1,5 +1,6 @@
 import type { Platform } from '../../../platform/index.ts'
 import { sha256 } from '../crypto.ts'
+import { deliverMail } from './deliver.ts'
 
 export const STRANGER_TOPIC = 'channels.email.stranger'
 
@@ -14,13 +15,13 @@ export function answerStrangers(platform: Platform): void {
       platform.log.warn('channels.stranger_reply_unconfigured', {})
       return
     }
-    await platform.mail.send({
+    const refused = await deliverMail(platform, {
       to: message.payload.address,
       from,
       subject: 'Legan did not take your request',
       text: `Legan takes requests only from addresses you have added. Add this address in Legan under Bot settings, Email, then send your request again.\n\nOpen Email: ${platform.config.taskOrigin}${EMAIL_SETTINGS_PAGE}`,
       idempotencyKey: `channels:stranger:${sha256(message.key)}`,
-    })
-    platform.log.info('channels.stranger_replied', {})
+    }, { topic: STRANGER_TOPIC })
+    if (!refused) platform.log.info('channels.stranger_replied', {})
   })
 }
