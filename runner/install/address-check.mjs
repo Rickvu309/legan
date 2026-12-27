@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { ADDRESS_QUESTIONS, codexAddress } from '../codex-address.mjs'
-import { codexAsker } from '../codex-app.mjs'
+import { ADDRESS_QUESTIONS, codexAddress, codexRules } from '../codex-address.mjs'
+import { codexReplies } from '../codex-app.mjs'
 
 const HOST = 'ai.example.net'
 const ELSEWHERE = { host: HOST, custom: false }
@@ -31,25 +31,29 @@ const COMPANY_CASES = [
   { file: 'config.toml', text: TO_HOST, title: 'the settings of the whole computer alone', settings: '', wanted: ELSEWHERE, answers: true },
   { file: 'managed_config.toml', text: TO_HOST, title: 'the company’s settings above the person’s', settings: TO_OPENAI, wanted: ELSEWHERE, answers: true },
   { file: 'managed_config.toml', text: TO_OPENAI, title: 'the company’s settings bring the person’s back to OpenAI', settings: TO_HOST, wanted: null, answers: true },
-  { file: 'requirements.toml', text: `allowed_model_providers = ["company"]\n[model_providers.company]\nname = "Made up"\nbase_url = "https://${HOST}/v1"`, title: 'a company rule with a provider of its own', settings: '', wanted: ELSEWHERE, answers: true, notIn: ['0.139.0'] },
-  { file: 'requirements.toml', text: 'allowed_model_providers = ["openai"]', title: 'a company rule that allows only OpenAI', settings: TO_HOST, wanted: null, answers: true, notIn: ['0.139.0'] },
+  { file: 'requirements.toml', text: `allowed_model_providers = ["company"]\n[model_providers.company]\nname = "Made up"\nbase_url = "https://${HOST}/v1"`, title: 'a company rule with a provider of its own', settings: '', wanted: ELSEWHERE, answers: true, decided: true, notIn: ['0.139.0'] },
+  { file: 'requirements.toml', text: 'allowed_model_providers = ["openai"]', title: 'a company rule that allows only OpenAI', settings: TO_HOST, wanted: null, answers: true, decided: true, notIn: ['0.139.0'] },
+  { file: 'requirements.toml', text: provider('company', [`base_url = "https://${HOST}/v1"`]), title: 'a company rule that names one provider', settings: TO_OPENAI, wanted: undefined, answers: true, decided: true, notIn: ['0.139.0'] },
+  { file: 'requirements.toml', text: `[model_providers.company]\nname = "Made up"\nbase_url = "https://${HOST}/v1"`, title: 'a company rule that only describes a provider', settings: '', wanted: null, answers: true, notIn: ['0.139.0'] },
 ]
 
 const shellWord = text => `'${text.replaceAll("'", "'\\''")}'`
 const shown = value => value === undefined ? 'not known' : JSON.stringify(value)
 
-export async function look({ program, folder, title, settings, flags = [], wanted, answers = false }) {
+export async function look({ program, folder, title, settings, flags = [], wanted, answers = false, decided = false }) {
   const [home, command] = [join(folder, 'home'), join(folder, 'codex')]
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, 'config.toml'), `${settings}\n`)
   const variables = { PATH: process.env.PATH, HOME: home, CODEX_HOME: home, TMPDIR: home }
   writeFileSync(command, `#!/bin/sh\nexec env -i ${[...Object.entries(variables).map(([name, value]) => `${name}=${value}`), program, ...flags].map(shellWord).join(' ')} "$@"\n`, { mode: 0o755 })
-  const said = await codexAsker({ answerMs: 30_000 })(command, home, ...ADDRESS_QUESTIONS)
+  const replies = await codexReplies({ answerMs: 30_000 })(command, home, ...ADDRESS_QUESTIONS)
+  const said = replies?.map(({ result }) => result)
+  const ruled = codexRules(replies?.[1])
   const seen = codexAddress(said ?? [], {})
   const answered = !!said?.[0] && !!said?.[1]
-  const right = isDeepStrictEqual(seen, wanted) && (answered || !answers)
+  const right = isDeepStrictEqual(seen, wanted) && (!answers || (answered && ruled === decided))
   const layers = said?.[0]?.layers?.map(layer => layer?.name?.type).join(' > ')
-  return { right, line: `${right ? 'pass' : 'FAIL'}  ${title}: ${shown(seen)}${right ? '' : `, wanted ${shown(wanted)}`} (${answered ? `layers ${layers}` : 'no full answer'})` }
+  return { right, line: `${right ? 'pass' : 'FAIL'}  ${title}: ${shown(seen)}${right ? '' : `, wanted ${shown(wanted)}`} (${answered ? `layers ${layers}` : 'no full answer'}${ruled ? ', the company decides' : ''})` }
 }
 
 async function main() {

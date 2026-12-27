@@ -493,7 +493,7 @@ async function main() {
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
-        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 9 : 3, 'every place was looked at')
       })
       if (process.platform === 'linux') await step('three versions of the real Codex say where they send their requests, without a network', async () => {
         const versions = ['0.139.0', '0.177.3', '0.180.0']
