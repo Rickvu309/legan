@@ -1,4 +1,5 @@
 import { basename, matchesGlob } from 'node:path'
+import { git } from './git.mjs'
 
 const TEST_FOLDER = /(?:^|\/)(?:tests?|__tests__|specs?|e2e|fixtures?|__fixtures__|mocks?|__mocks__)\//i
 const TEST_FILE = /(?:\.|_|-)(?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]*$|(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|kts|scala|cs|fs|swift|php|groovy)$/
@@ -35,11 +36,50 @@ const scriptsOf = text => {
 }
 const switchedOff = text => text.match(SWITCHES_OFF)?.length ?? 0
 
+const removedTest = ({ path, from, change }, isTest) => (change === 'deleted' || (from && !isTest(path))) && isTest(from ?? path)
+
+async function testBlobs(names, options) {
+  const texts = new Map()
+  const batch = names.filter(name => !/[\r\n]/.test(name))
+  if (batch.length < 2) return texts
+  const input = batch.map(name => `${name}\n`).join('')
+  const { ok, stdout } = await git(['cat-file', '--batch'], { ...options, input, encoding: 'buffer', maxBuffer: 8 * 1024 * 1024 })
+  options.signal?.throwIfAborted()
+  if (!ok) return texts
+  let at = 0
+  for (const name of batch) {
+    const start = stdout.indexOf(10, at) + 1
+    if (!start) break
+    const header = /^[0-9a-f]+ blob (\d+)$/.exec(stdout.toString('latin1', at, start - 1))
+    if (!header) break
+    const end = start + Number(header[1])
+    if (stdout[end] !== 10) break
+    texts.set(name, stdout.toString('utf8', start, end).trim())
+    at = end + 1
+  }
+  return texts
+}
+
+export async function touchedIn(files, rules, { base, head }, { mine, own, env }, options) {
+  const names = []
+  for (const file of files) {
+    if (removedTest(file, rules.isTest)) continue
+    const { path, from, change } = file
+    if (!rules.isTest(path) && basename(path) !== 'package.json') continue
+    if (change !== 'added') names.push(`${base}:${from ?? path}`)
+    if (change !== 'deleted') names.push(`${head}:${path}`)
+  }
+  const texts = await testBlobs(names, { cwd: own, env, ...options })
+  const textAt = commit => path => texts.get(`${commit}:${path}`) ?? mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => '')
+  return touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
+}
+
 export async function touchedBy(files, { isTest, decides }, { before, after }) {
   const touched = []
-  for (const { path, from, change } of files) {
+  for (const file of files) {
+    const { path, from, change } = file
     const old = from ?? path
-    if (isTest(old) && (change === 'deleted' || (from && !isTest(path)))) touched.push({ path: old, how: 'deleted' })
+    if (removedTest(file, isTest)) touched.push({ path: old, how: 'deleted' })
     else if (isTest(path)) {
       const off = switchedOff(await after(path)) > (change === 'added' ? 0 : switchedOff(await before(old)))
       touched.push({ path, how: off ? 'switched_off' : change === 'added' ? 'added' : 'changed' })

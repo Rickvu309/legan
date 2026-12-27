@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
-import { migrate, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
+import { createDb, DatabaseTimeout, migrate, newId, Secret, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { proxied, testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { workspace, WORKSPACE_LIMITS, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
@@ -615,6 +615,25 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 
+test('listing conversations by issue matches only that string on live records before projecting fields', async () => {
+  const a = account()
+  const b = account()
+  await ws.mutate(a, 'browser', [
+    put('agentSessions', 's2', { issue: '12', title: 'second' }),
+    put('agentSessions', 's1', { issue: '12', title: 'first' }),
+    put('agentSessions', 'number', { issue: 12 }),
+    put('agentSessions', 'replacement', { issue: '\ufffd' }),
+    put('agentSessions', 'missing', {}),
+    put('agentSessions', 'gone', { issue: '12' }),
+  ])
+  await ws.mutate(a, 'browser', [del('agentSessions', 'gone')])
+  await ws.mutate(b, 'browser', [put('agentSessions', 'other', { issue: '12' })])
+  assert.deepEqual(await ws.list(a, 'agentSessions', { issue: '\ud800' }), [])
+  assert.deepEqual(await ws.list(a, 'agentSessions', { issue: '12\0' }), [])
+  assert.deepEqual((await ws.list(a, 'agentSessions', { issue: '12' })).map(r => r.id), ['s1', 's2'])
+  assert.deepEqual((await ws.list(a, 'agentSessions', { issue: '12', ids: ['number', 's2'], fields: ['title'] })).map(r => r.data), [{ title: 'second' }])
+})
+
 test('a list of named or due issues reads only the matching live rows of that account, once each', async () => {
   const a = account()
   const today = '2026-01-03'
@@ -1207,4 +1226,20 @@ test('whether a value stayed true is read from the latest changes, not from the 
   const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
   const read = rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
   assert.ok(read > 300 && read < 1000, `${read} changes were read`)
+})
+
+test('a change that was saved while its answer got lost is saved once when it is sent again', async t => {
+  const { url, links } = await proxied(t, platform)
+  const db = createDb(new Secret(url), platform.log, { max: 1, queryMs: 1000, silentMs: 200, connectMs: 30_000 })
+  t.after(() => db.close())
+  const far = start({ ...platform, db })
+  const a = account()
+  await far.snapshot(a)
+  const sent = [put('issues', 'LEG-1', { title: 'Once' })]
+  for (const link of links) link.silentAfter = 'commit'
+  await assert.rejects(far.mutate(a, 'browser', sent), error => error instanceof DatabaseTimeout)
+  const before = await ws.snapshot(a)
+  assert.deepEqual(before.records.map(record => [record.id, record.rev]), [['LEG-1', 1]])
+  assert.deepEqual((await far.mutate(a, 'browser', sent)).map(one => one.status), ['duplicate'])
+  assert.deepEqual(await ws.snapshot(a), before)
 })
