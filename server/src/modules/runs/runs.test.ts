@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import JSZip from 'jszip'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
@@ -1636,6 +1637,22 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path', 'sha256', 'size']))
+})
+
+test('a run is told which of its files has a text copy that is not complete, and the copy holds only the text of the file', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const partly = await new JSZip().file('word/document.xml', '<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words').generateAsync({ type: 'uint8array' })
+  const lease = await s.files.put(accountId, { name: 'lease.docx', body: partly, source: 'upload' })
+  const report = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  await s.start(accountId, { sessionId: 'ses-partly', inputs: [{ fileId: lease.id, path: 'inputs/lease.docx' }, { fileId: report.id, path: 'inputs/report.docx' }] })
+  const [spec] = await s.claim(token)
+  assert.match(spec?.prompt ?? '', /could not read a part of these files, so their text copies are not complete: inputs\/lease\.docx\. Open/)
+  assert.doesNotMatch(spec?.prompt ?? '', /text copies end early/)
+  const copy = spec?.inputs.find(input => input.path === 'inputs/lease.docx.txt')
+  assert.ok(copy)
+  assert.deepEqual((await s.files.text(accountId, copy.fileId as FileId))?.lines, [{ text: 'first' }])
 })
 
 const waitingFile = async (s: Setup, accountId: AccountId) => {

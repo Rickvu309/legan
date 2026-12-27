@@ -55,6 +55,8 @@ const REPORTS: Record<string, (v: string) => object> = {
   'agents.models': v => ({ agents: [{ ...FINE.agents[0], models: [v] }] }),
   running: v => ({ running: [v] }),
   version: v => ({ version: v }),
+  'notTaken.version': v => ({ version: '0.0.1', notTaken: { version: v, why: 'went_back' } }),
+  'notTaken.why': v => ({ version: '0.0.1', notTaken: { version: LATEST_RUNNER_VERSION, why: v } }),
   checking: v => ({ sources: [SOURCE], checking: [v] }),
   github: v => ({ github: { host: 'github.com', state: v } }),
   'repos.key': v => ({ repos: [{ ...REPO, key: `github.com/kestrel/${v}` }] }),
@@ -194,6 +196,17 @@ async function setup(t: TestContext) {
     'turn source machine': v => send('PUT', `/machines/${well(v)}/sources/asrc_1`, person.headers, { on: true }),
     'check source': v => send('POST', `/machines/${desk.machineId}/sources/${well(v)}/check`, person.headers),
     'check answer': v => send('POST', '/runner/checks', by(desk), { check: v, result: 'answers' }),
+    'connection caller': v => send('POST', `/machines/${well(v)}/connections/${desk.machineId}/check`, person.headers, { way: 'accounts' }),
+    'connection holder': v => send('POST', `/machines/${laptop.machineId}/connections/${well(v)}/check`, person.headers, { way: 'accounts' }),
+    'connection way': v => send('POST', `/machines/${laptop.machineId}/connections/${desk.machineId}/check`, person.headers, { way: v }),
+    'connection start': v => send('POST', '/runner/connections/start', by(laptop), { check: v }),
+    'connection redeem ticket': v => send('POST', '/runner/connections/redeem', by(desk), { ticket: v, mark: HEX }),
+    'connection redeem mark': v => send('POST', '/runner/connections/redeem', by(desk), { ticket: `lgc_${'a'.repeat(43)}`, mark: v }),
+    'connection answer': v => send('POST', '/runner/connections/answer', by(laptop), { check: v, result: 'refused' }),
+    'connection answer proved': v => send('POST', '/runner/connections/answer', by(laptop), { check: v, result: 'answered', word: 'w'.repeat(43), mark: HEX }),
+    'connection answer result': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: v }),
+    'connection answer word': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: 'answered', word: v, mark: HEX }),
+    'connection answer mark': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: 'answered', word: 'w'.repeat(43), mark: v }),
     'connect label': v => send('POST', `/machines/${desk.machineId}/accounts`, person.headers, { agent: 'claude', method: 'claude.ai', label: v, person: null }),
     'connect person': v => send('POST', `/machines/${desk.machineId}/accounts`, person.headers, { agent: 'claude', method: v, label: 'x', person: v }),
     'disconnect': v => send('DELETE', `/machines/${desk.machineId}/accounts/${well(v)}`, person.headers),
@@ -238,6 +251,14 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
 const ID_PATHS: Record<string, string> = {
   'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read used': 'mach', 'remove guest hub': 'mach', 'remove guest': 'guest', 'limit guest hub': 'mach', 'limit guest': 'guest', 'read others': 'mach',
   'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
+  'connection caller': 'mach', 'connection holder': 'mach',
+}
+
+const CHECK_IDS: Record<string, { prefix: string; status: number }> = {
+  'check answer': { prefix: 'chk', status: 204 },
+  'connection start': { prefix: 'con', status: 403 },
+  'connection answer': { prefix: 'con', status: 204 },
+  'connection answer proved': { prefix: 'con', status: 204 },
 }
 
 const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
@@ -260,9 +281,11 @@ test('an id that is not one gets the answer of an id nobody has, and a NUL in th
       assert.deepEqual(await answers(path, TEXTS[kind]), wanted, `${path}, ${kind}`)
     }
   }
-  const unknown = await answers('check answer', `chk_${randomUUID()}`)
-  for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), isTooLarge(kind) ? TOO_LARGE : unknown, `check answer, ${kind}`)
-  assert.equal(unknown.status, 204)
+  for (const [path, { prefix, status }] of Object.entries(CHECK_IDS)) {
+    const unknown = await answers(path, `${prefix}_${randomUUID()}`)
+    assert.equal(unknown.status, status, path)
+    for (const kind of KINDS) assert.deepEqual(await answers(path, TEXTS[kind]), isTooLarge(kind) ? TOO_LARGE : unknown, `${path}, ${kind}`)
+  }
 })
 
 test('a name with joined emoji, either Vietnamese form or right-to-left marks is kept as it was sent', async t => {

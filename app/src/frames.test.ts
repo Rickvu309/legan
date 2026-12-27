@@ -34,3 +34,13 @@ test('a page that carries its product’s layout has it once the product is open
     assert.equal(layoutOf(undefined, products), undefined)
   }
 })
+
+test('Router’s pages stay in Task’s frame until Router opens, and then have their own', () => {
+  const listed = (open: boolean) => [{ key: 'task', pages: '*', open: true }, { key: 'router', pages: ['router'], open }] as const
+  for (const path of ['/router', '/router/models', '/router/computer/:id', '/router/hub/:id']) {
+    const page = { path, layout: 'router' }
+    assert.deepEqual([ownFrame(page, listed(false)), layoutOf(page, listed(false))], [null, 'home'], path)
+    assert.deepEqual([ownFrame(page, listed(true)), layoutOf(page, listed(true))], ['router', 'router'], path)
+  }
+  assert.equal(ownFrame({ path: '/settings/computer/:id' }, listed(true)), null)
+})

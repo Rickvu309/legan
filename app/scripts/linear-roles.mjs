@@ -68,7 +68,11 @@ export const laidOver = (base, own) => isGroup(base) && isGroup(own)
 export function resolveLooks(spec, factory, table) {
   const own = { measured: laidOver(spec.measured, factory.measured), thresholds: { ...spec.thresholds, ...factory.thresholds } }
   const look = (source, { measured, thresholds }, roles) => ({ source, thresholds, typography: measured.typography, roles: resolveRoles({ ...spec, measured }, { ...table, roles }) })
-  return { '': look('Linear', spec, table.roles), [factory.look]: look('Factory', own, [...factory.roles, ...table.roles]) }
+  return {
+    '': look('Linear', spec, table.roles),
+    [factory.look]: look('Factory', own, [...factory.roles, ...table.roles]),
+    router: look('Router', { ...spec, thresholds: { ...spec.thresholds, railWidth: null } }, table.roles),
+  }
 }
 
 export const loadRoles = async () => resolveRoles(await readSpec(), await readTable())

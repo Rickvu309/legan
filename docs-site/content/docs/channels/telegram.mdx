@@ -56,7 +56,7 @@ Telegram has no threads, so Legan uses these rules:
 | Any other message | A new issue |
 | A message that starts with `/new` | Always a new task |
 | `/now` | Nothing new. The bot lists what needs you, what is working and what is ready to check, also when your computer is off |
-| `/stop` | Nothing new. The bot stops the work you started from Telegram and says what it stopped |
+| `/stop` | Nothing new. The bot stops the work you started from Telegram and your messages that wait to start, and says what it stopped |
 | <When open="notices">`/pause`</When> | <When open="notices">Nothing new. No notices until you send `/pause off`. The bot still answers you</When> |
 | <When open="notices">`/pause week`</When> | <When open="notices">Nothing new. No notices for a week</When> |
 | <When open="notices">`/pause off`</When> | <When open="notices">Nothing new. Notices are on again</When> |
@@ -100,7 +100,7 @@ When the work finishes, the bot replies to your message in the same chat.
 | --- | --- |
 | The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
 | Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
-| The work could not finish | What went wrong. Reply to try again. |
+| The work could not finish | What went wrong. Reply to try again. If Legan answers in your chat, a reply that ends with a question mark, such as "Why did it stop?", gets an answer. |
 | The work was stopped | That it stopped. Reply to start it again. After `/stop`, its list says so instead. |
 
 Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan. If a file is too large to send in Telegram, the message names it, and you can download it from the issue.

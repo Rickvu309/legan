@@ -32,7 +32,7 @@ export const WorkSession: Story = {
     await userEvent.click(pane.getByRole('tab', { name: 'Details' }))
     const details = within(pane.getByRole('tabpanel'))
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 15000 })
-    await expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible()
+    await waitFor(() => expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible())
   },
 }
 export const AgentProfile: Story = { ...page('/agent'), name: 'Agent profile' }
