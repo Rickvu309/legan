@@ -1690,9 +1690,14 @@ test('a project reads finished uploads together and checks waiting and exported 
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
-  const upload = (owner: AccountId, name: string) => s.files.put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
+  const put = async (owner: AccountId, input: Parameters<typeof s.files.put>[1]) => {
+    const file = await s.files.put(owner, input)
+    assert.equal((await s.files.text(owner, file.id))?.status, 'ok')
+    return file
+  }
+  const upload = (owner: AccountId, name: string) => put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
   const first = await upload(accountId, 'first.txt')
-  const second = await s.files.put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
+  const second = await put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
   const foreign = await upload(newAccount(), 'private.txt')
   const waiting = await waitingFile(s, accountId)
   const ready = await s.files.readyUploads(accountId, [first.id, waiting.id, second.id, first.id, newId('file'), foreign.id])
@@ -1726,7 +1731,7 @@ test('a run that starts while a file still waits to be read gets the file, and t
 const partlyRead = () => new JSZip().file('word/document.xml', '<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words').generateAsync({ type: 'uint8array' })
 const PARTLY = /could not read a part of these files, so their text copies are not complete: inputs\/one\.docx\. Open/
 
-async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx') }: { name?: string; body?: Uint8Array } = {}) {
+async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [] }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[] } = {}) {
   const { promise: free, resolve: release } = Promise.withResolvers<void>()
   t.after(() => release())
   const { open } = s.platform.files
@@ -1737,7 +1742,7 @@ async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { nam
   const docx = await s.files.put(accountId, { name, body, source: 'upload' })
   assert.equal(docx.text.status, 'waiting')
   let isStarted = false
-  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [{ fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
+  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
   await new Promise(resolve => setTimeout(resolve, 300))
   assert.equal(isStarted, false)
   return { docx, start, release }
@@ -1752,6 +1757,21 @@ test('a run waits for the text of a file that is stored and still in line, and g
   assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
   const [spec] = await s.claim(token)
   assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a file marked as someone else’s while a run waits for the text of another has a text copy with that mark', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.pair(accountId)
+  const input = { name: 'letter.docx', body: fixture('report.docx'), source: 'export', idempotencyKey: 'letter' } as const
+  const letter = await s.files.put(accountId, { ...input, outside: false })
+  assert.equal((await s.files.text(accountId, letter.id))?.status, 'ok')
+  const { start, release } = await startInLine(t, s, accountId, { beside: [{ fileId: letter.id, path: 'inputs/letter.docx' }] })
+  await s.files.put(accountId, { ...input, outside: true })
+  release()
+  const copy = (await start).inputs.find(file => file.path === 'inputs/letter.docx.txt')
+  assert.ok(copy)
+  assert.equal((await s.files.meta(accountId, copy.fileId))?.outside, true)
 })
 
 async function startWithSlowFiles(t: TestContext, body: Uint8Array = fixture('report.docx')) {
