@@ -10,6 +10,7 @@ import { recordPass } from '../checked.mjs'
 import { checksOf, failuresOf, MAX_REFRESHES, run } from './land.mjs'
 import { overlap, specifiers, targets } from './land/overlap.mjs'
 import { runCheck } from './land/pull.mjs'
+import { fakeClock, LIMITED, RESET_AT } from './poll-fixture.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
@@ -58,7 +59,7 @@ function setup({ rules = [], external = false, subject = 'feat(ci): land a pull 
     STUB_RUN_LOG: join(dir, 'run.log'),
     LEGAN_LAND_POLL_MS: '1',
   }
-  const land = async (argv, extra = {}, { follow = false, limits, pace = { pause: async () => {} } } = {}) => {
+  const land = async (argv, extra = {}, { follow = false, limits = { pause: async () => {}, jitter: () => 0 }, pace = { pause: async () => {} } } = {}) => {
     if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
     const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits, pace, spawnSync: external ? undefined : spawnFixture }
@@ -220,7 +221,9 @@ test('--status --wait follows until merged and exits 0', async () => {
       view('MERGED', [check('server', 'SUCCESS', 1)]),
     ],
   })
-  const r = await s.land(['--status', '--wait'])
+  const pauses = []
+  const r = await s.land(['--status', '--wait'], {}, { pace: { pause: async ms => pauses.push(ms) } })
+  assert.deepEqual(pauses, [1000])
   assert.equal(r.code, 0, r.text)
   assert.equal(r.lines.at(-1), 'Merged #7.')
   assert.ok(r.lines.some(l => l.startsWith('0 passed, 1 running')))
@@ -235,7 +238,9 @@ test('--status --wait stops at the first red check and exits 1', async () => {
       { args: 'api repos/{owner}/{repo}/actions/jobs/154326802310/logs', stdoutFile: join(fixtures, 'site-check.txt') },
     ],
   })
-  const r = await s.land(['--status', '--wait'])
+  const pauses = []
+  const r = await s.land(['--status', '--wait'], {}, { pace: { pause: async ms => pauses.push(ms) } })
+  assert.deepEqual(pauses, [1000])
   assert.equal(r.code, 1)
   assert.ok(r.lines.includes('      - / at 320px: layout shift 0.0015 on load'))
 })
@@ -826,25 +831,17 @@ test('when land looks while the ci job itself runs, it still merges within a min
   assert.ok(at.now - at.began <= 690000, `${at.now - at.began} ms`)
 })
 
-const LIMITED = (args, seconds, extra = {}) => ({
-  args,
-  once: true,
-  status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
-  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
-  ...extra,
-})
 const limitFirst = (s, rule) => writeFileSync(s.rulesFile, JSON.stringify([rule, ...JSON.parse(readFileSync(s.rulesFile, 'utf8'))]))
 
 test('when reading the rules of main meets GitHub\'s API limit, land says until when, waits for the reset, and merges', async () => {
   const s = setup(HOME)
   onGitHub(s)
-  limitFirst(s, LIMITED('api repos/{owner}/{repo}/rules/branches/main', 2))
-  const began = Date.now()
-  const r = await s.land([], {}, { follow: true })
+  limitFirst(s, LIMITED('api repos/{owner}/{repo}/rules/branches/main'))
+  const { at, limits } = fakeClock(2000)
+  const r = await s.land([], {}, { follow: true, limits })
   assert.equal(r.code, 0, r.text)
-  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
-  assert.ok(Date.now() - began >= 1000)
+  assert.deepEqual(r.lines.filter(line => line.startsWith("GitHub's API limit is reached")), ["GitHub's API limit is reached. Waiting until 21:36:04Z."])
+  assert.deepEqual(at.pauses, [2000])
   assert.ok(!r.text.includes('Could not read the rules'))
   assert.ok(mergeCall(s))
 })
@@ -1117,11 +1114,6 @@ test('a squash that meets the limit goes back to the top, and a head land did no
   assert.equal(merges(s).length, 1)
 })
 
-const RESET_AT = Date.parse('2026-12-24T21:36:04Z')
-const fakeClock = () => {
-  const at = { now: RESET_AT - 19 * 60000, pauses: [] }
-  return { at, limits: { clock: () => at.now, pause: async ms => { at.pauses.push(ms); at.now += ms }, jitter: () => 0 } }
-}
 const RESET_ANSWER = { args: 'api rate_limit --jq .resources.graphql', stdout: `${RESET_AT / 1000}\n` }
 const WAITED = "GitHub's API limit is reached. Waiting until 21:36:04Z."
 const SPENT = { args: 'api graphql', status: 1, stdout: '{"errors":[{"type":"RATE_LIMIT","message":"API rate limit already exceeded for user ID 1."}]}', stderr: 'gh: API rate limit already exceeded for user ID 1.\n' }
