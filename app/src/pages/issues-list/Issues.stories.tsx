@@ -32,6 +32,26 @@ export const IssuesHeaderNarrow: Story = {
 }
 export const MyIssues: Story = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues: Story = { ...page('/team/mkt/issues'), name: 'Team issues' }
+export const BulkShortcutAfterScroll: Story = {
+  ...page('/team/mkt/issues?tab=all', { setup: () => {
+    const issue: IssueRecord = { id: 'CL-1', team: 'cl', title: 'Draft', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] }
+    update({ issues: [issue, ...Array.from({ length: 240 }, (_, i) => ({ ...issue, team: 'mkt', id: 'ADV-' + i, title: 'Draft ' + i }))] })
+  } }),
+  name: 'Bulk shortcuts still work when the first selected row scrolls out of the list',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.il-row')).toBeTruthy())
+    const first = canvasElement.querySelector('.il-row')!
+    const list = first.closest('.collection-results')!
+    list.scrollTop = list.scrollHeight
+    await waitFor(() => expect(first).not.toBeInTheDocument())
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await expect(await within(canvasElement).findByText('240 selected')).toBeVisible()
+    await userEvent.keyboard('p')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Urgent/ }))
+    await waitFor(() => expect(getState().issues.filter(i => i.priority === 'urgent')).toHaveLength(240))
+    await expect(getState().issues.find(i => i.id === 'CL-1')?.priority).toBe('none')
+  },
+}
 export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',

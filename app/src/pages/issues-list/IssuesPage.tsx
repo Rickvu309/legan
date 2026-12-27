@@ -329,7 +329,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     const ids = selIds.length ? selIds : targetId() ? [targetId()!] : []
     if (!ids.length) return
     const el = rowEls.current[ids[0]!]
-    if (el) setMenu({ kind, anchor: el.querySelector<HTMLElement>('.title') || el, ids })
+    const anchor = el?.querySelector<HTMLElement>('.title') ?? el ?? actionsBtn.current
+    if (anchor) setMenu({ kind, anchor, ids })
   }
   const actionsBtn = useRef<HTMLButtonElement>(null)
   const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
