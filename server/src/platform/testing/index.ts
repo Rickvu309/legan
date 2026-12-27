@@ -19,6 +19,7 @@ import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
 import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
+import { assertOneAtATime, watchTransactions } from './sideBySide.ts'
 
 export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
@@ -39,6 +40,7 @@ export type TestPlatform = Platform & {
   mail: MemoryMail
   logs: Array<Record<string, unknown>>
   database: string
+  sideBySide: readonly string[]
   mayBuild(accountId: string, may?: boolean): void
   mayTryWindows(accountId: string): void
   recordLocks(order: readonly LockKind[]): () => LocksTaken
@@ -330,7 +332,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
-  const db = createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS })
+  const { db, sideBySide } = watchTransactions(createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS }))
   const real = createOutbox({ db, clock, log })
   const outbox: typeof real = {
     ...real,
@@ -353,6 +355,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     every: options.every ?? (() => {}),
     logs,
     database,
+    sideBySide,
     mayBuild(accountId, may = true) {
       if (may) builders.add(accountId)
       else builders.delete(accountId)
@@ -372,6 +375,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       await Promise.all(s.dropping)
       rmSync(config.filesDir, { recursive: true, force: true })
       release()
+      assertOneAtATime(sideBySide)
     },
   }
 }
@@ -420,5 +424,4 @@ export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'
 export { ENDS_WITH_TEST } from './ends-with-test.ts'
-export { sideBySide } from './sideBySide.ts'
 export { proxied } from './silent.ts'
