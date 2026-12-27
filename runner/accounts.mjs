@@ -335,7 +335,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now, ticks = () => performance.now() }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -384,7 +384,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   async function learnKey() {
     if (key) return
-    askedKey = performance.now()
+    askedKey = ticks()
     const answer = await me({ timeout: KEY_MS }).catch(() => null)
     if (!usable(answer?.accountsKey)) {
       if (answer) askedKey = Infinity
@@ -400,11 +400,11 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     marked = markedAt(home)
     doubted = false
     const stamp = settingsStamp()
-    if (stamp !== settings) settingsAt = clock()
+    if (stamp !== settings) settingsAt = ticks()
     settings = stamp
     const began = kept
     const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
-    if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, clock()]
+    if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
@@ -449,7 +449,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
         : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
     },
-    due: () => markedAt(home) !== marked || doubted || (!key && performance.now() - askedKey > KEY_AGAIN_MS) || (clock() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
+    due: () => markedAt(home) !== marked || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {

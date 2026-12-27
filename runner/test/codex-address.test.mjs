@@ -254,7 +254,7 @@ test('another place can ask where Codex sends its requests now, and an answer th
   assert.deepEqual([await now({ command: join(ctx.dir, 'no-codex') }), await now({ command: null }), await now({ home: null }), await now({ signal: AbortSignal.abort() }), await addressNow('codex')], Array(5).fill(undefined))
 })
 
-test('changed settings of Codex are a reason to ask again at once, and not more than once a minute', async t => {
+test('changed settings of Codex are a reason to ask again at once, and not more than once a minute, also when the computer’s clock is set back', async t => {
   const ctx = await setup(t)
   const own = join(ctx.dir, 'own-codex')
   mkdirSync(own)
@@ -262,7 +262,7 @@ test('changed settings of Codex are a reason to ask again at once, and not more 
   plant(ctx, 'account', ACCOUNT)
   configured(ctx, {})
   let now = 0
-  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }), clock: () => now })
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }), clock: () => -now, ticks: () => now })
   await accounts.check()
   assert.deepEqual([codexOf(accounts).address, accounts.due()], [null, false])
   configured(ctx, { openai_base_url: URL_THERE })
@@ -350,7 +350,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   t.after(() => codexEnded(command))
   withEnv(t, { CODEX_API_KEY: 'sk-PLANTED' })
   let now = 0
-  const accounts = watchAccounts({ commands: { ...ctx.commands, codex: command }, home: ctx.home, me: async () => ({ accountsKey: KEY }), clock: () => now })
+  const accounts = watchAccounts({ commands: { ...ctx.commands, codex: command }, home: ctx.home, me: async () => ({ accountsKey: KEY }), clock: () => -now, ticks: () => now })
   await accounts.check()
   assert.equal(codexOf(accounts).address, null)
   const list = codexPrints(command, ['debug', 'models'], ctx.dir, { answerMs: 60_000 })
