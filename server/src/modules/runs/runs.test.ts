@@ -1731,7 +1731,7 @@ test('a run that starts while a file still waits to be read gets the file, and t
 const partlyRead = () => new JSZip().file('word/document.xml', '<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words').generateAsync({ type: 'uint8array' })
 const PARTLY = /could not read a part of these files, so their text copies are not complete: inputs\/one\.docx\. Open/
 
-async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [] }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[] } = {}) {
+async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [], requestId = 'in-line' }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[]; requestId?: string } = {}) {
   const { promise: free, resolve: release } = Promise.withResolvers<void>()
   t.after(() => release())
   const { open } = s.platform.files
@@ -1742,7 +1742,7 @@ async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { nam
   const docx = await s.files.put(accountId, { name, body, source: 'upload' })
   assert.equal(docx.text.status, 'waiting')
   let isStarted = false
-  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
+  const start = s.start(accountId, { sessionId: 'ses-in-line', requestId, inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
   await new Promise(resolve => setTimeout(resolve, 300))
   assert.equal(isStarted, false)
   return { docx, start, release }
@@ -1757,6 +1757,28 @@ test('a run waits for the text of a file that is stored and still in line, and g
   assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
   const [spec] = await s.claim(token)
   assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a start that begins again leaves one run in one conversation, and answers its request once', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId, { requestId: 'once' })
+  const between = await s.start(accountId, { sessionId: 'ses-in-line', requestId: 'between' })
+  const [spec] = await s.claim(token)
+  assert.equal(spec?.id, between.id)
+  assert.equal((await s.report(token, between.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.', files: [] }])).status, 200)
+  release()
+  const run = await start
+  assert.deepEqual(run.inputs.map(input => input.path), ['inputs/report.docx', 'inputs/report.docx.txt'])
+  const again = await s.start(accountId, { sessionId: 'ses-in-line', requestId: 'once' })
+  assert.equal(again.id, run.id)
+  const { rows } = await s.platform.db.query<{ id: string; session_id: string }>('select id, session_id from runs_runs where account_id = $1 order by n', [accountId])
+  assert.deepEqual(rows, [between, run].map(({ id }) => ({ id, session_id: 'ses-in-line' })))
+  const conversations = (await s.records.snapshot(accountId)).records.filter(record => record.collection === 'agentSessions')
+  assert.deepEqual(conversations.map(({ id }) => id), ['ses-in-line'])
+  const given = await s.claim(token)
+  assert.deepEqual(given.map(({ id }) => id), [run.id])
 })
 
 test('a file marked as someone else’s while a run waits for the text of another has a text copy with that mark', async t => {
