@@ -133,7 +133,7 @@ function quick() {
   }
   const files = [...new Set([...list(git('ls-files', '-z')), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))])].filter(f => existsSync(join(root, f)))
   const packs = Object.fromEntries(files.filter(f => /^server\/src\/(.+\/)?pack\.yml$/.test(f)).map(f => [f.slice(0, -'/pack.yml'.length), packDependencies(readFileSync(join(root, f), 'utf8'))]))
-  const { steps, skipped } = quickPlan(paths, { files, packs })
+  const { steps, skipped } = quickPlan(paths, { files, packs, fresh })
   console.log(`${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`)
   ensureInstalled([
     'app',
