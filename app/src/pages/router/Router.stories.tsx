@@ -239,7 +239,7 @@ export const AddressOnOne: Story = {
   name: 'An address used on one computer is named with its computer',
   play: async ({ canvasElement }) => {
     const ai = await part(canvasElement, 'My AI')
-    await expect(ai.getByText(/^On Desktop, this sign-in goes through an address you set\./)).toBeVisible()
+    await expect(ai.getByText(/^On Desktop, this sign-in goes through an address that you or your company set\./)).toBeVisible()
   },
 }
 

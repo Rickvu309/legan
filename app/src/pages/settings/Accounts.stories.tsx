@@ -124,7 +124,7 @@ export const SignInThroughAnAddress: Story = {
   play: async ({ canvasElement }) => {
     const claude = rowOf(canvasElement, /^Claude Code/)
     await expect(claude.getByText('t•••@k•••.com')).toBeVisible()
-    await expect(claude.getByText(/^This sign-in goes through an address you set\./)).toBeVisible()
+    await expect(claude.getByText(/^This sign-in goes through an address that you or your company set\./)).toBeVisible()
     await stacked(canvasElement)
   },
 }
@@ -133,7 +133,7 @@ export const CodexThroughAnAddress: Story = {
   ...shown([CLAUDE, { ...CODEX, address: { host: 'ai.example.net', custom: false } }]),
   name: 'A sign-in of Codex that goes through an address',
   play: async ({ canvasElement }) => {
-    const through = /^This sign-in goes through an address you set\./
+    const through = /^This sign-in goes through an address that you or your company set\./
     const codex = rowOf(canvasElement, /^Codex/)
     await expect(codex.getByText('m•••@d•••.vn')).toBeVisible()
     await expect(codex.getByText(through)).toBeVisible()

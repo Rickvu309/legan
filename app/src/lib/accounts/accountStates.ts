@@ -62,11 +62,11 @@ const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, an
 function addressLine({ address }: AgentAccount, where?: string): string | null {
   if (!address) return null
   if (where) return address.custom
-    ? `On ${where}, Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
-    : `On ${where}, this sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.`
+    ? `On ${where}, Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
+    : `On ${where}, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.`
   return address.custom
-    ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
-    : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
+    ? 'Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
+    : 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.'
 }
 
 const nameOf = (account: AgentAccount): string =>
