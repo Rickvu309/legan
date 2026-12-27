@@ -26,6 +26,7 @@ export function useFacts(project: string): HomeFacts {
   const proposals = useStore(s => s.specProposals) ?? NONE
   const suggestions = useStore(s => s.factorySuggestions) ?? NONE
   const sessions = useStore(s => s.agentSessions)
+  const runs = useStore(s => s.agentRuns) ?? NONE
   const chats = useStore(s => s.runs)
   const me = useStore(s => s.session.me)
   const documents = useStore(s => s.documents)
@@ -33,6 +34,6 @@ export function useFacts(project: string): HomeFacts {
   return useMemo(() => {
     const belongs = belongsTo({ id: project, resources: resources ?? NONE }, documents)
     const here = <T extends { project?: string | null }>(list: readonly T[]) => list.filter(one => one.project === project)
-    return { project, requirements, blueprints, orders, testCases, testRuns, testResults: here(testResults), feedback, themes, attempts: here(attempts), deliveries, revisions: here(revisions), proposals: here(proposals), suggestions: here(suggestions), sessions: here(sessions).filter(one => !one.creator || one.creator === me), chats: here(chats), documents: documents.filter(one => belongs(one.id)), lessons: here(lessons), every: { requirements: everyRequirement, orders: everyOrder, testRuns: everyRun } }
-  }, [project, requirements, blueprints, orders, testCases, testRuns, testResults, feedback, themes, attempts, deliveries, revisions, proposals, suggestions, sessions, chats, me, documents, resources, lessons, everyRequirement, everyOrder, everyRun])
+    return { project, requirements, blueprints, orders, testCases, testRuns, testResults: here(testResults), feedback, themes, attempts: here(attempts), deliveries, revisions: here(revisions), proposals: here(proposals), suggestions: here(suggestions), sessions: here(sessions).filter(one => !one.creator || one.creator === me), runs, chats: here(chats), documents: documents.filter(one => belongs(one.id)), lessons: here(lessons), every: { requirements: everyRequirement, orders: everyOrder, testRuns: everyRun } }
+  }, [project, requirements, blueprints, orders, testCases, testRuns, testResults, feedback, themes, attempts, deliveries, revisions, proposals, suggestions, sessions, runs, chats, me, documents, resources, lessons, everyRequirement, everyOrder, everyRun])
 }

@@ -48,7 +48,7 @@ async function account(enabled = true) {
     endedAt: activities.at(-1)?.at ?? null, factory: null, order: null,
   })) as unknown as Latest
   const sessions = agentSessions.map(data => ({ collection: 'agentSessions', id: data.id, data, rev: 1, deleted: false })) as unknown as WorkspaceRecord<'agentSessions'>[]
-  const list = async () => builds.needs(id, { latest, sessions, settings: await records.get(id, 'storeValues', 'settings') })
+  const list = async (queued: Latest = []) => builds.needs(id, { latest: [...latest, ...queued], sessions, settings: await records.get(id, 'storeValues', 'settings') })
   return { write, remove: (collection: string, one: string) => send(collection, one, 'delete'), list }
 }
 
@@ -65,6 +65,13 @@ test('each project’s rows equal what the Factory’s Home shows as needing the
   }
   assert.equal(new Set(found.map(one => one.id)).size, found.length)
   assert.deepEqual(found.filter(one => one.project === 'portal' && one.reason === 'failed').map(one => one.step).toSorted(), ['Deliver it again', 'Look at 3 failed tests', ...Array(4).fill('See what went wrong')])
+})
+
+test('a build that waits for the plan says so, and one that waits for a computer says that', async () => {
+  const { list } = await account()
+  const { session, run } = cases.records.workAttempts.find(one => one.id === 'portal-wo-queued:1')!
+  const step = async (queuedCause: Latest[number]['queuedCause']) => (await list([{ id: run, sessionId: session, state: 'queued', queuedCause } as Latest[number]])).find(one => one.key === 'WO-19')?.step
+  assert.deepEqual([await step('plan_limit'), await step('chosen_offline'), await step(null)], ['Waiting for your plan', 'Waiting for a computer', 'Waiting for a computer'])
 })
 
 test('with the Factory off there are no rows', async () => {
