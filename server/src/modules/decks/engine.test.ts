@@ -220,18 +220,27 @@ test('the server starts the painter of a run, and no deck process may start a pr
   engine.end()
 })
 
-test('a run and its painter are counted together and ended together', async () => {
+async function until(t: TestContext, isSo: () => boolean | Promise<boolean>) {
+  while (!t.signal.aborted && !(await isSo())) await new Promise(resolve => setTimeout(resolve, 10))
+}
+
+test('a run and its painter are counted together and ended together', { timeout: 30_000 }, async t => {
   const { engine, logs, processes, painters } = await painting('paint')
-  await new Promise(resolve => setTimeout(resolve, 700))
+  t.after(() => engine.end())
   const run = (await Promise.all(processes.map(async pid => ((await flagsOf(pid)).includes('--max-old-space-size=384') && !painters.includes(pid) ? [pid] : [])))).flat()
-  assert.equal(run.length, 1)
-  const [together, alone] = [await memoryMb([...run, ...painters]), await memoryMb(run)]
+  assert.deepEqual([run.length, painters.length], [1, 1])
+  const pair = [...run, ...painters]
+  for (const pid of pair) assert.ok((await memoryMb([pid])) > 0)
+  const looked = new Set<number>()
+  readsMemory(t, pid => {
+    looked.add(pid)
+    return painters.includes(pid) ? 200 : 400
+  })
+  await until(t, () => pair.every(pid => looked.has(pid)))
   engine.close('paint')
-  await new Promise(resolve => setTimeout(resolve, 200))
+  await until(t, async () => !(await childrenNow()).some(pid => pair.includes(pid)))
   assert.equal((await childrenNow()).filter(pid => processes.includes(pid)).length, processes.length - 2)
-  const peak = Number(logs.find(log => log['event'] === 'decks.process_ended')?.['peakMb'])
-  assert.ok(peak > (alone + together) / 2, `${peak} MB were counted; the run held ${alone} MB, with its painter ${together} MB`)
-  engine.end()
+  assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended').map(log => [log['runId'], log['reason'], log['peakMb']]), [['paint', 'closed', 600]])
 })
 
 test('a run whose painter has ended gets its next picture from a new one', async () => {
