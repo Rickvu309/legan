@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { setPollHold } from '../machines/index.ts'
+import { PROMPT_BREAK } from './prompt.ts'
 import { CLAUDE, setup } from './testing/setup.ts'
 
 const BESIDE = { text: 'Beside the request', given: ['SAID-1'] }
@@ -433,6 +434,127 @@ test('every work of the conversation is looked at, by its first try and by the w
   s.looked.length = 0
   await s.take()
   assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
+})
+
+const wrote = (text: string) => ({ type: 'done', text, files: [] })
+const ONE_LEFT_OUT = '(1 earlier answer of yours is left out, because what it was based on is gone. If the request needs it, ask.)'
+const TWO_LEFT_OUT = '(2 earlier answers of yours are left out, because what they were based on is gone. If the request needs them, ask.)'
+
+for (const [how, talk] of [['without a conversation', {}], ['in the same conversation', { sessionId: SESSION, read: true }]] as const) test(`the next work reads an earlier answer only while what it was based on is there, ${how}, and always reads the person’s words`, async () => {
+  for (const isGone of [false, true]) {
+    const s = await followed()
+    await s.start(1, 'Yes, do that')
+    await s.end(wrote('The price is 40.'), talk)
+    if (isGone) s.gone.add('channels:inb_1')
+    const { id } = await s.start(2, 'Make it shorter')
+    const { rows: [queued] } = await s.platform.db.query<{ prompt: string }>('select coalesce(fresh_prompt, prompt) as prompt from runs_runs where id = $1', [id])
+    const { prompt } = await s.take()
+    if (isGone) assert.equal(prompt, queued?.prompt)
+    assert.ok(queued?.prompt.endsWith(isGone
+      ? `after it.\n${ONE_LEFT_OUT}\nPerson: Yes, do that\n\nMake it shorter`
+      : 'after it.\nPerson: Yes, do that\nYou: The price is 40.\n\nMake it shorter'), queued?.prompt)
+  }
+})
+
+test('an earlier answer is read again once what it was based on is there again', async () => {
+  const s = await followed()
+  await s.start(1, 'Yes, do that')
+  await s.end(wrote('The price is 40.'))
+  s.gone.add('channels:inb_1')
+  await s.start(2, 'Make it shorter')
+  assert.ok(!(await s.end(wrote('It is short.'))).prompt.includes('The price is 40.'))
+  s.gone.delete('channels:inb_1')
+  await s.start(3, 'And a title')
+  const { prompt } = await s.take()
+  assert.match(prompt, /You: The price is 40\.\nPerson: Make it shorter\nYou: It is short\.\n\nAnd a title$/)
+  assert.ok(!prompt.includes('left out'))
+})
+
+test('the answers that went on in the same conversation are left out too, also later, and those of a new conversation are read', async () => {
+  const s = await followed()
+  await s.start(1, 'Yes, do that')
+  await s.end(wrote('The price is 40.'), { sessionId: SESSION, read: true })
+  await s.start(2, 'Make it shorter')
+  await s.end(wrote('Price: 40.'), { sessionId: SESSION, read: true })
+  s.gone.add('channels:inb_1')
+  await s.start(3, 'And a title')
+  const third = await s.end(wrote('The title is Hue.'))
+  assert.equal(third.resumeSessionId, undefined)
+  assert.ok(third.prompt.endsWith(`after it.\n${TWO_LEFT_OUT}\nPerson: Yes, do that\nPerson: Make it shorter\n\nAnd a title`), third.prompt)
+  await s.start(4, 'Thanks, now a date')
+  const { prompt } = await s.take()
+  assert.ok(prompt.endsWith(`after it.\n${TWO_LEFT_OUT}\nPerson: Yes, do that\nPerson: Make it shorter\nPerson: And a title\nYou: The title is Hue.\n\nThanks, now a date`), prompt)
+})
+
+test('the answer of a second try, and of work that took over an agreement, is left out once that agreement is gone', async () => {
+  for (const way of ['tried again', 'taken over'] as const) {
+    const s = await followed()
+    const { id } = await s.start(1, 'Yes, do that')
+    await s.end(FAILED)
+    if (way === 'tried again') await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+    else await s.start(2, 'try again')
+    assert.equal(times((await s.end(wrote('The price is 40.'))).prompt), 1)
+    s.gone.add('channels:inb_1')
+    s.looked.length = 0
+    await s.start(3, 'Make it shorter')
+    assert.deepEqual(s.looked, [['channels:inb_1']])
+    const { prompt } = await s.take()
+    assert.ok(prompt.includes(ONE_LEFT_OUT), prompt)
+    assert.ok(!prompt.includes('The price is 40.'))
+  }
+})
+
+test('a question of the agent is left out once what it was based on is gone, and Legan’s own question is read', async () => {
+  const s = await followed()
+  await s.start(1, 'Yes, do that')
+  await s.end({ type: 'question', text: 'Does 40 stay the price?' }, { sessionId: SESSION, read: true })
+  s.gone.add('channels:inb_1')
+  const { id } = await s.start(2, 'Yes')
+  await s.asks(id)
+  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  const { prompt } = await s.take()
+  assert.ok(!prompt.includes('Does 40 stay the price?'))
+  assert.ok(prompt.includes(`You: ${QUESTION}`), prompt)
+  assert.ok(prompt.includes(' left out, because what '), prompt)
+})
+
+test('work without an agreement before it asks nothing about agreements and reads exactly the same text', async () => {
+  const s = await followed()
+  await s.start(2, 'Write a memo')
+  const first = await s.end(wrote('The memo is written.'))
+  await s.start(3, 'Make it shorter')
+  assert.deepEqual(s.looked, [])
+  const { prompt } = await s.take()
+  const [head] = first.prompt.split(PROMPT_BREAK)
+  assert.equal(prompt, `${head}${PROMPT_BREAK}This conversation so far, oldest first. The request to answer now comes after it.\nPerson: Write a memo\nYou: The memo is written.\n\nMake it shorter`)
+})
+
+test('several agreements that all stand are asked about once, together', async () => {
+  const s = await followed()
+  s.answers['channels:inb_2'] = 'Agreed too'
+  for (const n of [1, 2, 3]) {
+    await s.start(n)
+    await s.end(wrote(`Answer ${n}.`))
+  }
+  s.looked.length = 0
+  await s.start(4, 'Make it shorter')
+  assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
+  assert.match((await s.take()).prompt, /You: Answer 1\.[^]*You: Answer 2\.[^]*You: Answer 3\./)
+})
+
+test('of several agreements only the one that is gone takes its answers with it', async () => {
+  const s = await followed()
+  s.answers['channels:inb_2'] = 'Agreed too'
+  for (const n of [1, 2, 3]) {
+    await s.start(n)
+    await s.end(wrote(`Answer ${n}.`))
+  }
+  s.gone.add('channels:inb_1')
+  s.looked.length = 0
+  await s.start(4, 'Make it shorter')
+  assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2'], ['channels:inb_1'], ['channels:inb_2']])
+  const { prompt } = await s.take()
+  assert.ok(prompt.endsWith(`after it.\n${ONE_LEFT_OUT}\nPerson: Message 1\nPerson: Message 2\nYou: Answer 2.\nPerson: Message 3\nYou: Answer 3.\n\nMake it shorter`), prompt)
 })
 
 test('the cost of an answer that arrives late after work that named no cost is not known', async () => {
