@@ -75,6 +75,22 @@ test('only a file that this run gets without its text copy is named as not read,
   }
 })
 
+test('a file whose text copy is not complete is named once, and nothing else in the prompt changes', () => {
+  const given = { ...none, files: ['inputs/plan.docx', 'inputs/plan.docx.txt', 'inputs/lease.pdf', 'inputs/lease.pdf.txt', 'inputs/orders.csv'], earlierFiles: ['inputs/old.docx', 'inputs/old.docx.txt'], message: 'Go' }
+  const plain = buildPrompt(given).split('\n')
+  const added = (more: { damaged?: string[]; cutShort?: string[] }) => {
+    const lines = buildPrompt({ ...given, ...more }).split('\n')
+    assert.deepEqual(lines.filter(line => !/text copies/.test(line)), plain)
+    return lines.filter(line => /text copies/.test(line))
+  }
+  const partly = 'Legan could not read a part of these files, so their text copies are not complete: inputs/plan.docx. Open the file itself for the missing part, and say so in your answer if you cannot get it.'
+  const early = 'Legan kept only the start of the text of these files, so their text copies end early: inputs/lease.pdf. Open the file itself for the rest.'
+  assert.deepEqual(added({ damaged: ['inputs/plan.docx', 'inputs/old.docx'], cutShort: ['inputs/lease.pdf', 'inputs/orders.csv'] }), [partly, early])
+  assert.deepEqual(added({ damaged: ['inputs/plan.docx'] }), [partly])
+  assert.deepEqual(added({ cutShort: ['inputs/lease.pdf'] }), [early])
+  assert.deepEqual(added({ damaged: ['inputs/old.docx'], cutShort: ['inputs/orders.csv'] }), [])
+})
+
 test('a request with nothing but a message says no files came with it', () => {
   assert.equal(buildPrompt({ ...none, message: 'Tóm tắt' }), `${RULES}\nThe person gave you no files for this request.\n\n---\n\nTóm tắt`)
 })
