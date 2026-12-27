@@ -267,6 +267,45 @@ test('while nobody can tell whether the hub of an open answer runs, its estimate
   assert.equal((await w.used(limit)).tokens, 0)
 })
 
+const openLine = (begun, by) => `${JSON.stringify({ begun, at: new Date(NOON).toISOString(), day: DAY, ...names, model: 'm-asked', by, guess: 150 })}\n`
+
+test('the open answers of a killed hub count towards the limit in what the person is shown, also when the next hub gets its process number', POSIX, async t => {
+  const w = await world(t)
+  const limit = { tokens: { max: 100, per: 'day' }, requests: null }
+  const me = await recordOf(process.pid)
+  mkdirSync(w.folder, { recursive: true })
+  hubStore(w.home).setLive({ ...me, address: null })
+  appendFileSync(w.file(), openLine('own', me) + openLine('own, unmarked', { pid: me.pid }))
+  assert.equal((await w.used(limit)).tokens, 0)
+  appendFileSync(w.file(), openLine('killed', { pid: me.pid, started: 1, start: 'another start' }))
+  assert.deepEqual(await w.used(limit).then(({ tokens, reached }) => [tokens, reached]), [150, true])
+  appendFileSync(w.file(), openLine('killed, by its time alone', { pid: me.pid, started: 1 }))
+  hubStore(w.home).setLive({ ...me, start: undefined, address: null })
+  assert.equal((await w.used(limit)).tokens, 300)
+})
+
+test('a hub that can’t learn when it started counts the open answer of a killed hub with its process number as lost, and leaves its own alone', async t => {
+  const w = await world(t)
+  mkdirSync(w.folder, { recursive: true })
+  appendFileSync(join(w.folder, '..', 'ledger.json'), '{"ledger":"made-up-ledger"}')
+  appendFileSync(w.file(), openLine('killed', { pid: process.pid }))
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON), saveMs: 5, againMs: 20, myRecord: async () => ({ pid: process.pid }) })
+  await usage.start()
+  assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+  const id = usage.begin({ ...done('c1'), guess: 150 })
+  await eventually(() => begun(w.rows()).length === 2)
+  appendFileSync(w.file(), line(done('c2')))
+  usage.add(done('c2'))
+  await eventually(async () => (await requestsOf(w)).c2 === 2)
+  await sleep(100)
+  assert.deepEqual(w.rows().filter(({ result }) => result === 'lost').map(({ id }) => id), ['killed'])
+  assert.equal(await usage.spent(['c1'], { from: DAY, to: DAY }), 150)
+  usage.add(done('c1', { id }))
+  await usage.close()
+  assert.deepEqual(await requestsOf(w), { c1: 2, c2: 2 })
+  assert.deepEqual(w.lines, [])
+})
+
 test('an answer over midnight belongs to the day it began', POSIX, async t => {
   const w = await world(t, { at: `${DAY}T23:59:50` })
   const hub = await w.start()

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { alive } from './home.mjs'
 import { idsOf, windowOf } from './hub-limits.mjs'
-import { isStill, recordOf } from './hub-service.mjs'
+import { isSame, isStill, recordOf } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 
 const KEEP_DAYS = 7
@@ -177,7 +177,7 @@ function createTally(folder) {
     const here = (await daysIn(folder, '.jsonl')).filter(day => day >= from && day <= to)
     for (const day of days.keys()) if (!here.includes(day)) days.delete(day)
     for (const day of here) await readOn(day)
-    const open = [...days.values()].flatMap(({ running }) => [...running.values()]).filter(({ by }) => by?.pid !== hub)
+    const open = [...days.values()].flatMap(({ running }) => [...running.values()]).filter(({ by }) => !isSame(by, hub))
     return sumOf([...days].map(([day, { sums }]) => [day, sums]), callers, { from, to }) + guessed(open, callers)
   }
 
@@ -199,7 +199,7 @@ export async function usedOf(home, entry, { now = new Date() } = {}) {
   const key = `${records} ${tokens.per}`
   if (!tallies.has(key)) tallies.set(key, createTally(records))
   try {
-    const used = await tallies.get(key)(idsOf(entry), { from, to }, hubStore(home).live()?.pid)
+    const used = await tallies.get(key)(idsOf(entry), { from, to }, hubStore(home).live())
     return { tokens: used, until: until.toISOString(), reached: used >= tokens.max }
   } catch {
     return null
@@ -214,6 +214,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
   const sizes = new Map()
   const unsaved = new Set()
   const begun = new Map()
+  const mine = new Set()
   let ledger = null
   let ledgerSaved = false
   let me = null
@@ -236,7 +237,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
   async function stopCounting(error) {
     stopped = true
     waiting = []
-    for (const kept of [totals, spent, unsaved, begun]) kept.clear()
+    for (const kept of [totals, spent, unsaved, begun, mine]) kept.clear()
     log(`hub: tokens are not counted until the hub starts again, because its count can’t be saved (${error.code ?? error.name}).`)
     await markStopped()
   }
@@ -282,7 +283,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     sizes.set(day, size + bytes)
     spent.set(day, sums)
     totals.set(day, made)
-    begun.set(day, [...running.values()].filter(({ by }) => by?.pid !== me.pid || by.start !== me.start))
+    begun.set(day, [...running.values()].filter(row => !mine.has(row.begun)))
   }
 
   const isRead = day => inWrites(async () => totals.has(day) && await sizeNow(day) === sizes.get(day))
@@ -302,6 +303,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     const lines = (appended.has(day) ? '' : '\n') + rows.map(row => JSON.stringify(row) + '\n').join('')
     await appendFile(join(paths.records, `${day}.jsonl`), lines, { mode: 0o600 })
     appended.add(day)
+    for (const { id } of rows) mine.delete(id)
     flying = flying.filter(row => row.day !== day)
     if (loading?.day === day) {
       loading.rows.push(...rows)
@@ -445,6 +447,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     begin({ start, caller, account, model, kind, guess }) {
       if (stopped) return null
       const id = randomUUID()
+      mine.add(id)
       put({ begun: id, at: start.toISOString(), day: dayOf(start), caller, account, model, kind, guess })
       return id
     },
