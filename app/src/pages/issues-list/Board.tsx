@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import type { Issue, Label } from '../../../../shared/index.ts'
 import {
   Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
@@ -17,6 +17,13 @@ type OnOpen = (id: string, e: MouseEvent<HTMLElement>) => void
 type ColumnMenu = { key: string; g: Group; anchor: HTMLButtonElement }
 type Spot = { left: number; top: number }
 
+type CardEvents = {
+  onOpen: OnOpen
+  onContext: OnContext
+  onProp: OnProp
+  onHover?: ((id: string) => void) | undefined
+}
+
 type CardArgs = {
   issue: Issue
   parent: Issue | null | undefined
@@ -26,30 +33,23 @@ type CardArgs = {
   props: CardProps
   focused: boolean
   selected: boolean
-  onOpen: OnOpen
-  onContext: OnContext
-  onProp: OnProp
+  events: RefObject<CardEvents>
   onDragStart: (id: string | null) => void
   dragging: boolean
-  onHover?: ((id: string) => void) | undefined
-  cardRef: Ref<HTMLDivElement>
+  rowEls: RefObject<Record<string, HTMLElement>>
 }
 
-type BoardProps = {
+type BoardProps = CardEvents & {
   groups: Group[]
   grouping: string
   props: CardProps
   cols: Columns
   onCols: (cols: { show: string[]; hide: string[] }) => void
-  onOpen: OnOpen
-  onContext: OnContext
-  onProp: OnProp
   onAdd: (g: Group) => void
   onMove: (id: string, g: Group) => void
   focusId: string | null
   sel?: ReadonlySet<string> | undefined
-  onHover?: ((id: string) => void) | undefined
-  cardRef?: ((id: string, el: HTMLDivElement | null) => void) | undefined
+  rowEls: RefObject<Record<string, HTMLElement>>
 }
 
 function GroupGlyph({ g }: { g: Glyph }) {
@@ -61,9 +61,11 @@ function GroupGlyph({ g }: { g: Glyph }) {
 
 const grab = { x: 0, y: 0 }
 
-function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef }: CardArgs) {
+const NO_KIDS: Issue[] = []
+
+const Card = memo(function Card({ issue, parent, kids, project, labels, props, focused, selected, events, onDragStart, dragging, rowEls }: CardArgs) {
   const done = kids.filter(k => k.status === 'done').length
-  const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
+  const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); events.current.onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.get(id)).filter((l): l is Label => !!l) : []
   const asking = useNeedsInput(issue.id)
   const chips = [
@@ -75,11 +77,11 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
     asking && <NeedsInput key="ask" />,
   ].filter(Boolean)
   return (
-    <div ref={cardRef} className="il-drag" draggable data-id={issue.id}
+    <div ref={el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} className="il-drag" draggable data-id={issue.id}
       onDragStart={e => { const r = e.currentTarget.getBoundingClientRect(); grab.x = e.clientX - r.left; grab.y = e.clientY - r.top; e.dataTransfer.setData('text/plain', issue.id); e.dataTransfer.effectAllowed = 'move'; onDragStart(issue.id) }}
       onDragEnd={() => onDragStart(null)}
-      onMouseEnter={() => onHover?.(issue.id)}
-      onContextMenu={e => onContext(e, issue)}>
+      onMouseEnter={() => events.current.onHover?.(issue.id)}
+      onContextMenu={e => events.current.onContext(e, issue)}>
       <BoardCard
         id={(props.id ? issue.id : null) as string | undefined}
         parent={parent?.title}
@@ -93,16 +95,18 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
         selected={selected}
         dragging={dragging}
         className={focused ? 'il-focused' : ''}
-        onClick={e => onOpen(issue.id, e)} />
+        onClick={e => events.current.onOpen(issue.id, e)} />
     </div>
   )
-}
+})
 
 const columnId = (grouping: string, g: { key: string }) => grouping + ':' + g.key
 export const columnShown = (grouping: string, g: { key: string; count: number }, cols: Columns): boolean => !cols.hide.includes(columnId(grouping, g)) && (g.count > 0 || cols.show.includes(columnId(grouping, g)))
 export const inHiddenColumns = (groups: readonly { key: string; count: number }[], grouping: string, cols: Columns): number => groups.reduce((n, g) => columnShown(grouping, g, cols) ? n : n + g.count, 0)
 
-export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }: BoardProps) {
+export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, rowEls }: BoardProps) {
+  const events = useRef({ onOpen, onContext, onProp, onHover })
+  useLayoutEffect(() => { events.current = { onOpen, onContext, onProp, onHover } })
   const issues = useStore(s => s.issues)
   const projects = byIdIndex(useStore(s => s.projects))
   const labels = byIdIndex(useStore(s => s.labels))
@@ -150,11 +154,10 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
               menuOpen={menu?.key === g.key} onAdd={() => onAdd(g)}
               empty="No issues">
               {g.items.map(i => (
-                <Card key={i.id} issue={i} parent={i.parent ? byIdIndex(issues).get(i.parent) : null} kids={children.get(i.id) || []}
+                <Card key={i.id} issue={i} parent={i.parent ? byIdIndex(issues).get(i.parent) : null} kids={children.get(i.id) || NO_KIDS}
                   project={i.project ? projects.get(i.project) : null} labels={labels}
                   props={props} dragging={drag === i.id} focused={focusId === i.id} selected={!!sel?.has(i.id)}
-                  onDragStart={setDrag} onOpen={onOpen} onContext={onContext} onProp={onProp} onHover={onHover}
-                  cardRef={el => cardRef?.(i.id, el)} />
+                  onDragStart={setDrag} events={events} rowEls={rowEls} />
               ))}
             </BoardColumn>
           </div>

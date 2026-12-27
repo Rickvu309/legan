@@ -436,7 +436,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
           cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
           onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
           focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
-          cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+          rowEls={rowEls} />
       )
     }
     return (

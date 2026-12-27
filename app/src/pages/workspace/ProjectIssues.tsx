@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties, type MouseEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import type { Issue, IssueFilter, Person, Project } from '../../../../shared/index.ts'
 import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu, GroupHead, Icon, IconButton, toast, useHotkey, type Popover } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
@@ -41,7 +41,7 @@ type IssueBoardProps = {
   focusId: string | null
   sel: Set<string>
   onHover: (id: string) => void
-  cardRef: (id: string, el: HTMLElement | null) => void
+  rowEls: RefObject<Record<string, HTMLElement>>
 }
 const IssueBoard = Board as ComponentType<IssueBoardProps>
 
@@ -87,6 +87,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const teams = useStore(s => s.teams)
   const ctx = useMemo(() => ({ people, labels, projects, teams }), [people, labels, projects, teams])
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), completed: true, ...list?.prefs?.[scope] }), [list, scope])
+  const boardProps = useMemo(() => ({ ...prefs.props, project: false }), [prefs.props])
   const board = prefs.view === 'board'
   const favorites = useStore(s => s.favorites)
   const filters: ListFilter[] = list?.filters?.[scope] || EMPTY
@@ -217,14 +218,14 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
       action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: true }) }}>Clear filters</Button>} />
   ) : board ? (
-    <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
+    <IssueBoard groups={groups} grouping={grouping} props={boardProps}
       cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
       hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
       onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
       onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
       onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(id, grouping, g.key)}
       focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
-      cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+      rowEls={rowEls} />
   ) : (
     <div className="il-list ws-pissues" style={keyWidth} onMouseLeave={() => { hoverRef.current = null }}>
       {sections.map(({ g, key, closed, rows }) => {

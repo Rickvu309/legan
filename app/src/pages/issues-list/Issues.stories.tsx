@@ -139,6 +139,26 @@ export const CommandMenuToSearch: Story = {
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardSelection: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all', { setup: () => {
+    const issues: IssueRecord[] = ['Draft', 'Proofread', 'Publish'].map((title, i) => ({
+      id: 'ADV-' + (i + 1), title, team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [],
+    }))
+    update({ issues })
+  } }),
+  name: 'The first selected card acts on the current selection after focus moves',
+  play: async ({ canvasElement }) => {
+    const cards = await within(canvasElement).findAllByRole('article')
+    await userEvent.keyboard('jxjx')
+    await waitFor(() => expect(cards[1]).toHaveClass('il-focused'))
+    await expect(cards[0]).toHaveAttribute('data-selected', 'true')
+    await expect(cards[1]).toHaveAttribute('data-selected', 'true')
+    await userEvent.click(within(cards[0]!).getByRole('button', { name: 'Status' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^In Progress/ }))
+    await waitFor(() => expect(getState().issues.filter(i => i.status === 'in-progress')).toHaveLength(2))
+    await expect(within(cards[2]!).getByRole('button', { name: 'Status' })).toHaveAttribute('aria-description', 'Todo')
+  },
+}
 export const BoardRelationships: Story = {
   ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
     const card: IssueRecord = { id: 'ADV-2', title: 'Publish', team: 'mkt', status: 'todo', parent: 'ADV-1', priority: 'none', assignee: null, creator: 'mv', labels: ['report', 'missing', 'brief'] }
