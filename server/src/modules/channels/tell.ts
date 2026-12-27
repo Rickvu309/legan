@@ -30,8 +30,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     const key = tellKey(inboundId, what)
     const recorded = await recordOnce(platform, conversation, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() }, inboundId)
     if (!recorded) return
-    const ref = await adapter.tell({ accountId, payload: first.payload, key }, text)
-    if (ref) await conversation.sent(db, accountId, key, ref)
+    await adapter.tell({ accountId, payload: first.payload, key }, text)
     log.info('channels.told', { inboundId, what, accountId })
   })
 }

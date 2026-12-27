@@ -97,12 +97,12 @@ const ENDINGS: Record<string, (facts: Facts) => Said> = {
   account_changed: ({ hub, program, computer, again }) => ({ title: `${program} didn’t start with the key of ${hub}`, text: `Legan stopped it, and nothing else was tried. Look for another key or sign-in in the ${program} settings on ${computer} and remove it, then ${again}.` }),
 }
 
-const goesHome = ({ again }: Facts): string => `Later work no longer goes through this hub. ${capital(again)} to use your own account, or ask its owner for a new code.`
+const staysThere = ({ other }: Facts): string => `Legan doesn’t move this to your own account by itself. ${other ? `${capital(other)}, or ask the hub’s owner for a new code and choose the hub again.` : 'Ask the hub’s owner for a new code, then choose the hub again.'}`
 
 const GUEST_WAYS: Record<string, (facts: Facts) => string> = {
   hub_off: ({ again }) => `Ask its owner to check that its computer is awake and the hub is on, then ${again}.`,
-  hub_refused: goesHome,
-  hub_left: goesHome,
+  hub_refused: staysThere,
+  hub_left: staysThere,
   hub_no_account: ({ program, again, model }) => `Ask its owner to turn on or add an account for ${program} that has this model, then ${again}.${or(model)}`,
   hub_account_refused: ({ again }) => `Ask its owner to check the key, then ${again}.`,
 }
