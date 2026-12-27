@@ -72,7 +72,7 @@ function addressLine({ address }: AgentAccount, where?: string): string | null {
 const nameOf = (account: AgentAccount): string =>
   account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
 
-export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null): AccountView {
+export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
@@ -86,7 +86,9 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
     if (through) lines.push(through)
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
     else if (situation === 'expired' || situation === 'signed_out') {
-      lines.push(`Sign in again on ${computer.name}. Legan never asks for the password here.`)
+      lines.push(worksWith
+        ? `${AGENTS[id].label} can use ${worksWith}, and needs no sign-in for it. To use this account again, sign in on ${computer.name}.`
+        : `Sign in again on ${computer.name}. Legan never asks for the password here.`)
       help = 'sign_in'
     }
   } else if (situation === 'not_found') {
@@ -238,14 +240,15 @@ type Failure = { code?: string; network?: boolean; message?: string } | null | u
 
 const said = (error: Failure): string | null => error?.message && error.message !== error.code ? error.message : null
 
-export function connectRefusal(error: Failure, computer: string): string {
-  if (error?.network) return 'Legan can’t be reached right now. Try again.'
-  if (error?.code === 'account_moved') return `The sign-in on ${computer} changed. Check which account it is now, then connect it.`
-  if (error?.code === 'computer_offline') return `${computer} is offline. Wake it, then connect the account again.`
-  return said(error) ?? 'Legan couldn’t connect this account. Try again.'
-}
-
-export function disconnectRefusal(error: Failure): string {
-  if (error?.network) return 'Legan can’t be reached right now, so this account may still be connected. Try again.'
-  return said(error) ?? 'Legan couldn’t disconnect this account. Try again.'
+export const accountRefusal = {
+  connect(error: Failure, computer: string): string {
+    if (error?.network) return 'Legan can’t be reached right now. Try again.'
+    if (error?.code === 'account_moved') return `The sign-in on ${computer} changed. Check which account it is now, then connect it.`
+    if (error?.code === 'computer_offline') return `${computer} is offline. Wake it, then connect the account again.`
+    return said(error) ?? 'Legan couldn’t connect this account. Try again.'
+  },
+  disconnect(error: Failure): string {
+    if (error?.network) return 'Legan can’t be reached right now, so this account may still be connected. Try again.'
+    return said(error) ?? 'Legan couldn’t disconnect this account. Try again.'
+  },
 }

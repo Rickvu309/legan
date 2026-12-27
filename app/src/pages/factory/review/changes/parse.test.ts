@@ -143,6 +143,14 @@ test('quoted paths decode octal bytes, escapes and raw UTF-8', () => {
   assert.equal(parsePatch('diff --git a/plain.txt "b/m\\303\\241y.txt"\nsimilarity index 100%\nrename from plain.txt\nrename to "m\\303\\241y.txt"\n').files[0]!.path, 'máy.txt')
 })
 
+test('quoted paths keep raw surrogate pairs, escaped bytes and long UTF-8 fragments together', () => {
+  for (const word of ['製品', '製品'.repeat(1000), 'éa中a'.repeat(500)]) {
+    const name = String.raw`📁/${word}\303\251\t\360\237\223\204.txt`
+    const text = `diff --git "a/${name}" "b/${name}"\n`
+    assert.equal(parsePatch(text).files[0]!.path, `📁/${word}é\t📄.txt`)
+  }
+})
+
 test('a combined or malformed diff is marked as not fully read', () => {
   const combined = 'diff --cc src/a.ts\nindex 1,2..3\n--- a/src/a.ts\n+++ b/src/a.ts\n@@@ -1,1 -1,1 +1,1 @@@\n- a\n -b\n++c\n'
   const short = simple('a.txt', '@@ -1,5 +1,5 @@\n-a\n+b\n') + simple('b.txt')

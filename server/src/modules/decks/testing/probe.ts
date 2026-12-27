@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hear, send } from '../channel.ts'
 
 const tried = async (work: () => unknown): Promise<string> => {
   try {
@@ -14,7 +15,9 @@ const tried = async (work: () => unknown): Promise<string> => {
   }
 }
 
-process.send?.({
+hear(() => {})
+const tell = process.send?.bind(process) ?? send
+tell({
   ownCode: await tried(() => readFileSync(new URL('../look.ts', import.meta.url))),
   engine: await tried(() => readFileSync(fileURLToPath(import.meta.resolve('legan-deck-engine')))),
   secrets: await tried(() => readFileSync('/etc/passwd')),

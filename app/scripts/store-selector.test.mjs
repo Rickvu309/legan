@@ -24,7 +24,7 @@ function runRule(ruleId, code) {
     writeFileSync(join(root, 'src', 'pages', 'demo', 'Demo.jsx'), code)
     let out
     try {
-      out = execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--rule', ruleId, '--json'], { encoding: 'utf8' })
+      out = execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, ...[ruleId].flat().map(id => `--rule=${id}`), '--json'], { encoding: 'utf8' })
     } catch (e) {
       out = e.stdout
     }
@@ -80,4 +80,15 @@ test('ds/select-no-null-value catches value={null} after arrow props and ignores
     }
   `)
   assert.equal(good.errors, 0)
+})
+
+test('selector and Select checks keep the lines of both findings when the file is shared', () => {
+  const selector = 'store/no-allocating-selector', select = 'ds/select-no-null-value'
+  const both = runRule([selector, select], `const rows = useStore(() => [])
+const control = <Select
+  value={undefined}
+/>`)
+  assert.deepEqual(both.findings.map(({ line, rule }) => [line, rule]), [[1, selector], [3, select]])
+  const escaped = runRule(selector, String.raw`const rows = use\u0053tore(() => [])`)
+  assert.equal(escaped.errors, 1)
 })

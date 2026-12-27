@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
@@ -119,7 +119,7 @@ test('what a test started ends when the test is cut short, also a program that l
   const [gate, programs] = ['gate', 'programs'].map(name => join(dir, name))
   for (const folder of [gate, programs]) mkdirSync(folder)
   const deaf = "for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, () => {}); setInterval(() => {}, 1000)"
-  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(pid); ${deaf}`
+  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(String(pid)); ${deaf}`
   const cut = spawn(process.execPath, ['--input-type=module', '-e', `import ${JSON.stringify(pathToFileURL(ONE).href)}
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -128,7 +128,7 @@ const held = fakeClaude(${JSON.stringify(programs)}).replace(/\\.cmd$/, '.js')
 for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version'], { LEGAN_FAKE_PROBE_GATE: ${JSON.stringify(gate)} }]]) {
   const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } })
   child.stdout.pipe(process.stdout, { end: false })
-  console.log(child.pid)
+  console.log(String(child.pid))
 }`], { stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   cut.stdout.on('data', data => { said += data })
@@ -291,11 +291,13 @@ chmodSync(folder, 0o500)
     old(name)
   }
   const link = `legan-t${stopped.pid}-linked`
-  mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  const elsewhere = join(dir, 'elsewhere')
+  mkdirSync(elsewhere, { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(elsewhere, 0o755)
   old('elsewhere')
-  symlinkSync(join(dir, 'elsewhere'), join(dir, link))
+  symlinkSync(elsewhere, join(dir, link))
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)
   assert.deepEqual(readdirSync(dir).sort(), others.sort())
-  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+  if (process.platform !== 'win32') assert.equal(statSync(elsewhere).mode & 0o777, 0o755)
 })

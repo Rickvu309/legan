@@ -47,6 +47,7 @@ export type Freeze = { cause: SpecRevision['cause']; requirements?: SpecPin[] }
 export type Revisions = {
   freeze(tx: Tx, accountId: AccountId, kind: SpecKind, id: string, how: Freeze): Promise<SpecRevision>
   one(accountId: AccountId, id: string, n: number, q?: Queryable): Promise<SpecRevisionContent | null>
+  several(accountId: AccountId, pins: readonly SpecPin[], q?: Queryable): Promise<ReadonlyMap<string, SpecRevisionContent>>
   marks(q: Queryable, accountId: AccountId, project: string): Promise<ReadonlyMap<string, string>>
   latest(q: Queryable, accountId: AccountId, id: string): Promise<SpecRevisionContent | null>
 }
@@ -91,6 +92,14 @@ export function createRevisions(platform: Platform, store: FactoryStore): Revisi
     async one(accountId, id, n, q = db) {
       const { rows } = await q.query<Row>(`select ${COLUMNS} from factory_revisions where account_id = $1 and object_id = $2 and n = $3`, [accountId, id, n])
       return rows[0] ? content(rows[0]) : null
+    },
+
+    async several(accountId, pins, q = db) {
+      const { rows } = await q.query<Row>(
+        `select ${COLUMNS} from factory_revisions where account_id = $1 and (object_id, n) in (select * from unnest($2::text[], $3::int[]))`,
+        [accountId, pins.map(pin => pin.id), pins.map(pin => pin.revision)],
+      )
+      return new Map(rows.map(row => [revisionId(row.object_id, row.n), content(row)]))
     },
 
     async marks(q, accountId, project) {

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -32,6 +32,9 @@ function runNode(args, env) {
     })
   })
 }
+
+execFileSync('bun', ['run', '--silent', 'build:converter'], { cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'] })
+process.env.LEGAN_BUILT_CONVERTER = '1'
 
 if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_HELD) {
   process.exitCode = await runNode([heavySlotScript, 'bun run --cwd server test', '--', process.execPath, import.meta.filename, ...userArgs], process.env)
@@ -71,6 +74,7 @@ if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_
     process.exitCode = await runNode(testArgs, {
       ...process.env,
       LEGAN_TEST_PG_HOST: dir,
+      LEGAN_TEST_PG_SUITE: dir,
       LEGAN_TEST_PG_PORT: '5432',
       LEGAN_TEST_PG_USER: 'legan',
       LEGAN_TEST_PG_PASSWORD: 'legan',

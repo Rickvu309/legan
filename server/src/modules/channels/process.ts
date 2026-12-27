@@ -218,10 +218,9 @@ export function createProcessor({ platform, records, stored, work, queue, channe
   }
 
   const oneAtATime = <T>(chat: string | null, act: (tx?: Tx) => Promise<T>): Promise<T> => (chat === null ? act() : db.tx(async tx => {
-    await tx.query("select set_config('lock_timeout', $1, true)", [`${lockWaits.get(platform) ?? LOCK_WAIT_MS}ms`])
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:chat:${chat}`])
     return act(tx)
-  }))
+  }, { work: 'reading a chat message', lockMs: lockWaits.get(platform) ?? LOCK_WAIT_MS }))
 
   return async function processClaim(claim: InboundClaim): Promise<void> {
     const { adapter } = channels.of(claim.channel)

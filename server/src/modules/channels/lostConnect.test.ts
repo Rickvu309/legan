@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { Tx } from '../../platform/index.ts'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { createDb, type Tx } from '../../platform/index.ts'
 import { account, BOT_TOKEN, linkBot, OTHER_TOKEN, postTo, privateMessage, setup, startCodeOf, type TelegramUser } from './testing/support.ts'
 
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
@@ -33,7 +34,12 @@ async function scene(t: TestContext, bot: string, buttons = true) {
   return {
     s, id, token, shown,
     loseAnswer(saved: boolean, nextRead: 'works' | 'fails' = 'works') {
+      let isNoted = false
       db.tx = (async (fn: (inner: Tx) => Promise<unknown>) => {
+        if (!isNoted) {
+          isNoted = true
+          return tx(fn)
+        }
         db.tx = nextRead === 'works' ? tx : (async () => {
           db.tx = tx
           throw new Error('The database is away.')
@@ -121,6 +127,25 @@ test('a bot that another account connected in the meantime keeps its address', a
   const { telegram } = await s.handle.state(other)
   const start = 'bot' in telegram ? startCodeOf(telegram.bot?.startUrl) : ''
   assert.equal((await postTo(s, s.webhooks.get(token)!, privateMessage(an, { text: `/start ${start}` }))).status, 200)
+})
+
+test('connecting a bot waits while the same bot is renewed, also longer than an ordinary wait for a lock', async t => {
+  const { s, id, token, status } = await scene(t, 'the same bot again')
+  const { db, config, log } = s.platform
+  const { tx } = db
+  const ordinary = createDb(config.databaseUrl, log, { lockMs: 200 })
+  t.after(() => ordinary.close())
+  t.mock.method(db, 'query', ordinary.query)
+  t.mock.method(db, 'tx', ordinary.tx)
+  let connecting: Promise<unknown> | undefined
+  await tx(async renewing => {
+    await renewing.query('select 1 from channels_telegram_bots where account_id = $1 for update', [id])
+    connecting = s.handle.connectTelegram(id, token)
+    connecting.catch(() => {})
+    await sleep(700)
+  })
+  await connecting
+  assert.equal(await status(token), 200)
 })
 
 function lostAt(s: Awaited<ReturnType<typeof scene>>['s'], lost: 'the change' | 'the change and pointing back', isTaken = true): void {

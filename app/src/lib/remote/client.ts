@@ -102,7 +102,7 @@ type Timer = { promise: Promise<unknown>; cancel: () => void }
 
 type DerivedInput = Parameters<Derived['value']>[0]
 
-type IssueEdit = { before: Data; after: Data }
+type RowEdit = { key: SyncedKey; before: Data; after: Data }
 
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
@@ -199,8 +199,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
   let rebuildQueued = false
-  let issuesCurrent = false
-  let issueEdit: IssueEdit | undefined
+  const currentRows = new Set<string>()
+  let rowEdit: RowEdit | undefined
   let prefetched = snapshot
   const outlives = new Set<string>()
   let resting: PendingEntry[] | null = null
@@ -211,6 +211,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
+  const derivedInputs = new Map<Derived['from'], unknown>()
+  let derivedChecked = 0
 
   const wait = sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)))
   const pause = (ms: number): Timer => {
@@ -285,9 +287,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     store.update({ issueNumbers: numbers })
   }
 
-  function invalidateIssues() {
-    issuesCurrent = false
-    issueEdit = undefined
+  function invalidateRows(key: SyncedKey) {
+    currentRows.delete(key)
+    if (rowEdit?.key === key) rowEdit = undefined
   }
 
   function setServer(record: ServerRecord) {
@@ -298,8 +300,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const numbered = record.deleted && record.collection === 'issues' && /^(.+)-(\d+)$/.exec(record.id)
     if (numbered) raiseNumbers({ [numbered[1]!]: Number(numbered[2]) })
     const key = keyOf(record.collection, record.id)
-    if (key === 'issues') invalidateIssues()
-    if (key) index(key, k)
+    if (key) {
+      invalidateRows(key)
+      index(key, k)
+    }
     learn(k, record)
     return true
   }
@@ -394,9 +398,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return assemble(key, entries, store.getState()[key])
   }
 
-  function updatedIssues(current: unknown) {
-    if (!issueEdit || pending.length || held.size || current !== shadow['issues'] || !Array.isArray(current)) return null
-    const { before, after } = issueEdit
+  function updatedRows(key: SyncedKey, current: unknown) {
+    if (rowEdit?.key !== key || pending.length || held.size || current !== shadow[key] || !Array.isArray(current)) return null
+    const { before, after } = rowEdit
     const rows = current as Data[]
     const at = rows.indexOf(before)
     if (at < 0 || rows.some((row, i) => i !== at && String(row['id']) === before['id'])) return null
@@ -412,10 +416,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let any = false
     for (const key of keys) {
       const current = state[key]
-      const value = (key === 'issues' && updatedIssues(current)) || valueOf(key)
-      if (key === 'issues') {
-        issuesCurrent = !pending.length && !held.size
-        issueEdit = undefined
+      const value = updatedRows(key, current) ?? valueOf(key)
+      if (key === 'issues' || key === 'documents') {
+        invalidateRows(key)
+        if (!pending.length && !held.size) currentRows.add(key)
       }
       const unchanged = SYNCED[key] === 'records'
         ? Array.isArray(current) && current.length === (value as unknown[]).length && current.every((x, i) => x === (value as unknown[])[i])
@@ -451,8 +455,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function scheduleDerived() {
     const state = store.getState()
+    const rules = Object.values(DERIVED)
+    const time = Date.now()
+    if (time >= derivedChecked && (derivedAt === null || time < derivedAt) && rules.every(({ from }) => derivedInputs.has(from) && derivedInputs.get(from) === state[from])) return
+    derivedChecked = time
     let soonest: number | null = null
-    for (const rule of Object.values(DERIVED)) {
+    for (const rule of rules) {
+      derivedInputs.set(rule.from, state[rule.from])
       const at = rule.next?.((state[rule.from] ?? []) as DerivedInput)
       if (at != null && (soonest === null || at < soonest)) soonest = at
     }
@@ -462,6 +471,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (soonest === null) return
     derivedTimer = setTimeout(() => {
       derivedAt = null
+      derivedInputs.clear()
       if (stopped) return
       refreshDerived()
       scheduleDerived()
@@ -480,9 +490,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
   }
 
-  function markDirty(key: SyncedKey, edit?: IssueEdit) {
+  function markDirty(key: SyncedKey, edit?: RowEdit) {
     dirty.add(key)
-    issueEdit = rebuildQueued ? undefined : edit
+    rowEdit = rebuildQueued ? undefined : edit
     if (rebuildQueued) return
     rebuildQueued = true
     queueMicrotask(() => {
@@ -795,7 +805,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let queued = false
     for (const key of syncedKeys()) {
       if (state[key] === shadow[key]) continue
-      if (key === 'issues') invalidateIssues()
+      invalidateRows(key)
       if (!(key in state) && !(key in shadow)) continue
       let previous: ReturnType<typeof project> | null = null
       const seen = shadow[key]
@@ -1337,7 +1347,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (key && record.rev > known) markDirty(key)
       return
     }
-    const before = issuesCurrent && !pending.length && !held.size && change.collection === 'issues' ? server.get(k)?.data : null
+    const before = currentRows.has(change.collection) && !pending.length && !held.size ? server.get(k)?.data : null
     if (!setServer(record)) return
     saveCache()
     if (record.deleted) {
@@ -1346,7 +1356,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
     const key = keyOf(change.collection, change.id)
     if (!key) return
-    if (before && record.data && !record.deleted && typeof record.id === 'string' && before['id'] === record.id && record.data['id'] === record.id) markDirty(key, { before, after: record.data })
+    if (before && record.data && !record.deleted && typeof record.id === 'string' && before['id'] === record.id && record.data['id'] === record.id) markDirty(key, { key, before, after: record.data })
     else markDirty(key)
   }
 
@@ -1359,7 +1369,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function fill(records: ServerRecord[], seq: number, whole = false) {
-    invalidateIssues()
+    currentRows.clear()
+    rowEdit = undefined
     complete = whole
     server.clear()
     echoed.clear()
@@ -1515,7 +1526,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (stopped) return
       seedDefaults()
       const state = store.getState()
-      const reuseIssues = result === 'unchanged' && cursor === known && issuesCurrent && !pending.length && !held.size && !dirty.has('issues') && state['issues'] === shadow['issues']
+      const reuseIssues = result === 'unchanged' && cursor === known && currentRows.has('issues') && !pending.length && !held.size && !dirty.has('issues') && state['issues'] === shadow['issues']
       rebuild(syncedKeys().filter(key => !(reuseIssues && key === 'issues') && (key in state || byKey.has(key))))
       connect()
       void flush()

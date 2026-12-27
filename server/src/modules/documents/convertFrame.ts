@@ -18,7 +18,7 @@ export type ConvertReply =
 
 const SIZE_BYTES = 4
 const REASONS: ReadonlySet<unknown> = new Set<ConvertReason>([OVER_LIMIT, TIMEOUT, BUSY, LOST, FAILED, NO_LETTERS])
-const PAST_MEMORY: ReadonlySet<unknown> = new Set(['ERR_MEMORY_ALLOCATION_FAILED', 'ERR_WORKER_OUT_OF_MEMORY', 'ERR_STRING_TOO_LONG', 'Z_MEM_ERROR'])
+const PAST_MEMORY: ReadonlySet<unknown> = new Set(['ERR_MEMORY_ALLOCATION_FAILED', 'ERR_STRING_TOO_LONG', 'Z_MEM_ERROR'])
 const PAST_MEMORY_SAYS = /allocation failed|Invalid string length/i
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null

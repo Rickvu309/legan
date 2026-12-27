@@ -1,5 +1,6 @@
 import { threads } from './confined.ts'
 import './far-painter.ts'
+import { answer, hear, send } from './channel.ts'
 import { createDeckEngine, type DeckFile, type DeckSession } from 'legan-deck-engine'
 import type { EngineJob, EngineReply } from './engine.ts'
 import { LOOK } from './look.ts'
@@ -15,7 +16,7 @@ function opened(id: string, deck: DeckFile): Held {
   return held
 }
 
-async function answer(held: Held, job: Extract<EngineJob, { op: 'request' }>): Promise<EngineReply> {
+async function asked(held: Held, job: Extract<EngineJob, { op: 'request' }>): Promise<EngineReply> {
   held.changed = null
   const { url, method, headers, body } = job.request
   const response = await held.session.fetch(new Request(url, { method, headers, ...(body.byteLength ? { body: body as Uint8Array<ArrayBuffer> } : {}) }))
@@ -34,20 +35,18 @@ async function run(job: EngineJob): Promise<EngineReply> {
     case 'request': {
       const held = open ?? (job.deck && opened(job.id, job.deck))
       if (!held) return { op: 'unopened' }
-      const reply = held.queue.then(() => answer(held, job))
+      const reply = held.queue.then(() => asked(held, job))
       held.queue = reply.catch(() => null)
       return reply
     }
   }
 }
 
-threads.refused = () => process.send?.({ limit: true })
+threads.refused = () => send({ limit: true })
 
-process.on('disconnect', () => process.exit(0))
-
-process.on('message', message => {
+hear(message => {
   if (!('job' in (message as object))) return
   const { n, job } = message as { n: number; job: EngineJob }
-  const send = (reply: EngineReply) => process.send?.({ n, reply })
-  run(job).then(send, (error: unknown) => send({ op: 'failed', reason: error instanceof Error ? error.message.slice(0, 300) : 'unknown' }))
+  const answered = (reply: EngineReply) => answer(n, reply)
+  run(job).then(answered, (error: unknown) => answered({ op: 'failed', reason: error instanceof Error ? error.message.slice(0, 300) : 'unknown' }))
 })

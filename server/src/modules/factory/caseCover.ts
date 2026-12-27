@@ -3,15 +3,20 @@ import type { Criterion, CriterionLink, FactorySuggestion } from '../../../../sh
 type Cover = { criterion: Criterion; cases: string[]; suggested: string[] }
 
 export function coverOf(requirement: string, criteria: readonly Criterion[], cases: readonly { key: string; links: readonly CriterionLink[] }[], suggestions: readonly FactorySuggestion[]): Cover[] {
-  const open = suggestions.flatMap(({ state, record }) => (state === 'open' && record?.checks ? [{ title: record.title, checks: record.checks }] : []))
-  return criteria.map(criterion => {
-    const here = (link: CriterionLink) => link.requirement === requirement && link.criterion === criterion.id
-    return {
-      criterion,
-      cases: cases.filter(one => one.links.some(here)).map(one => one.key),
-      suggested: open.filter(one => one.checks.some(here)).map(one => one.title),
+  const cover: Cover[] = criteria.map(criterion => ({ criterion, cases: [], suggested: [] }))
+  if (!cover.length) return cover
+  const byId = Map.groupBy(cover, one => one.criterion.id)
+  const add = (links: readonly CriterionLink[], field: 'cases' | 'suggested', value: string) => {
+    const seen = links.length > 1 ? new Set<string>() : undefined
+    for (const link of links) {
+      if (link.requirement !== requirement || seen?.has(link.criterion)) continue
+      seen?.add(link.criterion)
+      for (const one of byId.get(link.criterion) ?? []) one[field].push(value)
     }
-  })
+  }
+  for (const { key, links } of cases) add(links, 'cases', key)
+  for (const { state, record } of suggestions) if (state === 'open' && record?.checks) add(record.checks, 'suggested', record.title)
+  return cover
 }
 
 export function coverText(cover: readonly Cover[]): string {

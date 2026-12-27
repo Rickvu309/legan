@@ -82,6 +82,25 @@ test('an option counts what the other filters leave', () => {
   assert.deepEqual(['p2', '@current', 'none', 'p1'].map(count), [1, 1, 1, 0])
 })
 
+test('counts include each matching order once per value, even with repeated links or filters', () => {
+  const rows = [
+    row(1, { name: 'Đối chiếu', labels: ['l1', 'l2', 'l1'], requirements: ['a', 'b', 'a'] }),
+    row(2, { name: 'Đối soát', labels: ['l1'], requirements: ['b'] }),
+    row(3, { name: 'Đối soát', priority: 'low', requirements: ['a'] }),
+    row(4, { requirements: ['b'] }),
+    row(5, { name: 'Đối chiếu' }),
+  ]
+  const filters = view({ filters: [{ field: 'requirement', values: ['a'] }, { field: 'priority', values: ['none'] }, { field: 'requirement', values: ['b'] }] })
+  assert.deepEqual(['a', 'b', 'none', 'missing'].map(countsOf('requirement', rows, filters, 'doi', facts)), [1, 2, 1, 0])
+  assert.deepEqual(['l1', 'l2', 'none'].map(countsOf('label', rows, filters, 'doi', facts)), [1, 1, 0])
+})
+
+test('moving phase counts sum the orders across matching phases', () => {
+  const rows = [row(1, { phase: 'p1' }), row(2, { phase: 'p2' }), row(3, { phase: 'p2' }), row(4)]
+  const count = countsOf('phase', rows, view(), '', { ...facts, today: '2027-02-01' })
+  assert.deepEqual(['@past', '@previous', '@upcoming', '@next', 'none'].map(count), [3, 2, 0, 0, 1])
+})
+
 test('a step moves a row past its neighbour in the group, also when other groups lie between them', () => {
   const rows = [row(1), row(2, { phase: 'p1' }), row(3), row(4, { phase: 'p1' }), row(5)]
   const group = [rows[0]!, rows[2]!, rows[4]!]

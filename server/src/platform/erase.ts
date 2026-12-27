@@ -26,6 +26,7 @@ export type EraseOptions = Told & { settleMs?: number; stopMs?: number; found?: 
 const MAX_PASSES = 5
 const SETTLE_MS = 10_000
 const STOP_MS = 30_000
+const LIMITS = { work: 'erasing an account', queryMs: 600_000, lockMs: 60_000 }
 const REHEARSAL_DATABASE = 'legan_erase_rehearsal'
 const WHO = 'with erasing(id, addresses) as (select $1::text, $2::text[])'
 const OWN = 'account_id = (select id from erasing)'
@@ -257,7 +258,7 @@ export async function runErase(modules: readonly Module[], env: Record<string, s
   const scratch = await mkdtemp(join(tmpdir(), 'legan-erase-'))
   const config = known === 'rehearse' ? rehearsalOf(live, scratch) : { ...live, channels: { ...live.channels, worker: false } }
   const log = createLog({ level: 'warn' })
-  const db = createDb(config.databaseUrl, log)
+  const db = createDb(config.databaseUrl, log, LIMITS)
   const shutdown = new AbortController()
   const outbox = createOutbox({ db, clock: systemClock, log })
   try {

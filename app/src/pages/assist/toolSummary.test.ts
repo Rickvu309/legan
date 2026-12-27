@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { orderSteps, plainDetail, toolSteps, toolSummary } from './toolSummary.ts'
+import { orderSteps, plainDetail, toolSteps, toolSummary, unsavedLines } from './toolSummary.ts'
 
 const line = (steps: Parameters<typeof toolSummary>[0]) => {
   const { text, failed } = toolSummary(steps)
@@ -88,4 +88,37 @@ test('a check Legan ran itself and a suggestion that was refused are failures in
       assert.equal(toolSummary(steps).failed, '1 failed', `${tool} ${run}`)
     }
   }
+})
+
+const CHANGE = 'mcp__legan__suggest_text'
+const RECORD = 'mcp__legan__suggest_record'
+const tried = (tool: string, state: 'done' | 'failed' | 'active', runId = 'run-1') => ({ runId, action: { tool, label: state === 'done' ? 'Suggested changes to REQ-1' : 'Writing a suggestion', detail: '', state } })
+const ONE = 'A suggestion wasn’t saved.'
+const MORE = 'At least one suggestion wasn’t saved.'
+const unsaved = (...steps: Parameters<typeof unsavedLines>[0]) => [...unsavedLines(steps)]
+
+test('a suggestion that failed is unsaved until a later one of its kind is saved', () => {
+  for (const [tool, other] of [[CHANGE, RECORD], [RECORD, CHANGE]] as const) {
+    assert.deepEqual(unsaved(tried(tool, 'failed')), [['run-1', ONE]])
+    assert.deepEqual(unsaved(tried(tool, 'failed'), tried(tool, 'done')), [])
+    assert.deepEqual(unsaved(tried(tool, 'done'), tried(tool, 'failed')), [['run-1', ONE]])
+    assert.deepEqual(unsaved(tried(tool, 'failed'), tried(other, 'done')), [['run-1', ONE]])
+  }
+})
+
+test('one saved suggestion answers one that failed, and the line says when more than one is left', () => {
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(CHANGE, 'failed')), [['run-1', MORE]])
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(RECORD, 'failed')), [['run-1', MORE]])
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(CHANGE, 'failed'), tried(CHANGE, 'done')), [['run-1', ONE]])
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(CHANGE, 'failed'), tried(CHANGE, 'done'), tried(CHANGE, 'done')), [])
+})
+
+test('a later turn can answer a failure, and each turn keeps its own', () => {
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(CHANGE, 'done', 'run-2')), [])
+  assert.deepEqual(unsaved(tried(CHANGE, 'done'), tried(CHANGE, 'failed', 'run-2')), [['run-2', ONE]])
+  assert.deepEqual(unsaved(tried(CHANGE, 'failed'), tried(RECORD, 'failed', 'run-2')), [['run-1', ONE], ['run-2', ONE]])
+})
+
+test('a failed take back, a suggestion still being written and any other step are no unsaved suggestion', () => {
+  assert.deepEqual(unsaved(tried('mcp__legan__take_back', 'failed'), tried(CHANGE, 'active'), tried('Read', 'failed'), { runId: 'run-1' }), [])
 })
