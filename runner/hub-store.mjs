@@ -33,7 +33,7 @@ function read(file, otherwise, way = 'Fix it, or move it away.') {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return otherwise
-    throw new Error(`${file} can’t be read. ${way}`)
+    throw new Error(`${file} can’t be read. ${way}`, { cause: error })
   }
 }
 
@@ -168,7 +168,7 @@ export function hubStore(home, log = () => {}) {
     try {
       renameSync(path(name), path(aside))
     } catch (error) {
-      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`)
+      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`, { cause: error })
     }
   }
   const guests = () => ofTeammates('guests.json', 'guests').filter(isGuest)

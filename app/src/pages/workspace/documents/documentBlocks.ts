@@ -162,7 +162,7 @@ function guidelineChanges(doc: { blocks: DraftBlock[] }, guidelines: string[]) {
     const last = [...blocks].reverse().find((b): b is Texted => b.type === 'p' && !!b.text)
     if (last && !last.text.endsWith('./.')) changes.push({ kind: 'replace', target: last.id, block: withText(last, last.text.replace(/[.;]?$/, './.')) })
     for (const b of blocks) {
-      if (b.type === 'p' && /^Căn cứ/.test(b.text as string) && !/;$/.test(b.text as string)) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
+      if (b.type === 'p' && (b.text as string).startsWith('Căn cứ') && !(b.text as string).endsWith(';')) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
     }
   }
   if (on('limit-english')) {
