@@ -6,6 +6,7 @@ export type HotkeyRun = (event: KeyboardEvent) => void
 export interface HotkeyOptions {
   enabled?: boolean
   allowInInput?: boolean
+  documentOnly?: boolean
   inOverlay?: boolean
   global?: boolean
   fallback?: boolean
@@ -57,7 +58,7 @@ if (typeof window !== 'undefined') window.addEventListener('keydown', e => {
   const seq = pending && Date.now() - pendingAt < 1200 ? pending + ' ' + k : null
   const list = [...handlers].reverse().filter(h => (!typing || h.allowInInput) && (!modal || h.inOverlay || h.global))
   const find = (key: string) => {
-    const hits = list.filter(h => h.keys.includes(key))
+    const hits = list.filter(h => h.keys.includes(key) && (!h.documentOnly || (e.target === document.body && window.getSelection()?.isCollapsed !== false)))
     return innermost(hits.filter(h => !h.fallback), e.target) || innermost(hits.filter(h => h.fallback), e.target)
   }
   const hit = (seq && find(seq)) || find(k)
@@ -84,5 +85,5 @@ export function useHotkey(keys: string | string[], run: HotkeyRun, opts: HotkeyO
     const h: Handler = { keys: key.split('|'), run: e => ref.current(e), ...opts }
     handlers.add(h)
     return () => { handlers.delete(h) }
-  }, [key, opts.enabled, opts.allowInInput, opts.inOverlay, opts.global, opts.fallback])
+  }, [key, opts.enabled, opts.allowInInput, opts.documentOnly, opts.inOverlay, opts.global, opts.fallback])
 }

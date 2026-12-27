@@ -53,6 +53,25 @@ export const ChildrenAcrossGroups: Story = {
     }
   },
 }
+export const IssueRangeKeys: Story = {
+  ...page('/team/mkt/issues?tab=all&view=list'),
+  name: 'Team issues, extend the selection to either end',
+  play: async ({ canvasElement }) => {
+    const rows = () => [...canvasElement.querySelectorAll('.il-row')]
+    const selected = () => rows().filter(row => row.classList.contains('selected'))
+    await waitFor(() => expect(rows().length).toBeGreaterThan(3))
+    await userEvent.keyboard('{Shift>}{End}{/Shift}')
+    await expect(selected()).toHaveLength(0)
+    await userEvent.keyboard('jj{Shift>}{End}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1)))
+    await expect(rows().at(-1)).toHaveClass('focused')
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1, -1)))
+    await userEvent.keyboard('{Shift>}{Home}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(0, 2)))
+    await expect(rows()[0]).toHaveClass('focused')
+  },
+}
 export const ListHeaderOrder: Story = {
   ...page('/workspace'),
   name: 'List headers, one control order',

@@ -303,17 +303,19 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     if (board) rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
-  const extend = (dir: number) => {
+  const extend = (dir: number, edge = false) => {
     const at = flatIds.indexOf(targetId() ?? '')
     if (at < 0) return move(dir)
     const cur = flatIds[at]!
     if (!sel.has(cur) || !flatIds.includes(anchorRef.current!)) {
       anchorRef.current = cur
-      setFocusId(cur)
-      setSel(s => new Set([...s, cur]))
-      return
+      if (!edge) {
+        setFocusId(cur)
+        setSel(s => new Set([...s, cur]))
+        return
+      }
     }
-    const to = Math.min(flatIds.length - 1, Math.max(0, at + dir))
+    const to = edge ? (dir > 0 ? flatIds.length - 1 : 0) : Math.min(flatIds.length - 1, Math.max(0, at + dir))
     const from = flatIds.indexOf(anchorRef.current!)
     const span = (x: number, y: number) => flatIds.slice(Math.min(x, y), Math.max(x, y) + 1)
     setSel(s => {
@@ -351,6 +353,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
   useHotkey('shift+j|shift+arrowdown', () => extend(1))
   useHotkey('shift+k|shift+arrowup', () => extend(-1))
+  useHotkey('shift+home|shift+end', e => extend(e.key === 'Home' ? -1 : 1, true), { enabled: !!focusId, documentOnly: true })
   useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) removeIssues(selIds.length ? selIds : [id!]) })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
