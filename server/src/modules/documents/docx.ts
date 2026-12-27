@@ -7,13 +7,13 @@ import { blockRuns, isWebHref, type Run } from './inline.ts'
 import { clean, HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
 import { createTables, MONO, type TableColors, type Tables } from './docxTable.ts'
 import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
-import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
+import { LANGUAGE_MARK, fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
-export type ExportableDocument = { title: string; project?: string | null; body: DocumentBody; template?: DocxTemplate | null }
+export type ExportableDocument = { title: string; project?: string | null; body: DocumentBody; template?: DocxTemplate | null; language?: DocumentLanguage | undefined }
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-const LANG = 'vi-VN'
 const INDENT = 360
 const LIST_TYPES = new Set(['li', 'ol', 'check'])
 
@@ -179,10 +179,14 @@ function sections(document: ExportableDocument, look: Look, layout: Layout | nul
   }]
 }
 
+export const languageOf = (document: ExportableDocument): DocumentLanguage =>
+  document.language ?? documentLanguage({ ...document.template, title: document.title, body: document.body })
+
 function build(document: ExportableDocument, tables: Tables): Document {
+  const language = languageOf(document)
   const title = clean(document.title)
   const template = document.template ?? null
-  const layout = template ? layoutFor(title, template) : null
+  const layout = template ? layoutFor(title, template, language) : null
   const look = template && layout ? lookOf(template, layout) : HOUSE
   const { colors } = look.body
   const heading = (size: number, color: string, before: number, outlineLevel?: number) => ({
@@ -196,7 +200,7 @@ function build(document: ExportableDocument, tables: Tables): Document {
     styles: {
       default: {
         document: {
-          run: { font: look.font, size: look.size, color: colors.body, language: { value: LANG } },
+          run: { font: look.font, size: look.size, color: colors.body, language: { value: LANGUAGE_MARK[language] } },
           paragraph: { spacing: { after: look.paragraph.after, line: look.paragraph.line, lineRule: LineRuleType.AUTO }, ...(look.paragraph.alignment ? { alignment: look.paragraph.alignment } : {}) },
         },
         title: heading(look.title, colors.title, 0),

@@ -78,3 +78,24 @@ test('every test file the globs find maps at least itself, and the globs are the
   for (const { test: file, covers } of all) assert.ok(covers.includes(file), file)
   assert.deepEqual(TEST_GLOBS, map.flatMap(group => group.globs))
 })
+
+test('a period after quoted text does not name the folder of every importing test', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-quoted-folders-'))
+  try {
+    mkdirSync(join(dir, 'ci/checks'), { recursive: true })
+    writeFileSync(join(dir, 'ci/checks/a.mjs'), 'export const message = `Missing "Variable".`')
+    writeFileSync(join(dir, 'ci/checks/b.test.mjs'), '')
+    writeFileSync(join(dir, 'ci/deploy.test.mjs'), "import './checks/a.mjs'")
+    const a = 'ci/checks/a.mjs'
+    const b = 'ci/checks/b.test.mjs'
+    const deploy = 'ci/deploy.test.mjs'
+    assert.deepEqual(selectTests(dir, [b]).tests, [b])
+    assert.ok(selectTests(dir, [a]).tests.includes(deploy))
+    for (const quote of ["'", '"', '`']) {
+      writeFileSync(join(dir, a), `export const folder = ${quote}.${quote}`)
+      assert.deepEqual(selectTests(dir, [b]).tests, [b, deploy])
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

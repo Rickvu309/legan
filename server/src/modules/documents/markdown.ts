@@ -6,6 +6,7 @@ import { gfmStrikethrough } from 'micromark-extension-gfm-strikethrough'
 import { gfmTable } from 'micromark-extension-gfm-table'
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
+import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
@@ -30,7 +31,7 @@ export type MarkdownToBlocksOptions = {
 
 function parseTree(markdown: string): Root {
   return fromMarkdown(markdown, {
-    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem(), underlinedHeadings],
+    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem(), underlinedHeadings, nestedContainers],
     mdastExtensions: [gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTaskListItemFromMarkdown()],
   })
 }
@@ -69,7 +70,7 @@ function linesApart(lines: readonly string[]): Map<number, Kind> {
     if (!kind) { if ('children' in node) node.children.forEach(visit); return }
     if (start && end) for (let line = start.line; line <= end.line; line++) apart.set(line - 1, kind)
   }
-  visit(fromMarkdown(source, { extensions: [gfmTable(), underlinedHeadings, { disable: { null: INLINE } }], mdastExtensions: [gfmTableFromMarkdown()] }))
+  visit(fromMarkdown(source, { extensions: [gfmTable(), underlinedHeadings, nestedContainers, { disable: { null: INLINE } }], mdastExtensions: [gfmTableFromMarkdown()] }))
   return apart
 }
 

@@ -1,12 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Doc } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSpinner, reduced, useCut } from '../../../design-system/index.ts'
+import { ActionMenu, Button, DURATION, EASE, IconButton, Panel, Tabs, Tooltip, WorkSessionMark, WorkSpinner, reduced, useCut } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { DocumentSurface, documentMenuItems, documentRun, useSurfaceView } from '../../workspace/documents/index.ts'
 import './document-pane.css'
 import type { Building } from './buildingDeck.ts'
 import { DETAILS } from './paneQuery.ts'
+import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
 type Surface = { flush: () => void; flagMissingFields: () => void }
@@ -66,13 +67,15 @@ function fitTabs(ids: string[], current: string, room: number) {
 }
 
 function TabName({ doc, making }: { doc: Doc; making: boolean }) {
-  const working = useStore(s => !!documentRun(s, doc.id)) || making
+  const run = useStore(s => documentRun(s, doc.id))
+  const waiting = useWaiting(run)
   const [name, over] = useCut()
   const title = doc.title || 'Untitled'
   return (
     <>
       <span ref={name} className="dp-tab-name" data-overflow={over || undefined}>{title}</span>
-      {working && <WorkSpinner label="Legan is working on it" className="dp-tab-busy" />}
+      {waiting ? <span role="img" aria-label={waiting.label} title={waiting.label} className="dp-tab-busy"><WorkSessionMark status="waiting" /></span>
+        : (run || making) && <WorkSpinner label="Legan is working on it" className="dp-tab-busy" />}
     </>
   )
 }

@@ -1,10 +1,10 @@
 import { useLayoutEffect } from 'react'
 import type { Project } from '../../../../../../shared/index.ts'
 import { navigate } from '../../../../lib/router.ts'
-import { useStore } from '../../../../lib/store.ts'
 import { ModulePanel } from '../../frame/ModulePanel.tsx'
 import { KINDS, recordPath } from '../../kit/kinds.ts'
 import type { DocKind } from '../../kit/spec.ts'
+import { useArriving } from '../../kit/useArriving.ts'
 import { lastOpen } from './lastOpen.ts'
 import { treeOrder } from './place.ts'
 import { SpecTree } from './SpecTree.tsx'
@@ -13,12 +13,10 @@ import { useDrawer } from './useDrawer.ts'
 import { useSpecs } from './useSpecs.ts'
 import './tree.css'
 
-const ARRIVING = new Set(['starting', 'connecting'])
-
 export function SpecIndex({ kind, project }: { kind: DocKind; project: Project }) {
   const { records, sections } = useSpecs(kind, project.id)
   const narrow = useDrawer()
-  const arriving = useStore(s => ARRIVING.has(s.remote?.status ?? 'live'))
+  const arriving = useArriving()
   const last = lastOpen(kind, project.id)
   const [first] = treeOrder(sections)
   const open = narrow ? undefined : (records.find(one => one.key === last) ?? records.find(one => one.id === first))?.key

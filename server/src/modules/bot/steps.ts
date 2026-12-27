@@ -103,6 +103,24 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
 }
 
+export type Work = { agreed: boolean; keys: readonly string[] }
+
+export async function standing(tx: Tx, accountId: AccountId, works: readonly Work[]): Promise<boolean> {
+  const { rows } = await tx.query<{ key: string; had: boolean; stands: boolean }>(
+    `select m.key, s.had_proposal as had, q.id is not null as stands
+     from bot_entries m join bot_step_entries b on b.entry_id = m.id join bot_steps s on s.id = b.step_id and s.account_id = $1
+     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
+       and (q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))
+     where m.account_id = $1 and m.key = any($2) and s.state = 'taken'`,
+    [accountId, works.flatMap(work => work.keys)],
+  )
+  const steps = new Map(rows.map(({ key, ...step }) => [key, step]))
+  return works.every(({ agreed, keys }) => {
+    const own = keys.flatMap(key => steps.get(key) ?? [])
+    return own.every(step => step.stands || !step.had) && (!agreed || own.some(step => step.stands))
+  })
+}
+
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(
   `select s.id, s.unhanded, s.turn_id, s.item_id, coalesce(m.entries, '{}') as entries, coalesce(m.keys, '{}') as keys, coalesce(m.text, '') as text
    from bot_steps s left join lateral (
@@ -121,8 +139,9 @@ async function close(tx: Tx, accountId: AccountId, steps: readonly Step[], state
 
 export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Records, voice: Voice, takeWork: () => TakeWork | null, over: Over): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
-    const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
+    const record = await records.get(accountId, 'issues', id, { tx })
     if (!record?.data || !records.leganMayRead(record.data)) return null
+    const issue = await records.issue(accountId, id, { tx })
     return issue && !ENDED.has(String(issue.status)) ? issue : null
   }
 
@@ -150,12 +169,15 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     }
   }
 
+  async function actionOf(tx: Tx, accountId: AccountId, step: Step): Promise<string> {
+    if (step.item_id === null) return `Start ${quoted(step)}`
+    const title = await titleOf(tx, accountId, step.item_id)
+    return `Add ${quoted(step)} to ${title === null ? 'its issue' : `${step.item_id} ${safeTitle(title)}`}`
+  }
+
   async function ask(tx: Tx, accountId: AccountId, place: Place, steps: readonly Step[]): Promise<void> {
-    const actions = await Promise.all(steps.map(async step => {
-      if (step.item_id === null) return `Start ${quoted(step)}`
-      const title = await titleOf(tx, accountId, step.item_id)
-      return `Add ${quoted(step)} to ${title === null ? 'its issue' : `${step.item_id} ${safeTitle(title)}`}`
-    }))
+    const actions: string[] = []
+    for (const step of steps) actions.push(await actionOf(tx, accountId, step))
     const items = steps.flatMap(step => step.item_id ?? [])
     await voice.say(tx, accountId, {
       key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),

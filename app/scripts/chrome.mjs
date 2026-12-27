@@ -19,6 +19,18 @@ export function findChrome() {
   throw new Error(`Missing ${pinned}\nInstall it with: npx --yes playwright@${PLAYWRIGHT} install --only-shell chromium\nor set CHROME=/path/to/chrome-headless-shell`)
 }
 
+export async function withDeadline(work, ms, message) {
+  let timer
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => message ? reject(new Error(message)) : resolve(), ms)
+  })
+  try {
+    return await Promise.race([work, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function chromeStopper(child, profile) {
   const closed = new Promise(resolve => child.once('close', resolve))
   return async function stop({ wait = 5000 } = {}) {

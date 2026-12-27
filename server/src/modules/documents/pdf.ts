@@ -1,13 +1,12 @@
 import PDFDocument from 'pdfkit'
-import { exportDocx, type ExportableDocument } from './docx.ts'
-import { CannotMake, fileNameFor, OVER_LIMIT, PDF_TYPE, type ExportedFile } from './files.ts'
+import { exportDocx, languageOf, type ExportableDocument } from './docx.ts'
+import { CannotMake, fileNameFor, LANGUAGE_MARK, OVER_LIMIT, PDF_TYPE, type ExportedFile } from './files.ts'
 import { createFonts, type Drawn, type Fonts } from './pdfFonts.ts'
 import { readWord, type Block, type Cell, type Edge, type Letters, type Paragraph, type Row, type Table, type WordFile } from './pdfWord.ts'
 import type { DocumentBody } from './model.ts'
 
 const EASE = 0.01
 const TAB = 36
-const LANG = 'vi-VN'
 const MAX_PAGES = 500
 const MAX_CELLS = 20_000
 const LEAST_BODY = 72
@@ -421,10 +420,10 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
   }
 }
 
-export async function wordToPdf(bytes: Uint8Array, at: Date): Promise<Uint8Array> {
+export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> {
   const word = await readWord(bytes)
   const pdf = new PDFDocument({
-    autoFirstPage: false, font: null as unknown as string, pdfVersion: '1.7', lang: LANG, displayTitle: true,
+    autoFirstPage: false, font: null as unknown as string, pdfVersion: '1.7', lang, displayTitle: true,
     info: { Title: word.title, Creator: 'Legan', Producer: 'Legan', CreationDate: at, ModDate: at },
   })
   const chunks: Buffer[] = []
@@ -438,5 +437,5 @@ export async function wordToPdf(bytes: Uint8Array, at: Date): Promise<Uint8Array
 export async function exportPdf(document: ExportableDocument, { at }: { at: Date }): Promise<ExportedFile> {
   checkCells(document.body)
   const word = await exportDocx(document, { at })
-  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at) }
+  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at, LANGUAGE_MARK[languageOf(document)]) }
 }
