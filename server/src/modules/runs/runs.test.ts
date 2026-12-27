@@ -1662,6 +1662,31 @@ const waitingFile = async (s: Setup, accountId: AccountId) => {
 }
 const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
 
+test('a project reads finished uploads together and checks waiting and exported files in order', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const upload = (owner: AccountId, name: string) => s.files.put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
+  const first = await upload(accountId, 'first.txt')
+  const second = await s.files.put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
+  const foreign = await upload(newAccount(), 'private.txt')
+  const waiting = await waitingFile(s, accountId)
+  const ready = await s.files.readyUploads(accountId, [first.id, waiting.id, second.id, first.id, newId('file'), foreign.id])
+  assert.deepEqual([...ready.values()], [await s.files.meta(accountId, first.id)])
+  const listed = [first, waiting, second, first]
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'add', collection: 'projects', id: 'library', op: 'put', data: { name: 'Library', files: listed } }])
+  const one = t.mock.method(s.files, 'meta')
+  const many = t.mock.method(s.files, 'readyUploads')
+  const run = await s.start(accountId, { projectId: 'library' })
+  assert.equal(many.mock.callCount(), 1)
+  assert.deepEqual(one.mock.calls.map(call => call.arguments[1]), [waiting.id, second.id])
+  assert.deepEqual(run.inputs.map(input => input.text), ['ok', 'waiting', 'ok', 'ok'])
+  const [spec] = await s.claim(token)
+  assert.deepEqual(spec?.inputs.map(input => input.path), ['inputs/first.txt', 'inputs/report.docx', 'inputs/second.txt', 'inputs/first (2).txt'])
+  assert.deepEqual(spec?.inputs.map(input => [input.fileId, input.sha256, input.size]), listed.map(file => [file.id, file.sha256, file.size]))
+  assert.match(spec?.prompt ?? '', NOT_READ)
+})
+
 test('a run that starts while a file still waits to be read gets the file, and the agent reads that Legan could not read it right now', async () => {
   const s = await setup()
   const accountId = newAccount()
