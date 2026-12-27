@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
+import { Socket } from 'node:net'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setImmediate as turn, setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { isFromEngine, isFromPainter } from './messages.ts'
 import { startConfined } from './sandbox.ts'
@@ -18,6 +19,33 @@ function started(t: TestContext, how: string) {
   const heard: unknown[] = []
   helper.on('message', message => heard.push(message))
   return { helper, heard }
+}
+
+const MANY = 600
+const MANY_TEXT = 30_000
+
+function withStillClock(t: TestContext) {
+  let now = 0
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  t.mock.method(performance, 'now', () => now)
+  const { pause } = Socket.prototype
+  const resting = new Promise<Socket>(resolve => {
+    t.mock.method(Socket.prototype, 'pause', function (this: Socket) {
+      resolve(this)
+      return pause.call(this)
+    })
+  })
+  return {
+    async untilMessagesWait() {
+      const pipe = await resting
+      while (pipe.readableLength < 2 * (MANY_TEXT + 100)) await turn()
+      return pipe
+    },
+    pass(ms: number) {
+      now += ms
+      t.mock.timers.tick(ms)
+    },
+  }
 }
 
 const head = (size: number, text: number, place = 255) => {
@@ -80,13 +108,18 @@ test('a short message with a key of its own beside the known ones is not known',
 })
 
 test('more text than a second may hold is taken in over more than one, whole and in order', { timeout: 20_000 }, async t => {
+  const clock = withStillClock(t)
   const { helper, heard } = started(t, 'many')
-  await once(helper, 'message')
-  const began = performance.now()
-  while (heard.length < 600) await once(helper, 'message')
-  assert.ok(performance.now() - began > 500)
-  assert.deepEqual(heard.map(message => (message as { n: number }).n), Array.from({ length: 600 }, (_, n) => n))
-  assert.ok(heard.every(message => (message as { text: string }).text.length === 30_000))
+  await clock.untilMessagesWait()
+  const first = heard.length
+  assert.ok(first > 0 && first < MANY)
+  clock.pass(999)
+  for (let i = 0; i < 100; i++) await turn()
+  assert.equal(heard.length, first)
+  clock.pass(1)
+  while (heard.length < MANY) await once(helper, 'message')
+  assert.deepEqual(heard.map(message => (message as { n: number }).n), Array.from({ length: MANY }, (_, n) => n))
+  assert.ok(heard.every(message => (message as { text: string }).text.length === MANY_TEXT))
 })
 
 test('a message as large as one may be always gets through, and so does the next', { timeout: 20_000 }, async t => {
@@ -96,16 +129,21 @@ test('a message as large as one may be always gets through, and so does the next
 })
 
 test('a helper that ends while its messages wait for the next second is over at once, and nothing more of it is heard', { timeout: 20_000 }, async t => {
+  const clock = withStillClock(t)
   const { helper, heard } = started(t, 'many')
-  await once(helper, 'message')
-  await sleep(500)
-  const before = heard.length
-  assert.ok(before < 600)
-  const killed = performance.now()
+  const pipe = await clock.untilMessagesWait()
+  let before = 0
+  helper.once('exit', () => { before = heard.length })
   helper.kill('SIGKILL')
   await once(helper, 'exit')
-  assert.ok(performance.now() - killed < 300)
-  await sleep(1_200)
+  let waited = 0
+  pipe.on('data', (chunk: Buffer) => { waited += chunk.length })
+  const closed = once(pipe, 'close')
+  clock.pass(1_200)
+  pipe.resume()
+  await closed
+  assert.ok(waited > 2 * MANY_TEXT)
+  assert.ok(before > 0 && before < MANY)
   assert.equal(heard.length, before)
 })
 
