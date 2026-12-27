@@ -166,8 +166,12 @@ function pasteCode(el: HTMLElement | null | undefined, plain: string) {
   const gecko = navigator.userAgent.includes('Gecko/')
   const range = selection.getRangeAt(0).cloneRange()
   range.setStart(el, 0)
-  const keepsLastLine = !gecko && el.lastChild?.nodeType === Node.TEXT_NODE && el.textContent.endsWith('\n')
-  const needsLastLine = plain.endsWith('\n') && !keepsLastLine && range.toString().length === el.textContent.length
+  const hasLastLine = el.lastChild?.nodeType === Node.TEXT_NODE && el.textContent.endsWith('\n')
+  const keepsLastLine = !gecko && hasLastLine
+  const throughSelection = range.toString()
+  const replacesLastLine = gecko && hasLastLine && !selection.isCollapsed && throughSelection.length + 1 === el.textContent.length
+    && !throughSelection.endsWith('\n', throughSelection.length - selection.toString().length)
+  const needsLastLine = plain.endsWith('\n') && !keepsLastLine && (replacesLastLine || throughSelection.length === el.textContent.length)
   const text = needsLastLine ? codeDom(plain) : plain
   if (gecko) document.execCommand('insertText', false, text)
   else document.execCommand('insertHTML', false, '<pre>\n' + escapeText(text) + '<br></pre>')

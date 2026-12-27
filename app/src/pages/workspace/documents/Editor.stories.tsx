@@ -296,6 +296,16 @@ export const PasteCodeOnce: Story = {
     paste('last')
     await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\nlast']]))
     await expect(codeCaret()).toBe(text.length + 6)
+
+    paste('\n')
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\nlast\n']]))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await userEvent.keyboard('{Control>}y{/Control}')
+    caretAt(code, 0)
+    getSelection()!.extend(code.firstChild!, text.length + 7)
+    paste('replacement\n')
+    await waitFor(() => expect(shape()).toEqual([['code', 'replacement\n']]))
+    await expect(codeCaret()).toBe('replacement\n'.length)
   },
 }
 
