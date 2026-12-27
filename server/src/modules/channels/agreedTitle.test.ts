@@ -126,6 +126,7 @@ for (const [question, title] of [
   [`Should I remove Rule 2 from Office rules (${RULES})?`, 'Remove Rule 2 from Office rules'],
   [`Should I remove Rule 2 from “Office rules” (id ${RULES})?`, 'Remove Rule 2 from “Office rules”'],
   [`Should I remove Rule 2 from ${RULES}?`, 'Remove Rule 2 from Office rules'],
+  [`Should I remove Rule 2 from ${RULES} ("Office rules")?`, 'Remove Rule 2 from Office rules'],
   [`Shall I change it? It is in ${RULES}.`, 'Office rules'],
 ] as const) test(`a title has the name of a document, never its id: ${question}`, async t => {
   const c = await withRules(t)
