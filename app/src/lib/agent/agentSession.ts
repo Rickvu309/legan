@@ -100,7 +100,9 @@ export function isUnread(session: Pick<AgentSession, 'runs' | 'activities' | 'se
 }
 
 export function firstLine(text: string = ''): string {
-  const line = text.split('\n').map(l => l.trim()).find(Boolean) ?? ''
+  const trimmed = text.trimStart()
+  const end = trimmed.indexOf('\n')
+  const line = (end < 0 ? trimmed : trimmed.slice(0, end)).trimEnd()
   return line
     .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
