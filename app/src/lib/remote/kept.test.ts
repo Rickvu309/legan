@@ -4268,7 +4268,7 @@ test('past what a device may keep, the changes that fit are written in one write
   for (let i = 0; i < 26; i++) page.add('projects', { id: `p-${10 + i}`, name: `${i} `.padEnd(100_000, 'đ') })
   await turn(3)
   page.tick()
-  assert.deepEqual([keptIn(browser).map(change => Number.parseInt(String((change['data'] as Data)['name']))), browser.writes.count, page.saidFull()], [Array.from({ length: 19 }, (_, i) => i), 1, 1])
+  assert.deepEqual([keptIn(browser).map(change => Number.parseInt(String((change['data'] as Data)['name']), 10)), browser.writes.count, page.saidFull()], [Array.from({ length: 19 }, (_, i) => i), 1, 1])
   page.crash()
 })
 
