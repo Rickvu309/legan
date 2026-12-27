@@ -241,6 +241,23 @@
   width: 100%;
 }
 
+.bot-act {
+  margin-block-start: var(--space-2);
+}
+
+.bot-said {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.bot-said:empty {
+  display: none;
+}
+
+.bot-said:focus {
+  outline: none;
+}
+
 .bot-work {
   position: relative;
   display: flex;
@@ -322,6 +339,28 @@ a.bot-work-title::after {
 
 .bot-access ul:last-child {
   margin-block-end: 0;
+}
+
+:is(.setlist-row, .bot-fact) + .bot-fact {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+
+.bot-fact-edit {
+  padding-block: var(--space-4);
+}
+
+.bot-fact-older {
+  display: grid;
+  list-style: none;
+  gap: var(--space-3);
+  padding-block-end: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.bot-fact-older li > span {
+  display: block;
 }
 
 .bot-fact .setlist-label {

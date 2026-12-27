@@ -84,6 +84,24 @@ test('the page that shows the work reads the new account at once', async () => {
   assert.deepEqual(kept.map(({ id, agent }) => [id, agent]), [[run.id, 'codex']])
 })
 
+test('a waiting job that moves still says where it started, and an ended one that is sent again does not', async () => {
+  const { s, desk } = await two()
+  s.runs.startedIn((_, { requestId }) => Promise.resolve(requestId === 'from-chat' ? 'telegram' : null))
+  const shown = async () => {
+    const session = (await s.records.snapshot(s.person.accountId)).records.find(record => record.id === 'talk')
+    assert.ok(session?.data)
+    return (session.data['runs'] as { id: string; startedIn?: string }[]).map(({ id, startedIn }) => [id, startedIn])
+  }
+  const run = await s.start({ sessionId: 'talk', requestId: 'from-chat' })
+  await send(s, run.id, SECOND)
+  assert.deepEqual(await shown(), [[run.id, 'telegram']])
+  await send(s, run.id, SHARED)
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, run.id, spec!.leaseToken, LIMIT)
+  const { body } = await send(s, run.id, SECOND, 'sent-again')
+  assert.deepEqual(await shown(), [[run.id, 'telegram'], [body.run.id, undefined]])
+})
+
 test('a job at a plan’s limit starts again from its saved text on another sign-in at the same provider, only when the person sends it', async () => {
   const { s, desk, laptop } = await two()
   const run = await ended(s, desk)
