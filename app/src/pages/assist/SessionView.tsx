@@ -14,7 +14,7 @@ import { computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
-import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
+import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
@@ -209,7 +209,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
-  const machineOf = useRunMachines()
+  const computers = useStore(computerList)
+  const names = useMemo(() => runMachineNames(facts, computers), [facts, computers])
+  const machineOf = (run: Run) => names.get(run.id) ?? null
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
   const asked = pendingRerun(session, rerun)
@@ -335,15 +337,6 @@ function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; s
 const END_ACTION = { stopped: 'Continue', interrupted: 'Continue', failed: 'Try again', lost: 'Run again' }
 const endKind = (run: Run) => run.state === 'stopped' ? (run.interrupted === true ? 'interrupted' : 'stopped') : run.state === 'failed' || run.state === 'lost' ? run.state : null
 const timeOf = (at: string) => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-
-function useRunMachines() {
-  const named = useStore(s => {
-    const list = computersOf(s).list
-    return JSON.stringify((s.agentRuns ?? []).map(r => [r.id, list.find(c => c.id === (r.machine ?? r.requestedMachine))?.name]).filter(([, name]) => name))
-  })
-  const names = useMemo(() => new Map<string, string>(JSON.parse(named)), [named])
-  return (run: Run) => names.get(run.id) ?? null
-}
 
 function RunWhy({ run }: { run: Run }) {
   const text = useStore(s => {
