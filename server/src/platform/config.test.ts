@@ -64,15 +64,19 @@ test('anywhere but the published site an app has an address only when a setting 
 type Products = NonNullable<Parameters<typeof loadConfig>[1]>
 const isTask = (product: Products['products'][number]) => product.key === 'task'
 
-test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is not open is refused', () => {
+const READY = ['https://router.legan.app', 'https://bot.legan.app']
+
+test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is ready is ours before it opens', () => {
   const today = loadConfig(base)
   assert.deepEqual([today.siteOrigin, today.taskOrigin], ['https://legan.app', 'https://office.legan.app'])
-  assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
-  assert.deepEqual(today.apps, { office: 'https://office.legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app' })
+  assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app', ...READY])
+  assert.deepEqual(today.apps, { office: 'https://office.legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app', router: 'https://router.legan.app', bot: 'https://bot.legan.app' })
   const crm = { key: 'crm', address: 'https://crm.legan.app', open: true, pages: ['customers'], oldAddresses: [] }
   const more = loadConfig(base, { ...list, products: [...list.products, crm] })
   assert.equal(more.apps['crm'], 'https://crm.legan.app')
-  assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
+  assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app', ...READY, 'https://crm.legan.app'])
+  const opened = { ...list, products: list.products.map(product => ({ ...product, open: true })) }
+  assert.deepEqual([loadConfig(base, opened).ownOrigins, loadConfig(base, opened).taskOrigin], [today.ownOrigins, today.taskOrigin])
   for (const env of [base, { ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://factory.legan.app' }]) assert.equal(loadConfig(env).taskOrigin, 'https://office.legan.app')
   const before = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://task.legan.app', nextAddress: 'https://office.legan.app', oldAddresses: [] } : product)) }
   assert.equal(loadConfig(base, before).taskOrigin, 'https://task.legan.app')

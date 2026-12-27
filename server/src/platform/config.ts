@@ -44,13 +44,12 @@ const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? '
 const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
-  const open = products.filter(product => product.open)
-  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const listed = products.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
   const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
   const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
   const apps: Record<string, string> = Object.fromEntries((site === published ? listed : named).filter(({ address }) => address !== site).map(({ app, address }) => [app, address]))
-  const main = open.filter(product => product.pages === '*').flatMap(({ address, oldAddresses }) => [address, ...oldAddresses]).map(address => apps[nameOf(address)]).find(Boolean)
+  const main = products.filter(product => product.open && product.pages === '*').flatMap(({ address, oldAddresses }) => [address, ...oldAddresses]).map(address => apps[nameOf(address)]).find(Boolean)
   return { problems, named, apps, main: main ?? site, own: [...new Set([site, ...Object.values(apps), ...named.map(({ address }) => address)])] }
 }
 
