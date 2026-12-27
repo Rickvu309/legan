@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
+import { startOfLiving } from '../runner/family.mjs'
 import { FILE_LIMIT_MS, parts, testFiles } from './runner-tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -33,6 +34,7 @@ test('the parts run the files that the test script of the runner runs', () => {
 })
 
 const alive = pid => {
+  if (process.platform === 'linux') return !!startOfLiving(pid)
   try {
     process.kill(pid, 0)
     return true
@@ -42,6 +44,7 @@ const alive = pid => {
 }
 
 test('a test file that never ends is named with what it had done so far and ended with its children, and the part is red', { timeout: 60_000 }, async t => {
+  assert.equal(alive(process.pid), true)
   const dir = mkdtempSync(join(tmpdir(), 'legan-runner-tests-'))
   const pids = join(dir, 'pids')
   const started = () => readFileSync(pids, 'utf8').trim().split('\n').map(Number)

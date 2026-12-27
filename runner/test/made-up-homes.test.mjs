@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
@@ -291,11 +291,13 @@ chmodSync(folder, 0o500)
     old(name)
   }
   const link = `legan-t${stopped.pid}-linked`
-  mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  const elsewhere = join(dir, 'elsewhere')
+  mkdirSync(elsewhere, { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(elsewhere, 0o755)
   old('elsewhere')
-  symlinkSync(join(dir, 'elsewhere'), join(dir, link))
+  symlinkSync(elsewhere, join(dir, link))
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)
   assert.deepEqual(readdirSync(dir).sort(), others.sort())
-  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+  if (process.platform !== 'win32') assert.equal(statSync(elsewhere).mode & 0o777, 0o755)
 })

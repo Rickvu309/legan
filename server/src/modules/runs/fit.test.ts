@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fitSession } from './fit.ts'
+import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import type { Activity } from './fold.ts'
 
 const MAX = 100_000
@@ -14,6 +14,33 @@ const said = (runId: string, type: Activity['type'], body: string, id: string = 
 test('a session under the limit is left exactly as it is', () => {
   const list = [said('a', 'prompt', 'Đọc'), ...steps('a', 100), said('a', 'response', 'Xong.')]
   assert.deepEqual(fitSession(list, MAX), list)
+})
+
+test('writing a session that fits reads the body only once to store and show it', () => {
+  let reads = 0
+  const reply: Activity = {
+    ...said('a', 'response', ''),
+    get body() {
+      reads++
+      return 'Đã đọc.'
+    },
+  }
+  const { stored, shown } = sessionForWrite([reply])
+  assert.equal(reads, 1)
+  assert.equal(JSON.parse(stored)[0].body, 'Đã đọc.')
+  assert.equal(shown[0], reply)
+})
+
+test('the full conversation is stored even when one more byte makes the visible reply shorter', () => {
+  const reply = said('a', 'response', 'Đã đọc. 📖')
+  const atLimit = { ...reply, body: reply.body + 'x'.repeat(SESSION_BYTES - size([reply])) }
+  assert.equal(sessionForWrite([atLimit]).shown[0], atLimit)
+  const over = [{ ...atLimit, body: atLimit.body + 'x' }]
+  const { stored, shown } = sessionForWrite(over)
+  assert.equal(Buffer.byteLength(stored), SESSION_BYTES + 1)
+  assert.equal(stored, JSON.stringify(over))
+  assert.deepEqual(shown, fitSession(over))
+  assert.ok(size(shown) <= SESSION_BYTES)
 })
 
 test('the oldest finished steps become one line per run, and everything a person reads stays', () => {

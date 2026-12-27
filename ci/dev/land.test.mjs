@@ -8,7 +8,7 @@ import { executable, spawnFixture } from './gh-fixture.mjs'
 import { repositories } from '../git-fixture.mjs'
 import { recordPass } from '../checked.mjs'
 import { checksOf, failuresOf, MAX_REFRESHES, run } from './land.mjs'
-import { overlap, specifiers, targets } from './land/overlap.mjs'
+import { newerOverlapping, overlap, specifiers, targets } from './land/overlap.mjs'
 import { runCheck } from './land/pull.mjs'
 import { fakeClock, LIMITED, RESET_AT } from './poll-fixture.mjs'
 
@@ -310,6 +310,41 @@ const mergeCall = s => merges(s)[0]
 const squashOf = head => ['api', '-X', 'PUT', 'repos/{owner}/{repo}/pulls/7/merge', '-f', `sha=${head}`, '-f', 'merge_method=squash', '--silent']
 
 const HOME = { file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace', content: "import { Work } from '../work/Work.jsx'\nimport { Rival } from '../work/Rival.jsx'\n" }
+
+test('land reads imports in batches and keeps the first-parent paths of a merge', () => {
+  const { git, work, env } = setup({ file: 'ours.ts' })
+  const head = git('rev-parse', 'HEAD')
+  const base = git('rev-parse', 'main')
+  git('switch', '-q', 'main')
+  for (let i = 0; i < 70; i++) writeFileSync(join(work, `page ${i}.ts`), `export const title = 'Café 🪶 ${i}'`)
+  writeFileSync(join(work, 'z.ts'), "import './ours.ts'")
+  git('add', '-A')
+  git('commit', '-qm', 'add pages (#123)')
+  const pages = git('rev-parse', 'HEAD')
+  git('rm', '-q', 'z.ts')
+  git('commit', '-qm', 'remove the importer')
+  git('switch', '-qc', 'topic')
+  writeFileSync(join(work, 'other.ts'), "import './ours'")
+  git('add', 'other.ts')
+  git('commit', '-qm', 'other importer')
+  const other = git('rev-parse', 'HEAD')
+  git('switch', '-q', 'main')
+  git('merge', '-q', '--no-ff', '-m', 'merge topic (#124)', 'topic')
+  const main = git('rev-parse', 'HEAD')
+  const calls = []
+  const read = (...args) => {
+    calls.push(args[0])
+    return git(...args)
+  }
+  const trace = join(work, 'trace')
+  assert.deepEqual(newerOverlapping(read, { base, head, main, cwd: work, env: { ...env, GIT_TRACE: trace } }), [
+    { sha: pages, subject: 'add pages (#123)', reason: 'z.ts imports ours.ts', pull: '123' },
+    { sha: other, subject: 'other importer', reason: 'other.ts imports ours.ts', pull: null },
+    { sha: main, subject: 'merge topic (#124)', reason: 'other.ts imports ours.ts', pull: '124' },
+  ])
+  assert.equal(calls.filter(c => c === 'show').length, 1)
+  assert.equal(readFileSync(trace, 'utf8').match(/cat-file --batch/g)?.length, 2)
+})
 
 test('when main gains a commit that a changed file imports, land updates the branch once CI is green, says why, and merges only the updated head', async () => {
   const s = setup(HOME)

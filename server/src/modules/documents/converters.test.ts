@@ -274,7 +274,7 @@ process.exit(0)`
 })
 
 test('a converter whose own memory is full ends, the document counts as too large, and the next work is done', { skip: process.platform !== 'linux' }, async () => {
-  const fill = `const parse = JSON.parse; JSON.parse = text => { if (!text.includes('full')) return parse(text); const held = []; for (;;) held.push({ at: held.length }) }`
+  const fill = `const parse = JSON.parse; JSON.parse = text => { if (!text.includes('full')) return parse(text); const held = []; for (;;) held.push(new Array(8192).fill(held.length)) }`
   await withConverters(fill, async () => {
     assert.deepEqual(await Promise.all([reasonOf(write('full')), write('b')]), ['over_limit', 'b'])
   })
