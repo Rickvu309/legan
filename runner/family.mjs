@@ -241,7 +241,7 @@ export function family(root, mark, first = null) {
 }
 
 async function stillThere(list) {
-  const there = ({ pid }) => { try { return process.kill(pid, 0) } catch { return false } }
+  const there = ({ pid }) => !isGone(pid)
   for (const last = performance.now() + 1000; performance.now() < last && list.some(there);) await sleep(20)
   return list.filter(there).length
 }
