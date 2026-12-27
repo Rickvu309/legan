@@ -6,7 +6,7 @@ import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
 import { dropKept, keptOn, tabOf } from './onDevice.ts'
 import type { Kept } from './onDevice.ts'
-import { joined, waitingAs } from './stored.ts'
+import { isStarted, joined, startedAs, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
@@ -19,7 +19,7 @@ export type Unsaved = Leaving['left'][number]
 
 export type Ended = boolean | 'unreachable'
 
-type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'>
+type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 'pendingReplies'> & Partial<Pick<AppState, 'issueDrafts'>>
 
 export type LeaveOptions = {
   flush(): Promise<unknown>
@@ -73,7 +73,7 @@ const parsed = (saved: unknown): unknown => {
 
 function drafts({ composerDrafts }: Known): Unsaved[] {
   return Object.entries(composerDrafts ?? {}).flatMap(([key, saved]): Unsaved[] => {
-    if (UNSENT.test(key) || key.startsWith('factory:new:') || !saved.trim()) return []
+    if (UNSENT.test(key) || isStarted('composerDrafts', key) || !saved.trim()) return []
     if (key.endsWith(SOURCES)) return [{ collection: 'unsent', id: key.slice(0, -SOURCES.length), stuck: true }]
     const owed = OWED.exec(key)?.[1]
     const attached = ATTACHED.exec(key)?.[1]
@@ -83,6 +83,11 @@ function drafts({ composerDrafts }: Known): Unsaved[] {
     return [{ collection: 'unsent', id: attached ?? key, stuck: true }]
   })
 }
+
+const started = ({ issueDrafts, composerDrafts }: Known): Unsaved[] => [
+  ...Object.entries(issueDrafts ?? {}),
+  ...Object.entries(composerDrafts ?? {}).filter(([key, saved]) => isStarted('composerDrafts', key) && saved.trim()),
+].map(([id, value]) => startedAs(id, value))
 
 export const namedDrafts = (stored: Pick<Known, 'composerDrafts'>): Unsaved[] => [...messages(stored), ...drafts(stored)]
 
@@ -95,7 +100,7 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   for (const change of client.waiting()) add({ ...change, stuck: false })
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
   for (const ask of state.askedChanges ?? []) for (const item of waitingAs(ask.collection, ask.record, ask.mine)) add({ ...item, stuck: true })
-  for (const message of [...messages(state), ...drafts(state)]) add(message)
+  for (const message of [...messages(state), ...drafts(state), ...started(state)]) add(message)
   for (const item of sent) add(item)
   if (elsewhere) add({ collection: 'tabs', id: 'other', stuck: true })
   return [...all.values()]
@@ -112,7 +117,9 @@ export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], 
     else add(item)
   }
   const told = new Set(elsewhere.map(keyOf))
-  for (const item of onDevice) if (!told.has(keyOf(item))) add(item)
+  const begun = new Set(elsewhere.flatMap(({ collection, id, at }) => (collection === 'started' && at ? [`${new URL(at).host}\n${JSON.stringify(['drafts', isStarted('composerDrafts', id) ? 'composerDrafts' : 'issueDrafts', id])}`] : [])))
+  const isNamed = ({ collection, id, at }: Unsaved) => collection === 'other-address' && begun.has(`${at}\n${id}`)
+  for (const item of onDevice) if (!told.has(keyOf(item)) && !isNamed(item)) add(item)
   return [...all.values()]
 }
 

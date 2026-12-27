@@ -407,9 +407,10 @@ export async function startRemote({
   const mine = (m: typeof import('./leave.ts'), all: boolean) => {
     const stored = storedDrafts(storage, account.id)
     const state = getState()
-    const typed = Object.fromEntries(Object.entries(state.composerDrafts ?? {}).filter(([key]) => key in stored || (all && !(app === REST && ownerOf(key) !== REST))))
-    const drafts = all ? { ...stored, ...typed } : typed
-    return m.unsavedIn({ ...state, composerDrafts: drafts }, started, saver, false, sent)
+    const now = <T,>(kept: Record<string, T>, typed: Record<string, T> | undefined, ours: (key: string) => boolean) => ({ ...(all && kept), ...Object.fromEntries(Object.entries(typed ?? {}).filter(([key]) => key in kept || (all && ours(key)))) })
+    const composerDrafts = now(stored.composerDrafts, state.composerDrafts, key => app !== REST || ownerOf(key) === REST)
+    const issueDrafts = now(stored.issueDrafts, state.issueDrafts, () => true)
+    return m.unsavedIn({ ...state, composerDrafts, issueDrafts }, started, saver, false, sent)
   }
   const heardFrom = (fn: () => void) => {
     sentWatchers.add(fn)
