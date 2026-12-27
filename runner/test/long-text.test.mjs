@@ -31,7 +31,7 @@ async function withSlices(size) {
   const changed = source.replace(/^const SLICE = .+$/m, `const SLICE = ${size}`)
   assert.notEqual(changed, source)
   const file = join(dir, `slices-of-${size}.mjs`)
-  writeFileSync(file, changed)
+  writeFileSync(file, changed.replaceAll("from './", `from '${new URL('.', MODULE)}`))
   return import(pathToFileURL(file))
 }
 const [small, whole] = await Promise.all([withSlices(16), withSlices(2 ** 40)])

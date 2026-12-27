@@ -39,7 +39,8 @@ function probesOf({ home, sources }, { address, key }) {
 test('a build’s commands don’t see the hub’s door', { skip: !REAL && 'needs the real Claude Code and its sandbox', timeout: 120_000 }, async t => {
   assert.equal(await sandboxProblem(), null, 'the sandbox starts on this computer')
   const ctx = await setup(t, { backend: { joins: false }, network })
-  withEnv(t, { LEGAN_HOME: ctx.home.home, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+  const elsewhere = await modelServer(t)
+  withEnv(t, { LEGAN_HOME: ctx.home.home, HTTPS_PROXY: elsewhere.address })
   ctx.commands.claude = REAL
   const calls = []
   const model = await modelServer(t, { calls })
@@ -76,6 +77,7 @@ test('a build’s commands don’t see the hub’s door', { skip: !REAL && 'need
   await ctx.backend.settled(run.id, 90_000)
   const end = ctx.backend.events(run.id).at(-1)
   assert.equal(end.type, 'done', 'the build finished')
+  assert.deepEqual(elsewhere.asked, [], 'Claude Code asked no other host')
   assert.deepEqual(end.evidence.files.map(({ path }) => path), ['inside.txt'], 'its commands can work in the folder')
   const named = wanted => probes.filter((_, at) => wanted(at)).map(({ what }) => what)
   assert.equal(probes.length, 9)

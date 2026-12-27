@@ -5,8 +5,8 @@ import { Icon, IconButton, Menu, ResourceLink, Toggle, Tooltip, openDialog } fro
 import { navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { documentRole } from './documents/index.ts'
-import { EMPTY_FILE, MAX_SIZE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.ts'
-import { ACCEPT, KINDS, formatSize } from '../../lib/files/files.ts'
+import { EMPTY_FILE, TOO_LARGE, UNSUPPORTED, deleteFiles, dismissUpload, formatDate, resumeUploads, setUsedByLegan, uploadFiles } from './projectFiles.ts'
+import { ACCEPT, KINDS, MAX_FILE, formatSize } from '../../lib/files/files.ts'
 import { FilePreview, FileRow } from '../../lib/files/FileView.tsx'
 import './ProjectResources.css'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -33,7 +33,7 @@ const TYPES = 'DOCX, PDF, XLSX, CSV, PPTX, text, Markdown or images'
 const hasFiles = (e: DragEvent<HTMLElement>): boolean => [...(e.dataTransfer?.types || [])].includes('Files')
 
 function uploadError(u: ProjectUpload): string | null {
-  if (u.error === TOO_LARGE) return formatSize(u.size) ? `${formatSize(u.size)} is larger than ${MAX_SIZE}` : TOO_LARGE
+  if (u.error === TOO_LARGE) return formatSize(u.size) ? `${formatSize(u.size)} is larger than ${MAX_FILE.size}` : TOO_LARGE
   if (u.error === EMPTY_FILE) return 'This file is empty'
   if (u.error === UNSUPPORTED) return /\.\w+$/.test(u.name) ? `Can’t use ${u.name.match(/\.\w+$/)![0].toLowerCase()} files` : 'Can’t use this kind of file'
   return u.error
@@ -54,7 +54,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
   const linkable = documents.filter(d => !d.sample && documentRole(d, meId) && !(p.resources || []).includes(d.id))
   const choose = () => input.current?.click()
   const addItems: MenuItem[] = [
-    { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_SIZE}`, onSelect: choose },
+    { id: 'upload', label: 'Upload files…', icon: 'wsUpload', trail: `Up to ${MAX_FILE.size}`, onSelect: choose },
     { id: 'link', label: 'Link a document', icon: 'docChip', submenuWidth: 280, submenuSearch: true,
       submenu: linkable.length ? linkable.map(d => ({ id: d.id, label: d.title, icon: documentMark(d),
         onSelect: () => set({ resources: [...(p.resources || []), d.id] }, `${who} linked ${d.title}`) })) : [{ id: 'none', label: 'All documents are linked', disabled: true }] },
@@ -83,7 +83,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
       after={<>
         <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { uploadFiles(p.id, e.target.files!); e.target.value = ''; setOpen(true) }} />
-        {dragging && <div className="ws-dropzone" aria-hidden="true"><span className="ws-dropzone-title"><Icon name="wsUpload" />Drop files to add them to {p.name}</span><span className="ws-dropzone-hint">{TYPES}, up to {MAX_SIZE}</span></div>}
+        {dragging && <div className="ws-dropzone" aria-hidden="true"><span className="ws-dropzone-title"><Icon name="wsUpload" />Drop files to add them to {p.name}</span><span className="ws-dropzone-hint">{TYPES}, up to {MAX_FILE.size}</span></div>}
       </>}>
       <div className="ws-reslist">
         {!empty && <div className="ws-resdocs">

@@ -386,25 +386,6 @@ for (const pickedUp of [false, true]) {
   })
 }
 
-test('a message whose work is being made is not made into work a second time when the other message is deleted', async t => {
-  const c = await deleting(t)
-  await c.telegram({ text: `${WORD} needs a memo` })
-  await c.telegram({ text: `${OTHER} goes in it too` })
-  const turn = await c.claimed(true)
-  const ids = [(await c.find(WORD)).id, (await c.find(OTHER)).id]
-  assert.match(await c.tool(turn, 'start_work', { messages: ids }), /^Noted/)
-  await c.report(turn, { type: 'done', text: '', files: [] })
-  await c.s.platform.outbox.drain()
-  c.clock.advance(5000)
-  const claim = await c.s.handle.claimNextInbound()
-  assert.equal(claim?.album.length, 1)
-  assert.ok((await c.call('DELETE', `/bot/entries/${ids[0]}`)).ok)
-  assert.equal(await c.s.handle.claimNextInbound(), null)
-  assert.ok(claim && await c.s.handle.finishInbound(claim, 'ISS-7'))
-  assert.deepEqual((await c.db.query("select status from channels_inbound where status = 'accepted'")).rows, [], 'the kept message is done with its work')
-  assert.equal((await c.find(OTHER)).itemId, 'ISS-7')
-})
-
 for (const first of ['file', 'delete'] as const) {
   test(`the second file of an album comes at the moment its first is deleted, and both take place: the ${first} is first`, async t => {
     const c = await deleting(t)

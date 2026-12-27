@@ -1,8 +1,8 @@
-import { ONE_WRITER, OWN, PREFIX, keysOf } from './device.ts'
+import { ONE_WRITER, PREFIX, keysOf } from './device.ts'
 import { OWNERS, REST } from './owners.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
-import { SLICES, VALID, isData, keyOf, olderOf, printOf, read, readDraft, readDrafts } from './stored.ts'
+import { SLICES, VALID, asideOf, isData, isFull, isPastMost, isUnread, keyOf, olderOf, printOf, putText, rawOlder, read, readDraft, readDrafts, unreadOwn } from './stored.ts'
 import type { DraftStorage, Slice } from './stored.ts'
 
 export { LEFT_MARK, PREFIX } from './device.ts'
@@ -40,29 +40,84 @@ export function draftedOn(key: string): [collection: string, id: string] | null 
   return collection ? [collection, id] : null
 }
 
-const isFull = (error: unknown): boolean => /quota/i.test(String((error as { name?: unknown } | null)?.name))
+const parsed = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? 'null')
+  } catch {
+    return null
+  }
+}
 
-export function writeDraft(storage: DraftStorage, account: string, slice: Slice, id: string, value: unknown, older = olderOf(storage, account)): boolean | 'full' {
+export const hasAside = (storage: DraftStorage, account: string): boolean => keysOf(storage).some(key => key.startsWith(asideOf(account)))
+
+function setBeside(storage: DraftStorage, account: string, slice: Slice, id: string, text: string, instead: string): string | null {
+  const key = `${asideOf(account)}${printOf(text)}.${slice}.${id}`
+  if (storage.getItem(key) !== null) return null
+  putText(storage, account, key, text, instead)
+  return key
+}
+
+function putOlder(storage: DraftStorage, account: string, older: Data): void {
+  const text = JSON.stringify(older)
+  if (!Object.keys(older).length) storage.removeItem(PREFIX + account)
+  else if (text !== storage.getItem(PREFIX + account)) storage.setItem(PREFIX + account, text)
+}
+
+function moveUnreadOlder(storage: DraftStorage, account: string, slice: Slice, id: string): void {
+  const all = rawOlder(storage, account)
+  const map = all[slice]
+  if (!isData(map) || !isUnread(slice, map[id])) return
+  setBeside(storage, account, slice, id, JSON.stringify({ [slice]: { [id]: map[id] } }), PREFIX + account)
+  putOlder(storage, account, { ...all, [slice]: Object.fromEntries(Object.entries(map).filter(([name]) => name !== id)) })
+}
+
+function unreadIn(older: Data): Data {
+  return Object.fromEntries(Object.entries(older).flatMap(([slice, map]) => {
+    if (map === null) return []
+    if (!SLICES.includes(slice as Slice) || !isData(map)) return [[slice, map]]
+    const left = Object.entries(map).filter(([, value]) => isUnread(slice, value))
+    return left.length ? [[slice, Object.fromEntries(left)]] : []
+  }))
+}
+
+function dropSpent(storage: DraftStorage, account: string): void {
+  for (const slice of SLICES) for (const key of keysOf(storage)) {
+    const prefix = keyOf(account, slice, '')
+    if (!key.startsWith(prefix)) continue
+    const id = key.slice(prefix.length)
+    if (unreadOwn(storage, account, slice, id) === null && read(storage, key)[slice]?.[id] === undefined) storage.removeItem(key)
+  }
+}
+
+type Written = boolean | 'full' | 'most'
+
+export function writeDraft(storage: DraftStorage, account: string, slice: Slice, id: string, value: unknown, older = olderOf(storage, account), moving: string | null = null): Written {
   const key = keyOf(account, slice, id)
   const before = older[slice]?.[id]
   const over = before === undefined ? {} : { over: printOf(before) }
+  const unread = unreadOwn(storage, account, slice, id)
+  let beside: string | null = null
   try {
-    if (VALID[slice](value)) storage.setItem(key, JSON.stringify({ [slice]: { [id]: value }, ...over }))
-    else if (before === undefined) storage.removeItem(key)
-    else storage.setItem(key, JSON.stringify(over))
+    if (!VALID[slice](value) && before === undefined) {
+      if (unread === null) storage.removeItem(key)
+      return true
+    }
+    if (unread !== null) beside = setBeside(storage, account, slice, id, unread, key)
+    if (VALID[slice](value)) {
+      moveUnreadOlder(storage, account, slice, id)
+      putText(storage, account, key, JSON.stringify({ [slice]: { [id]: value }, ...over }), moving)
+    } else putText(storage, account, key, JSON.stringify(over), moving)
     return true
   } catch (error) {
-    return isFull(error) && 'full'
+    if (beside !== null) storage.removeItem(beside)
+    return isPastMost(error) ? 'most' : isFull(error) && 'full'
   }
 }
 
 function moveOlderNotes(storage: DraftStorage, account: string): void {
   const all = keysOf(storage).filter(key => key.startsWith(`${TAKEN_PREFIX}${account}@`))
   for (const key of all.filter(key => !key.includes('\n'))) {
-    let notes: unknown = null
-    try {
-      notes = JSON.parse(String(storage.getItem(key)))
-    } catch {}
+    const notes = parsed(storage.getItem(key))
     for (const [place, print] of Object.entries(isData(notes) ? notes : {})) if (storage.getItem(`${key}\n${place}`) === null) storage.setItem(`${key}\n${place}`, JSON.stringify(print))
     storage.removeItem(key)
   }
@@ -72,12 +127,13 @@ function moveOlderNotes(storage: DraftStorage, account: string): void {
 export function moveOlder(storage: DraftStorage, account: string): void {
   moveOlderNotes(storage, account)
   const older = olderOf(storage, account)
-  if (storage.getItem(PREFIX + account) === null) {
-    for (const key of keysOf(storage)) if (key.startsWith(`${OWN}${account}.`) && SLICES.every(slice => !Object.keys(read(storage, key)[slice] ?? {}).length)) storage.removeItem(key)
+  if (SLICES.every(slice => !Object.keys(older[slice] ?? {}).length)) {
+    dropSpent(storage, account)
+    if (isData(parsed(storage.getItem(PREFIX + account)))) putOlder(storage, account, unreadIn(rawOlder(storage, account)))
     return
   }
-  for (const slice of SLICES) for (const id of Object.keys(older[slice] ?? {})) if (writeDraft(storage, account, slice, id, readDraft(storage, account, slice, id), older) !== true) return
-  storage.removeItem(PREFIX + account)
+  for (const slice of SLICES) for (const id of Object.keys(older[slice] ?? {})) if (writeDraft(storage, account, slice, id, readDraft(storage, account, slice, id), older, PREFIX + account) !== true) return
+  putOlder(storage, account, unreadIn(rawOlder(storage, account)))
 }
 
 const keepers = new Set<() => void>()
@@ -118,19 +174,20 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     if (!SLICES.some(slice => dirty[slice].size)) return true
     const older = olderOf(storage, account)
     const put = () => {
-      let done: boolean | 'full' = true
+      let done: Written = true
       const all = SLICES.flatMap(slice => [...dirty[slice]].map(id => ({ slice, id, gone: !VALID[slice](last[slice][id]) })))
       for (const { slice, id } of all.sort((a, b) => Number(b.gone) - Number(a.gone))) {
         const stored = writeDraft(storage, account, slice, id, last[slice][id], older)
         if (stored === true) dirty[slice].delete(id)
-        else if (done !== 'full') done = stored
+        else if (done !== 'full' && (stored || done !== 'most')) done = stored
       }
       return done
     }
     const first = put()
     const done = first === 'full' && dropUseless() ? put() : first
-    if (done === 'full' && !told) onFull()
-    told = done === 'full'
+    const full = done === 'full' || done === 'most'
+    if (full && !told) onFull()
+    told = full
     return done === true
   }
   const flushAlone = () => {

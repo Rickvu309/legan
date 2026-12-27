@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { HttpError, migrate, type AccountId, type FileId } from '../../platform/index.ts'
-import { testPlatform } from '../../platform/testing/index.ts'
+import { outboxMessages, testPlatform } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
@@ -29,8 +29,8 @@ type Entry = { author: string; origin: string; channel: string; itemId: string |
 const history = async (s: Setup, headers: Record<string, string>) =>
   ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Entry[] }).entries.toReversed()
 
-function mail(id: string, to: string, text: string, file?: string): string {
-  const parts = [`--b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n`, ...(file ? [`--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename="${file}"\r\n\r\nClause 4\r\n`] : [])]
+function mail(id: string, to: string, text: string, files: string[] = []): string {
+  const parts = [`--b\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}\r\n`, ...files.map(file => `--b\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename="${file}"\r\n\r\nClause 4\r\n`)]
   return `${AUTH}\r\nFrom: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Re: Lease\r\nMessage-ID: <${id}@mail.khachhang.vn>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n${parts.join('')}--b--\r\n`
 }
 
@@ -48,8 +48,8 @@ async function mailItem(t: TestContext) {
   s.platform.mail.sent.length = 0
   s.telegramCalls.length = 0
   const address = await s.handle.replyAddress(accountId, 'ISS-1')
-  const say = async (id: string, text: string, file?: string) => {
-    await sendEmail(s, mail(id, address, text, file), { to: address })
+  const say = async (id: string, text: string, ...files: string[]) => {
+    await sendEmail(s, mail(id, address, text, files), { to: address })
     await process(s)
   }
   return { s, accountId, headers, computer, first, say }
@@ -65,6 +65,18 @@ async function onItemPage(s: Setup, accountId: AccountId, message: string) {
   const session = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
   return s.runs.start(accountId, { sessionId: session, issueId: 'ISS-1', message, agent: 'claude' })
+}
+
+for (const [what, files, converts] of [['only text', [], false], ['a report', [{ path: 'report.md', content: '# Lease\n\nThree points.' }], true]] as const) {
+  test(`a message that waits behind work which ends with ${what} is ${converts ? '' : 'not '}counted as one that converts a file, and starts its work`, async t => {
+    const { s, accountId, computer, first, say } = await mailItem(t)
+    await say('r1', 'Add the deposit.')
+    await computer.finish(first, 'Done.', [...files])
+    await drain(s)
+    const next = (await outboxMessages(s.platform)).filter(({ topic }) => topic === 'channels.next').map(({ key, payload }) => [key, payload])
+    assert.deepEqual(next, [[first.id, { accountId, workItemId: 'ISS-1', converts }]])
+    assert.equal(await runCount(s, accountId), 2)
+  })
 }
 
 test('replies that wait start one next run with all of them and their files, once, also when the end is reported twice', async t => {
@@ -669,7 +681,7 @@ for (const winner of ['the message that arrives', 'the end of the work'] as cons
   const { s, accountId, computer, first, say } = await mailItem(t)
   await say('r1', 'Add the deposit.')
   const to = await s.handle.replyAddress(accountId, 'ISS-1')
-  await sendEmail(s, mail('r2', to, 'Use this.', 'lease.txt'), { to })
+  await sendEmail(s, mail('r2', to, 'Use this.', ['lease.txt']), { to })
   await s.platform.db.query("update channels_inbound set claimed_until = $1 where status = 'accepted'", [new Date(s.platform.clock.now().getTime() + 1000)])
   await say('r3', 'And this.', 'annex.txt')
   await computer.finish(first, 'Read.')
@@ -704,4 +716,51 @@ for (const winner of ['the message that arrives', 'the end of the work'] as cons
   await process(s)
   assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]).filter(text => /gone/.test(text ?? '')), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])
   assert.match((await computer.claim())[0]?.prompt ?? '', /Add the deposit\./)
+})
+
+for (const files of [['lease.txt'], ['lease.txt', 'plan.txt']]) test(`${files.length === 1 ? 'a file' : 'two files'} mailed with the answer to Legan’s question reach${files.length === 1 ? 'es' : ''} the work that asked, and without words the question stays open until they come`, async t => {
+  for (const together of [true, false]) {
+    const { s, accountId, computer, first, say } = await mailItem(t)
+    await computer.ask(first, 'Which floor?')
+    await drain(s)
+    if (together) await say('answer', 'It is in the lease.', ...files)
+    else {
+      await say('files', '', ...files)
+      assert.equal((await view(s, accountId, first)).state, 'waiting_input')
+      assert.deepEqual(await computer.claim(), [])
+      await say('answer', 'It is in the lease.')
+    }
+    const [next, ...more] = await computer.claim()
+    assert.ok(next)
+    assert.deepEqual(more, [])
+    assert.equal((await view(s, accountId, next)).sessionId, (await view(s, accountId, first)).sessionId)
+    assert.match(next.prompt, /It is in the lease\./)
+    assert.deepEqual(next.inputs.filter(input => files.includes(input.path.replace('inputs/', ''))).map(input => input.path), files.map(file => `inputs/${file}`))
+  }
+})
+
+test('an answer with a file goes on after newer work that started and ended while it was on its way', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await computer.ask(first, 'Which floor?')
+  await drain(s)
+  const answer = s.runs.answer
+  let codes: unknown[] = []
+  s.runs.answer = async (...args) => {
+    s.runs.answer = answer
+    await onItemPage(s, accountId, 'Never mind the floor.')
+    const [newer] = await computer.claim()
+    assert.ok(newer)
+    await computer.finish(newer, 'Done.')
+    return answer(...args).catch(error => {
+      codes = [error.code]
+      throw error
+    })
+  }
+  await say('answer', 'It is in the lease.', 'lease.txt')
+  assert.deepEqual(codes, ['run_superseded'])
+  const [next, ...more] = await computer.claim()
+  assert.ok(next)
+  assert.deepEqual(more, [])
+  assert.match(next.prompt, /It is in the lease\./)
+  assert.ok(next.inputs.some(input => input.path === 'inputs/lease.txt'))
 })

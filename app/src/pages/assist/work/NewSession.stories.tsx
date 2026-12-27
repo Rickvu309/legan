@@ -1283,7 +1283,7 @@ export const WorkHomeStarts: Story = {
     const box = c.getByRole('textbox', { name: 'Message Legan' })
     await expect((box as HTMLTextAreaElement).value).toMatch(/^Review the contract I attach\..*My client is $/)
     await expect(getState().agentSessions).toHaveLength(0)
-    await expect(c.getByRole('heading', { level: 1, name: 'What do you need done?' })).toBeVisible()
+    await waitFor(() => expect(c.getByRole('heading', { level: 1, name: 'What do you need done?' })).toBeVisible())
     await waitFor(() => expect(box).toHaveFocus())
   },
 }

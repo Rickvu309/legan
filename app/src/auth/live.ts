@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
+import { PRODUCT_AT } from './products.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
 export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
@@ -29,11 +29,29 @@ export type SignInEnv = {
   leave: (path: string) => void
   now: () => number
   shows?: () => string | null
+  wasBehind?: () => boolean
+  methodKey?: string
 }
 
 export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
-export type EmailProps = { email?: string; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
+type Method = 'email' | 'google'
+
+export type EmailProps = {
+  email?: string
+  notice?: string
+  product?: string | undefined
+  error?: string
+  busy?: boolean
+  focus?: number
+  signup?: boolean
+  switchHref?: string
+  lastMethod?: Method | null
+  onForget?: () => void
+  onGoogle?: () => void
+  onEmailChange: (email: string) => void
+  onSubmit: () => void
+}
 
 export type CodeProps = {
   email?: string
@@ -85,7 +103,7 @@ export type SignInFlow = {
   step: Step
   props: StepProps[Step]
   openLink: (token: string) => Promise<void>
-  enter: (answer: SessionData) => void
+  verified: (answer: SessionData, method: Method) => void
 }
 
 type SignIn = {
@@ -116,12 +134,17 @@ type SignIn = {
 
 type Changes = Partial<SignIn>
 
+const FREE = { emailBusy: false, codeBusy: false, linkBusy: false, workspaceBusy: false } satisfies Changes
+
 const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']
 const RESEND_WAIT = 60
 const SECOND_LOOK_MS = 2000
 
+const api = createAuthApi()
 const browser: SignInEnv = {
-  auth: createAuthApi(),
+  auth: api,
+  methodKey: 'legan.last-sign-in',
+  wasBehind: api.wasBehind,
   location: () => globalThis.location,
   replaceAddress: (path: string) => history.replaceState(null, '', path),
   leave: (path: string) => location.replace(path),
@@ -138,6 +161,8 @@ function goalIn(search: string): Goal {
   return app ? { app, ...(next ? { next } : {}) } : {}
 }
 
+const productAt = ({ search, origin }: SignInPlace): string | undefined => PRODUCT_AT.get(goalIn(search).app ?? new URL(origin).hostname.split('.')[0]!)
+
 function onwardFrom(search: string): string | null {
   const goal = goalIn(search)
   return goal.app ? `${OPEN}&${new URLSearchParams(goal)}` : null
@@ -151,11 +176,45 @@ const START: SignIn = {
   accountEmail: '', name: '', slug: '', editing: false, nameError: '', slugError: '', workspaceBusy: false,
 }
 
+function readMethod(key?: string): Method | null {
+  try {
+    const value = key && localStorage.getItem(key)
+    if (value === 'email' || value === 'google') return value
+  } catch {}
+  return null
+}
+
+function useLastMethod(key?: string) {
+  const [method, setMethod] = useState(() => readMethod(key))
+  useEffect(() => {
+    const refresh = () => setMethod(readMethod(key))
+    window.addEventListener('storage', refresh)
+    window.addEventListener('pageshow', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('pageshow', refresh)
+    }
+  }, [key])
+  const remember = (value: Method | null) => {
+    if (!key) return
+    setMethod(value)
+    try {
+      if (value) localStorage.setItem(key, value)
+      else localStorage.removeItem(key)
+    } catch {}
+  }
+  return [method, remember] as const
+}
+
 export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   const [state, setState] = useState<SignIn>(() => {
     const shows = env.shows?.()
     return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
   })
+  const [notice] = useState(() => (state.step === 'email' && env.wasBehind?.() ? COPY.mayBeLeft : ''))
+  const { pathname, search } = env.location()
+  const signup = pathname === '/signup' || pathname === '/signup/'
+  const [lastMethod, remember] = useLastMethod(env.methodKey)
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)
@@ -181,9 +240,10 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     return () => clearInterval(timer)
   }, [counting])
 
-  const toEmail = (emailError = '') => refocus({ step: 'email', emailError, wait: 0 })
+  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', emailError, wait: 0 })
 
   const toWorkspace = (email: string): void => refocus({
+    ...FREE,
     step: 'workspace', accountEmail: email, name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
   })
 
@@ -197,6 +257,12 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       return
     }
     toWorkspace(answer?.account?.email || current.current.address)
+  }
+
+  const verified = (answer: SessionData, method: Method): void => {
+    if (left.current) return
+    if (answer?.account) remember(method)
+    enter(answer)
   }
 
   const linkUsed = async (asked?: string): Promise<void> => {
@@ -222,7 +288,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     set({ linkBusy: true, linkError: '' })
     const result = await env.auth.verify({ token: link.current })
     if (left.current) return
-    if (result.ok) return enter(result.data as SessionData)
+    if (result.ok) return verified(result.data as SessionData, 'email')
     if (result.code === 'auth_code_invalid') return linkUsed(current.current.linkEmail)
     set({ linkBusy: false, linkError: UNREACHABLE })
   }
@@ -253,7 +319,14 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     }
   }, [])
 
+  useEffect(() => {
+    const cameBack = (event: PageTransitionEvent) => { if (event.persisted) set(FREE) }
+    addEventListener('pageshow', cameBack)
+    return () => removeEventListener('pageshow', cameBack)
+  }, [])
+
   const submitEmail = async (): Promise<void> => {
+    if (current.current.emailBusy) return
     const value = current.current.email.trim()
     const problem = emailProblem(value)
     if (problem) return refocus({ emailError: problem })
@@ -266,14 +339,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   }
 
   const submitCode = async (code: string = codeDigits(current.current.code)): Promise<void> => {
-    if (current.current.codeBusy) return
+    if (current.current.codeBusy || current.current.resending) return
     if (code.length !== 6) return refocus({ codeError: COPY.codeShort })
     set({ codeBusy: true, status: '' })
     const result = await env.auth.verify({ email: current.current.address, code })
-    if (result.ok) {
-      set({ codeBusy: false })
-      return enter(result.data as SessionData)
-    }
+    if (result.ok) return verified(result.data as SessionData, 'email')
     refocus({ codeBusy: false, codeError: verifyMessage(result) })
   }
 
@@ -285,7 +355,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const resend = async (): Promise<void> => {
     const s = current.current
-    if (s.resending || s.wait > 0) return
+    if (s.resending || s.codeBusy || s.wait > 0) return
     set({ resending: true, status: '' })
     const result = await env.auth.start(s.address, goalIn(env.location().search))
     set({ resending: false })
@@ -299,17 +369,17 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const submitWorkspace = async (): Promise<void> => {
     const s = current.current
+    if (s.workspaceBusy) return
     const name = s.name.trim()
     if (!name) return refocus({ nameError: COPY.nameMissing, editing: false })
     const slug = s.slug.trim()
     if (s.editing && !slugShaped(slug)) return refocus({ slugError: COPY.slugShape })
     set({ workspaceBusy: true, nameError: '', slugError: '' })
     const result = await env.auth.workspace(s.editing ? { name, slug } : { name })
-    set({ workspaceBusy: false })
     if (result.ok) return enter(result.data as SessionData)
     if (SLUG_REFUSALS.includes(result.code)) {
       const fallback = s.editing ? slug : slugFromName(name, s.accountEmail)
-      return refocus({ editing: true, slug: result.suggestion || fallback, slugError: result.message || COPY.slugOther })
+      return refocus({ workspaceBusy: false, editing: true, slug: result.suggestion || fallback, slugError: result.message || COPY.slugOther })
     }
     if (result.code === 'workspace_exists') {
       const session = await env.auth.session()
@@ -317,7 +387,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     }
     if (result.status === 401) return toEmail(COPY.sessionExpired)
     const message = result.code === 'invalid_request' ? COPY.nameLong : UNREACHABLE
-    refocus(s.editing ? { slugError: message } : { nameError: message })
+    refocus({ workspaceBusy: false, ...(s.editing ? { slugError: message } : { nameError: message }) })
   }
 
   const retry = (): void => {
@@ -327,7 +397,9 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const screen: StepProps = {
     email: {
-      email: state.email, error: state.emailError, busy: state.emailBusy, focus: state.focus,
+      signup, switchHref: (signup ? '/login' : '/signup') + search,
+      lastMethod: signup ? null : lastMethod, onForget: () => { remember(null); refocus({}) },
+      email: state.email, notice, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
       onEmailChange: (email: string) => set({ email, emailError: '' }),
       onSubmit: submitEmail,
     },
@@ -350,5 +422,5 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     again: { onRetry: retry },
     'still-in': { href: '/logout' },
   }
-  return { step: state.step, props: screen[state.step], openLink, enter }
+  return { step: state.step, props: screen[state.step], openLink, verified }
 }

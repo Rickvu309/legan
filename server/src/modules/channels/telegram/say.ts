@@ -1,7 +1,10 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
+import type { SendKit } from '../channel.ts'
 import { telegramRef } from '../refs.ts'
+import { recordOnce, sendBegan } from '../store.ts'
 import type { Bots } from './bots.ts'
+import { giveUp, sendOnce } from './once.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
 
@@ -17,6 +20,7 @@ const SAY = {
 export type Say = { accountId: AccountId; botId: number; chatId: number; what: keyof typeof SAY | Unsupported; conversation?: true; replyTo?: number | null }
 
 const MAX_SAY_ATTEMPTS = 5
+const MAX_SAY_WAITS = 20
 
 const LINKED_TO_CONVERSATION = 'Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.'
 
@@ -25,24 +29,26 @@ const textOf = ({ what, conversation }: Say): string => {
   return what in SAY ? SAY[what as keyof typeof SAY] : cannotUse(what as Unsupported)
 }
 
-export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle): void {
+export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle, kit: SendKit): void {
   platform.outbox.on<Say>(SAY_TOPIC, async message => {
     const { accountId, botId, chatId, what, replyTo } = message.payload
-    const bot = await bots.own(accountId)
-    if (!bot || bot.botId !== botId) return
     const key = `channels:say:${message.key}`
+    const bot = await bots.own(accountId)
+    if (!bot || bot.botId !== botId) return giveUp({ platform, conversation }, { accountId, key }, 'not_connected')
     const linked = bot.chatId === chatId
     const text = textOf(message.payload)
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
-    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
+    if (linked && !(await recordOnce(platform, conversation, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() }))) return
     try {
-      const messageId = await bot.api.sendMessage(chatId, text, replyTo ?? null)
-      if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))
+      const send = () => bot.api.sendMessage(chatId, text, replyTo ?? null)
+      if (linked || (await sendBegan(platform.db, key))) await sendOnce({ platform, kit, conversation }, { accountId, key, botId, chatId }, send)
+      else await send()
     } catch (error) {
-      const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
-      if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
+      const refused = error instanceof TelegramError && error.definite && error.status !== null
+      const isOver = error instanceof TelegramError && error.retryAfterMs !== null ? message.waits + 1 >= MAX_SAY_WAITS : message.attempt >= MAX_SAY_ATTEMPTS
+      if ((refused && error.status !== 429) || isOver) {
         platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
-        await conversation.holdBack(platform.db, accountId, key, 'refused')
+        await giveUp({ platform, conversation }, { accountId, key }, refused ? 'refused' : 'lost_contact')
         return
       }
       throw error

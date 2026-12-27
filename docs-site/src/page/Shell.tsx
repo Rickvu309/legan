@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Icon, LeganLogo, PageOutline, PagerLinks } from '../../../app/src/design-system/index.ts'
 import { SearchButton } from '../search/SearchButton.tsx'
 import { PageActions } from '../actions/PageActions.tsx'
+import { SITE } from '../products.mjs'
 import { searchAttributes } from '../search/attributes.ts'
 import type { FolderNode, PageNode, ShellProps, Tab, TreeNode } from './types.ts'
 
@@ -69,6 +70,7 @@ function Header({ tabs, page, menu = true }: { tabs: Tab[]; page: PageNode; menu
         {tabs.map(tab => (
           <a key={tab.id} href={firstUrl(tab)} className="docs-tab-link" aria-current={tab.id === page.tab ? 'page' : undefined}>{tab.label}</a>
         ))}
+        <a href={`${SITE}/home`} className="docs-tab-link docs-site-link">legan.app</a>
       </nav>
     </header>
   )

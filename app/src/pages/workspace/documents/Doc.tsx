@@ -13,6 +13,7 @@ import { newBlock } from './Editor.tsx'
 import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, useDocumentActions } from './DocumentActions.tsx'
 import { SharePopover } from './DocShare.tsx'
 import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.ts'
+import type { LocationChange } from './documentState.ts'
 import { isDeck } from './deckModel.ts'
 import { onDocumentSave } from '../../../lib/remote/index.ts'
 import { refusalText } from './versionHistory.ts'
@@ -209,7 +210,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     flush()
     deleteDocument(id!, () => navigate(documentsPath))
   }
-  function ensureAndPatch(changes: Partial<Doc>) {
+  function ensureAndPatch(changes: LocationChange) {
     const nid = ensure()
     patch('documents', nid, current => documentLocationChange(current, changes, projects))
   }
@@ -235,7 +236,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
       id: h.id, label: h.text, searchText: h.text, onSelect: () => outline.jump(h.id),
       iconNode: h.level > top ? <span className="dr-outline-step" data-step={Math.min(h.level - top, 2)} aria-hidden="true" /> : undefined,
     }))
-    return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10 }, { separator: true }]
+    return [{ id: 'outline', label: 'Outline', icon: 'edBullets', submenu, submenuWidth: 264, submenuSearch: submenu.length > 10, submenuProps: { oneLine: true } }, { separator: true }]
   }
 
   const shareMenu = share.open && doc && <SharePopover id={id!} anchor={share.ref.current?.offsetParent ? share.anchor : more.current} onClose={share.close} />

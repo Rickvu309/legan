@@ -1,13 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Doc, Issue, ProjectFile } from '../../../../shared/index.ts'
-import { engagement } from './projectEngagement.ts'
+import { engagement, type Engagement, type Result } from './projectEngagement.ts'
 
 const doc = (id: string, project: string | null, more: Partial<Doc> = {}): Doc => ({ id, title: id, owner: null, visibility: 'Workspace', project, ...more })
 const file = (id: string, usedByLegan = true, more: Partial<ProjectFile> = {}): ProjectFile => ({ id, name: id + '.pdf', kind: 'pdf', size: 1000, addedAt: '2026-12-16', addedBy: 'me', usedByLegan, ...more })
 const issue = (id: string, status: string, more: Partial<Issue> = {}): Issue => ({ id, title: id, status, priority: 'none', assignee: null, project: 'p', ...more } as Issue)
 const access = { canSee: (d: Doc) => d.visibility !== 'Only you', agentReads: (d: Doc) => d.visibility !== 'Only you' && d.team !== 'closed' }
 const files = (n: number) => Array.from({ length: n }, (_, i) => file('f' + i, i % 4 !== 0))
+
+const ids = (deliverables: Engagement['deliverables']) => deliverables.map(d => d.kind === 'doc' ? d.doc.id : d.file.id)
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 15, 9, minute)).toISOString()
+const result = (kind: Result['kind'], id: string, minute: number, says: string[] = []): Result => ({ kind, id, title: id, at: at(minute), says, kept: false })
 
 const documents = [
   doc('brief', 'p'), doc('deck', 'p', { kind: 'deck', createdBy: 'legan' }), doc('report', 'p', { createdBy: 'legan' }),
@@ -20,7 +24,7 @@ test('a project with nothing has no deliverables, no work and no sources', () =>
 
 test('documents of the project that it does not link are deliverables, in the order given', () => {
   const { deliverables } = engagement({ id: 'p', resources: ['brief', 'notes'] }, documents, [], access)
-  assert.deepEqual(deliverables.map(d => d.id), ['deck', 'report'])
+  assert.deepEqual(ids(deliverables), ['deck', 'report'])
 })
 
 test('linked documents come first among sources, even from another project, and Legan reads them', () => {
@@ -75,10 +79,25 @@ test('a linked document its team keeps from Legan is still listed, but does not 
   const { deliverables, sources, reads } = engagement({ id: 'p', resources: ['open', 'kept'] }, all, [], access)
   assert.equal(sources.length, 2)
   assert.equal(reads, 1)
-  assert.deepEqual(deliverables.map(d => d.id), ['report'])
+  assert.deepEqual(ids(deliverables), ['report'])
 })
 
 test('a sample is never a result or a source of a project', () => {
   const samples = [doc('sample-memo', 'p', { sample: true }), doc('sample-deck', null, { sample: true })]
   assert.deepEqual(engagement({ id: 'p', resources: ['sample-deck'] }, samples, [], access), { deliverables: [], work: [], sources: [], reads: 0 })
+})
+
+test('the results of the project’s issues join its documents, each once and newest first', () => {
+  const all = [doc('memo', 'p', { updatedAt: at(8) }), doc('moved', 'other', { updatedAt: at(4) }), doc('typed', 'p', { updatedAt: at(2) })]
+  const results = [result('file', 'late.csv', 9), result('document', 'memo', 7, ['Check not finished']), result('file', 'model.xlsx', 5), result('document', 'moved', 4), result('file', 'first.pdf', 1)]
+  const { deliverables } = engagement({ id: 'p' }, all, [], access, results)
+  assert.deepEqual(ids(deliverables), ['late.csv', 'memo', 'model.xlsx', 'moved', 'typed', 'first.pdf'])
+  assert.deepEqual(deliverables.map(d => d.kind === 'doc' && d.says), [false, ['Check not finished'], false, [], [], false])
+})
+
+test('a result the reader may not open and one the project already links are not deliverables', () => {
+  const all = [doc('mine', 'p', { visibility: 'Only you' }), doc('linked', 'p')]
+  const { deliverables, sources } = engagement({ id: 'p', resources: ['linked'] }, all, [], access, [result('document', 'mine', 3), result('document', 'linked', 2), result('document', 'gone', 1)])
+  assert.deepEqual(deliverables, [])
+  assert.equal(sources.length, 1)
 })

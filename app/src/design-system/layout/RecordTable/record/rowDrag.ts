@@ -6,7 +6,6 @@ import type { PlacedRow, PlacedRows } from './rows.ts'
 
 export interface RowDragSource<T> {
   placed: PlacedRows<T>
-  rowHeight: number
   fill: boolean
   sorted: boolean
   allows: ((move: RecordTableMove) => true | string) | undefined
@@ -73,14 +72,14 @@ export function useRowDrag<T>(table: RefObject<HTMLElement | null>, scroller: Re
       return asked.answer
     }
     const find = (at: Point) => {
-      const { placed, rowHeight, sorted, fill } = source.current
+      const { placed, sorted, fill } = source.current
       const view = box.getBoundingClientRect()
       drop = null
       refused = null
       if (at.x < view.left || at.x > view.right) return
       const top = view.top + (fill ? placed.headHeight + (placed.headed && box.scrollTop > 0 ? placed.groupHeight : 0) : 0)
       const y = Math.max(top, Math.min(view.bottom - 1, at.y)) - table.current!.getBoundingClientRect().top - placed.headHeight
-      const found = dropAt(placed.sections, start.key, y, sorted, rowHeight)
+      const found = dropAt(placed.sections, start.key, y, sorted)
       const answer = found && ask(found.move)
       if (typeof answer === 'string') refused = answer
       else drop = found

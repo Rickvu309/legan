@@ -4,7 +4,7 @@ type SentInput = { fileId: string; path: string; text?: string; document?: strin
 type SentRecord = { document?: string | null; sources?: readonly string[]; inputs?: readonly SentInput[] }
 type SentSession = { runs: readonly { id: string }[]; sources?: readonly string[] }
 
-const UNREAD = new Set<string | null>(['failed', 'unsupported'])
+const UNREAD = new Set<string | null>(['failed', 'unsupported', 'waiting', 'unread'])
 
 let last: { projects: readonly FilesHolder[]; issues: readonly FilesHolder[]; known: Map<string, KnownFile> } | null = null
 

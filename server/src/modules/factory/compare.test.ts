@@ -102,3 +102,28 @@ test('a suggestion that is named many times is answered each time and read once'
   assert.ok((await decide(1)).answers.every(({ outcome }) => outcome === 'accepted'))
   await same('accepted')
 })
+
+test('a comparison ends whatever ids the paragraphs have', () => {
+  const texts = [
+    [p('x', 'One.'), p('x', 'Two.')], [p('x', 'One.')], [p('x', 'One.'), p('a', 'Between.'), p('x', 'Two.')],
+    [p('x', 'One.'), p('a', 'Between.')], [p('x', 'One.'), p('x', 'One.'), p('x', 'One.')], [],
+  ]
+  for (const before of texts) for (const after of texts) {
+    const changes = diffItems(before, after, old => old || 'fresh')
+    assert.ok(changes.length <= before.length + after.length)
+    if (before === after) assert.deepEqual(changes, [])
+  }
+})
+
+for (const [decision, outcome] of [['accept', 'accepted'], ['reject', 'rejected']] as const) test(`a suggestion that one request names twice is ${outcome} once`, async () => {
+  const agent = await setupAgent()
+  await agent.type({ body: lines('is sent.') })
+  await agent.suggest(await agent.start(), { text: words(lines('is sent once.')).join('\n\n') })
+  const [one] = await agent.suggestions()
+  assert.equal(one?.changes.length, 3)
+  const { status, body } = await agent.decide(decision, [{ suggestion: one.id }, { suggestion: one.id }], 'twice')
+  assert.equal(status, 200)
+  assert.deepEqual(body.results.map(answer => [answer.change, answer.outcome]), one.changes.map(change => [change.id, outcome]))
+  const { rows } = await agent.platform.db.query<{ settled: unknown }>(`select undo->'settled' as settled from factory_decisions where id = 'twice'`)
+  assert.deepEqual(rows, [{ settled: [{ id: one.id, changes: one.changes.map(change => change.id) }] }])
+})

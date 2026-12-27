@@ -8,6 +8,8 @@ const RULES = [
   'If you need information you cannot find in these files or on the web, do not guess. End your turn with one line that starts with LEGAN_QUESTION: followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.',
 ].join('\n')
 
+const VERSIONS = 'The version that stands after an id is Legan’s own mark for exactly that text. Different texts always have different versions, and that is no sign that something is wrong. Never mention these marks to the person, and never write an id like “doc-1a2b” to them: the title is enough. The number of a work item, like ISS-1, is fine.'
+
 const none = { issue: null, document: null, project: null, sources: { documents: [], issues: [] }, attached: [], held: [], earlier: [], files: [], earlierFiles: [], resuming: false }
 
 test('a first run carries the rules, the work item, the project, the sources and the files', () => {
@@ -28,6 +30,7 @@ test('a first run carries the rules, the work item, the project, the sources and
     prompt.replace(/version [0-9a-f]{12}\)/g, 'version V)'),
     `${RULES}
 The files for this request are in this folder: inputs/hợp đồng.docx, report.md.
+${VERSIONS}
 
 ---
 
@@ -57,6 +60,40 @@ Viết bản nháp đầu tiên.`,
   )
 })
 
+test('a file Legan could not read right now is named as that, and not as a damaged file', () => {
+  const files = ['inputs/plan.docx', 'inputs/plan.docx.txt', 'inputs/lease.pdf', 'inputs/orders.csv']
+  const line = (notReadNow: string[]) => buildPrompt({ ...none, files, notReadNow, message: 'Go' }).split('\n').filter(text => /right now/.test(text))
+  assert.deepEqual(line(['inputs/lease.pdf', 'inputs/orders.csv', 'inputs/other.pdf']), ['Legan could not read the text of these files right now, so they have no text copy: inputs/lease.pdf. Nothing is known to be wrong with them. Open them yourself.'])
+  assert.deepEqual(line([]), [])
+})
+
+test('only a file that this run gets without its text copy is named as not read, and every other prompt stays the same', () => {
+  const given = { ...none, files: ['inputs/plan.docx', 'inputs/plan.docx.txt'], earlierFiles: ['inputs/lease.pdf'], message: 'Go' }
+  const others = ['inputs/plan.docx', 'inputs/lease.pdf', 'inputs/left-out.pdf']
+  for (const more of [{}, { retry: true }, { resuming: true }, { resuming: true, retry: true }]) {
+    const plain = buildPrompt({ ...given, ...more })
+    assert.doesNotMatch(plain, /right now/)
+    assert.equal(buildPrompt({ ...given, ...more, notReadNow: [] }), plain)
+    assert.equal(buildPrompt({ ...given, ...more, notReadNow: others }), plain)
+  }
+})
+
+test('a file whose text copy is not complete is named once, and nothing else in the prompt changes', () => {
+  const given = { ...none, files: ['inputs/plan.docx', 'inputs/plan.docx.txt', 'inputs/lease.pdf', 'inputs/lease.pdf.txt', 'inputs/orders.csv'], earlierFiles: ['inputs/old.docx', 'inputs/old.docx.txt'], message: 'Go' }
+  const plain = buildPrompt(given).split('\n')
+  const added = (more: { damaged?: string[]; cutShort?: string[] }) => {
+    const lines = buildPrompt({ ...given, ...more }).split('\n')
+    assert.deepEqual(lines.filter(line => !/text copies/.test(line)), plain)
+    return lines.filter(line => /text copies/.test(line))
+  }
+  const partly = 'Legan could not read a part of these files, so their text copies are not complete: inputs/plan.docx. Open the file itself for the missing part, and say so in your answer if you cannot get it.'
+  const early = 'Legan kept only the start of the text of these files, so their text copies end early: inputs/lease.pdf. Open the file itself for the rest.'
+  assert.deepEqual(added({ damaged: ['inputs/plan.docx', 'inputs/old.docx'], cutShort: ['inputs/lease.pdf', 'inputs/orders.csv'] }), [partly, early])
+  assert.deepEqual(added({ damaged: ['inputs/plan.docx'] }), [partly])
+  assert.deepEqual(added({ cutShort: ['inputs/lease.pdf'] }), [early])
+  assert.deepEqual(added({ damaged: ['inputs/old.docx'], cutShort: ['inputs/orders.csv'] }), [])
+})
+
 test('a request with nothing but a message says no files came with it', () => {
   assert.equal(buildPrompt({ ...none, message: 'Tóm tắt' }), `${RULES}\nThe person gave you no files for this request.\n\n---\n\nTóm tắt`)
 })
@@ -78,6 +115,24 @@ test('a document cut down to the start of what the agent read counts as changed,
   const next = buildPrompt({ ...none, sources: notes(['Launch in March.']), held: [first], message: 'Go on', resuming: true })
   assert.match(next, /changed since you last read it/)
   assert.ok(!next.includes('Budget'))
+})
+
+const listed = (prompt: string) => prompt.match(/, version [0-9a-f]{12}\)/g)?.length ?? 0
+
+test('a prompt says once what the versions after its texts are, before the first of them, and only when it lists one', () => {
+  const issue = { id: 'MKT-1', title: 'Look at my document Office rules', description: 'Say what you would cut.' }
+  const project = { id: 'q1', name: 'Q1', notes: [{ name: 'brand.pdf', lines: ['Friendly.'] }] }
+  const times = (prompt: string) => prompt.split(VERSIONS).length - 1
+  const all = { ...none, issue, project, sources: notes(['Launch in March.']) }
+  const first = buildPrompt({ ...all, message: 'Go' })
+  assert.deepEqual([times(first), listed(first)], [1, 4])
+  assert.ok(first.indexOf(VERSIONS) < first.search(/, version [0-9a-f]{12}\)/))
+  for (const one of [{ issue }, { project }, { sources: notes(['Launch in March.']) }, { sources: notes(['Theirs.']), outside: new Set(['notes']) }]) assert.equal(times(buildPrompt({ ...none, ...one, message: 'Go' })), 1)
+  const changed = buildPrompt({ ...all, sources: notes(['Launch in May.']), held: [first], message: 'Go on', resuming: true })
+  assert.deepEqual([times(changed), listed(changed)], [1, 1])
+  const again = buildPrompt({ ...all, attached: ['notes'], held: [first, changed], message: 'Go on', resuming: true })
+  assert.match(again, /They have not changed/)
+  assert.deepEqual([times(again), listed(again), times(buildPrompt({ ...none, message: 'Go' }))], [0, 0, 0])
 })
 
 test('a deck is named as a slide deck', () => {

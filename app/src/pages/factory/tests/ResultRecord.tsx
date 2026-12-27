@@ -16,6 +16,8 @@ import { useEvidence } from './evidence.ts'
 import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
 import { Awaiting, RESULT, ResultTag } from './marks.tsx'
 import { AgentRan } from './AgentRan.tsx'
+import { plannedFor } from './agentRun.ts'
+import { Planned } from './RunWithAgent.tsx'
 import { STATUSES, changedSince, criteriaMoved, isUnfixed, whenOf } from './model.ts'
 import { criterionText } from './pickers.tsx'
 import { Proves } from './Proves.tsx'
@@ -45,7 +47,9 @@ export function ResultRecord({ run, testCase, result, toConfirm, again, waiting 
   const second = alsoOf(testCase)
   const other = useStore(s => s.requirements?.find(one => one.id === second?.requirement && one.criteria.some(each => each.id === second.criterion)))
   const read = toConfirm ?? result
-  const confirmed = useResults().history(testCase.id).find(one => one.id === result?.confirms)
+  const results = useResults()
+  const planned = plannedFor(run, testCase.id, results)
+  const confirmed = results.history(testCase.id).find(one => one.id === result?.confirms)
   const ran = toConfirm ?? confirmed ?? (result?.agent ? result : null)
   const moved = read ? criteriaMoved(read, testCase, [requirement, other].filter(one => one !== undefined)) : NONE
   const [draft, setDraft] = useResultDraft(run.id, testCase.id)
@@ -87,6 +91,7 @@ export function ResultRecord({ run, testCase, result, toConfirm, again, waiting 
         {form && <ResultForm key={form.status} run={run} testCase={testCase} draft={form} setDraft={setDraft} onLeave={() => leave(form)} />}
         {result && !form && <Recorded result={result} testCase={testCase} />}
         {ran && !form && <AgentRan key={ran.id} result={ran} waits={!!toConfirm} stale={!!toConfirm && running && (edited || moved.length > 0)} {...(toConfirm && running && !edited && !moved.length && { onConfirm: () => void record(run, testCase, { status: 'passed', confirms: toConfirm }, orders) })} />}
+        {planned && !form && <Section title="What the agent will run"><Planned item={planned} /></Section>}
         {read && moved.length > 0 && (
           <Callout size="sm" icon="pencil" title={`${moved.length > 1 ? 'Both criteria' : moved[0]!.second ? 'The second criterion' : 'The criterion'} changed after this result`}>
             {moved.map(({ second, was }) => <p key={String(second)}>{was ? `It was tested for “${was}”` : 'This result isn’t for the current text.'}</p>)}

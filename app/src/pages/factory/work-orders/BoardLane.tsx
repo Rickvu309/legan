@@ -85,6 +85,7 @@ function useWindow(rows: readonly OrderRow[]) {
 
 type LaneProps = {
   group: OrderGroup
+  named: boolean
   phases: readonly FactoryPhase[]
   today: string
   labels: ReadonlyMap<string, Label>
@@ -96,7 +97,7 @@ type LaneProps = {
   onAdd: (group: OrderGroup) => void
 }
 
-export const BoardLane = memo(function BoardLane({ group, phases, today, labels, openId, active, held, menu, onOpen, onAdd }: LaneProps) {
+export const BoardLane = memo(function BoardLane({ group, named, phases, today, labels, openId, active, held, menu, onOpen, onAdd }: LaneProps) {
   const lane = useRef<HTMLDivElement>(null)
   const { id, by, label, phase, rows, done, counted } = group
   const { list, shown, spaceOf } = useWindow(rows)
@@ -114,6 +115,7 @@ export const BoardLane = memo(function BoardLane({ group, phases, today, labels,
     <div ref={lane} className="wob-lane" data-drop={id} data-verdict={held?.carried ? held.verdicts.get(id)?.kind : undefined}>
       <BoardColumn title={label} count={by === 'stage' || !counted ? rows.length : null} glyph={<BoardGlyph group={group} />} addLabel="Add work order"
         {...(by !== 'stage' && (phase || counted > 0) && { meta: <><span className="wob-lane-dates">{phase ? spanText(phase) || 'No dates' : ''}</span>{counted > 0 && <span>{share}</span>}</> })} {...(phase && phaseState(phase, phases, today) === 'current' && { badge: <Tag>Current</Tag> })} {...(adds && { onAdd: () => onAdd(group) })}>
+        {named && <p className="wob-lane-name" aria-hidden="true">{label}</p>}
         <div ref={list} className="wob-lane-cards" role="list" aria-label={`${label} work orders`}>
           {cards}
           {last < rows.length && <div aria-hidden="true" className="wob-space" style={{ height: spaceOf(last, rows.length) - GAP }} />}

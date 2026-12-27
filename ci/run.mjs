@@ -31,7 +31,7 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['service', 'programs', 'build', 'rest', 'tests-builds', 'tests-rest']
+const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
 
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
@@ -140,7 +140,7 @@ function quick() {
     ...(steps.some(step => step.name.startsWith('server')) ? ['server'] : []),
     ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/bun.lock')) ? ['runner'] : []),
   ])
-  const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
+  const env = { ...process.env, LEGAN_REUSE_PERSONA: fresh ? '0' : '1', PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
   let failed = false
   const total = performance.now()
   for (const { name, cwd, cmd } of steps) {
@@ -406,6 +406,7 @@ const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
 const remoteCache = Object.fromEntries(Object.entries(process.env).filter(([name]) => REMOTE_CACHE.test(name)))
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REMOTE_CACHE.test(name))),
+  LEGAN_REUSE_PERSONA: preflight && !fresh ? '1' : '0',
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
@@ -414,17 +415,36 @@ const env = {
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
 
+const running = new Set()
+const keep = name => {
+  const step = { name, chunks: [] }
+  running.add(step)
+  return step
+}
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    const kept = [...running].map(({ name, chunks }) => {
+      const output = Buffer.concat(chunks).toString('utf8').trimEnd()
+      return `stop  ${name}  still ran when ${signal} came. ${output ? `What it had printed:\n${output.split('\n').map(l => '    ' + l).join('\n')}` : 'It had printed nothing.'}\n`
+    })
+    process.stdout.write(kept.join(''), () => process.kill(process.pid, signal))
+  })
+}
+
 function runOne({ name, cmd, cwd }, stepEnv = env) {
   const start = performance.now()
   return new Promise(resolveStep => {
     const child = spawn(`${cmd} 2>&1`, { cwd, env: stepEnv, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    const chunks = []
+    const step = keep(name)
+    const { chunks } = step
     child.stdout.on('data', chunk => chunks.push(chunk))
     child.stderr.on('data', chunk => chunks.push(chunk))
     child.on('error', err => {
+      running.delete(step)
       resolveStep({ name, cmd, ok: false, ms: performance.now() - start, output: err.message })
     })
     child.on('close', (code, signal) => {
+      running.delete(step)
       const output = Buffer.concat(chunks).toString('utf8')
       resolveStep({
         name,
@@ -459,14 +479,17 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   const start = performance.now()
   let tasks = []
   let error = null
+  const kept = keep(claimed.map(step => step.name).join(', '))
   try {
     nx ??= await import('./nx.mjs')
     const batches = nx.planBatches(nx.readRegistry(root), claimed.map(step => step.nx))
     for (const batch of batches) {
-      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache } }))
+      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache }, onOutput: chunk => kept.chunks.push(chunk) }))
     }
   } catch (e) {
     error = e
+  } finally {
+    running.delete(kept)
   }
   const ms = performance.now() - start
   return claimed.map(step => {

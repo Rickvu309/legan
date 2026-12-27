@@ -17,10 +17,12 @@ import { memoryMail, type MemoryMail } from '../mail.ts'
 import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
+import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
 
+export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
-export { inThisOrder } from './holding.ts'
+export { inThisOrder, untilWaiting } from './holding.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
@@ -38,6 +40,7 @@ export type TestPlatform = Platform & {
   database: string
   mayBuild(accountId: string, may?: boolean): void
   mayTryWindows(accountId: string): void
+  recordLocks(order: readonly LockKind[]): () => LocksTaken
   close(): Promise<void>
 }
 
@@ -221,7 +224,7 @@ function release() {
 
 const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -279,9 +282,10 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
+    runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
-    decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
+    decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,
     loopbackProxies: options.loopbackProxies ?? false,
@@ -320,6 +324,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     mayTryWindows(accountId) {
       windowsTries.add(accountId)
     },
+    recordLocks: order => recordLocks(db, order),
     async close() {
       if (closed) return
       closed = true
@@ -375,5 +380,8 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
-export { holdBack, outboxMessages } from './outbox.ts'
+export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
+export { secondIn } from './secondIn.ts'
+export { ENDS_WITH_TEST } from './ends-with-test.ts'
+export { sideBySide } from './sideBySide.ts'

@@ -1,4 +1,4 @@
-import { asTyped, findsIn } from '../../../foundations/fold.ts'
+import { asTyped, findsIn, fold } from '../../../foundations/fold.ts'
 
 interface Row {
   label: string
@@ -16,4 +16,9 @@ export const findCommands = <T extends Row>(items: T[], query: string) => {
 export const startAt = (items: readonly Row[], query: string) => {
   const typed = asTyped(query)
   return Math.max(0, items.findIndex(item => textsOf(item).some(text => asTyped(text).includes(typed))))
+}
+export const keepFound = <T extends Row>(items: T[], query: string): (T & { starts: boolean })[] => {
+  const bare = fold(query)
+  const first = asTyped(query) === bare ? 0 : startAt(items, query)
+  return items.map((item, i) => ({ ...item, starts: i === first, keywords: [...(item.keywords ?? []), i === first ? query : bare] }))
 }

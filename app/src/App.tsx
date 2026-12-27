@@ -1,6 +1,6 @@
 import { homePath } from './shell/sidebarItems.ts'
 import { hiddenPath } from './lib/available.ts'
-import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, startTransition, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRoute, navigate, hrefTo } from './lib/router.ts'
 import { pageResolver } from './lib/routeMatch.ts'
 import { productOf } from './lib/places/places.ts'
@@ -109,6 +109,8 @@ export function App() {
   const { path, query, raw } = useRoute()
   const isAuth = path.startsWith('/auth') || path === '/login' || path === '/signup'
   const isSystem = path === '/design-system'
+  const title = (signedIn && productOf(path)?.title) || 'Legan'
+  useLayoutEffect(() => { document.title = title }, [title])
   const hit = resolve(path)
   const modal = hit?.route.layout === 'modal'
   const lastPage = useRef<string | null>(null)

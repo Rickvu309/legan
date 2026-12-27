@@ -1,0 +1,39 @@
+import type { Computer, FitsWait, OrderFits, WorkAttempt, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
+import { mergedSince, mergedWords, type Facts } from './mergedSince.ts'
+
+type Place = Pick<Computer, 'status' | 'pausedAt'> | undefined
+
+const WAIT: Record<FitsWait, (machine: string) => string> = {
+  runner_outdated: machine => `Legan on ${machine} is too old to compare again. It updates itself when it is idle.`,
+  machine_revoked: machine => `Legan can’t compare again, because ${machine} was removed.`,
+  too_many: () => 'Legan compares only the 20 newest open results again.',
+  branch_moved: () => 'Its pull request has newer commits, so Legan can’t compare it again.',
+  not_fetched: machine => `${machine} couldn’t get the newest commits of that branch. Legan will try again.`,
+  failed: () => 'Legan couldn’t compare it again.',
+}
+
+const soonWords = (computer: Place, machine: string): string => {
+  if (computer?.pausedAt) return `Legan compares again when you resume ${machine}.`
+  return computer?.status === 'offline' ? `${machine} is offline. Legan compares again when it’s back.` : 'Legan will compare again.'
+}
+
+type Attempt = Pick<WorkAttempt, 'id' | 'order' | 'repository' | 'evidence' | 'target'>
+
+export type FitsNow = { fits: WorkFits; note: string | null }
+
+const ownFits = (attempt: Attempt, fits: OrderFits | null | undefined): OrderFits | null =>
+  fits?.attempt === attempt.id && fits.head === attempt.evidence?.head ? fits : null
+
+export function fitsNow(attempt: Attempt, order: Pick<WorkOrder, 'fits'> | undefined, facts: Facts, computer: Place): FitsNow | null {
+  const own = ownFits(attempt, order?.fits)
+  const fits = own?.main ?? attempt.evidence?.fits
+  if (!fits) return null
+  if (own?.old) {
+    const { merged, why } = own.old
+    const key = facts.orders.find(one => one.id === merged)?.key ?? 'Another result'
+    const next = why ? WAIT[why](attempt.target.machineName) : soonWords(computer, attempt.target.machineName)
+    return { fits, note: fits.answer === 'unknown' ? next : `${key} was merged after this comparison. ${next}` }
+  }
+  const since = mergedSince(attempt, fits, facts)
+  return { fits, note: since.length ? mergedWords(since) : null }
+}

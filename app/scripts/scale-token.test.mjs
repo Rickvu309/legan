@@ -7,7 +7,7 @@ import test from 'node:test'
 
 const APP = resolve(import.meta.dirname, '..')
 
-function findings(css, rule = 'css/scale-token') {
+function reports(css, rule) {
   const root = mkdtempSync(join(tmpdir(), 'legan-scale-token-'))
   try {
     for (const dir of ['scripts', 'src/pages/demo', ...['components', 'layout', 'overlays', 'templates', 'icons'].map(d => 'src/design-system/' + d)]) mkdirSync(join(root, dir), { recursive: true })
@@ -20,11 +20,27 @@ function findings(css, rule = 'css/scale-token') {
     } catch (error) {
       out = error.stdout
     }
-    return JSON.parse(out).findings.map(f => f.message.split('; ')[1])
+    return JSON.parse(out).findings
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+const findings = (css, rule = 'css/scale-token') => reports(css, rule).map(f => f.message.split('; ')[1])
+
+test('scale errors keep their selector lines across nested blocks and blank lines', () => {
+  const css = [
+    '@media screen {',
+    '  .a,',
+    '  .b {',
+    '    font-size: 13px',
+    '  }',
+    '}',
+    '',
+    '   .c { font-weight: 500 }',
+  ].join('\r\n')
+  assert.deepEqual(reports(css, 'css/scale-token').map(f => f.line), [2, 8])
+})
 
 test('a corner, size or weight that has a token is named with that token', () => {
   assert.deepEqual(findings('.a { border-radius: 8px 0; font-size: 13px; font-weight: 500 }').sort(), ['use var(--r-item)', 'use var(--text-sm)', 'use var(--weight-medium)'])

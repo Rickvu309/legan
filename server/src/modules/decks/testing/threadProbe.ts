@@ -1,8 +1,8 @@
-import '../confined.ts'
 import { once } from 'node:events'
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
+import { hear, send } from '../channel.ts'
 
 const tried = (work: () => unknown): string => {
   try {
@@ -26,5 +26,6 @@ if (isMainThread) {
   const serverFile = process.argv[2] ?? ''
   const thread = new Worker(new URL(import.meta.url), { workerData: serverFile })
   const [found] = (await once(thread, 'message')) as [ReturnType<typeof reads>]
-  process.send?.({ folder: process.cwd(), process: reads(serverFile), thread: found })
+  hear(() => {})
+  send({ folder: process.cwd(), process: reads(serverFile), thread: found })
 } else parentPort?.postMessage(reads(workerData as string), [])

@@ -5,7 +5,7 @@ import { copyWithToast, toast } from '../../../design-system/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
-import { fileTitle, saveFile } from './saveFile.ts'
+import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
 import { keptHere } from './anySlide.ts'
 import { settleOpenEdits } from './openEdits.ts'
@@ -15,8 +15,6 @@ import { docUrl } from './DocumentActions.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
-
-type Failure = { network?: boolean; message?: string } | null | undefined
 
 type ExportOptions = {
   flush?: (() => void) | undefined
@@ -32,7 +30,7 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
   const state = getState()
   const doc = state.documents.find(d => d.id === id)
   if (!doc) return
-  if (templateOf(doc, state)) return exportTemplated(id, { onFill })
+  if (templateOf(doc, state)) return exportTemplated(id, { onFill, format })
   const deck = isDeck(doc)
   try {
     if (keptHere(doc)) {
@@ -45,24 +43,27 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
     const file = await api().documents.export(id, undefined, format && '?format=' + format)
     saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
   } catch (caught) {
-    const error = caught as Failure
-    toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
+    const word = format && !deck ? () => downloadDocument(id, { onFill }) : undefined
+    const { message, ...button } = downloadRefusal(caught as Failure, deck ? 'deck' : 'document', () => downloadDocument(id, { onFill, format }), word)
+    toast(message, { tone: 'error', ...button })
   }
 }
 
 export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportOptions): MenuItem[] | undefined {
-  const download = () => {
+  const save = (format?: 'pdf') => {
     flush?.()
-    return downloadDocument(doc.id, { onFill })
+    return downloadDocument(doc.id, { onFill, format })
   }
+  const download = () => save()
+  const pdf = { id: 'pdf', label: 'Download as PDF', icon: 'docRow', onSelect: () => save('pdf') } as const
   if (!isDeck(doc)) {
-    return [
-      { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: download },
-      { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint },
-    ]
+    const word = { id: 'word', label: 'Download as Word', icon: 'docRow', onSelect: download } as const
+    return keptHere(doc)
+      ? [word, { id: 'pdf', label: 'Print or save as PDF…', icon: 'docPrint', onSelect: onPrint }]
+      : [word, pdf, { id: 'print', label: 'Print…', icon: 'docPrint', onSelect: onPrint }]
   }
   const powerpoint = { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }
-  if (doc.design) return [powerpoint, { id: 'pdf', label: 'Download as PDF', icon: 'docRow', onSelect: () => downloadDocument(doc.id, { format: 'pdf' }) }]
+  if (doc.design) return [powerpoint, pdf]
   return available('localDocuments') ? undefined : [powerpoint]
 }
 

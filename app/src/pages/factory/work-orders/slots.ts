@@ -9,7 +9,7 @@ export type BuildAgain = { press: () => void; busy: boolean }
 
 export type Step = { primary: ReactNode; note: ReactNode; buildAgain?: BuildAgain }
 
-export type Before = (go: () => void) => void
+export type Before = (go: (anyway?: true) => void) => void
 
 export type UseStep = (order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>) => Step | null
 

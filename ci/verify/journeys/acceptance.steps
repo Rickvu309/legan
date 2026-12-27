@@ -269,9 +269,9 @@ click button Q1 review report
 url /issue/
 drawn
 see Focus on March
-find button ~Summary
+find button Open Summary
 shot h-report-issue
-click button ~Summary
+click button Open Summary
 url /document/
 drawn
 see Edited by hand in the browser.

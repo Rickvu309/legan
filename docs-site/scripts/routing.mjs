@@ -16,7 +16,7 @@ export function startsWorker(rules, path) {
 export function headersFile(rules) {
   return rules.toSorted(([a], [b]) => (a < b ? -1 : 1)).flatMap(([pattern, headers], at) => {
     const names = Object.keys(headers)
-    return [pattern, ...(at ? names.map(name => `  ! ${name}`) : []), ...names.map(name => `  ${name}: ${headers[name]}`)]
+    return [pattern, ...(at ? names.map(name => `  ! ${name}`) : []), ...names.filter(name => headers[name] !== null).map(name => `  ${name}: ${headers[name]}`)]
   }).join('\n') + '\n'
 }
 

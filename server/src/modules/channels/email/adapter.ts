@@ -1,11 +1,11 @@
 import type { Readable } from 'node:stream'
-import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
-import { readCapped } from '../body.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, takesUpTo, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
 import { answerLength } from './answer.ts'
+import { deliverMail } from './deliver.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
@@ -150,21 +150,21 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
-      async tell({ payload, key }, text) {
+      async tell({ accountId, payload, key }, text) {
         const parsed = payload.parsed
         if (!c.taskEmailFrom || !parsed?.from) {
           log.warn('channels.email_tell_unconfigured', { key })
-          return null
+          return
         }
-        await platform.mail.send({
+        const refused = await deliverMail(platform, {
           to: parsed.from.address,
           from: c.taskEmailFrom,
           subject: replySubject(parsed.subject),
           text,
           headers: parsed.messageId ? { 'In-Reply-To': parsed.messageId, References: [...parsed.references, parsed.messageId].slice(-MAX_REFERENCES).join(' ') } : {},
           idempotencyKey: key,
-        })
-        return null
+        }, { key })
+        if (refused) await conversation.holdBack(db, accountId, key, refused.definite ? 'refused' : 'lost_contact')
       },
 
       async send(key, thread, outgoing) {
@@ -200,7 +200,11 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           const opened = await stored.open(thread.accountId, file.fileId)
           if (opened) attachments.push({ filename: file.name, content: await kit.bytesOf(opened.stream), contentType: opened.meta.contentType })
         }
-        await platform.mail.send({
+        if (!payload.closed && (await outgoing.isClosed?.())) {
+          await kit.refused(key)
+          return 'cut'
+        }
+        const refused = await deliverMail(platform, {
           to: payload.to,
           from: c.taskEmailFrom,
           subject: payload.subject,
@@ -214,10 +218,11 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           },
           attachments,
           idempotencyKey: payload.closed ? `${key}:closed` : key,
-        }).catch(async (error: unknown) => {
+        }, { key, workItemId: thread.workItemId }).catch(async (error: unknown) => {
           if (error instanceof MailError && error.definite) await kit.refused(key)
           throw error
         })
+        if (refused) return refused.definite && (await kit.refused(key)) ? 'refused' : 'unknown'
         await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(
           `update channels_threads set email_references = case when email_references @> $3::jsonb then email_references else email_references || $3::jsonb end
@@ -230,11 +235,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       },
 
       routes(app) {
-        app.post(`/channels/${id}/inbound`, async ctx => {
+        app.post(`/channels/${id}/inbound`, takesUpTo(MAX_SIGNED_BYTES, 'The message is larger than Legan accepts.'), async ctx => {
           const secret = c.emailSecret
           if (!secret) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          const body = await readCapped(ctx.req.raw, MAX_SIGNED_BYTES)
-          if (!body) throw new HttpError(413, 'too_large', 'The message is larger than Legan accepts.')
+          const body = new Uint8Array(await ctx.req.arrayBuffer())
           const check = checkSignature(secret.reveal(), name => ctx.req.header(name), body, platform.clock.now().getTime())
           if (!check.ok) {
             ctx.get('log').warn('channels.email_refused', { reason: check.reason })

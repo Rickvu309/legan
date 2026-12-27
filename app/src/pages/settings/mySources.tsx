@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
-import { useAccounts } from '../../lib/accounts/accounts.ts'
+import { namesApart, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -29,17 +29,19 @@ function usePlansLeft(accounts: readonly AgentAccount[]): PlansLeft | null {
 
 function SourceRow({ source, choice, left }: { source: Source; choice: ReturnType<typeof useAccountChoice>; left: PlansLeft | null }) {
   const time = useTime()
+  const names = namesApart(useStore(s => s.computers) ?? [])
+  const nameOf = ({ id, name }: Computer) => names.get(id) ?? name
   const { agent, label, lines, state, tone, connect, connectHere, disconnect } = source
   const said = source.situation !== 'disconnected' && source.held.some(({ account }) => hasPlan(account)) ? [...lines, ...leftLines(left, source.source).map(time)] : lines
   const items = [
-    ...connectHere.map(held => ({ id: `connect:${held.account.id}`, label: `Connect on ${held.computer.name}`, icon: 'check', onSelect: () => choice.connect(held) })),
+    ...connectHere.map(held => ({ id: `connect:${held.account.id}`, label: `Connect on ${nameOf(held.computer)}`, icon: 'check', onSelect: () => choice.connect(held) })),
     ...(disconnect.length === 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, onSelect: () => choice.disconnect(disconnect[0]!) }] : []),
-    ...(disconnect.length > 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, submenu: disconnect.map(held => ({ id: held.account.id, label: held.computer.name, onSelect: () => choice.disconnect(held) })) }] : []),
+    ...(disconnect.length > 1 ? [{ id: 'disconnect', label: 'Disconnect account', icon: 'close', danger: true, submenu: disconnect.map(held => ({ id: held.account.id, label: nameOf(held.computer), onSelect: () => choice.disconnect(held) })) }] : []),
   ]
   return (
     <SettingsRow className="pc-row" data-part={`source:${agent}`} label={label} description={said.map(line => <span key={line} className="pc-line">{line}</span>)}>
       <State tone={tone}>{state}</State>
-      {connect && <Button size="sm" loading={choice.busy} onClick={() => choice.connect(connect)} aria-label={`Connect ${label} on ${connect.computer.name}`}>Connect</Button>}
+      {connect && <Button size="sm" loading={choice.busy} onClick={() => choice.connect(connect)} aria-label={`Connect ${label} on ${nameOf(connect.computer)}`}>Connect</Button>}
       {items.length > 0 && <RowMenu label={`Actions for the ${label} account`} items={items} />}
     </SettingsRow>
   )
@@ -76,8 +78,10 @@ export function MySources() {
   const signedOut = sources.every(source => source.signIn)
   const seen = computers.filter(computer => computer.lastSeenAt && !(installedOn(computer).length && installedOn(computer).every(id => keyExpired(accounts, computer, id))))
   const online = seen.filter(computer => computer.status === 'online')
-  const ownReady = useAccounts().some(({ own }) => own?.readyOn.length)
-  const unfolded = signedOut && online.length > 0 && !ownReady
+  const list = useAccounts()
+  const ownReady = list.some(({ own }) => own?.readyOn.length)
+  const lost = ownReady ? null : list.find(one => one.lost)?.lost
+  const unfolded = signedOut && online.length > 0 && !ownReady && !lost
   const signsIn = unfolded ? online : asked ? seen : []
   return (
     <SettingsSection className="s-section" title="My AI" actions={!unfolded && seen.length > 0 && (
@@ -85,7 +89,7 @@ export function MySources() {
     )}>
       {sources.length > 0 && <AllOn accounts={accounts} />}
       {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
-      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
+      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
       {signsIn.map(computer => <SignIn key={computer.id} computer={computer} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
     </SettingsSection>
   )

@@ -9,7 +9,7 @@ import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
 import { settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
-import { checkInTabs, keepBuilt, storyTabs } from './story-tabs.mjs'
+import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: { shard: { type: 'string' }, concurrency: { type: 'string', default: storyTabs } },
@@ -333,7 +333,7 @@ async function checkStory(tab, s) {
 
 async function probeStory(tab, s) {
   const r = { id: s.id, section: sectionOf(s), problems: [] }
-  await tab.page('Page.navigate', { url: `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story` })
+  await openStory(tab.page, `${origin}/iframe.html?id=${encodeURIComponent(s.id)}&viewMode=story`)
   const res = await waitForPreview(tab.evaluate, s, { timeout: T.storyTimeoutMs })
   if (res.error || res.play || res.timeout) return { ...r, owned: true }
   if (r.section === 'Pages') {

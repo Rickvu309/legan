@@ -2,11 +2,10 @@ import type { Need } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Kind } from './controls.ts'
 import { localAt } from './day.ts'
-import { moreInLegan } from './needs.ts'
+import { MOST_SHOWN, moreInLegan } from './needs.ts'
 import { safeTitle } from './words.ts'
 
 const DAY_MS = 24 * 60 * 60_000
-const MOST_SHOWN = 8
 
 export type Told = { kind: Kind; need: Need; hidden: boolean }
 
@@ -38,7 +37,7 @@ export function endedText(run: RunView): string {
   if (run.state === 'waiting_input') return `has stopped and has a question${reason ? `: “${reason}”` : '.'}`
   if (stoppedByPerson(run)) return 'was stopped by the person.'
   const ended = run.work?.action === 'deliver' ? 'was not delivered' : UNFINISHED
-  return `${ended}${run.state === 'lost' ? ', because I lost contact with its computer' : reason && `: ${reason}`}.`
+  return `${ended}${run.state === 'lost' ? ', because I lost contact with its computer' : reason && `: ${reason}`}${/[?!…]$/.test(reason) ? '' : '.'}`
 }
 
 export function noticeText(kind: Kind, need: Need, run: RunView): string {

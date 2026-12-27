@@ -32,6 +32,45 @@ export const ByKey: Story = {
   },
 }
 
+const TYPED = 'Đỗ'
+
+const twoNames = () => update(s => {
+  const [one] = s.requirements ?? []
+  return { requirements: [...s.requirements ?? [], ...(one ? [
+    { ...one, id: 'rqm-91', key: 'REQ-91', title: 'Do', updatedAt: '2030-01-02T08:00:00.000Z' },
+    { ...one, id: 'rqm-92', key: 'REQ-92', title: TYPED, updatedAt: '2030-01-01T08:00:00.000Z' },
+  ] : [])] }
+})
+
+const listedKeys = (root: Pick<typeof screen, 'getAllByRole'>) => root.getAllByRole('option').flatMap(one => /REQ-9\d/.exec(one.textContent)?.[0] ?? [])
+
+export const AsTyped: Story = {
+  ...page('/issues', { setup: () => { twoNames() } }),
+  name: 'Enter in the command menu opens the record whose name has the letters as typed',
+  play: async () => {
+    const menu = await palette()
+    await userEvent.type(menu.getByRole('combobox'), TYPED)
+    await waitFor(() => expect(listedKeys(menu)).toEqual(['REQ-91', 'REQ-92']))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-92'))
+  },
+}
+
+export const AsTypedOnTheResultsPage: Story = {
+  ...page('/factory/invoices/search', { setup: () => { twoNames() } }),
+  name: 'Enter on the results page opens the record whose name has the letters as typed',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.type(await canvas.findByRole('combobox', { name: 'Search Invoice follow-ups' }), TYPED)
+    await waitFor(() => expect(getRoute().query['q']).toBe(TYPED))
+    const results = within(await canvas.findByRole('listbox', { name: 'Search results' }))
+    await waitFor(() => expect(listedKeys(results)).toEqual(['REQ-91', 'REQ-92']))
+    await expect(results.queryByRole('option', { selected: true })).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).toBe('/requirement/REQ-92'))
+  },
+}
+
 const inProject = async () => {
   await waitFor(() => expect(actions.commandMenu).not.toBeNull())
   actions.commandMenu!()

@@ -1,10 +1,10 @@
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
-import { CommandMenu as Palette, LeganLogo, Tabs, Text } from '../../design-system/index.ts'
+import { CommandMenu as Palette, LeganLogo, Tabs, Text, keepFound } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { askInAgents } from './AgentPanel.tsx'
 import { highlightParts } from './match.ts'
-import { searchElsewhere, searchProject, several, type Finding, type FoundRecord } from './records.ts'
+import { hitWords, searchElsewhere, searchProject, several, type Finding, type FoundRecord } from './records.ts'
 
 type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
@@ -39,10 +39,10 @@ export function ProjectSearch({ found, onClose }: { found: Finding; onClose: () 
     if (words) {
       const more = results && searchElsewhere(found, words).length
       const matches = searchProject(found, words, kind)
-      const hits = matches.slice(0, DRAWN).map(({ record, line }): CommandItem => ({
-        id: record.to, group: 'Matches', label: record.title, keywords: [words], icon: record.icon, onSelect: open(record),
+      const hits = keepFound(matches.slice(0, DRAWN).map(({ record, line }): CommandItem => ({
+        id: record.to, group: 'Matches', label: record.title, keywords: hitWords({ record, line }), icon: record.icon, onSelect: open(record),
         content: <span className="cmdm-label has-lines"><Marked text={record.title} words={words} /><Text tone="muted">{about(record)}</Text>{line && <small><Marked text={line} words={words} /></small>}</span>,
-      }))
+      })), words)
       const all: CommandItem[] = results && (hits.length || more) ? [{
         id: 'results', group: 'Search', keywords: [words], icon: 'search', onSelect: () => { remember(); navigate(results(words, kind)) },
         label: hits.length ? matches.length > DRAWN ? `See all ${matches.length.toLocaleString('en-US')} results for “${words}”` : `See all results for “${words}”` : `See ${more} in other projects`,

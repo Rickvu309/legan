@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import type { Need, NeedReason } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, shortened, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { Buttons, ShowChoice, Step } from './buttons.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
@@ -15,7 +15,7 @@ import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } 
 import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
 import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
-import { short, SUBJECT_CHARS } from './words.ts'
+import { SUBJECT_CHARS } from './words.ts'
 
 const ZONE_KEY = 'zone:'
 const CHANGED_TOPIC = 'runs.changed.bot'
@@ -213,7 +213,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
@@ -278,15 +278,16 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       if (error.code === 'work_moved_on') return { said: MOVED_ON }
       if (error.code === 'run_superseded') return { said: NEWER }
       if (error.code === 'issue_private') return { said: error.message, stays: true }
-      return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again from here. Open it in Legan.', stays: true }
+      return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again as it was. Open the work to start it another way.', stays: true }
     }
   }
 
-  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string> {
+  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string | null> {
     const { rows } = await db.query<{ retry: RunId | null; old: boolean }>("select content->>'retry' as retry, at <= $3 as old from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId, after(-AGAIN_FOR_MS)])
-    const retry = rows[0]?.retry
+    if (!rows[0]) return null
+    const { retry, old } = rows[0]
     if (!retry) return NEWER
-    if (rows[0]?.old) return TOO_OLD
+    if (old) return TOO_OLD
     const { said, stays } = await startAgain(accountId, entryId, retry, startedFrom)
     if (stays) return said
     const first = await db.tx(async tx => {
@@ -301,7 +302,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const found = await buttons.linked(token, after(-AGAIN_FOR_MS))
     const owner = found && await identity.account(found.accountId)
     if (!owner) return { title: 'This link no longer works.', text: 'Open the work in Legan instead.' }
-    return { title: await again(found.accountId, found.entryId, owner.email), text: 'You can close this page.' }
+    return { title: (await again(found.accountId, found.entryId, owner.email)) ?? NEWER, text: 'You can close this page.' }
   }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
@@ -437,7 +438,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
-    act: async (accountId, entryId, step) => (step === 'again' ? again(accountId, entryId) : ((await lessOf(accountId, entryId))?.said ?? NEWER)),
+    act: async (accountId, entryId, step) => (step === 'again' ? await again(accountId, entryId) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },
@@ -453,6 +454,12 @@ export function createNotices({ platform, identity, work, records, voice, stops,
         if (mayRead !== undefined) await db.tx(tx => allowReading(tx, accountId, mayRead, clock))
         if (mayRead === undefined || Object.keys(wanted).length) await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
         return ctx.json(await view(accountId))
+      })
+
+      app.post('/bot/notices/:entryId/again', async ctx => {
+        const said = await again(await identity.requireAccount(ctx), ctx.req.param('entryId'))
+        if (said === null) throw new HttpError(404, 'message_deleted', 'This message is deleted.')
+        return ctx.json({ said })
       })
 
       app.post('/bot/notices/:entryId/less', async ctx => {

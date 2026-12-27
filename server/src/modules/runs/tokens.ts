@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Queryable } from '../../platform/index.ts'
 import type { JobTokens, TokenCounts, TokenWeek } from '../../../../shared/index.ts'
+import { AGENT_ACTIONS } from './work.ts'
 
 type Totals = Record<string, TokenCounts>
 
@@ -108,7 +109,7 @@ const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'co
 
 export async function tokenWeek(db: Queryable, accountId: AccountId, query: Record<string, string | undefined>): Promise<TokenWeek> {
   const { from, days, zone } = weekQuery.parse(query)
-  const ran = `account_id = $1 and claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = 'build')`
+  const ran = `account_id = $1 and claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = any($5))`
   const began = 'select min(ended_at) from runs_runs where account_id = $1 and ended_at is not null and tokens is not null'
   try {
     const [{ rows: firsts }, { rows }] = await Promise.all([
@@ -123,7 +124,7 @@ export async function tokenWeek(db: Queryable, accountId: AccountId, query: Reco
            from runs_runs where ${ran} and ended_at >= $3::date::timestamp at time zone $2 and ended_at < ($3::date + $4::int)::timestamp at time zone $2 and ended_at >= (${began})) r
          left join lateral jsonb_each(case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end) as t(model, counts) on true
          group by 1, 2, 3, 4, 5, 6, 7 order by 1, 2, 3, 4, 5, 6, 7`,
-        [accountId, zone, from, days],
+        [accountId, zone, from, days, AGENT_ACTIONS],
       ),
     ])
     return { from, first: firsts[0]?.first?.toISOString() ?? null, rows }

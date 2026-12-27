@@ -89,7 +89,7 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       </div>
       {drilled && active && <ModuleMenu modules={modules} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
       {specs && filtering && <SpecFilter view={view} onChange={setView} onClose={closeFilter} />}
-      <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} onKeyDownCapture={leaveByArrow}>
+      <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} data-escape-passes={drilled || undefined} onKeyDownCapture={leaveByArrow}>
         {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
             <div className="fac-nav">{modules.filter(one => one.group === 'start').map(link)}</div>

@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, localAgent } from '../agents.mjs'
-import { CODEX_SYSTEM, HIDDEN_ON_MAC, SYSTEM, closedToCodex, closedWithin, holds, installOf, mayOpen, secretFiles, toolFolders } from '../reach.mjs'
+import { agentFolderProblem, buildArgs, codexArgs, localAgent } from '../agents.mjs'
+import { CODEX_ALWAYS, CODEX_SYSTEM, HIDDEN_ON_MAC, SHARED_ON_MAC, SYSTEM, closedToCodex, closedWithin, holds, installOf, mayOpen, openedToCodex, secretFiles, toolFolders } from '../reach.mjs'
 import { contained } from '../sandbox.mjs'
 import { lentArgs, startAgent } from '../proxy-agent.mjs'
 import { personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
@@ -22,15 +22,18 @@ function computer(t, platform = 'linux') {
   Object.defineProperty(process, 'platform', { value: platform })
   const system = join(dir, 'system')
   const hidden = HIDDEN_ON_MAC.splice(0, HIDDEN_ON_MAC.length, join(dir, 'people/me'), '/Users', '/Volumes')
+  const always = join(system, 'always')
   for (const list of [SYSTEM, CODEX_SYSTEM]) list.push(system)
+  CODEX_ALWAYS.push(always)
   t.after(() => {
     Object.defineProperty(process, 'platform', { value: real })
     HIDDEN_ON_MAC.splice(0, HIDDEN_ON_MAC.length, ...hidden)
     for (const list of [SYSTEM, CODEX_SYSTEM]) list.splice(list.indexOf(system), 1)
+    CODEX_ALWAYS.splice(CODEX_ALWAYS.indexOf(always), 1)
     rmSync(dir, { recursive: true, force: true })
   })
   const put = path => { mkdirSync(join(dir, path, '..'), { recursive: true }); writeFileSync(join(dir, path), 'made up'); return join(dir, path) }
-  for (const path of ['people/me/.claude/.credentials.json', 'people/me/.claude.json', 'people/me/.codex/auth.json', 'people/me/.legan/runner.json', 'disk/bin/tool', 'system/bin/tool', 'more/tool', 'work/code/a', 'work/tmp/a', 'work/home/a']) put(path)
+  for (const path of ['people/me/.claude/.credentials.json', 'people/me/.claude.json', 'people/me/.codex/auth.json', 'people/me/.legan/runner.json', 'disk/bin/tool', 'system/bin/tool', 'system/always/tool', 'more/tool', 'work/code/a', 'work/tmp/a', 'work/home/a']) put(path)
   withEnv(t, { HOME: join(dir, 'people/me'), LEGAN_HOME: join(dir, 'people/me/.legan'), CLAUDE_CONFIG_DIR: join(dir, 'people/me/.claude'), CODEX_HOME: join(dir, 'people/me/.codex') })
   return { dir, put, at: path => join(dir, path) }
 }
@@ -38,18 +41,22 @@ function computer(t, platform = 'linux') {
 const plain = path => path.replace(/^~(?=\/)/, homedir())
 const covers = paths => path => paths.some(place => holds(plain(place), path))
 
-function claudeOpens(reads) {
-  const args = buildArgs({ agent: 'claude', commands: true, reads, folder: '/work' })
+function claudeOpens(reads, _, own = { code: '/work' }) {
+  const args = buildArgs({ agent: 'claude', commands: true, reads, folder: own.code })
   const { filesystem, credentials } = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox
   const denied = covers(credentials.files.filter(({ mode }) => mode === 'deny').map(({ path }) => path))
-  return path => !denied(path) && (covers(filesystem.allowRead)(path) || !covers([homedir(), ...BLOCKED_FOR_CLAUDE])(path))
+  return path => !denied(path) && (covers(filesystem.allowRead)(path) || !covers([homedir(), ...BLOCKED_FOR_CLAUDE, ...filesystem.denyRead])(path))
 }
 
-function codexOpens(reads) {
-  const [, files] = /filesystem=(\{.*\})$/.exec(buildArgs({ agent: 'codex', commands: true, reads, folder: '/work' }).find(arg => /\.filesystem=/.test(arg)))
-  const rules = [...files.matchAll(/"([^"]*)"="(\w+)"/g)].map(([, path, access]) => ({ path, access }))
-  const given = access => covers(rules.filter(rule => rule.access === access).map(({ path }) => path))
-  return path => !given('deny')(path) && (given('read')(path) || given('write')(path))
+function codexOpens(reads, _, own = {}) {
+  const args = own.args ?? buildArgs({ agent: 'codex', commands: true, reads, folder: '/work' })
+  const [, files] = /filesystem=(\{.*\})$/.exec(args.find(arg => /\.filesystem=/.test(arg)))
+  const rules = [...files.matchAll(/"([^"]*)"="(\w+)"/g)].map(([, path, access]) => ({ path, access })).concat([own.code, own.temp].filter(Boolean).map(path => ({ path, access: 'write' })))
+  return path => {
+    const over = rules.filter(rule => holds(rule.path, path)).toSorted((one, other) => other.path.length - one.path.length)
+    const shut = process.platform === 'linux' && over.some(({ access }) => access === 'deny')
+    return over[0]?.access === 'write' || (over[0]?.access === 'read' && !shut)
+  }
 }
 
 const placed = ({ at }, reads, online) => ({ folder: at('work/code'), temp: at('work/tmp'), ownHome: at('work/home'), reads, hidden: [process.env.LEGAN_HOME], online })
@@ -70,10 +77,11 @@ const checkOpens = online => (reads, here) => {
 }
 
 const filesystemOf = args => /filesystem=(\{.*\})$/.exec(args.find(arg => /legan_proxy\.filesystem=/.test(arg)))[1]
-const lentRules = folder => Object.entries(JSON.parse(filesystemOf(lentArgs({ agent: 'codex', model: null, folder })).replaceAll('"=', '":')))
+const lentRules = (folder, command) => Object.entries(JSON.parse(filesystemOf(lentArgs({ agent: 'codex', model: null, folder, command })).replaceAll('"=', '":')))
 
-function lentCodex({ at }, folder) {
-  const rules = lentRules(folder).map(([path, access]) => path === ':workspace_roots' ? [folder, access['.']] : [{ ':minimal': at('system'), '~': homedir() }[path] ?? path, access])
+function lentCodex({ at }, folder, command) {
+  const minimal = at(process.platform === 'linux' ? 'system/always' : 'system')
+  const rules = lentRules(folder, command).map(([path, access]) => path === ':workspace_roots' ? [folder, access['.']] : [{ ':minimal': minimal, '~': homedir() }[path] ?? path, access])
   const ruleOf = path => rules.filter(([place]) => holds(place, path)).toSorted(([one], [other]) => other.length - one.length)[0]?.[1]
   return { opens: path => [undefined, 'deny'].every(shut => ruleOf(path) !== shut), writes: path => ruleOf(path) === 'write' }
 }
@@ -89,7 +97,9 @@ const LENT = { Codex: lentCodex, 'Claude Code': lentClaude }
 
 const PLATFORMS = [['linux', 'Linux'], ['darwin', 'macOS']]
 const KINDS = { Claude: claudeOpens, Codex: codexOpens, checks: checkOpens(false), install: checkOpens(true) }
+const ALWAYS = 'in a system folder that Codex always reads'
 const PLACES = { 'in the home folder': 'people/me/apart', 'in a folder opened with --tools': 'disk/apart', 'in a system folder': 'system/apart' }
+const LENT_PLACES = { ...PLACES, [ALWAYS]: 'system/always/apart' }
 
 for (const [platform, system] of PLATFORMS) for (const [kind, opens] of Object.entries(KINDS)) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(PLACES)) {
   test(`${kind} on ${system} can't read where sign-ins are kept: ${name} ${where}`, UNIX, t => {
@@ -102,16 +112,16 @@ for (const [platform, system] of PLATFORMS) for (const [kind, opens] of Object.e
   })
 }
 
-for (const [platform, system] of PLATFORMS) for (const [kind, lent] of Object.entries(LENT)) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(PLACES)) test(`a lent ${kind} on ${system} can't read where sign-ins are kept: ${name} ${where}`, UNIX, t => {
+for (const [platform, system] of PLATFORMS) for (const [kind, lent] of Object.entries(LENT)) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(LENT_PLACES)) test(`a lent ${kind} on ${system} can't read where sign-ins are kept: ${name} ${where}`, UNIX, t => {
   const here = computer(t, platform)
   const program = here.put(`${place}/packages/release/codex`)
   withEnv(t, { [name]: here.at(place) })
   for (const kept of [() => here.at(`${place}/${file}`), () => here.put(`${place}/${file}`)]) for (const folder of [here.at('work/code'), here.at('people/me/.legan/lent/one')]) {
-    const { opens, writes } = lent(here, folder)
+    const { opens, writes } = lent(here, folder, program)
     for (const path of [kept(), ...['.claude/.credentials.json', '.codex/auth.json', '.legan/runner.json'].map(own => here.at(`people/me/${own}`))]) assert.equal(opens(path), false, path)
     assert.equal(writes(join(folder, 'a')), true, 'its own folder')
-    if (kind === 'Codex') assert.equal(opens(here.at('system/bin/tool')), true, 'a neighbour is closed')
-    if (kind === 'Codex' && name === 'CODEX_HOME' && where === 'in a system folder') assert.equal(opens(program), true, 'its own program')
+    if (kind === 'Codex') assert.deepEqual(['system/always/tool', 'system/bin/tool'].map(path => opens(here.at(path))), [true, platform === 'darwin'], 'its neighbours')
+    if (kind === 'Codex' && name === 'CODEX_HOME' && place.startsWith('system/')) assert.equal(opens(program), true, 'its own program')
   }
 })
 
@@ -128,7 +138,97 @@ for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.
   }
 })
 
-for (const [platform, system] of PLATFORMS) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(PLACES)) test(`the skills of a lent Codex on ${system} open no place where sign-ins are kept: ${name} ${where}`, UNIX, async t => {
+for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries(PLACES)) {
+  test(`an agent on ${system} reads only its own place in Legan's folder ${where}, also after Legan saved something`, UNIX, t => {
+    const here = computer(t, platform)
+    const [code, temp, objects] = ['code', 'tmp', 'git/objects'].map(name => here.at(`${place}/work/one/${name}`))
+    const own = ['code/a', 'git/objects/a'].map(name => here.put(`${place}/work/one/${name}`))
+    const kept = ['runner.json', 'runner.log', 'work/two/code/a', 'work/one/out/a', 'work/one/git/index', 'tasks/two/a'].map(name => here.put(`${place}/${name}`))
+    withEnv(t, { LEGAN_HOME: here.at(place) })
+    const agents = [['Claude Code', claudeOpens([objects], here, { code })], ['Codex', codexOpens([objects], here, { code, temp })]]
+    const lent = [['a lent Claude Code', lentClaude(here, here.at('work/code')).opens], ['a lent Codex', lentCodex(here, here.at('work/code')).opens]]
+    const later = ['proxy.json', 'runner.log.1', 'hub.log', 'a-new-file', 'work/three/code/a', 'work/one/aside-1/a', 'tasks/three/a'].map(name => here.put(`${place}/${name}`))
+    for (const [kind, open] of [...agents, ...lent]) assert.deepEqual([...kept, ...later].filter(open), [], kind)
+    for (const [kind, open] of agents) assert.deepEqual(own.map(open), [true, true], `${kind}: its own place`)
+  })
+
+  test(`a Codex document and a Codex chat on ${system} read only their own folder in Legan's folder ${where}`, UNIX, t => {
+    const here = computer(t, platform)
+    const [mine, other, log] = ['tasks/one/a', 'tasks/two/a', 'runner.log'].map(name => here.put(`${place}/${name}`))
+    withEnv(t, { LEGAN_HOME: here.at(place) })
+    for (const closed of [false, true]) {
+      const args = codexArgs({ closed, task: here.at(`${place}/tasks/one`) })
+      assert.ok(args.some(arg => arg.includes(`${JSON.stringify(here.at(`${place}/tasks/one`))}="${closed ? 'read' : 'write'}"`)))
+      assert.deepEqual([mine, other, log].map(codexOpens([], here, { args })), [true, false, false])
+    }
+  })
+}
+
+for (const [platform, system] of PLATFORMS) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(LENT_PLACES)) test(`a lent Codex on ${system} is given a closing line ${name} ${where} only where it could look`, UNIX, t => {
+  const here = computer(t, platform)
+  const kept = here.put(`${place}/${file}`)
+  withEnv(t, { [name]: here.at(place) })
+  const named = lentRules(here.at('work/code')).filter(([path, access]) => access === 'deny' && holds(here.at(place), path)).map(([path]) => path)
+  const looks = platform === 'darwin' ? !place.startsWith('people/') : where === ALWAYS
+  assert.equal(named.some(path => holds(path, kept)), looks, named.join(' '))
+  if (!looks) assert.deepEqual(named, [])
+})
+
+const onlyOnce = (args, name, value) => assert.deepEqual(args.filter((arg, at) => args[at - 1] === '-c' && arg.startsWith(`${name}=`)), [`${name}=${value}`])
+
+for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries({ 'in the home folder': 'people/me/lib', 'in a system folder': 'system/lib', 'named nowhere': null })) test(`a lent Codex on ${system} asks nobody, follows no rules file and remembers nothing: its program ${where}`, UNIX, t => {
+  const here = computer(t, platform)
+  const command = place && here.put(`${place}/node_modules/@openai/codex/bin/codex.js`)
+  const args = lentArgs({ agent: 'codex', model: null, folder: here.at('work/code'), command })
+  if (platform === 'linux' && place === 'people/me/lib') assert.ok(!filesystemOf(args).includes('"deny"'), filesystemOf(args))
+  assert.deepEqual([args[0], args.filter(arg => arg === '--ignore-rules').length], ['exec', 1])
+  onlyOnce(args, 'approval_policy', '"never"')
+  onlyOnce(args, 'features.memories', 'false')
+})
+
+test('Codex remembers nothing in an own build and in a document', UNIX, () => {
+  for (const args of [buildArgs({ agent: 'codex', commands: true, folder: '/work' }), ...[false, true].flatMap(closed => [null, []].map(servers => codexArgs({ closed, servers, task: '/work' })))]) onlyOnce(args, 'features.memories', 'false')
+})
+
+test('beside Legan\'s folder Codex opens what is there, and no link that leads to it or away', UNIX, t => {
+  const here = computer(t)
+  here.put('system/deep/apart/runner.json')
+  here.put('system/tools/a')
+  here.put('system/deep/tool')
+  for (const [to, name] of [['system/deep/apart', 'into'], ['system/deep', 'around'], ['work', 'away'], ['system/not-there', 'nowhere'], ['system/tools', 'other']]) symlinkSync(here.at(to), here.at(`system/${name}`))
+  withEnv(t, { LEGAN_HOME: here.at('system/deep/apart') })
+  assert.deepEqual(openedToCodex().filter(path => holds(here.dir, path)).toSorted(), ['system/always', 'system/bin', 'system/deep/tool', 'system/other', 'system/tools'].map(here.at))
+  withEnv(t, { LEGAN_HOME: here.at('system/into') })
+  assert.ok(!openedToCodex().some(path => holds(path, here.at('system/deep/apart'))))
+})
+
+for (const [platform, system] of PLATFORMS) test(`Codex on ${system}, with Legan's folder in a place that it always reads`, UNIX, t => {
+  const here = computer(t, platform)
+  CODEX_ALWAYS.push(here.at('system'))
+  t.after(() => CODEX_ALWAYS.splice(CODEX_ALWAYS.indexOf(here.at('system')), 1))
+  assert.equal(agentFolderProblem('codex'), null)
+  const [mine, log] = ['work/one/git/objects/a', 'runner.log'].map(name => here.put(`system/apart/${name}`))
+  withEnv(t, { LEGAN_HOME: here.at('system/apart') })
+  const problem = agentFolderProblem('codex')
+  assert.equal(problem?.problem, platform === 'linux' ? 'codex_folder' : undefined)
+  if (problem) assert.ok(problem.error.includes(`outside ${here.at('system')}`), problem.error)
+  assert.equal(agentFolderProblem('claude'), null)
+  assert.deepEqual([mine, log, here.at('system/bin/tool')].map(codexOpens([here.at('system/apart/work/one/git/objects')], here)), [platform === 'darwin', false, true])
+})
+
+for (const [platform, system] of PLATFORMS) test(`a place where sign-ins are kept stays closed to Claude Code on ${system} inside a folder that is open to it`, UNIX, t => {
+  const here = computer(t, platform)
+  const code = here.at('system/apart/work/one/code')
+  const kept = here.put('system/apart/work/one/code/own/auth.json')
+  withEnv(t, { LEGAN_HOME: here.at('system/apart'), CODEX_HOME: join(code, 'own') })
+  const args = buildArgs({ agent: 'claude', commands: true, reads: [], folder: code })
+  const { filesystem, credentials } = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox
+  assert.ok(filesystem.allowRead.includes(code) && filesystem.denyRead.includes(here.at('system/apart')))
+  assert.ok(credentials.files.some(({ path, mode }) => mode === 'deny' && path === join(code, 'own')))
+  assert.deepEqual([kept, join(code, 'a')].map(claudeOpens([], here, { code })), [false, true])
+})
+
+for (const [platform, system] of PLATFORMS) for (const [name, file] of Object.entries(OWN)) for (const [where, place] of Object.entries(LENT_PLACES)) test(`the skills of a lent Codex on ${system} open no place where sign-ins are kept: ${name} ${where}`, UNIX, async t => {
   const here = computer(t, platform)
   const work = here.at('work/code')
   const own = here.put(`${place}/skills/one/SKILL.md`)
@@ -152,11 +252,11 @@ test('a lent Codex is checked with the rules it then runs with', UNIX, async t =
   const codex = fakeAgent(here.at('more'), 'codex', `const fs = require('node:fs')
 fs.appendFileSync(${JSON.stringify(said)}, JSON.stringify(process.argv.slice(2)) + '\\n')
 ${lentCheck()}`)
-  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('system/apart') })
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('system/always/apart') })
   const { exited } = await startAgent({ agent: 'codex', model: null, prompt: 'Build', work: here.at('work/code'), home: { home: here.at('people/me/.legan') }, commands: { codex }, stallMs: 200, graceMs: 200, onKept() {} })
   assert.equal((await exited).code, 0)
   const rules = readFileSync(said, 'utf8').trim().split('\n').map(line => filesystemOf(JSON.parse(line)))
-  assert.ok(rules.length === 4 && rules[0].includes(`${JSON.stringify(here.at('system/apart'))}="deny"`), rules[0])
+  assert.ok(rules.length === 4 && rules[0].includes(`${JSON.stringify(here.at('system/always/apart'))}="deny"`), rules[0])
   assert.equal(new Set(rules).size, 1)
 })
 
@@ -255,9 +355,10 @@ for (const [platform, system] of PLATFORMS) test(`on an ordinary computer with $
   const reads = [here.at('more'), ...installOf(program)]
   const system = [...CODEX_SYSTEM].filter(path => { try { return realpathSync(path) } catch { return false } })
   const files = [':minimal', ...system, ...reads].map(path => `${JSON.stringify(path)}="read"`)
-  const build = `{${[...files, '":tmpdir"="write"', '":workspace_roots"={"."="write"}'].join(',')}}`
+  const shut = platform === 'darwin' ? SHARED_ON_MAC.map(path => `${JSON.stringify(path)}="deny"`) : []
+  const build = `{${[...files, '":tmpdir"="write"', '":workspace_roots"={"."="write"}', ...shut].join(',')}}`
   assert.ok(buildArgs({ agent: 'codex', commands: true, reads, folder: '/work' }).includes(`permissions.legan_build.filesystem=${build}`))
-  assert.ok(lentArgs({ agent: 'codex', model: null, folder: '/work' }).includes('permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}'))
+  assert.ok(lentArgs({ agent: 'codex', model: null, folder: '/work' }).includes(`permissions.legan_proxy.filesystem={":minimal"="read",${existsSync('/System/Library/Perl') ? '"/System/Library/Perl"="read",' : ''}"~"="deny",${shut.map(rule => `${rule},`).join('')}":workspace_roots"={"."="write"}}`))
   const { args } = contained('true', placed(here, reads, false))
   if (platform === 'darwin') assert.ok(args[1].includes(`\n(deny file-read* ${[...HIDDEN_ON_MAC, here.at('people/me/.legan')].map(path => `(subpath ${JSON.stringify(path)})`).join(' ')})\n`))
   else assert.deepEqual(args.flatMap((arg, i) => arg === '--tmpfs' ? [args[i + 1]] : arg === '/dev/null' ? [arg] : []), ['/run'])

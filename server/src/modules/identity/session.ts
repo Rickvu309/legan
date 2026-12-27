@@ -21,6 +21,10 @@ export function setSignedOut(c: Context<Env>, at: Date): void {
 
 export function clearSession(c: Context<Env>, at: Date): void {
   setSignedOut(c, at)
+  dropSessionCookie(c)
+}
+
+export function dropSessionCookie(c: Context<Env>): void {
   deleteCookie(c, COOKIE, { prefix: 'host', httpOnly: true, secure: true, sameSite: 'Lax', path: '/' })
 }
 
@@ -47,8 +51,7 @@ export async function joinFamily(tx: Queryable, sourceHash: Buffer, now: Date): 
   return source ? { linkId: source.link_id, expiresAt: source.expires_at, extendedAt: source.extended_at, mark: source.family_mark, browser: source.browser } : null
 }
 
-export async function openSession(tx: Queryable, accountId: AccountId, now: Date, made: Pick<SignInMade, 'signedInAt' | 'signedInOrigin'>, from: Family | { browser: string | null }): Promise<string> {
-  const token = newToken()
+export async function openSession(tx: Queryable, accountId: AccountId, now: Date, made: Pick<SignInMade, 'signedInAt' | 'signedInOrigin'>, from: Family | { browser: string | null }, token: string = newToken()): Promise<string> {
   const family = 'expiresAt' in from ? from : { linkId: null, expiresAt: newEnd(now), extendedAt: now, mark: familyMark(token), browser: from.browser }
   await tx.query(`insert into identity_sessions (token_hash, account_id, created_at, expires_at, extended_at, link_id, signed_in_at, signed_in_origin, family_mark, browser) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [
     sha256(token),
@@ -115,6 +118,10 @@ export async function endMarkedFamilies(tx: Queryable, marks: string[]): Promise
   const ended = []
   for (const { token_hash } of held.rows) ended.push(...(await endLinkedSessions(tx, token_hash, null)))
   return ended
+}
+
+export async function isFamilyOfAnother(db: Queryable, mark: string, accountId: string, now: Date): Promise<boolean> {
+  return (await db.query(`select 1 from identity_sessions where family_mark = $1 and account_id <> $2 and expires_at > $3 limit 1`, [Buffer.from(mark, 'hex'), accountId, now])).rowCount === 1
 }
 
 export async function liveSessions(db: Queryable, tokenHashes: string[], now: Date): Promise<Set<string>> {

@@ -17,6 +17,8 @@ import { ProjectResults } from './ProjectResults.tsx'
 import { CommandMenu } from './CommandMenu.tsx'
 import { PickAccountLine, PickModelChip } from './work/ModelChip.tsx'
 import { PromptExtras } from './PromptExtras.tsx'
+import { IssueResults } from './IssueResults.tsx'
+import { issueResults } from './issueResults.ts'
 import { BuildSends } from './SentWith.tsx'
 import { SessionBody } from './SessionView.tsx'
 
@@ -45,6 +47,8 @@ actions.ModelChip = PickModelChip as NonNullable<typeof actions.ModelChip>
 actions.AccountLine = PickAccountLine as NonNullable<typeof actions.AccountLine>
 actions.PromptExtras = PromptExtras
 actions.BuildSends = BuildSends
+actions.IssueResults = IssueResults
+actions.resultsOf = issueResults
 actions.SessionBody = SessionBody
 
 export function Host() {

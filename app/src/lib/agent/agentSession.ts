@@ -73,7 +73,7 @@ export function createSession({ id, issue = null, document = null, project = nul
 
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
   const run = latestRun(session)
-  const last = session.activities.at(-1)
+  const last = session.activities.findLast(a => !a.about)
   if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
   if (!last) return 'pending'
@@ -174,8 +174,7 @@ export function applyEvent<S extends Folding>(session: S, runId: string, event: 
   if (event.type === 'writeDelta') {
     return withActivities(session, a => {
       if (a.id !== actionId || a.action?.state !== 'active') return a
-      const body = (a.body ?? '') + (event.text ?? '')
-      return { ...a, body, action: { ...a.action, detail: linesOf(body) } }
+      return appendWrite(a, event.text ?? '')
     })
   }
   if (event.type === 'textDelta') {
@@ -226,9 +225,21 @@ function respond<S extends Folding>(session: S, runId: string, text: string | un
 function withRun<S extends { runs: FoldRun[] }>(session: S, runId: string, changes: Partial<SessionRun>): S {
   return { ...session, runs: session.runs.map(r => r.id === runId ? { ...r, ...changes } : r) }
 }
-function linesOf(text: string): string {
-  const n = text.trimEnd() ? text.trimEnd().split('\n').length : 0
-  return n === 1 ? '1 line' : `${n} lines`
+
+const written = new WeakMap<SessionActivity, { body: string; breaks: number; lines: number }>()
+const breaksIn = (text: string): number => text.split('\n').length - 1
+
+function appendWrite(activity: SessionActivity, piece: string): SessionActivity {
+  const body = (activity.body ?? '') + piece
+  const cached = written.get(activity)
+  const previous = cached?.body === activity.body ? cached : undefined
+  const added = previous ? piece : body
+  const solid = added.trimEnd()
+  const breaks = (previous?.breaks ?? 0) + breaksIn(added)
+  const lines = solid ? breaks - breaksIn(added.slice(solid.length)) + 1 : previous?.lines ?? 0
+  const next = { ...activity, body, action: { ...activity.action!, detail: lines === 1 ? '1 line' : `${lines} lines` } }
+  written.set(next, { body, breaks, lines })
+  return next
 }
 
 function withoutBody(activity: SessionActivity): SessionActivity {
@@ -270,14 +281,20 @@ export function nextPrompt(session: Pick<AgentSession, 'runs' | 'agent' | 'activ
 }
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {
+  const remaining = new Set(session.runs)
+  const byId = new Map<SessionActivity['runId'], SessionRun>()
+  for (const run of remaining) if (!byId.has(run.id)) byId.set(run.id, run)
   const segments: Segment[] = []
   for (const activity of session.activities) {
-    const run = session.runs.find(r => r.id === activity.runId) ?? null
+    const run = byId.get(activity.runId) ?? null
     const last = segments.at(-1)
     if (last && last.run === run) last.activities.push(activity)
-    else segments.push({ run, activities: [activity] })
+    else {
+      if (run) remaining.delete(run)
+      segments.push({ run, activities: [activity] })
+    }
   }
-  for (const run of session.runs) if (!segments.some(s => s.run === run)) segments.push({ run, activities: [] })
+  for (const run of remaining) segments.push({ run, activities: [] })
   return segments
 }
 

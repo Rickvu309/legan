@@ -8,7 +8,7 @@ type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 export const ComputersPlace = createContext<ComputersAt>({ list: '', one: () => '' })
 
-const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder' }
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder', codex_folder: 'Wrong folder' }
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
@@ -32,10 +32,21 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
   if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
-    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own }) => own?.heldBy === computer.id && own.readyOn.length)
+    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
+}
+
+const NOT_TAKEN = {
+  went_back: { title: 'Back on an earlier version', says: (left: string, now: string) => `Runner ${left} didn’t stay running here, so this computer went back to ${now}.` },
+  not_started: { title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
+}
+
+export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string } | null {
+  if (!notTaken || !runnerVersion) return null
+  const { title, says } = NOT_TAKEN[notTaken.why]
+  return { title, says: says(notTaken.version, runnerVersion) }
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

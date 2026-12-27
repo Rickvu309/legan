@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createApi, Unreachable } from '../api.mjs'
 import { alive } from '../home.mjs'
+import { within } from './clock.mjs'
 import { calls } from './fake-agents.mjs'
 import { eventually, setup, sleep, WIDE } from './harness.mjs'
 
@@ -32,10 +33,29 @@ test('a poll that hung until it timed out, as after a sleep or a dropped network
   const { config, start } = await setup(t)
   const clock = Date.now
   let hung = 0
+  const up = performance.now.bind(performance)
   t.mock.method(Date, 'now', () => clock() + hung)
+  t.mock.method(performance, 'now', () => up() + hung)
   const seen = watched(config, [{ hang: () => { hung = HOUR } }])
-  start({ api: seen.api, gapRetryMs: [HOUR], clock })
-  await eventually(() => seen.polls.length >= 2, 'the poll after the hang')
+  const again = Promise.withResolvers()
+  const poll = (...args) => {
+    if (hung) again.resolve()
+    return seen.api.poll(...args)
+  }
+  start({ api: { ...seen.api, poll }, gapRetryMs: [HOUR], clock })
+  await within(WIDE, again.promise, 'the poll after the hang')
+})
+
+test('after a wake the next poll comes at once, also when the runner was waiting between two polls', async t => {
+  const { config, start } = await setup(t)
+  let slept = 0
+  const seen = watched(config, ['fail'])
+  const { lines } = start({ api: seen.api, pollRetryMs: [HOUR], wakeCheckMs: 50, clock: () => Date.now() + slept })
+  await eventually(() => lines.some(l => l.endsWith('Trying again.')), 'the failed poll')
+  await sleep(300)
+  assert.equal(seen.polls.length, 1)
+  slept = HOUR
+  await eventually(() => seen.polls.length >= 2, 'the poll after the wake', 10_000)
 })
 
 test('a poll the server failed at once still waits before the next one', async t => {

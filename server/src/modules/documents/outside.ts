@@ -4,6 +4,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { FILE_FOR, REFERENCE_FOLDER, fileText, startOf, startedAfter } from './agent.ts'
+import type { ConvertTurn } from './convert.ts'
 import { DOCUMENTS_COLLECTION, type WroteOutside } from './store.ts'
 import type { DocumentKind, VersionContent } from './versions.ts'
 
@@ -16,7 +17,7 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 
 type Handed = { document_id: string; kind: DocumentKind; file_id: string | null }
 
-export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHandle, 'get' | 'isOutside'>, stored: Pick<FilesHandle, 'meta'>, runs: Pick<RunsHandle, 'wroteOutside'>): WroteOutside {
+export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHandle, 'get' | 'isOutside'>, stored: Pick<FilesHandle, 'meta'>, runs: Pick<RunsHandle, 'wroteOutside'>, line: ConvertTurn['line'] = 'downloads'): WroteOutside {
   const documentsWithText = async (accountId: AccountId, runId: string, file: RunFile, handed: Handed | undefined): Promise<string[]> => {
     const working = handed?.file_id === file.fileId && file.path === FILE_FOR[handed.kind]
     if (!working && !file.path.startsWith(`${REFERENCE_FOLDER}/`)) return []
@@ -31,7 +32,7 @@ export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHan
     for (const { document_id: id, n, run_id: writer } of rows) {
       if (found.has(id) || (writer !== null && !startedAfter(runId, writer))) continue
       const { rows: [version] } = await db.query<{ content: VersionContent }>('select content from documents_versions where account_id = $1 and document_id = $2 and n = $3', [accountId, id, n])
-      if (version && !('design' in version.content) && sha256(await fileText(version.content)) === meta.sha256) found.add(id)
+      if (version && !('design' in version.content) && sha256(await fileText(version.content, { line, account: accountId })) === meta.sha256) found.add(id)
     }
     return [...found]
   }
@@ -39,11 +40,12 @@ export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHan
   const named = async (accountId: AccountId, runId: string, inputs: readonly RunFile[]): Promise<RunFile[]> => {
     if (inputs.every(file => file.document)) return [...inputs]
     const { rows } = await db.query<Handed>('select document_id, kind, file_id from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])
-    const judged = await Promise.all(inputs.map(async file => {
+    const judged: RunFile[] = []
+    for (const file of inputs) {
       const ids = file.document ? [] : await documentsWithText(accountId, runId, file, rows[0])
-      return ids.length ? ids.map(document => ({ ...file, document })) : [file]
-    }))
-    return judged.flat()
+      judged.push(...(ids.length ? ids.map(document => ({ ...file, document })) : [file]))
+    }
+    return judged
   }
 
   const wasClean = async (accountId: AccountId, documentId: string, runId: string): Promise<boolean> => {

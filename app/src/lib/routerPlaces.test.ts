@@ -48,6 +48,11 @@ test('a page belongs to the Factory by its first segment alone', () => {
   for (const path of ['', '/', '/?a=b']) assert.equal(productOf(path), null, path)
 })
 
+test('a page is titled by its product', () => {
+  assert.deepEqual(['/workspace', '/issue/ENG-1', '/settings/preferences', '/factory/p-1/requirements?q=x', '/requirement/REQ-1', '/'].map(path => productOf(path)?.title),
+    ['Legan Office', 'Legan Office', 'Legan Office', 'Legan Factory', 'Legan Factory', undefined])
+})
+
 test('the tag holds one address per app, or nothing', () => {
   assert.deepEqual(placesFrom(/content="([^"]*)"/.exec(placesTag({ factory: FACTORY, task: TASK }))![1]), { factory: FACTORY, task: TASK })
   assert.deepEqual(placesFrom('factory=https://a.example task=https://b.example crm=https://c.example'), { factory: 'https://a.example', task: 'https://b.example', crm: 'https://c.example' })

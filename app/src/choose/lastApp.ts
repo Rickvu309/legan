@@ -2,12 +2,6 @@ type Choice = { app: string; slug: string }
 const BEFORE_ACCOUNTS = 'legan.choose.last'
 const key = (account: string) => `legan.choose.last.${account}`
 
-export function forgetLastApp(account: string): void {
-  try {
-    localStorage.removeItem(key(account))
-  } catch {}
-}
-
 export function readLastApp(account: string): Choice | null {
   try {
     const last = JSON.parse(localStorage.getItem(key(account)) ?? 'null')

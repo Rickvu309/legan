@@ -44,10 +44,12 @@ test('the run’s own read status wins over the file record, and an image is not
     { fileId: 'f1', path: 'inputs/Board notes.docx', text: 'ok' },
     { fileId: 'g1', path: 'inputs/Shelf photo.jpg', text: 'none' },
     { fileId: 'g2', path: 'inputs/Old ledger.xls', text: 'unsupported' },
+    { fileId: 'g3', path: 'inputs/Orders.csv', text: 'waiting' },
+    { fileId: 'g4', path: 'inputs/Returns.csv', text: 'unread' },
   ]
   const files = sentFiles(inputs, knownFiles(projects, issues))
-  assert.deepEqual(files.map(f => f.unread), ['failed', null, null, 'unsupported'])
-  assert.deepEqual(files.map(f => f.image), [false, false, true, false])
+  assert.deepEqual(files.map(f => f.unread), ['failed', null, null, 'unsupported', 'waiting', 'unread'])
+  assert.deepEqual(files.map(f => f.image), [false, false, true, false, false, false])
 })
 
 test('an answer run’s empty sources are its own, not the session’s', () => {

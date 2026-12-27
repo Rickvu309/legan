@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Queryable } from '../../platform/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
+import { withoutControls } from './inline.ts'
 import { notFound, type DocState, type Store } from './store.ts'
 
 const MAX_TEXT = 5_000
@@ -14,13 +15,13 @@ const node = z.string().min(1).max(200)
 export const slideEditBody = z.object({
   requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/),
   edit: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('text'), node, was: z.string().max(100_000), text: z.string().max(100_000) }),
+    z.object({ kind: z.literal('text'), node, was: z.string().max(100_000), text: z.string().max(100_000).transform(text => withoutControls(whole(text))) }),
     z.object({ kind: z.literal('chart'), node, categories: z.array(z.string().max(MAX_TEXT)).max(MAX_VALUES), was: series, series }),
   ]),
 })
 
 type SlideEditInput = z.infer<typeof slideEditBody>
-type DesignedDoc = DocState & { content: { design: Parameters<DecksHandle['edit']>[0] } }
+type DesignedDoc = DocState & { content: { design: Parameters<DecksHandle['edit']>[1] } }
 
 const busy = () => new HttpError(409, 'document_changed', 'The slides are changing right now. Try again in a moment.')
 
@@ -36,7 +37,7 @@ export function createSlideEdits(db: Queryable, store: Store, decks: DecksHandle
     for (let tried = 0; tried < TRIES; tried++) {
       const doc = await current(accountId, documentId)
       if (await store.remembered(db, accountId, key)) return { status: 'saved', doc }
-      const outcome = await decks.edit(doc.content.design, edit)
+      const outcome = await decks.edit(accountId, doc.content.design, edit)
       if (outcome.status === 'changed') return { status: 'changed', doc }
       if (outcome.status === 'refused') throw new HttpError(422, 'edit_refused', outcome.why)
       const saved = await store.locked(accountId, documentId, async (tx): Promise<DesignedDoc | 'before' | null> => {

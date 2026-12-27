@@ -4,8 +4,9 @@ import test from 'node:test'
 import { smoke } from '../smoke.mjs'
 import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
+import { PRODUCTS } from '../../site/products.js'
 import { readList } from '../products.mjs'
-import { appsIn, asSwitched, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
+import { appsIn, asSwitched, nextOnce, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
 import { listed, startPlatform } from './release/harness.mjs'
 
 const two = (task, factory) => [
@@ -17,6 +18,7 @@ const failures = results => Object.fromEntries(results.filter(r => !r.ok).map(r 
 
 const SITE = 'https://legan.app'
 const TASK = 'https://task.legan.app'
+const OFFICE = 'https://office.legan.app'
 const FACTORY = 'https://factory.legan.app'
 const API = 'https://api.example.test'
 const PAGE = { fetch: async () => new Response('<!doctype html><title>Legan</title>', { headers: { 'content-type': 'text/html; charset=utf-8' } }) }
@@ -41,24 +43,25 @@ test('the page check and the sign-in check read the real Worker right in every s
     await t.test(move, async t => {
       realWorker(t, move)
       assert.equal(await pageProblem(SITE, false), null)
-      assert.equal(await pageProblem(TASK, true), null)
-      assert.equal(await pageProblem(FACTORY, true, move === 'split' ? {} : { sendsTo: TASK }), null)
+      assert.equal(await pageProblem(OFFICE, true), null)
+      assert.equal(await pageProblem(TASK, true, { sendsTo: OFFICE }), null)
+      assert.equal(await pageProblem(FACTORY, true, move === 'split' ? {} : { sendsTo: OFFICE }), null)
     })
   }
   await t.test('split: the sign-in of each app ends on the one sign-in page, which names the app', async t => {
     realWorker(t, 'split')
-    for (const app of ['task', 'factory']) assert.equal(await signInProblem(`https://${app}.legan.app`, `${SITE}/login?app=${app}`), null, app)
+    for (const app of ['office', 'factory']) assert.equal(await signInProblem(`https://${app}.legan.app`, `${SITE}/login?app=${app}`), null, app)
   })
   await t.test('split: a backend that hands nothing over leaves the sign-in at the app, and the check says where it ended', async t => {
     realWorker(t, 'split', { handsOver: false })
-    assert.equal(await pageProblem(TASK, true), null)
-    const problem = await signInProblem(TASK, `${SITE}/login?app=task`)
-    assert.equal(problem.at, `${TASK}/login?here`)
+    assert.equal(await pageProblem(OFFICE, true), null)
+    const problem = await signInProblem(OFFICE, `${SITE}/login?app=office`)
+    assert.equal(problem.at, `${OFFICE}/login?here`)
     assert.equal(problem.res.status, 200)
   })
   await t.test('on: the sign-in of the task app is its own page, so it does not end on the one sign-in page', async t => {
     realWorker(t, 'on')
-    assert.equal((await signInProblem(TASK, `${SITE}/login?app=task`)).at, `${TASK}/login`)
+    assert.equal((await signInProblem(OFFICE, `${SITE}/login?app=office`)).at, `${OFFICE}/login`)
   })
 })
 
@@ -196,23 +199,37 @@ test('every open address of the list gets one line: opens, saves, never redirect
 
 test('a closed product has no line, and the published list is what is checked', () => {
   const list = readList(join(import.meta.dirname, '../..'))
-  assert.deepEqual(appsIn(list).map(app => [app.address, app.next]), [[TASK, 'https://office.legan.app'], [FACTORY, undefined]])
+  assert.deepEqual(appsIn(list).map(app => [app.address, app.old, app.next]), [[OFFICE, [TASK], undefined], [FACTORY, [], undefined]])
   for (const product of list.products) product.open = true
   assert.deepEqual(appsIn(list).map(app => app.link.split('?')[0]), ['issues', 'factory', 'router', 'bot'].map(word => `/previous-release/${word}`))
 })
 
 test('the state of the next address is read right from the real Worker, and one check reads every address before the switch, after it and after going back', async t => {
   for (const [value, state] of [[undefined, 'never'], ['on', 'on'], ['back', 'back']]) await t.test(state, async t => {
+    const main = PRODUCTS.find(product => product.key === 'task')
+    const today = { ...main }
+    t.after(() => Object.assign(main, today))
+    Object.assign(main, { address: TASK, nextAddress: OFFICE, oldAddresses: [] })
     realWorker(t, 'split', { next: value })
-    const listed = appsIn(readList(join(import.meta.dirname, '../..')))
+    const listed = appsIn({ products: PRODUCTS })
     const next = await readNext(listed)
     assert.equal(next.state, state)
-    const [main] = asSwitched(listed, next)
-    assert.equal(main.address, state === 'on' ? 'https://office.legan.app' : TASK)
-    assert.equal(await signInProblem(main.address, `${SITE}/login?app=${state === 'on' ? 'office' : 'task'}`), null)
+    const [first] = asSwitched(listed, next)
+    assert.equal(first.address, state === 'on' ? OFFICE : TASK)
+    assert.equal(await signInProblem(first.address, `${SITE}/login?app=${state === 'on' ? 'office' : 'task'}`), null)
     assert.equal((await readMove(SITE, asSwitched(listed, next))).state, 'split')
     assert.deepEqual((await followLinks({ site: SITE, apps: asSwitched(listed, next), move: 'split' })).filter(step => !step.ok && !step.step.includes('/install.sh') && !step.step.includes('/api/health')), [])
     const results = await smoke({ site: SITE, apps: listed })
     for (const name of ['next address', 'move', 'kept page']) assert.ok(results.find(r => r.name === name).ok, `${name}: ${results.find(r => r.name === name).detail}`)
   })
+})
+
+test('two addresses that lead to each other are called changing, and count as leading people away', async t => {
+  const [address, next] = [TASK, 'https://office.legan.app']
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input)
+    return url.pathname === '/kept' ? new Response('', { status: 404 }) : new Response(null, { status: 302, headers: { location: `${url.origin === address ? next : address}/` } })
+  })
+  const { state, leads } = await nextOnce({ address, next })
+  assert.deepEqual([state, leads], ['changing', true])
 })

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
+import { HISTORY } from '../../site/scripts/carry.mjs'
+import { BEFORE_FORM, FORM } from './release/unsent.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
-import { run } from './rollback.mjs'
+import { ROUTING_SAYS, run } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
@@ -36,6 +38,27 @@ async function setup(t, { tools = {}, message = 'the bad release', change = { 'a
 }
 
 describe('ops rollback', { concurrency: 4 }, () => {
+  test('when Railway puts the variables back, the plan names every one that main leaves to people, also one that is new there, and goes on without the list', async t => {
+    const { repo, good, bad, rollback } = await setup(t)
+    const named = /^note {4}set by hand on api: (.*), and the ones that railway config apply sets, such as (.*), if they changed since$/m
+    const unread = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(unread.code, 0, unread.text)
+    assert.match(unread.text, /^note {4}their names cannot be read from \.railway\/railway\.ts at \w{7}: look at every variable of api$/m)
+    assert.doesNotMatch(unread.text, named)
+
+    const list = readFileSync(join(import.meta.dirname, '../../.railway/railway.ts'), 'utf8')
+    repo.commit({ '.railway/railway.ts': list.replace("'api/HUB',", "'api/HUB',\n        'api/BRAND_NEW',") }, 'a new variable')
+    repo.git('switch', '--quiet', '--detach', bad)
+    const { code, text } = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.match(text, /^note {4}Railway puts back the variables .* set by hand is undone\. Look at each of them afterwards$/m)
+    const names = text.match(named)[1].split(', ')
+    for (const name of ['BRAND_NEW', 'HUB', 'BOT_THREAD', 'EDGE_SECRET', 'S3_*']) assert.ok(names.includes(name), `${name}: ${text}`)
+    assert.equal(names.includes('LEGAN_VERSION'), false)
+    assert.equal(names.length, list.match(/'api\//g).length)
+    for (const name of ['DECK_ENGINE', 'ROUTER']) assert.ok(text.match(named)[2].split(' and ').includes(name), `${name}: ${text}`)
+  })
+
   test('--previous rolls the site back to the release before it and the backend to the deployment before it, site first', async t => {
     const { platform, fakes, good, bad, rollback, worktrees } = await setup(t)
     const { code, text } = await rollback('--previous')
@@ -241,6 +264,95 @@ describe('ops rollback', { concurrency: 4 }, () => {
     ])
   })
 
+  describe('a commit that checks which files start the Worker', () => {
+    const NOT_RUN = 'The routing check could not run. This is not a routing fault. npm could not fetch wrangler, so no file was asked for'
+    const WRONG = 'Which files start the Worker is wrong in 1 place(s):\n  /assets/app/Old.js is a free file and starts the Worker'
+    const checker = (says, code) => ({ 'site/scripts/check-routing.mjs': `import { readFileSync } from 'node:fs'\nif (!JSON.parse(readFileSync('dist/version.json', 'utf8')).history) throw new Error('asked before the carry')\nconsole.error(${JSON.stringify(says)})\nprocess.exitCode = ${code}\n` })
+    const DEPLOY = 'npx --yes wrangler@4.173.1 deploy'
+    const RUNS = 'node scripts/check-routing.mjs'
+    const stage = async (t, files, tools) => {
+      const at = await setup(t, { tools })
+      const to = at.repo.commit(files, 'checks its routing')
+      const live = at.repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' }, 'newer')
+      at.platform.seed([to, live])
+      at.platform.state.site = { commit: live, dirty: false }
+      return { ...at, to, live, back: (...flags) => at.rollback('--to', to, '--site', ...flags) }
+    }
+    const deployed = fakes => fakes.calls().some(c => [c.name, ...c.args].join(' ') === DEPLOY)
+
+    test('is asked again after the carry and before the deploy, and the plan names it', async t => {
+      const { platform, to, back } = await stage(t, checker('Routing: fine', 0))
+      const dry = await back('--dry-run')
+      assert.equal(dry.code, 0, dry.text)
+      assert.match(dry.text, /carry the live release's files .*\n {2}site {5}node scripts\/check-routing\.mjs, in the worktree: .*\n {2}site {5}npx --yes <wrangler/)
+      const { code, text } = await back()
+      assert.equal(code, 0, text)
+      const order = ['ok      Carried ', `run     ${RUNS}`, `run     ${DEPLOY}`].map(line => text.indexOf(line))
+      assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], text)
+      assert.equal(platform.state.site.commit, to)
+    })
+
+    test('stops before the deploy when the build itself has wrong files, and says what to do', async t => {
+      for (const says of [WRONG, `${NOT_RUN}\n${WRONG}`]) {
+        const { platform, fakes, live, back, worktrees } = await stage(t, checker('Routing: fine', 0), { siteBuildSays: says })
+        const { code, text } = await back()
+        assert.equal(code, 1, text)
+        assert.match(text, /^failed {2}the build would start or skip the Worker for the wrong files, so the site was not deployed\. .*site-build\.log names them$/m)
+        assert.match(text, /^The same command would stop here again\. Roll back to another commit with --to <commit>, or repair main and run node ci\/ops\.mjs deploy\.$/m)
+        assert.doesNotMatch(text, /Run the same command again/)
+        assert.equal(deployed(fakes), false)
+        assert.equal(platform.state.site.commit, live)
+        assert.equal(worktrees(), 1)
+      }
+    })
+
+    test('goes on after the carry whatever the check says there, and names the files a bad release brought', async t => {
+      const many = Array.from({ length: 7 }, (_, at) => `  /new-${at}.js skips the Worker and is not one of the free files`).join('\n')
+      for (const [says, line] of [
+        [`${WRONG}\n  /assets/app/Old.js has another body without the Worker\n  /new.js skips the Worker`, /^note {4}with the live release's files carried in, these would start or skip the Worker wrongly: \/assets\/app\/Old\.js, \/new\.js\. The rollback goes on\. .*site-routing\.log says more$/m],
+        [`Which files start the Worker is wrong in 7 place(s):\n${many}`, /wrongly: \/new-0\.js, .*\/new-4\.js and 2 more\. The rollback goes on\./],
+        [NOT_RUN, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m],
+        ['TypeError: something else', /^note {4}the routing check after the carry broke: the rollback goes on without it\. .*site-routing\.log says why$/m],
+      ]) {
+        const { platform, fakes, to, back } = await stage(t, checker(says, 1))
+        const { code, text } = await back()
+        assert.equal(code, 0, text)
+        assert.match(text, line)
+        assert.equal(deployed(fakes), true)
+        assert.equal(platform.state.site.commit, to)
+      }
+    })
+
+    test('goes on when the check in the build could not run, and stops when the build breaks for another reason', async t => {
+      const unread = await stage(t, checker('Routing: fine', 0), { siteBuildSays: NOT_RUN })
+      const went = await unread.back()
+      assert.equal(went.code, 0, went.text)
+      assert.match(went.text, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m)
+      assert.equal(unread.platform.state.site.commit, unread.to)
+      const broken = await stage(t, checker('Routing: fine', 0), { siteBuildSays: 'TypeError: something else' })
+      const stopped = await broken.back()
+      assert.equal(stopped.code, 1, stopped.text)
+      assert.match(stopped.text, /^Run the same command again to finish/m)
+      assert.equal(deployed(broken.fakes), false)
+    })
+
+    test('says the sentences and lists the files the way a rollback reads them', () => {
+      const script = readFileSync(join(import.meta.dirname, '../../docs-site/scripts/ask-wrangler.mjs'), 'utf8')
+      const printed = script.split('\n').filter(line => line.includes('console.error('))
+      assert.equal(printed.filter(line => ROUTING_SAYS.wrong.test(line)).length, 1, printed.join('\n'))
+      assert.equal(printed.filter(line => ROUTING_SAYS.notRun.test(line)).length, 1, printed.join('\n'))
+      assert.ok(printed.some(line => ROUTING_SAYS.wrong.test(line) && line.includes("place(s):\\n  ${problems.join('\\n  ')}")), 'one file on each line, after two spaces')
+      assert.ok(readFileSync(join(import.meta.dirname, '../../site/scripts/check-routing.mjs'), 'utf8').includes("from '../../docs-site/scripts/ask-wrangler.mjs'"))
+    })
+
+    test('is not mentioned when the commit has no such check', async t => {
+      const { back } = await stage(t, { 'docs/notes.md': 'no check\n' })
+      const { code, text } = await back()
+      assert.equal(code, 0, text)
+      assert.doesNotMatch(text, /routing/)
+    })
+  })
+
   test('a live site that cannot be read is replaced with the files and the history this computer kept', async t => {
     const { platform, repo, fakes, good, bad, rollback } = await setup(t)
     const old = '/assets/app/Kept-0123abcd.js'
@@ -305,5 +417,132 @@ describe('ops rollback', { concurrency: 4 }, () => {
       assert.equal(worktrees(), 1)
       if (!limitAfter) assert.deepEqual(fakes.calls().filter(MUTATING), [])
     }
+  })
+})
+
+const STORED = 'app/src/lib/remote/stored.ts'
+const formWith = more => JSON.stringify({ ...BEFORE_FORM, ...more })
+
+async function setupForms(t) {
+  const at = await setup(t)
+  const { repo, platform, good: before } = at
+  const comments = repo.commit({ [STORED]: 'deletedComments\n' }, 'deleted comments are kept')
+  const keeps = repo.commit({ [STORED]: 'deletedComments asideOf\n' }, 'unread text is kept')
+  const listed = repo.commit({ [FORM]: formWith() }, 'the list of forms')
+  const newer = repo.commit({ [FORM]: formWith({ fields: [...BEFORE_FORM.fields, 'brandNew'] }) }, 'a new form')
+  const newest = repo.commit({ 'docs/notes.md': 'later\n' }, 'later')
+  const live = (commit, past, filled = true) => {
+    platform.state.site = { commit, dirty: false }
+    const all = [...past, ...(filled ? Array(HISTORY).fill(before) : [])].slice(0, HISTORY)
+    platform.state.siteHistory = all.map(one => ({ commit: one, replaced: '2026-12-18T09:00:00.000Z' }))
+  }
+  const plan = (to, ...args) => at.rollback('--to', to, '--site', '--dry-run', ...args)
+  return { ...at, before, comments, keeps, listed, newer, newest, live, plan }
+}
+
+const LOSS = (kind, from, to, sure) => `${kind}people ${sure === true ? 'would' : 'may'} lose unsent text on their device: the drafts, waiting changes and document text in the newer form that ${from.slice(0, 7)} writes. ${sure === true ? 'That version was live' : `Whether that version was live is unknown, because ${sure}`}, and the app at ${to.slice(0, 7)} deletes unsent text it cannot read`
+const NOTE = to => `note    at ${to.slice(0, 7)}, a comment deleted without a connection can come back. A comment or an edit that couldn't be saved shows there without its words, and "Dismiss" there deletes them. Until then they stay on the device, unless the browser's storage is full: then a change made there can push them out.`
+const has = (text, line) => assert.ok(text.split('\n').includes(line), `${line}\n\n${text}`)
+const PASS = '. Pass --lose-unsent-text if you accept that'
+
+describe('ops rollback and unsent text', { concurrency: 4 }, () => {
+  test('a site from before the app kept unread text is refused after a newer form was live, and goes on only with the flag', async t => {
+    const { comments, newer, live, plan, rollback, fakes } = await setupForms(t)
+    live(newer, [])
+    for (const { code, text } of [await plan(comments), await rollback('--to', comments, '--site')]) {
+      assert.equal(code, 1, text)
+      has(text, LOSS('refuse  ', newer, comments, true) + PASS)
+      has(text, 'Not rolled back: 1 check refused.')
+    }
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    const accepted = await plan(comments, '--lose-unsent-text')
+    assert.equal(accepted.code, 0, accepted.text)
+    has(accepted.text, LOSS('note    ', newer, comments, true))
+    assert.match(accepted.text, /^Plan: site\.$/m)
+  })
+
+  test('the newer form counts from every release that was live, also after a first rollback', async t => {
+    const { comments, keeps, newer, live, plan } = await setupForms(t)
+    live(keeps, [newer])
+    const { code, text } = await plan(comments)
+    assert.equal(code, 1, text)
+    has(text, LOSS('refuse  ', newer, comments, true) + PASS)
+  })
+
+  test('a version that keeps unread text is no loss, with the list of forms or from just before it', async t => {
+    const { keeps, listed, newer, live, plan } = await setupForms(t)
+    live(newer, [])
+    for (const to of [keeps, listed]) {
+      const { code, text } = await plan(to)
+      assert.equal(code, 0, text)
+      assert.doesNotMatch(text, /unsent text on their device|can come back/)
+    }
+  })
+
+  test('while no newer form was live nothing is refused, also when the release has the list or main has a newer form that is not live yet', async t => {
+    const { before, listed, newer, live, plan } = await setupForms(t)
+    live(listed, [])
+    const { code, text } = await plan(before)
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device/)
+    assert.doesNotMatch(text, new RegExp(newer.slice(0, 7)))
+    has(text, NOTE(before))
+  })
+
+  test('a history that cannot tell refuses only when main has a newer form, and says why it is unknown', async t => {
+    const { platform, repo, comments, listed, newer, live, plan } = await setupForms(t)
+    const strange = 'e'.repeat(40)
+    const cases = [
+      [() => live(listed, [], false), '/version.json lists 0 earlier releases, so older ones may be missing'],
+      [() => live(listed, [strange]), `/version.json lists ${strange.slice(0, 12)}, which this checkout does not know`],
+      [() => live(strange, []), `the live site's commit is ${strange.slice(0, 12)}, which this checkout does not know`],
+      [() => { platform.state.site = null }, "the live site's commit is unknown"],
+    ]
+    for (const [put, why] of cases) {
+      put()
+      const { code, text } = await plan(comments)
+      assert.equal(code, 1, text)
+      has(text, LOSS('refuse  ', newer, comments, why) + PASS)
+      const accepted = await plan(comments, '--lose-unsent-text')
+      has(accepted.text, LOSS('note    ', newer, comments, why))
+    }
+    repo.git('push', '--quiet', '--force', 'origin', `${listed}:main`)
+    live(listed, [], false)
+    const { code, text } = await plan(comments)
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device/)
+  })
+
+  test('a list that cannot be read counts as a newer form', async t => {
+    const { repo, comments, live, plan } = await setupForms(t)
+    const broken = repo.commit({ [FORM]: '{' }, 'a broken list')
+    live(broken, [])
+    has((await plan(comments)).text, LOSS('refuse  ', broken, comments, true) + PASS)
+  })
+
+  test('the backend alone carries no app, so nothing is refused or noted for unsent text', async t => {
+    const { before, newer, live, rollback } = await setupForms(t)
+    live(newer, [])
+    const { code, text } = await rollback('--to', before, '--backend', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device|can come back/)
+  })
+
+  test('going back past the release that keeps deleted comments and unsaved words is a note, never a refusal', async t => {
+    const { before, comments, keeps, live, plan } = await setupForms(t)
+    for (const [commit, past] of [[comments, []], [keeps, []], [before, [comments]]]) {
+      live(commit, past)
+      const { code, text } = await plan(before)
+      assert.equal(code, 0, text)
+      if (commit !== before) has(text, NOTE(before))
+    }
+    live(keeps, [])
+    const { text } = await plan(comments)
+    assert.doesNotMatch(text, /can come back/)
+  })
+
+  test('the list of forms in this checkout still has every name from before the list', () => {
+    const form = JSON.parse(readFileSync(join(import.meta.dirname, '../..', FORM), 'utf8'))
+    for (const [kind, names] of Object.entries(BEFORE_FORM)) for (const name of names) assert.ok(form[kind]?.includes(name), `${FORM} lacks ${kind} ${name}`)
   })
 })

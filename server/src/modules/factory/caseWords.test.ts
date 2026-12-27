@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
 import { copiedFrom, keepRead } from './caseWords.ts'
+import { createStore } from './store.ts'
 import { setupAgent, type Said } from './testing/agent.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
 
@@ -53,6 +54,33 @@ for (const steps of [false, true]) {
     for (const part of SECRET) assert.equal(second.prompt.includes(part), steps, part)
   })
 }
+
+const PLANNED = 'node --test reminders/seventh.test.ts'
+
+async function planned(t: Pick<Awaited<ReturnType<typeof setupBuilds>>, 'call' | 'person' | 'platform' | 'records'>, testCase: TestCase) {
+  const { body: { testRun } } = await t.call<{ testRun: TestRun }>(t.person, 'POST', '/factory/test-runs', { requestId: 'planned', project: 'portal', title: 'Release 1', cases: [testCase.id] })
+  const agentRun = { run: 'job', state: 'running', machineName: 'Studio', cases: [testCase.id], plan: [{ case: testCase.id, command: PLANNED, expected: EXPECTED }], reason: null, startedAt: '2027-01-10T08:00:00.000Z', endedAt: null }
+  await t.platform.db.tx(tx => createStore(t.platform, t.records).patch(tx, t.person.accountId, 'testRuns', testRun.id, { agentRun } as Partial<TestRun>))
+  assert.ok(JSON.stringify((await t.records.get(t.person.accountId, 'testRuns', testRun.id))?.data).includes(PLANNED))
+  return testRun
+}
+
+test('no chat agent and no build reads the commands the testing agent chose', async () => {
+  const t = await bench()
+  const testRun = await planned(t, t.testCase)
+  const spec = await t.start({ factory: { record: testRun.id } })
+  const read = await t.use(spec, 'read_record', { key: testRun.key })
+  assert.ok(read.text.includes(testRun.key))
+  const found = await t.use(spec, 'find_records', { words: 'seventh.test' })
+  for (const text of [spec.prompt, read.text, found.text]) for (const part of [PLANNED, EXPECTED]) assert.equal(text.includes(part), false, part)
+  const b = await setupBuilds()
+  const { body: { testCase } } = await b.call<{ testCase: TestCase }>(b.person, 'POST', '/factory/test-cases', { requestId: 't1', project: 'portal', title: 'The seventh invoice', steps: STEPS, requirement: b.requirement.id, criterion: 'c1', proof: 'command' })
+  await planned(b, testCase)
+  await b.press('build')
+  const [built] = await b.desk.claim()
+  assert.ok(built)
+  assert.equal(built.prompt.includes(PLANNED), false)
+})
 
 test('a work order says which test cases its agent had read, in any run of the chat, and nothing when it read none', async () => {
   const t = await bench()

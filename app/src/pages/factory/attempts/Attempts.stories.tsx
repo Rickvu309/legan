@@ -7,6 +7,8 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
+import { editRecord } from '../kit/useEdits.ts'
+import { sampleOrder } from '../work-orders/samples.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
 import { ORDER, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
 
@@ -60,7 +62,7 @@ export const BuildOffline: Story = {
     await waitFor(() => expect(build).toBeEnabled())
     standIn.reachable = false
     await userEvent.click(build)
-    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
     await expect(attempts()).toHaveLength(0)
     standIn.reachable = true
     await waitFor(() => expect(build).toBeEnabled())
@@ -68,6 +70,29 @@ export const BuildOffline: Story = {
     await waitFor(() => expect(attempts()).toHaveLength(1))
   },
 }
+
+const waitsFor = (stage: 'ready' | 'canceled', asks: RegExp): Story => ({
+  ...page('/work-order/WO-1', { setup: () => {
+    show({ stage: 'ready', order: { blockedBy: ['wor-2'] } })
+    update(s => ({ workOrders: [...s.workOrders!, sampleOrder(2, stage)] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-1 before what it waits for?' }))
+    await waitFor(() => expect(dialog.getByText(asks)).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    await userEvent.click(dialog.getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+    await expect(attempts()[0]!.startedBefore).toEqual(['wor-2'])
+  },
+})
+
+export const BuildAnyway: Story = { ...waitsFor('ready', /isn’t delivered yet/), name: 'Build anyway starts a work order before the one it waits for' }
+
+export const BuildAnywayAfterACancel: Story = { ...waitsFor('canceled', /WO-1 waits for WO-2/), name: 'A work order that waits for a canceled one asks before it starts' }
 
 export const Blocked: Story = {
   ...scene({ stage: 'ready', computers: { status: 'offline' } }),
@@ -211,7 +236,7 @@ export const Question: Story = {
     await expect(box).toHaveValue('Use the Vietnamese one\nfor all of them')
     standIn.reachable = false
     await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
-    await expect(await one.findByRole('alert')).toHaveTextContent(/your answer is still here/)
+    await expect(await one.findByRole('alert')).toHaveTextContent('No answer from Legan. Your text is still here, and you can send it again.')
     await expect(box).toHaveValue('Use the Vietnamese one\nfor all of them')
     standIn.reachable = true
     await userEvent.type(box, '{Enter}')
@@ -228,7 +253,7 @@ export const AnswerKeptForTheNextBuild: Story = {
     const one = await card(canvasElement, 1)
     await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
     await userEvent.click(one.getByRole('button', { name: 'Stop' }))
-    const kept = within(await one.findByRole('group', { name: 'Your unsent answer' }))
+    const kept = within(await one.findByRole('group', { name: 'Your answer' }))
     await expect(kept.getByText('Skip them')).toBeVisible()
     const next = await side(canvasElement)
     const again = await next.findByRole('button', { name: 'Build again' })
@@ -243,7 +268,7 @@ export const AnswerKeptForTheNextBuild: Story = {
     await userEvent.click(stop)
     const third = await next.findByRole('button', { name: 'Build again' })
     await waitFor(() => expect(third).toBeEnabled())
-    await expect(within(canvasElement).queryByRole('group', { name: 'Your unsent answer' })).toBeNull()
+    await expect(within(canvasElement).queryByRole('group', { name: 'Your answer' })).toBeNull()
     await userEvent.click(third)
     await waitFor(() => expect(attempts()).toHaveLength(3))
     await expect(attempts()[2]!.answers).toBeUndefined()
@@ -256,11 +281,29 @@ export const AnswerKept: Story = {
     const one = await card(canvasElement, 1)
     await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
     await userEvent.click(one.getByRole('button', { name: 'Stop' }))
-    await expect(await one.findByRole('group', { name: 'Your unsent answer' })).toBeVisible()
+    await expect(await one.findByRole('group', { name: 'Your answer' })).toBeVisible()
   },
 }
 
 export const QuestionOnAPhone: Story = phone('question')
+
+export const BuildNotSent: Story = {
+  ...scene({ stage: 'ready' }),
+  name: 'Build while an edit can’t be saved: nothing is sent',
+  play: async ({ canvasElement }) => {
+    const build = await (await side(canvasElement)).findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    standIn.reachable = false
+    editRecord('workOrders', ORDER, { outOfScope: 'Refunds.' })
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('Not sent. Try again later.')).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    standIn.reachable = true
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+  },
+}
 
 export const Finished: Story = {
   ...scene({ stage: 'review', attempts: [attempt(1, 'done', { summary })], steps: { 'run-1': { end: summary } } }),
@@ -316,6 +359,25 @@ export const FailedAndStillBlocked: Story = {
   },
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')
+
+export const FailedWithAnAccountNobodyCouldCheck: Story = {
+  ...failed('account_unasked', 'Legan couldn’t check which account Claude Code on Workstation uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Legan couldn’t check which account Claude Code uses on Workstation')).toBeVisible()
+    await expect(one.getByText('Build again. If it happens again, check that Claude Code starts on Workstation.')).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
+export const FailedWithAnAccountWithoutAName: Story = {
+  ...failed('account_unnamed', 'Claude Code on Workstation didn’t say which account it uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Claude Code on Workstation didn’t say which account it uses')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
 
 export const FailedWithNoChanges: Story = {
   ...failed('no_changes', 'The agent finished without changing a file.'),

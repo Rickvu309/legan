@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { LICENCES } from '../../app/scripts/licences.mjs'
 import { icons } from '../../app/src/design-system/icons/icons.ts'
 import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.ts'
+import { headersFile } from '../../docs-site/scripts/routing.mjs'
+import { EVERY_FILE, IMMUTABLE } from '../worker/headers.js'
 
 export const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const appDir = join(site, '../app')
@@ -17,7 +19,7 @@ export const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').
 const tokensCss = readFileSync(join(system, 'tokens/tokens.css'), 'utf8')
 const roots = tokensCss.match(/:root\s*\{[^}]*\}/g)
 if (!roots || roots.length < 3) throw new Error('Missing design system tokens or sizing rules')
-const tokens = [...roots, readFileSync(join(system, 'tokens/brand.css'), 'utf8')].join('\n')
+const tokens = [...roots, readFileSync(join(src, 'brand.css'), 'utf8')].join('\n')
 
 const readFont = file => {
   const bytes = readFileSync(file)
@@ -88,14 +90,9 @@ export function openDist(name) {
   return dist
 }
 
-export function writeShared(dist, { fonts, immutable = [] }) {
+export function writeShared(dist, { fonts, immutable = [], rules = [] }) {
   for (const { name, bytes } of fonts) writeFileSync(join(dist, 'fonts', name), bytes)
   copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
   writeFileSync(join(dist, 'favicon.svg'), favicon)
-  writeFileSync(join(dist, '_headers'), `${[...fonts.map(({ url }) => url), ...immutable].map(path => `${path}\n  Cache-Control: public, max-age=31536000, immutable`).join('\n')}
-/*
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
-`)
+  writeFileSync(join(dist, '_headers'), headersFile([EVERY_FILE, ...[...fonts.map(({ url }) => url), ...immutable].map(path => [path, { 'cache-control': IMMUTABLE }]), ...rules]))
 }

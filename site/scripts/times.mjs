@@ -12,12 +12,14 @@ const SOURCES = {
   session: { file: `${IDENTITY}/session.ts`, pattern: /\bSESSION_TTL = (\d+) \* DAY\b/g, unit: 'day' },
   cookie: { file: `${IDENTITY}/secrets.ts`, name: 'COOKIE_SECONDS', each: 24 * 60 * 60, unit: 'day' },
   signedOutCookie: { file: 'site/worker/index.js', pattern: /\bMax-Age=([1-9]\d*);/g, each: 24 * 60 * 60, unit: 'day' },
+  leavingCookie: { file: 'site/worker/index.js', pattern: /\bLEAVING_SECONDS = (\d+)$/gm, each: 60, unit: 'minute' },
   handover: { file: `${IDENTITY}/handover.ts`, pattern: /\bHANDOVER_COOKIE_SECONDS = (\d+)$/gm, each: 60, unit: 'minute' },
   code: { file: `${IDENTITY}/index.ts`, pattern: /\bSIGN_IN_TTL = (\d+) \* MINUTE\b/g, unit: 'minute' },
   codeRecord: { file: `${IDENTITY}/index.ts`, pattern: /delete from identity_sign_ins where .*- (?:(\d+) \* )?DAY\)/g, unit: 'day' },
   buildFolder: { file: 'runner/runner.mjs', pattern: /\bkeepWorkMs = (\d+) \* 24 \* 60 \* 60 \* 1000\b/g, unit: 'day' },
   buildAddress: { file: 'server/src/modules/machines/grants.ts', pattern: /^const KEEP_MS = (\d+) \* 24 \* 60 \* 60_000$/gm, unit: 'day' },
   botAnswer: { file: 'server/src/platform/days.json', name: 'deliveredMessageDays', unit: 'day' },
+  finishedStep: { file: 'server/src/platform/days.json', name: 'deliveredMessageDays', unit: 'day' },
   mail: { file: LIMITS, name: 'STORED_DAYS', unit: 'day', waits: 'LEG-373' },
   held: { file: LIMITS, name: 'HELD_DAYS', unit: 'day', waits: 'LEG-373' },
   strangerAddress: { file: LIMITS, name: 'STRANGER_ADDRESS_DAYS', unit: 'day', waits: 'LEG-373' },
@@ -25,6 +27,8 @@ const SOURCES = {
   databaseCopy: { file: COPIES, name: 'databaseCopyDays', unit: 'day', waits: 'LEG-384' },
   erasedAccount: { file: COPIES, name: 'erasedAccountDays', unit: 'day', waits: 'LEG-384' },
   pairingFailure: { file: 'server/src/modules/machines/days.json', name: 'pairingFailureMinutes', unit: 'minute', waits: 'LEG-384' },
+  hubLog: { file: 'runner/hub-log.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
+  hubTold: { file: 'runner/hub-invite.mjs', pattern: /^const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }

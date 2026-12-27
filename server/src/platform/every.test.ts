@@ -28,6 +28,19 @@ test('a job runs again and again on its period', async t => {
   at.forEach((since, i) => assert.ok(since >= 15 * (i + 1), `run ${i + 1} came ${since} ms after scheduling, too early for ${i + 1} periods of 20 ms`))
 })
 
+test('a job asked for at once also runs before its first period, and not after a shutdown', async t => {
+  const shutdown = new AbortController()
+  t.after(() => shutdown.abort())
+  let runs = 0
+  intervals(shutdown.signal, recorder().log)(60_000, () => void runs++, { atOnce: true })
+  assert.equal(runs, 0)
+  await until(() => runs === 1)
+  intervals(shutdown.signal, recorder().log)(60_000, () => void runs++, { atOnce: true })
+  shutdown.abort()
+  await sleep(20)
+  assert.equal(runs, 1)
+})
+
 test('a job that throws or rejects is logged, and the interval and the process go on', async t => {
   const shutdown = new AbortController()
   t.after(() => shutdown.abort())

@@ -4,7 +4,7 @@ import { remoteMode } from '../mode.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
-type AgentSpec = { label: string; version: string; min: string; install: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
+type AgentSpec = { label: string; version: string; min: string; minOnMac?: string; install: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -46,7 +46,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     ],
   },
   codex: {
-    label: 'Codex', version: '0.177.3', min: '0.139', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
+    label: 'Codex', version: '0.177.3', min: '0.139', minOnMac: '0.156', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
     models: [OWN_DEFAULT],
   },
 }
@@ -121,7 +121,7 @@ export const setComputer = (changes: Partial<ThisComputer>): void => update(s =>
 export const computerOf = (): ThisComputer => getState().computer
 
 const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
-const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled, local: c.local })
+const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
 
 export const isEnabled = (c: Partial<Pick<ThisComputer, 'enabled'>>, id: AgentId): boolean => c.enabled?.[id] !== false
 export const setEnabled = (id: AgentId, on: boolean): void => {

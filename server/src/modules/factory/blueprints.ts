@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
-import { body, criteria, place, recordId, requestId, title } from './content.ts'
+import { body, criteria, oneRecord, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
@@ -69,7 +69,7 @@ export function createBlueprints(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/blueprints', async c => {
+      app.post('/factory/blueprints', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = createBody.parse(await c.req.json())
         const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, tx => {

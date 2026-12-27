@@ -17,10 +17,11 @@ export const STATES = {
   own_folder: { tone: 'pending', state: 'Wrong folder' },
   legan_folder: { tone: 'pending', state: 'Wrong folder' },
   system_folder: { tone: 'pending', state: 'Wrong folder' },
+  codex_folder: { tone: 'pending', state: 'Wrong folder' },
   no_work: { tone: 'neutral', state: 'Takes no work yet' },
 } satisfies Record<string, { tone: Tone; state: string }>
 
-export const FAULTS = ['missing', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder'] as const
+export const FAULTS = ['missing', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder'] as const
 
 export const agentFault = (agent: ComputerAgent | undefined): (typeof FAULTS)[number] | null => agent ? FAULTS.find(fault => fault === agent.problem) ?? null : 'missing'
 

@@ -1,1 +1,1 @@
-export const APP_HOST = 'task.legan.app'
+export const APP_HOST = 'office.legan.app'

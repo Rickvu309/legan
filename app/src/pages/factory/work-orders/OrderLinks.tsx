@@ -1,12 +1,12 @@
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { IconButton, Menu, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { StageMark } from '../kit/marks.tsx'
 import { LINKS_OFFLINE, linkOrder, linksReachable } from './changes.ts'
 import { OrderLink } from './OrderLink.tsx'
 import { linkItems } from './OrderPicker.tsx'
 import { canBlock } from './relations.ts'
 import type { OrderRow } from './row.ts'
+import { RowMark } from './OrderStage.tsx'
 import { settled } from './rows.ts'
 
 const toggled = (ids: readonly string[], id: string): string[] => ids.includes(id) ? ids.filter(one => one !== id) : [...ids, id]
@@ -25,7 +25,7 @@ export function OrderLinks({ order, rows }: { order: WorkOrder; rows: readonly O
       <p className="wo-links-head">{label}</p>
       <ul className="wo-links">
         {linked.map(row => (
-          <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={`${row.key}, ${row.short}`} icon={<StageMark stage={row.stage} latestAttempt={row.state} />}
+          <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={`${row.key}, ${row.short}`} icon={<RowMark row={row} />}
             remove={{ label: words(row.key), onClick: () => remove(row.id) }} />
         ))}
       </ul>

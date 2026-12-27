@@ -12,7 +12,7 @@ import { installOf } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { managedCodex, openSource } from '../source.mjs'
 import { plainly } from './builder.mjs'
-import { calls, fakeCodex } from './fake-agents.mjs'
+import { calls, fakeAgent, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
@@ -59,9 +59,9 @@ for (const kind of ['document', 'chat', 'build']) {
       assert.ok(source.asked.length, `the source was asked: ${said.slice(-900)}`)
       for (const asked of source.asked) assert.deepEqual(asked, [null, KEY, null])
       assert.deepEqual(theirs.asked, [], 'nobody else was asked')
-      assert.deepEqual(outside.asked.filter(([what]) => what !== 'CONNECT'), [], 'nothing left this computer unencrypted')
+      assert.deepEqual(outside.asked, [], 'no other host was tried')
       assert.ok(!args.join('\n').includes(KEY), 'no argument holds the key')
-      if (REAL) console.log(`Tested with a Codex ${kind} and ${name}: ${source.asked.length} requests with the source’s key, 0 elsewhere, tried ${[...new Set(outside.asked.map(([, host]) => host))].join(', ') || 'no other host'}`)
+      if (REAL) console.log(`Tested with a Codex ${kind} and ${name}: ${source.asked.length} requests with the source’s key, 0 elsewhere, no other host tried`)
     })))
   })
 }
@@ -93,6 +93,23 @@ test('company settings for Codex stop a source, and an empty file does not', UNI
   assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /company’s Codex settings/ })
 })
 
+test('company settings for Codex on this computer stop a document and a build before Codex starts, and without them both run', UNIX, async t => {
+  const c = await computer(t)
+  const own = place(t)
+  withEnv(t, { CODEX_HOME: own })
+  const company = join(own, 'managed_config.toml')
+  const works = () => calls(c.dir, 'codex').filter(({ args }) => args[0] === 'exec').length
+  for (const kind of ['document', 'build']) {
+    const [asked, started] = [c.models[200].asked.length, works()]
+    writeFileSync(company, 'model_provider = "company"\n')
+    assert.equal((await c.ask(kind)).at(-1).reason, 'source_managed')
+    assert.deepEqual([c.models[200].asked.length, works()], [asked, started], 'nothing was started or asked')
+    rmSync(company)
+    assert.equal((await c.ask(kind, { folder: `${kind}-2` })).at(-1).type, 'done')
+    assert.deepEqual([c.models[200].asked.length, works()], [asked + 1, started + 1])
+  }
+})
+
 test('only a refusal of the key counts as one, not a word of the work', UNIX, t => {
   const opened = openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed: null })
   const said = [
@@ -105,9 +122,10 @@ test('only a refusal of the key counts as one, not a word of the work', UNIX, t 
   assert.equal(opened.refused(), true)
 })
 
-async function computer(t, { real = false } = {}) {
+async function computer(t, { real = false, version } = {}) {
   withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
   const ctx = await setup(t, { sandbox: plainly })
+  if (version) ctx.commands.codex = fakeAgent(ctx.dir, 'old-codex', `if (process.argv.includes('--version')) console.log('codex-cli ${version}'); else process.exitCode = 1`)
   if (real) {
     ctx.commands.codex = REAL
     const own = place(t)
@@ -210,6 +228,16 @@ test('a signed-out Codex whose sandbox can’t start gets no work, also with a s
   assert.deepEqual(c.models[200].asked, [])
 })
 
+test('a Codex that is too old says so when its work goes to a source, and not that its sandbox can’t start', UNIX, async t => {
+  const c = await computer(t, { version: '0.138.0' })
+  const error = `Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`
+  for (const [kind, reason] of [['document', undefined], ['build', 'agent_outdated']]) {
+    const last = (await c.ask(kind)).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], kind)
+  }
+  assert.deepEqual(c.models[200].asked, [])
+})
+
 test('Codex with only a provider of its own is ready for documents, and is told apart from a sign-in', UNIX, async t => {
   withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
   const { commands, home, dir, backend, start } = await setup(t, { sandbox: plainly })
@@ -260,7 +288,7 @@ test('a build is refused while nobody could ask Codex whether it has a provider 
     return backend.events(run.id).at(-1)
   }
   const refused = await build(1)
-  assert.deepEqual([refused.type, refused.reason], ['failed', undefined])
+  assert.deepEqual([refused.type, refused.reason], ['failed', 'account_unasked'])
   assert.match(refused.error, /couldn’t ask Codex/)
   let attempt = 1
   await eventually(async () => /documents only/.test((await build(++attempt)).error), 'the next look')

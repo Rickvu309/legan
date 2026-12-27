@@ -9,7 +9,9 @@ import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
+import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
+import { faultLines } from './codex-turn.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
@@ -115,12 +117,12 @@ function showLogins() {
 export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env })
   console.log(stdout + stderr)
-  if (status !== 0) return `${basename(file)} failed.`
+  if (status !== 0) return [`${basename(file)} failed.`, ...faultLines(stdout.split('\n').filter(line => line.startsWith('FAIL  ')).map(line => line.slice(6)))].join('\n')
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
 const GROUPS = ['service', 'build', 'sources']
-const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], rest: ['service', 'sources'] }
+const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], sources: ['sources'], rest: ['service', 'sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -291,7 +293,10 @@ async function main() {
       process.kill(pid, 'SIGKILL')
       await eventually(() => hubPid() && hubPid() !== pid, 'the hub to come back', 45000)
       const next = hubPid()
+      assert.ok(JSON.parse(readFileSync(join(legan, 'hub/live.json'), 'utf8')).start, 'the record of the hub names its start')
       const again = await hub('on')
+      const why = again.output.split('\n').find(line => line.endsWith('Legan starts it again.'))
+      assert.equal(why, undefined, 'the second time finds the running hub')
       assert.match(again.output, /The hub is already on/)
       assert.equal(hubPid(), next)
       const file = join(home, process.platform === 'darwin' ? 'Library/LaunchAgents/app.legan.hub.plist' : '.config/systemd/user/legan-hub.service')
@@ -389,13 +394,13 @@ async function main() {
       const ended = once(late, 'exit')
       await once(late.stdout, 'data')
       for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
-      mkdirSync(join(legan, 'sources/run-left'), { recursive: true })
-      for (const name of ['list.json', 'run-left/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
-      mkdirSync(join(legan, 'hub-sessions/1-left'), { recursive: true })
+      mkdirSync(join(legan, 'sources/run-a1B2c3'), { recursive: true })
+      for (const name of ['list.json', 'run-a1B2c3/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
+      mkdirSync(join(legan, 'hub-sessions/1-0123456789abcdef'), { recursive: true })
       for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
       mkdirSync(join(legan, 'unsent'))
       writeFileSync(join(legan, 'unsent/run_1.txt'), 'made-up')
-      const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
+      const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
@@ -419,7 +424,8 @@ async function main() {
       const linked = await run('bash', [join(work, 'dist-2/install.sh'), '--uninstall'], { ...env, LEGAN_HOME: legan })
       assert.equal(linked.status, 0, linked.output)
       assert.doesNotMatch(linked.output, /AI addresses/)
-      assert.deepEqual([readdirSync(legan), readdirSync(elsewhere)], [['tasks'], ['list.json']], 'only the link is removed')
+      assert.deepEqual([readdirSync(legan).sort(), readdirSync(elsewhere)], [['sources', 'tasks'], ['list.json']], 'a link to another place stays, with what is there')
+      rmSync(join(legan, 'sources'))
       assert.equal(serviceState(home, 'hub'), 'absent')
       assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
       assert.equal(serviceState(home), 'absent')
@@ -448,9 +454,16 @@ async function main() {
         const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
       }
+      const lentCodex = () => {
+        if (process.platform !== 'linux') return join(tools, 'node_modules/.bin/codex')
+        const place = '/usr/local/lib/legan-check'
+        const copied = spawnSync('sudo', ['-n', 'bash', '-ec', 'rm -rf "$2"; mkdir -p "$2/node_modules"; cp -r "$1/node_modules/@openai" "$2/node_modules/"', '-', tools, place], { encoding: 'utf8' })
+        assert.equal(copied.status, 0, copied.stdout + copied.stderr)
+        return join(place, 'node_modules/@openai/codex/bin/codex.js')
+      }
       await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
         await installPrograms()
-        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') }
+        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex'), LEGAN_LENT_CODEX: lentCodex() }
         const faults = [
           faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
           faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),
@@ -475,6 +488,12 @@ async function main() {
         assert.deepEqual([...ran.filter(line => line.startsWith('FAIL')), ...missing.map(([part, found, count]) => `${part}: ${found} of ${count} checks ran`)], [])
         assert.equal(check.status, 0, 'the read check ended with an error')
       })
+      await step('where company settings decide which AI the real programs ask, Legan sends no work', async () => {
+        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
+        console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
+        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+      })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
         if (check.status !== 0) console.log(check.stdout + check.stderr)
@@ -483,6 +502,14 @@ async function main() {
         const [told] = /^Tested with the sandbox on, the hub’s door: .+$/m.exec(check.stdout.replaceAll(/^ *# /gm, '')) ?? []
         assert.ok(told, 'the test says how many commands ran')
         console.log(told)
+      })
+      await step('the commands of a test run stay inside their own copy', async () => {
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/tests-sandbox.test.mjs')], { encoding: 'utf8' })
+        const wanted = ['a command that an agent chose reads no private file, writes nowhere else, and still tests its own copy', 'a test case that talks the agent into reading outside its copy never ends as passed']
+        const said = check.stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
+        const passed = said.filter(line => line.startsWith('ok ') && !line.includes('# SKIP')).map(line => line.replace(/^ok \d+ - /, ''))
+        assert.deepEqual({ ended: check.status ?? check.signal, missing: wanted.filter(name => !passed.includes(name)), others: said.length - passed.length }, { ended: 0, missing: [], others: 0 })
+        console.log(`Tested with the sandbox on, the commands of a test run: ${passed.length} of ${wanted.length} tests passed, ${said.length - passed.length} skipped`)
       })
     }
 
@@ -508,4 +535,7 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  onlyInCi('The install check')
+  await main()
+}

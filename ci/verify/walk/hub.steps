@@ -1,0 +1,89 @@
+{live} sign-in
+{local} sign-in builder
+{live} address office
+note walk step 5, the second way: needs a stack started with --on hub
+{live} note the computer is the one that router.steps added, and it stays connected; the job through a hub is walked on a local stack only, because a second real computer and its Tailscale account are the owner's
+{local} go /router
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-computer
+{local} see Claude Code is ready
+{local} click button Done
+go /router
+drawn
+find heading Hub
+see One set of accounts for several computers
+shot no-hub-yet
+{local} note walk step 5, the second way: one computer becomes the hub, and the other one uses it
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-second-computer
+{local} see Claude Code is ready
+{local} click button Done
+{local} second-computer hub-on
+{local} go /router
+{local} drawn
+{local} see-later Hub on Second computer
+{local} click link ~Hub on Second computer
+{local} drawn
+{local} click button ~Use the hub on Second computer
+{local} see-later Uses this hub
+{local} shot hub-with-a-computer
+{local} note walk step 5, the second way: a person sends one kind of work through the hub, and both Claude Code accounts stay connected
+{local} go /router
+{local} drawn
+{local} click button ~Issues, chats and tools
+{local} click menuitemradio ~through the hub on Second computer
+{local} find button ~Issues, chats and tools: Claude Code, through the hub on Second computer
+{local} shot what-goes-where
+{local} go /workbench
+{local} drawn
+{local} click textbox Message Legan
+{local} type {stand-in:report} Write a short note on stock counts
+{local} press Enter
+{local} url /workbench/
+{local} wait run settled done
+{local} hub-asked 1
+{local} hub-key-hidden
+{local} go /router
+{local} drawn
+{local} find region What happened
+{local} see through the hub on Second computer
+{local} shot job-through-the-hub of region What happened
+{local} note walk step 5, the second way: the hub's page counts the job. The second computer sends its counts when it starts, and otherwise every five minutes
+{local} second-computer stop
+{local} second-computer start
+{local} go /router
+{local} drawn
+{local} click link ~Hub on Second computer
+{local} drawn
+{local} see-later Group tokens
+{local} hub-key-hidden
+{local} click button ~Group tokens
+{local} click menuitemradio By account
+{local} in table ~Tokens by account: find cell Stand-in provider
+{local} in table ~Tokens by account: find cell 12
+{local} in table ~Tokens by account: find cell 3
+{local} shot tokens-by-account
+{local} click button ~Group tokens
+{local} click menuitemradio By computer
+{local} in table ~Tokens by computer: find cell Verify computer
+{local} in table ~Tokens by computer: find cell 12
+{local} in table ~Tokens by computer: find cell 3
+{local} shot tokens-by-computer
+{local} note walk step 5, the second way: with the hub off, the next document waits and says why. It never starts on one of the two accounts that are still connected
+{local} second-computer hub-off
+{local} go /workbench
+{local} drawn
+{local} click textbox Message Legan
+{local} type {stand-in:report} Write a short note on delivery dates
+{local} press Enter
+{local} url /workbench/
+{local} see Waiting for the hub
+{local} shot waiting-for-the-hub
+{local} go /router
+{local} drawn
+{local} find region What happened
+{local} server new agentRuns has "queuedCause":"hub_off"
+{local} server new agentRuns has "state":"queued"
+note not walked, by hand on LEG-352: a hub on a second real computer over Tailscale with a real provider, and the owner's own addresses (LEG-411)

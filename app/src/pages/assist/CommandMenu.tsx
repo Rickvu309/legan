@@ -1,5 +1,5 @@
 import { useMemo, useState, type ComponentProps } from 'react'
-import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, Text, toast } from '../../design-system/index.ts'
+import { Avatar, CommandMenu as Palette, Icon, LeganLogo, STATUSES, StatusIcon, Text, keepFound, toast } from '../../design-system/index.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { openNewChat } from './work/newChat.ts'
@@ -102,10 +102,10 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
     const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
     const others = commands.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)
     const hits = findRecords(found, query)
-    const records: CommandItem[] = hits.slice(0, RECORDS_SHOWN).map(({ record }) => ({
-      id: record.to, group: record.place, label: record.title, keywords: [query.trim()], icon: record.icon, onSelect: () => navigate(record.to),
+    const records: CommandItem[] = keepFound(hits.slice(0, RECORDS_SHOWN).map(({ record }): CommandItem => ({
+      id: record.to, group: record.place, label: record.title, keywords: [record.key, record.kind], icon: record.icon, onSelect: () => navigate(record.to),
       content: <span className="cmdm-label">{record.title} <Text tone="muted">{[record.key, record.kind, record.words()].filter(Boolean).join(', ')}</Text></span>,
-    }))
+    })), query.trim())
     if (hits.length > RECORDS_SHOWN) records.push({
       id: 'factory-more', group: 'Search', label: `Search the Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
     })

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { VersionChecks } from '../../../../shared/index.ts'
-import type { AccountId, Queryable, Row, Tx } from '../../platform/index.ts'
+import type { ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
+import { whole, type AccountId, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { DocumentBody, Slide } from './model.ts'
@@ -26,6 +26,7 @@ export type VersionSummary = {
   why: string | null
   unchecked: boolean
   checks: VersionChecks | null
+  proposals: ProposedIssue[] | null
   title: string
   bytes: number
   at: string
@@ -46,6 +47,7 @@ export type NewVersion = {
   why?: string | null
   unchecked?: boolean
   checks?: VersionChecks | null
+  proposals?: ProposedIssue[] | null
   outside: boolean
 }
 
@@ -61,6 +63,7 @@ type VersionRow = {
   why: string | null
   unchecked: boolean
   checks: VersionChecks | null
+  proposals: ProposedIssue[] | null
   title: string
   bytes: number
   kept: boolean
@@ -69,7 +72,7 @@ type VersionRow = {
   content?: VersionContent
 }
 
-const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, why, unchecked, checks, title, bytes, kept, opened_at, at'
+const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_rev, why, unchecked, checks, proposals, title, bytes, kept, opened_at, at'
 
 const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
 
@@ -88,6 +91,7 @@ function summary(row: VersionRow): VersionSummary {
     why: row.why,
     unchecked: row.unchecked,
     checks: row.checks,
+    proposals: row.proposals,
     title: row.title,
     bytes: row.bytes,
     at: row.at.toISOString(),
@@ -105,7 +109,7 @@ function canonicalJson(value: unknown): string {
   return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(obj[key])}`).join(',')}}`
 }
 
-export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
+export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(whole(content))).digest('hex')
 
 export type Versions = {
   latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date }) | null>
@@ -113,9 +117,11 @@ export type Versions = {
   replace(tx: Tx, accountId: AccountId, documentId: string, n: number, version: NewVersion): Promise<VersionSummary>
   matches(q: Queryable, accountId: AccountId, documentId: string, n: number, state: { title: string; content: VersionContent }): Promise<boolean>
   keep(tx: Tx, accountId: AccountId, documentId: string, n: number): Promise<VersionSummary>
+  proposals(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<ProposedIssue[] | null>
+  decide(tx: Tx, accountId: AccountId, documentId: string, n: number, proposals: ProposedIssue[]): Promise<void>
   list(q: Queryable, accountId: AccountId, documentId: string): Promise<VersionSummary[]>
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
-  origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null } | null>
+  origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null; rev: number | null } | null>
   unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
 }
 
@@ -131,19 +137,20 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     }], { tx })
   }
 
-  const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, version: NewVersion) => {
+  const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, sent: NewVersion) => {
+    const version = whole(sent)
     const content = JSON.stringify(version.content)
     const sha256 = contentHash(version.content)
     const at = now()
-    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256, version.why ?? null, version.unchecked ?? false, version.checks ? JSON.stringify(version.checks) : null, version.outside]
+    const params = [accountId, documentId, version.kind, version.reason, version.by, version.run ?? null, version.restoredFrom ?? null, version.rev, version.title, content, Buffer.byteLength(content), at, version.kept ?? false, sha256, version.why ?? null, version.unchecked ?? false, version.checks ? JSON.stringify(version.checks) : null, version.outside, version.proposals ? JSON.stringify(version.proposals) : null]
     const { rows } = n === null
       ? await tx.query<VersionRow & Row>(
-        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why, unchecked, checks, outside)
-         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16, $17, $18)
+        `insert into documents_versions (account_id, document_id, n, kind, reason, by, run_id, restored_from, doc_rev, title, content, bytes, opened_at, at, kept, content_sha256, why, unchecked, checks, outside, proposals)
+         values ($1, $2, coalesce((select max(n) from documents_versions where account_id = $1 and document_id = $2), 0) + 1, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $14, $15, $16, $17, $18, $19)
          returning ${SUMMARY}`, params)
       : await tx.query<VersionRow & Row>(
-        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14, why = $15, unchecked = $16, checks = $17, outside = $18
-         where account_id = $1 and document_id = $2 and n = $19
+        `update documents_versions set kind = $3, reason = $4, by = $5, run_id = $6, restored_from = $7, doc_rev = $8, title = $9, content = $10, bytes = $11, at = $12, kept = $13, content_sha256 = $14, why = $15, unchecked = $16, checks = $17, outside = $18, proposals = $19
+         where account_id = $1 and document_id = $2 and n = $20
          returning ${SUMMARY}`, [...params, n])
     const row = rows[0]
     if (!row) throw new Error('A document version was not written.')
@@ -169,11 +176,11 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
         [accountId, documentId, n],
       )
       const row = rows[0]
-      if (!row || row.title !== state.title) return false
+      if (!row || row.title !== whole(state.title)) return false
       if (row.content_sha256 !== null) return row.content_sha256 === contentHash(state.content)
       const fallback = await q.query<{ n: number } & Row>(
         'select n from documents_versions where account_id = $1 and document_id = $2 and n = $3 and content = $4::jsonb',
-        [accountId, documentId, n, JSON.stringify(state.content)],
+        [accountId, documentId, n, JSON.stringify(whole(state.content))],
       )
       return fallback.rows.length > 0
     },
@@ -187,6 +194,19 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
       const kept = summary(row)
       await mirror(tx, accountId, kept)
       return kept
+    },
+    async proposals(q, accountId, documentId, n) {
+      const { rows } = await q.query<Pick<VersionRow, 'proposals'> & Row>('select proposals from documents_versions where account_id = $1 and document_id = $2 and n = $3', [accountId, documentId, n])
+      return rows[0]?.proposals ?? null
+    },
+    async decide(tx, accountId, documentId, n, proposals) {
+      const { rows } = await tx.query<VersionRow & Row>(
+        `update documents_versions set proposals = $4 where account_id = $1 and document_id = $2 and n = $3 returning ${SUMMARY}`,
+        [accountId, documentId, n, JSON.stringify(proposals)],
+      )
+      const row = rows[0]
+      if (!row) throw new Error('A proposal was not decided.')
+      await mirror(tx, accountId, summary(row))
     },
     async list(q, accountId, documentId) {
       const { rows } = await q.query<VersionRow & Row>(
@@ -204,11 +224,12 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
       return row ? { ...summary(row), ...row.content } : null
     },
     async origin(q, accountId, documentId, n) {
-      const { rows } = await q.query<{ run: string | null; outside: boolean | null } & Row>(
-        'select run_id as run, outside from documents_versions where account_id = $1 and document_id = $2 and n = $3',
+      const { rows } = await q.query<{ run: string | null; outside: boolean | null; rev: string | null } & Row>(
+        'select run_id as run, outside, doc_rev as rev from documents_versions where account_id = $1 and document_id = $2 and n = $3',
         [accountId, documentId, n],
       )
-      return rows[0] ?? null
+      const row = rows[0]
+      return row ? { run: row.run, outside: row.outside, rev: row.rev === null ? null : Number(row.rev) } : null
     },
     async unjudged(q, accountId, documentIds) {
       const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])

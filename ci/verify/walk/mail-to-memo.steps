@@ -1,0 +1,61 @@
+sign-in
+{live} address office
+note setup: one computer with an account
+{local} go /router
+{local} drawn
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-computer
+{local} see Claude Code is ready
+{local} click button Done
+{live} note the computer is the one that router.steps added, and the mail was forwarded from the walk account's own address before this file
+{live} go /bot
+{live} drawn
+note walk step 3: a client's mail, forwarded as Outlook writes it and with no words of the person's own, becomes one item and starts nothing
+{local} email-forward ci/verify/fixtures/walk/client-mail.txt
+{local} server new issues has once Delivery dates for the spring order
+{live} server issues has once Delivery dates for the spring order
+server issues has This is where we stand on the spring order.
+server issues has Ly giấy 12oz | 400 | 6 March 2027
+server issues has The last line of the client's mail.
+{local} mail-link Delivery dates for the spring order at site
+server new agentRuns has no "state"
+{local} open {link}
+{live} in region Conversation: click link Delivery dates for the spring order
+url /issue/
+drawn
+{local} value textbox Description = From: Client Office <office@client.example>\nSent: Monday, December 14, 2026 9:12 AM\nTo: Verify Owner <owner@verify-legan.test>\nSubject: Delivery dates for the spring order\n\nHello,\n\nThis is where we stand on the spring order. We need the first 400 cups before we open on 9 March.\n\nItem | Quantity | Date\nLy giấy 12oz | 400 | 6 March 2027\nPaper lids | 400 | 20 March 2027\n\nThe lids come two weeks after the cups. Can you ship both on 6 March?\nIf not, we want 5 percent off the lids.\n\nPlease send your answer to our finance director by Friday.\n\nClient Office\nThe last line of the client's mail.
+shot item-with-the-whole-mail
+note walk step 3: the tool starts on that item, filled in from it, and works without the web
+in group Web access: find button Allow the web
+click button Use a tool
+click menuitem ~Client memo from an email thread
+find group Client memo from an email thread
+see This issue’s text
+in group Client memo from an email thread: fill textbox Reader = {stand-in:memo} Finance director
+shot memo-tool
+in group Client memo from an email thread: click button Start
+wait run settled done
+server new agentRuns has "reason":
+in group Web access: find button Allow the web
+note not walked here: that the run was offered no web tool is read from the agent's own log
+note walk step 4: the memo comes back with a list to check, and as a Word file
+see Check before sending
+{stand-in} see The cups arrive before the opening day.
+find button ~Download
+shot memo-with-checks of article ~Document Created
+downloads
+click button ~Download
+see-download .docx
+note walk step 4: the mail thread gets the file, though the tool was started in the app
+{local} mail-sent .docx
+{live} go /bot
+{live} drawn
+{live} see Sent to
+{live} see .docx
+note walk step 5: Router lists the same job with the computer and the reason
+go /router
+drawn
+find region What happened
+see Verify computer
+shot job-in-router of region What happened

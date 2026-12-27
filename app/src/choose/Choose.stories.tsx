@@ -1,28 +1,25 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { placesTag, readPlaces } from '../lib/places/places.ts'
-import { APPS, type AppLink } from './apps.ts'
+import { APPS, CHOICES } from './apps.ts'
 import { Choose, type ChooseEnv } from './Choose.tsx'
-import { forgetLastApp, keepLastApp, readLastApp } from './lastApp.ts'
+import { keepLastApp, readLastApp } from './lastApp.ts'
 
 const OFFICE = 'https://office.example.com'
 const FACTORY = 'https://factory.example.com'
 const answer = (data: unknown) => ({ ok: true as const, status: 200, data })
 const NETWORK = { ok: false as const, status: 0 as const, code: 'network' as const }
-const account = { id: 'acct_1' }
+type Leaver = Awaited<ReturnType<ChooseEnv['leaving']>>
+const account = { id: 'acct_1', email: 'mai@kestrel.example' }
 const workspace = { slug: 'kestrel-co', name: 'Kestrel Co' }
 const signedIn = answer({ account, workspace })
-const minor = (id: string, name: string, icon: string, text: string): AppLink => ({ id, name, icon, text, stage: 'Beta', minor: true, href: slug => `https://${id}.example.com/${slug}/${id}` })
-const four = [
-  ...APPS,
-  minor('router', 'Router', 'connection', 'Use your own AI, signed in on each computer.'),
-  minor('bot', 'Bot', 'bot', 'Send Legan work by email or Telegram, and get the result back there.'),
-]
 const MAIN = APPS.find(app => app.id === 'task')!.name
 const mainLink = new RegExp('^' + MAIN)
 
+const leaver = (steps: Partial<Leaver> = {}): Leaver => ({ press: fn(async () => true), stay: fn(async () => false), lose: fn(async () => true), warm: fn(), ...steps })
+
 const env = (changes: Partial<ChooseEnv> = {}): ChooseEnv => ({
-  session: async () => signedIn, factory: async () => answer({ enabled: true }), slug: () => 'kestrel-co', fromMenu: () => false, show: fn(), leave: fn(), back: fn(), ...changes,
+  session: async () => signedIn, factory: async () => answer({ enabled: true }), slug: () => 'kestrel-co', fromMenu: () => false, show: fn(), leave: fn(), back: fn(), leaving: async () => leaver(), again: fn(), behind: fn(), signOut: async () => answer(null), ...changes,
 })
 
 function pausable<T>(value: T) {
@@ -40,7 +37,7 @@ const meta = {
   component: Choose,
   tags: ['!autodocs'],
   parameters: { layout: 'fullscreen' },
-  args: { env: env() },
+  args: { env: env(), apps: APPS },
   beforeEach: () => {
     localStorage.removeItem(LAST)
     document.head.insertAdjacentHTML('beforeend', placesTag({ factory: FACTORY, task: OFFICE }))
@@ -66,9 +63,20 @@ const ready = async (root: HTMLElement) => {
   await expect(chosenFrom(root)).toBe('kestrel-co')
   await expect(c.getByRole('heading', { name: 'Kestrel Co' })).toBeVisible()
   await expect(main).toHaveAttribute('href', OFFICE + '/kestrel-co')
-  await expect(c.getByRole('link', { name: 'Help' })).toBeVisible()
-  await expect(c.getByRole('link', { name: 'Log out' })).toHaveAttribute('href', '/logout')
+  await expect(c.getByRole('button', { name: /^Account/ })).toBeVisible()
   return { c, main }
+}
+
+const openAccount = async (root: HTMLElement) => {
+  const trigger = await within(root).findByRole('button', { name: /^Account/ })
+  await userEvent.click(trigger)
+  const dialog = await within(root.ownerDocument.body).findByRole('dialog', { name: 'Account' })
+  return { trigger, panel: within(dialog) }
+}
+
+const logOut = async (root: HTMLElement) => {
+  const { panel } = await openAccount(root)
+  await userEvent.click(panel.getByRole('button', { name: 'Log out' }))
 }
 
 const watchOpened = () => {
@@ -107,17 +115,51 @@ export const Both: Story = {
 export const BothDark: Story = { ...Both, ...dark, name: 'Both, dark' }
 
 export const Four: Story = {
-  args: { apps: four },
+  args: { apps: CHOICES },
   play: async ({ canvasElement }) => {
-    const { c } = await ready(canvasElement)
-    await expect(c.getByRole('link', { name: /^Router Beta/ })).toHaveAttribute('aria-keyshortcuts', '3')
-    await expect(c.getByRole('link', { name: /^Bot Beta/ })).toHaveAttribute('aria-keyshortcuts', '4')
+    const { c, main } = await ready(canvasElement)
+    const router = c.getByRole('link', { name: /^Router Beta/ })
+    const bot = c.getByRole('link', { name: /^Bot Beta/ })
+    await expect(router).toHaveAttribute('href', OFFICE + '/kestrel-co/router')
+    await expect(bot).toHaveAttribute('href', OFFICE + '/kestrel-co/bot')
+    await expect(router).toHaveAttribute('aria-keyshortcuts', '3')
+    await expect(bot).toHaveAttribute('aria-keyshortcuts', '4')
+    const factory = c.getByRole('link', { name: /^Factory/ })
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(main.offsetLeft === factory.offsetLeft ? factory : router).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(main).toHaveFocus()
+    const { opened, stop } = watchOpened()
+    try {
+      await userEvent.keyboard('34')
+      await expect(opened).toEqual([OFFICE + '/kestrel-co/router', OFFICE + '/kestrel-co/bot'])
+      await expect(readLastApp(account.id)).toEqual({ app: 'bot', slug: workspace.slug })
+    } finally {
+      stop()
+    }
   },
 }
 export const FourDark: Story = { ...Four, ...dark }
 
+export const AccountMenu: Story = {
+  args: { apps: CHOICES, env: env({ fromMenu: () => true }) },
+  play: async ({ canvasElement, args }) => {
+    await ready(canvasElement)
+    const { trigger, panel } = await openAccount(canvasElement)
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(panel.getByText(account.email)).toBeVisible())
+    await expect(panel.getByRole('link', { name: 'Help' })).toHaveFocus()
+    await userEvent.tab()
+    await expect(panel.getByRole('button', { name: 'Log out' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await expect(args.env!.back).not.toHaveBeenCalled()
+  },
+}
+
 export const LongName: Story = {
-  args: { apps: four, env: env({ session: async () => answer({ account, workspace: { ...workspace, name: 'Kestrel Research and Development Cooperative' } }) }) },
+  args: { apps: CHOICES, env: env({ session: async () => answer({ account, workspace: { ...workspace, name: 'Kestrel Research and Development Cooperative' } }) }) },
 }
 export const LongNameDark: Story = { ...LongName, ...dark }
 export const Narrow: Story = {
@@ -156,7 +198,7 @@ export const Waiting: Story = {
     await expect(await c.findByText('Loading products…')).toBeVisible()
     await expect(chosenFrom(canvasElement)).toBeNull()
     await expect(c.queryByRole('navigation')).toBeNull()
-    await expect(c.getByRole('link', { name: 'Log out' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Account/ })).toBeVisible()
   },
 }
 export const WaitingDark: Story = { ...Waiting, ...dark, name: 'Waiting, dark' }
@@ -167,8 +209,7 @@ export const Failed: Story = {
     const c = within(canvasElement)
     await expect(await c.findByRole('alert')).toHaveTextContent('Couldn’t reach Legan. Check your connection.')
     await expect(chosenFrom(canvasElement)).toBeNull()
-    await expect(c.getByRole('link', { name: 'Help' })).toBeVisible()
-    await expect(c.getByRole('link', { name: 'Log out' })).toBeVisible()
+    await expect(c.getByRole('button', { name: /^Account/ })).toBeVisible()
   },
 }
 export const FailedDark: Story = { ...Failed, ...dark, name: 'Failed, dark' }
@@ -190,7 +231,7 @@ export const FactoryLate: Story = {
   beforeEach: () => lateFactory.pause(),
   play: async ({ canvasElement }) => {
     const { c } = await ready(canvasElement)
-    const top = () => c.getByRole('link', { name: 'Help' }).getBoundingClientRect().top
+    const top = () => c.getByRole('button', { name: /^Account/ }).getBoundingClientRect().top
     const before = top()
     lateFactory.go()
     await expect(await c.findByText(NOT_OPEN)).toBeVisible()
@@ -254,8 +295,8 @@ export const Keyboard: Story = {
       opened.length = 0
       for (const held of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { repeat: true }, { isComposing: true }]) await fireEvent.keyDown(main, { key: '2', ...held })
       await userEvent.keyboard('9')
-      const help = c.getByRole('link', { name: 'Help' })
-      help.focus()
+      const trigger = c.getByRole('button', { name: /^Account/ })
+      trigger.focus()
       await userEvent.keyboard('2')
       await expect(opened).toEqual([])
       await userEvent.tab({ shift: true })
@@ -318,7 +359,7 @@ export const LastAppUnknown: Story = {
 }
 
 export const SingleProductSkipsChoice: Story = {
-  args: { env: env({ factory: async () => answer({ enabled: false }) }) },
+  args: { apps: CHOICES, env: env({ factory: async () => answer({ enabled: false }) }) },
   play: async ({ args }) => {
     await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(OFFICE + '/kestrel-co'))
   },
@@ -361,7 +402,7 @@ export const TwoAccountsOneBrowser: Story = {
   ...Both,
   beforeEach: () => {
     keepLastApp('acct_2', { app: 'factory', slug: workspace.slug })
-    return () => forgetLastApp('acct_2')
+    return () => localStorage.removeItem('legan.choose.last.acct_2')
   },
   play: async context => {
     await Both.play!(context)
@@ -376,19 +417,124 @@ export const TwoAccountsOneBrowser: Story = {
   },
 }
 
-export const LogOutForgetsTheChoice: Story = {
-  args: { env: env({ fromMenu: () => true }) },
-  beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),
+const asks = (state: 'asking' | 'offline') => {
+  const steps = leaver()
+  const leaving: ChooseEnv['leaving'] = async ({ account: id, show }) => ({
+    ...steps,
+    press: async () => {
+      await steps.press()
+      show({ state, reachable: state !== 'offline', left: [
+        { collection: 'unsent', id: 'comment:KES-4', stuck: true, app: 'task', where: 'Office' },
+        { collection: 'unsent', id: 'factory:comment:requirement:r-1', stuck: true, app: 'factory', where: 'the Factory' },
+      ] })
+      return id === account.id
+    },
+    stay: async () => {
+      show(null)
+      return steps.stay()
+    },
+  })
+  return { steps, leaving }
+}
+
+const asked = asks('asking')
+
+export const LogOutAsks: Story = {
+  args: { env: env({ fromMenu: () => true, leaving: asked.leaving }) },
+  play: async ({ canvasElement, args }) => {
+    await ready(canvasElement)
+    const page = within(canvasElement.ownerDocument.body)
+    await logOut(canvasElement)
+    const dialog = await page.findByRole('alertdialog', { name: '2 drafts aren’t sent yet' })
+    await waitFor(() => expect(within(dialog).getByText('An unfinished comment on KES-4 in Office')).toBeVisible())
+    await expect(within(dialog).getByText('An unfinished comment in the Factory')).toBeVisible()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Stay logged in' })).toHaveFocus())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(page.queryByRole('alertdialog')).toBeNull())
+    await expect(args.env!.back).not.toHaveBeenCalled()
+    await expect(asked.steps.stay).toHaveBeenCalled()
+    await logOut(canvasElement)
+    await userEvent.click(await page.findByRole('button', { name: 'Log out and lose them' }))
+    await expect(asked.steps.lose).toHaveBeenCalled()
+  },
+}
+
+export const LogOutFails: Story = {
+  args: { env: env({ leaving: async ({ failed }) => leaver({ press: async () => { failed(); return false } }) }) },
   play: async ({ canvasElement }) => {
     const { c } = await ready(canvasElement)
-    const stop = new AbortController()
-    document.addEventListener('click', event => event.preventDefault(), { signal: stop.signal })
-    try {
-      await userEvent.click(c.getByRole('link', { name: 'Log out' }))
-      await expect(readLastApp(account.id)).toBeNull()
-    } finally {
-      stop.abort()
-    }
+    await logOut(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('Logging out didn’t work. Try again.')
+  },
+}
+
+const logsOutUnasked = (to: string): Story['play'] => async ({ canvasElement, args }) => {
+  const c = within(canvasElement)
+  await logOut(canvasElement)
+  await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(to), { timeout: 5000 })
+  await expect(args.env!.behind).toHaveBeenCalled()
+  await expect(c.queryByText('Logging out didn’t work. Try again.')).toBeNull()
+}
+const noCode: ChooseEnv['leaving'] = async () => { throw new TypeError('Failed to fetch dynamically imported module') }
+
+export const LogOutWithoutItsCode: Story = {
+  args: { env: env({ leaving: noCode, signOut: fn(async () => answer(null)) }) },
+  play: async context => {
+    await within(context.canvasElement).findByRole('link', { name: mainLink })
+    await logsOutUnasked('/login?here')!(context)
+    await expect(context.args.env!.signOut).toHaveBeenCalledWith(account.id)
+  },
+}
+
+export const LogOutWhileItsCodeHangs: Story = {
+  args: { env: env({ leaving: () => new Promise(() => {}) }) },
+  play: async context => {
+    await within(context.canvasElement).findByRole('link', { name: mainLink })
+    await logsOutUnasked('/login?here')!(context)
+  },
+}
+
+export const LogOutWithoutASession: Story = {
+  args: { env: env({ session: async () => NETWORK }) },
+  play: logsOutUnasked('/logout'),
+}
+
+export const LogOutWithoutItsCodeRefused: Story = {
+  args: { env: env({ leaving: noCode, signOut: async () => NETWORK }) },
+  play: async ({ canvasElement, args }) => {
+    const { c } = await ready(canvasElement)
+    await logOut(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('Logging out didn’t work. Try again.')
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+  },
+}
+
+export const LogOutWhenSomeoneElseSignedIn: Story = {
+  args: { env: env({ leaving: noCode, signOut: async () => ({ ok: false, status: 409, code: 'another_account', retryAfter: 0, message: '', suggestion: null }) }) },
+  play: async ({ canvasElement, args }) => {
+    await ready(canvasElement)
+    await logOut(canvasElement)
+    await waitFor(() => expect(args.env!.again).toHaveBeenCalled())
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+    await expect(args.env!.behind).not.toHaveBeenCalled()
+  },
+}
+
+export const LogOutNamesTheRecords: Story = {
+  args: { env: env({ leaving: async ({ show, known }) => leaver({ press: async () => {
+    known({ documents: [{ id: 'd-1', title: 'Lease' }], requirements: [{ id: 'r-1', key: 'REQ-1' }] })
+    show({ state: 'asking', reachable: true, left: [
+      { collection: 'documents', id: 'd-1', stuck: true, app: 'task', where: 'Office' },
+      { collection: 'unsent', id: 'factory:comment:requirement:r-1', stuck: true, app: 'factory', where: 'the Factory' },
+    ] })
+    return false
+  } }) }) },
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement)
+    await logOut(canvasElement)
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog')
+    await waitFor(() => expect(within(dialog).getByText('“Lease” in Office')).toBeVisible())
+    await expect(within(dialog).getByText('An unfinished comment on REQ-1 in the Factory')).toBeVisible()
   },
 }
 
@@ -406,11 +552,11 @@ export const FocusKept: Story = {
   args: { env: env({ session: lateSession.wait }) },
   beforeEach: () => lateSession.pause(),
   play: async ({ canvasElement }) => {
-    const help = await within(canvasElement).findByRole('link', { name: 'Help' })
-    help.focus()
+    const trigger = await within(canvasElement).findByRole('button', { name: /^Account/ })
+    trigger.focus()
     lateSession.go()
     await ready(canvasElement)
-    await expect(help).toHaveFocus()
+    await expect(trigger).toHaveFocus()
   },
 }
 

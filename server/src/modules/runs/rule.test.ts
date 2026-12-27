@@ -20,6 +20,7 @@ const lent = (over: Partial<SourcePlace> = {}) => without('desktop', facts(place
 
 const KINDS: AiKind[] = ['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']
 const NEVER_WAITS: AiKind[] = ['build', 'test']
+const ON_A_HUB = KINDS.filter(kind => kind !== 'test')
 const ask = (kind: AiKind, over: Partial<RuleAsk> = {}): RuleAsk => ({ kind, setting, repository: NEVER_WAITS.includes(kind) ? REPO : null, ...over })
 
 const told = (decision: Decision) => 'refused' in decision
@@ -319,7 +320,7 @@ test('joining a hub changes nothing for work that a setting or a pick sends to a
 })
 
 test('the hub is taken by itself only when the program has no sign-in, or only ones the person turned off, on any computer', () => {
-  for (const kind of KINDS) {
+  for (const kind of ON_A_HUB) {
     for (const places of [[hub()], [place(off), hub()], [place({ ...off, state: 'offline' }), hub()], [codexOnDesktop, hub()]]) {
       const taken = decide(ask(kind, { setting: untouched }), facts(...places))
       assert.deepEqual([told(taken), 'label' in taken && taken.label], [{ source: HUB, model: null, machine: 'laptop', reason: 'default_agent', because: 'your_default', waits: null }, 'the hub on Desktop'], kind)
@@ -334,17 +335,68 @@ test('an address with a key is never taken by itself: not before the hub, not wh
     const at = (...places: SourcePlace[]) => decide(ask(kind, { setting: untouched }), facts(...places))
     for (const places of [[place()], [place(), hub()], [place(off), hub()], [hub()], [place(off)]]) assert.deepEqual(at(address(), ...places), at(...places), kind)
     const alone = at(address())
+    if (kind === 'test') {
+      assert.equal('refused' in alone && alone.refused, 'only_its_own_account')
+      continue
+    }
     assert.equal(alone.waits?.state, 'only_by_choice', kind)
     assert.equal('source' in alone ? alone.source ?? null : null, null, kind)
   }
   assert.deepEqual(sourceOf(decide(ask('chat', { setting: untouched, pick: { source: 'asrc_1/1' } }), facts(address(), hub()))), ['asrc_1/1', null])
 })
 
+const MIRAS = 'claude/hub/guest_anna'
+const miras = (over: Partial<SourcePlace> = {}) => place({ source: MIRAS, own: MIRAS, label: 'Mira’s hub', hub: 'Mira', guest: true, ...over })
+const OFFERED = { state: 'only_by_choice', computer: 'Laptop', name: 'Mira’s hub', costs: false, hub: 'Mira', guest: true }
+
+test('another person’s hub takes no work by itself, whatever is wrong with the person’s own sign-in', () => {
+  const own: Record<string, SourcePlace[]> = {
+    'gone': [], 'off': [place(off)], 'off, on a computer that is off': [place({ ...off, state: 'offline' })], 'expired': [place({ state: 'expired' })], 'signed out': [place({ state: 'signed_out' })],
+    'on a computer that is off': [place({ state: 'offline' })], 'on another computer that is off': [place({ ...onDesktop, state: 'offline' })], 'for another program': [codexOnDesktop],
+  }
+  const before = { agent: 'claude', source: null, model: null, machine: 'laptop' } as const
+  for (const kind of ON_A_HUB) {
+    for (const [name, places] of Object.entries(own)) {
+      for (const home of ['desktop', 'laptop', null]) {
+        for (const over of [{}, { earlier: before }, { earlier: { ...before, machine: 'desktop' } }, { pick: { agent: 'claude' } }, { pick: { agent: 'claude', machine: 'laptop' } }] satisfies Partial<RuleAsk>[]) {
+          const at = (...all: SourcePlace[]) => decide(ask(kind, { setting: untouched, ...over }), { ...facts(...all), home })
+          const found = at(...places, miras())
+          assert.ok(found.waits, `${kind}: ${name}`)
+          assert.notEqual('source' in found && found.source, MIRAS, `${kind}: ${name}`)
+          if (found.waits.state !== 'only_by_choice') assert.deepEqual(found, at(...places), `${kind}: ${name}`)
+          else assert.deepEqual([found.waits, 'source' in found ? found.source ?? null : null], [OFFERED, null], `${kind}: ${name}`)
+        }
+      }
+    }
+  }
+})
+
+test('work that waited before the person joined another person’s hub still waits after it', () => {
+  const bound: Bound = { agent: 'claude', source: null, only: null, prefer: null, repository: null, lent: false }
+  for (const places of [[], [place(off)], [place({ state: 'expired' })]]) for (const only of [null, 'laptop']) assert.notEqual(placeFor({ ...bound, only }, facts(...places, miras())).source, MIRAS)
+  assert.deepEqual(placeFor(bound, facts(miras())).waits, OFFERED)
+})
+
+test('another person’s hub stands beside the person’s own hub without taking its work', () => {
+  const taken = decide(ask('chat', { setting: untouched }), { ...facts(miras(), hub(onDesktop)), home: 'laptop' })
+  assert.deepEqual(['source' in taken && taken.source, taken.waits], [HUB, null])
+})
+
+test('another person’s hub takes the work that a pick or a setting sends to it, and only while it answers', () => {
+  const chosen: SourceSetting = { agent: 'claude', source: MIRAS, model: null }
+  for (const kind of ON_A_HUB) for (const over of [{ setting: chosen }, { setting: untouched, pick: { source: MIRAS } }]) {
+    const at = (given: SourcePlace) => decide(ask(kind, over), facts(place(), given))
+    const taken = at(miras())
+    assert.deepEqual(['source' in taken && taken.source, 'machine' in taken && taken.machine, taken.waits], [MIRAS, 'laptop', null], kind)
+    assert.deepEqual(at(miras({ state: 'hub_off' })).waits, { state: 'hub_off', computer: 'Laptop', hub: 'Mira', guest: true }, kind)
+  }
+})
+
 const joined = (laptop: Partial<SourcePlace> = {}): RuleFacts => ({ ...facts(place(), hub(laptop), hub(hubOnStudio)), computers: [...computers, computer('studio', 'Studio')] })
 
 test('a setting for the hub sends work to any computer that joined it, the default one first', () => {
   const chosen: SourceSetting = { agent: 'claude', source: HUB, model: 'opus' }
-  for (const kind of KINDS) {
+  for (const kind of ON_A_HUB) {
     const because = NEVER_WAITS.includes(kind) ? 'has_repository' : 'same_source'
     assert.deepEqual(told(decide(ask(kind, { setting: chosen }), joined())), { source: HUB, model: 'opus', machine: 'laptop', reason: 'your_setting', because: 'your_default', waits: null }, kind)
     assert.deepEqual(told(decide(ask(kind, { setting: chosen }), joined({ state: 'offline' }))), { source: HUB, model: 'opus', machine: 'studio', reason: 'your_setting', because, waits: null }, kind)
@@ -370,7 +422,7 @@ const besideTheirs = (...places: SourcePlace[]): RuleFacts => ({ ...facts(...pla
 test('another person’s joined computer is never used, and their plan does not stand in the way of the person’s own hub', () => {
   const theirs = { ...hubOnStudio, owner: 'acct_other' }
   const refused = { refused: 'not_your_source', waits: null }
-  for (const kind of KINDS) {
+  for (const kind of ON_A_HUB) {
     assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), refused, kind)
     for (const over of [{ pick: { source: HUB } }, { setting: { agent: 'claude', source: HUB, model: null } as SourceSetting }]) {
       const at = (all: SourcePlace[]) => decide(ask(kind, over), besideTheirs(...all))
@@ -421,4 +473,42 @@ test('a chat may use another model than the address’s own only when it is pick
 test('a build on an address uses its own model, by a pick or by the setting', () => {
   const asked = { source: 'asrc_1/1', model: 'opus' }
   assert.deepEqual([modelAt('build', { pick: asked }), modelAt('build', { setting: { agent: 'claude', ...asked } })], ['big-model', 'big-model'])
+})
+
+const TEST_REFUSED = { refused: 'only_its_own_account', waits: null }
+const settingTo = (source: string): SourceSetting => ({ agent: 'claude', source, model: null })
+const asTest = (over: Partial<RuleAsk>, given: RuleFacts) => decide(ask('test', { machine: 'laptop', ...over }), given)
+
+test('a test runs with the account of the computer that built the attempt, and nothing else is taken for it by itself', () => {
+  for (const [name, over, given] of [
+    ['a pick of that account', { pick: { source: CLAUDE, machine: 'laptop' } }, facts(place(), place(onDesktop), hub())],
+    ['a setting for that account, with a default computer elsewhere', {}, { ...facts(place(), place(onDesktop)), home: 'desktop' }],
+    ['a setting for Codex, and a pick of Claude Code', { setting: { agent: 'codex', source: CODEX, model: null }, pick: { source: CLAUDE, machine: 'laptop' } }, facts(place(), codexOnDesktop)],
+  ] as [string, Partial<RuleAsk>, RuleFacts][]) {
+    const chosen = asTest(over, given)
+    assert.deepEqual('source' in chosen && 'machine' in chosen && [chosen.source, chosen.machine, chosen.lender], [CLAUDE, 'laptop', null], name)
+  }
+})
+
+test('a test is refused through a hub, with an address of the person’s own and with an account another computer lends', () => {
+  const lending = without('desktop', facts(place({ ...onDesktop, shares: true })))
+  for (const [name, over, given] of [
+    ['a hub picked', { pick: { source: HUB, machine: 'laptop' } }, facts(place(), hub())],
+    ['a hub in the settings', { setting: settingTo(HUB) }, facts(place(), hub())],
+    ['a hub because there is no sign-in', { setting: untouched }, facts(hub())],
+    ['another person’s hub picked', { pick: { source: MIRAS, machine: 'laptop' } }, facts(place(), miras())],
+    ['another person’s hub in the settings', { setting: settingTo(MIRAS) }, facts(place(), miras())],
+    ['another person’s hub and no sign-in', { setting: untouched }, facts(miras())],
+    ['another person’s hub that doesn’t answer, and no sign-in', { setting: untouched }, facts(miras({ state: 'hub_off' }))],
+    ['another person’s hub picked while it doesn’t answer', { pick: { source: MIRAS, machine: 'laptop' } }, facts(place(), miras({ state: 'hub_off' }))],
+    ['another person’s hub in the settings that is gone', { setting: settingTo(MIRAS) }, facts(place())],
+    ['only an own address, and no sign-in', { setting: untouched }, facts(address())],
+    ['an own address picked', { pick: { source: 'asrc_1/1', machine: 'laptop' } }, facts(place(), address())],
+    ['an own address in the settings', { setting: settingTo('asrc_1/1') }, facts(place(), address())],
+    ['a lent account', { pick: { source: CLAUDE, machine: 'laptop' } }, lending],
+  ] as [string, Partial<RuleAsk>, RuleFacts][]) assert.deepEqual(told(asTest(over, given) as Decision), TEST_REFUSED, name)
+})
+
+test('a test with Codex is refused, however it was asked for', () => {
+  for (const pick of [{ source: CODEX, machine: 'desktop' }, { agent: 'codex' as const, machine: 'desktop' }]) assert.deepEqual(told(asTest({ machine: 'desktop', pick }, facts(place(), codexOnDesktop))), { refused: 'needs_claude', waits: null })
 })

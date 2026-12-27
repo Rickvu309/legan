@@ -4,13 +4,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { after, describe } from 'node:test'
-import { readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
+import { readAccount, readLimits, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents } from '../agents.mjs'
 import { closeCodex, codexAsker, codexPrints, openCodex, usesOwnProvider } from '../codex-app.mjs'
-import { alive } from '../home.mjs'
+import { alive, legan } from '../home.mjs'
 import { builder, UNIX } from './builder.mjs'
 import { fakeAgent, saying } from './fake-agents.mjs'
 import { eventually, setup, sleep } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 const QUESTION = ['account/read', { refreshToken: false }]
 const NEW = 'new '.repeat(1000)
@@ -21,7 +22,8 @@ function slow(t, writesAfterMs) {
   const file = name => join(dir, name)
   writeFileSync(file('sign-in'), 'old')
   const command = fakeAgent(dir, 'slow-codex', `const fs = require('node:fs')
-if (!['app-server', 'debug'].includes(process.argv[2])) { console.log(process.argv[2] === 'login' ? 'Logged in using ChatGPT' : 'codex-cli 0.177.3'); process.exit(0) }
+const server = process.argv.includes('app-server')
+if (!server && process.argv[2] !== 'debug') { console.log(process.argv[2] === 'login' ? 'Logged in using ChatGPT' : 'codex-cli 0.177.3'); process.exit(0) }
 fs.appendFileSync(${JSON.stringify(file('started'))}, process.pid + ' ' + Date.now() + '\\n')
 process.on('exit', () => fs.appendFileSync(${JSON.stringify(file('ended'))}, process.pid + ' ' + Date.now() + '\\n'))
 if (${writesAfterMs} === Infinity) {
@@ -30,7 +32,7 @@ if (${writesAfterMs} === Infinity) {
 }
 const work = () => {
   fs.writeFileSync(${JSON.stringify(file('sign-in'))}, ${JSON.stringify(NEW)})
-  if (process.argv[2] !== 'app-server') return console.log('list')
+  if (!server) return console.log('list')
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id } = JSON.parse(line)
     if (id) console.log(JSON.stringify({ id, result: { account: { type: 'chatgpt', email: 'lan@example.org' } } }))
@@ -59,6 +61,30 @@ test('a question to Codex that is not answered in time ends by itself, and the n
   assert.equal(signIn(), NEW)
   const [[, firstEnded], [, secondStarted]] = [times('ended')[0], times('started')[1]]
   assert.ok(secondStarted >= firstEnded)
+})
+
+test('Codex is asked about its account with its plugins off, and the account and its limits are read from the answers', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-codex-app-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const started = join(dir, 'started')
+  const command = fakeAgent(dir, 'telling-codex', `if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0) }
+require('node:fs').appendFileSync(${JSON.stringify(started)}, JSON.stringify([process.pid, process.argv.slice(2).join(' ')]) + '\\n')
+const answers = {
+  'account/read': { account: { type: 'chatgpt', email: 'lan@example.org', planType: 'pro' }, requiresOpenaiAuth: true },
+  'account/rateLimits/read': { rateLimits: { primary: { usedPercent: 61, windowDurationMins: 300, resetsAt: null } } },
+}
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line)
+  if (id) console.log(JSON.stringify({ id, result: answers[method] ?? {} }))
+})`)
+  const home = legan(join(dir, 'home'))
+  const { state, account, limits } = await readAccount('codex', { command, home, learnLeft: true })
+  assert.deepEqual([state, account.method], ['in', 'chatgpt'])
+  for (const { windows } of [limits, await readLimits('codex', { command, home })]) assert.deepEqual(windows.map(({ window, used }) => [window, used]), [['five_hour', 61]])
+  assert.equal(await usesOwnProvider(command, dir), false)
+  const starts = readFileSync(started, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  await eventually(() => !starts.some(([pid]) => alive(pid)), 'every program to end', 20000)
+  assert.deepEqual(starts.map(([, args]) => args), Array(3).fill('-c features.plugins=false app-server'))
 })
 
 test('Ctrl-C in the terminal of the runner does not reach a question to Codex', UNIX, async t => {
@@ -185,16 +211,31 @@ test('work never starts on a question that did not get its turn, and a stop ends
   await sleep(300)
   const began = performance.now()
   stopping.abort()
-  const words = { error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
-  assert.deepEqual(await stopped, words, 'no reason: nobody else has signed in')
+  const words = { reason: 'account_unasked', error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
+  assert.deepEqual(await stopped, words, 'nobody else has signed in')
   assert.ok(performance.now() - began < 500)
   const before = b.accounts.report()
   const closing = closeCodex(b.commands.codex, 1000)
   assert.deepEqual(await closed, words)
+  assert.deepEqual(await signedInNow('codex', { command: b.commands.codex, home: b.home }), { unasked: true }, 'lent work is not told that nobody is signed in')
   await check
   assert.ok(performance.now() - began < 1000)
   assert.deepEqual(b.accounts.report(), before, 'the regular check changes nothing')
   await closing
+})
+
+test('a sign-in check for another computer ends with that computer’s call, while Codex is still busy', UNIX, async t => {
+  const b = await busyCodex(t)
+  void b.open(20000)
+  await b.hung()
+  const calling = new AbortController()
+  const now = signedInNow('codex', { command: b.commands.codex, home: b.home, signal: calling.signal })
+  await sleep(500)
+  const began = performance.now()
+  calling.abort()
+  assert.deepEqual(await now, { unasked: true })
+  assert.ok(performance.now() - began < 1000)
+  await closeCodex(b.commands.codex, 100)
 })
 
 test('a Codex that could not be asked is not called signed out', UNIX, async t => {

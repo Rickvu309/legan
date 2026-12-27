@@ -367,10 +367,12 @@ test('a logout ends the live connections of that session and of no other', async
 
 const cookies = (res: Response) => res.headers.getSetCookie().map(line => line.split(';')[0] ?? '')
 
+const LIVE_BEAT_MS = 15_000
+
 test('a live connection from before the switch ends, at the next request or the next beat, and one from after it stays', async t => {
   const edgeSecret = 'edge-secret-0123456789-abcdefghijkl'
   const jobs: Array<() => unknown> = []
-  const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (_ms: number, job: () => unknown) => void jobs.push(job) }
+  const shared = { ...(await testPlatform({ edgeSecret, taskOrigin: TEST_TASK_ORIGIN })), every: (ms: number, job: () => unknown) => void (ms === LIVE_BEAT_MS && jobs.push(job)) }
   t.after(() => shared.close())
   await migrate(shared.db, [identity, workspace])
   const switched = createApp([identity, workspace], shared)

@@ -1,4 +1,4 @@
-import type { AgentAccount, AiKind, DeviceSession, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 
 type RunsAsk = {
   kind: AiKind
@@ -36,6 +36,10 @@ export class ApiError extends Error {
 
   get signedOut(): boolean {
     return this.status === 401
+  }
+
+  get forNow(): boolean {
+    return refusedForNow(this)
   }
 }
 
@@ -300,6 +304,7 @@ export function createApi({
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
       restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      answerProposal: async (documentId: string, n: number, proposalId: string, decision: 'accept' | 'decline' | 'reopen', person: string) => (await request<{ proposal: ProposedIssue }>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/proposals/${segment(proposalId)}`, { json: { decision, person } })).proposal,
       editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
       exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
@@ -314,6 +319,7 @@ export function createApi({
         await request('DELETE', `/channels/email/senders/${segment(address)}`)
       },
       connectTelegram: async (token: string) => (await request<{ bot: Fields }>('POST', '/channels/telegram/bot', { json: { token } })).bot,
+      telegramPoints: async (options?: ReadOptions) => (await request<{ points: string }>('GET', '/channels/telegram/bot/points', options)).points,
       disconnectTelegram: async () => {
         await request('DELETE', '/channels/telegram/bot')
       },

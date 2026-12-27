@@ -114,9 +114,12 @@ export function AddComputer({ close }: { close: () => void }) {
   const joinedId = joined?.id
   const takesWork = !!joined && !isWindows(joined)
   const done = useRef<HTMLElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const showJoined = () => body.current?.querySelector('.pc-join')?.scrollIntoView({ block: 'nearest' })
   useEffect(() => {
     if (!joinedId) return
     if (takesWork) setComputer({ machine: joinedId })
+    showJoined()
     done.current?.focus()
   }, [joinedId, takesWork])
   return (
@@ -125,7 +128,7 @@ export function AddComputer({ close }: { close: () => void }) {
         {!joined && <Expiry until={pairing.pairing?.until} />}
         <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>Done</Button>
       </>}>
-      <div className="dialog-body">
+      <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
         <Stack gap={4}>
           <Text as="p" id={subId} tone="muted" className="ac-sub">{HOW}</Text>
           <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />

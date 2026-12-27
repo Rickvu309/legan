@@ -1,14 +1,16 @@
 import { useEffect } from 'react'
 import type { Computer, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { namesApart, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore } from '../../lib/store.ts'
+import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { AGENTS, modelName, modelsOf, recordAgents, setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { fieldPick } from './computers.tsx'
 import { OWN_MODEL, settingOf, withRoute } from './savedRoutes.ts'
-import { DEFAULT, WORK_ROWS, accountOf, defaultChoices, lineOf, optionsFor, routeOf, valueOf, type WorkRow } from './workRoutes.ts'
+import { DEFAULT, WORK_ROWS, accountOf, defaultChoices, inUse, lineOf, optionsFor, routeOf, valueOf, type WorkRow } from './workRoutes.ts'
 
 const NO_COMPUTERS: Computer[] = []
 
@@ -25,18 +27,20 @@ function ModelChoice({ row, route, account, save }: { row: WorkRow; route: Sourc
 }
 
 function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComputer; accounts: readonly Account[] }) {
-  const route = routeOf(row, computer.routes)
+  const time = useTime()
+  const route = inUse(routeOf(row, computer.routes), accounts)
   const account = accountOf(route, accounts)
+  const line = lineOf(row, route, accounts)
   const save = (setting: SourceSetting | null) => {
     setComputer({ routes: withRoute(computer.routes, row.kind, setting) })
     toast('Saved for new work')
   }
   const choose = (value: string) => {
     const next = accounts.find(one => one.source === value)
-    save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null)
+    beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null))
   }
   return (
-    <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={lineOf(row, route, accounts)}>
+    <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={line && time(line)}>
       <Select {...fieldPick} value={valueOf(route)} ariaLabel={row.label} width={320} options={optionsFor(row, route, accounts, computer.agent)}
         onChange={value => { if (value === DEFAULT || accounts.some(one => one.source === value)) choose(value) }} />
       {route && account && !account.ownModel && <ModelChoice row={row} route={route} account={account} save={save} />}
@@ -45,9 +49,10 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
 }
 
 function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof defaultChoices>>) {
+  const names = namesApart(useStore(s => s.computers) ?? computers)
   return (
     <SettingsRow className="pc-goes" data-part="default-computer" label="Default computer" description="New work runs here when the account is on this computer. A build runs where its repository is.">
-      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id, name }) => ({ value: id, label: name }))}
+      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id, name }) => ({ value: id, label: names.get(id) ?? name }))}
         onChange={machine => { setComputer({ machine }); toast('Default computer changed') }} />
     </SettingsRow>
   )
@@ -61,7 +66,7 @@ export function WhatGoesWhere() {
   const rows = useStore(s => WORK_ROWS.filter(row => row.shown?.(s) ?? true).map(row => row.kind).join())
   const accounts = useAccounts()
   const kinds = WORK_ROWS.filter(row => rows.split(',').includes(row.kind))
-  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address') || kinds.some(row => routeOf(row, computer.routes)))
+  const several = !!arrived && (accounts.filter(one => one.offered).length > 1 || accounts.some(one => one.called === 'address' || (one.hub?.guest && one.offered)) || kinds.some(row => routeOf(row, computer.routes)))
   const defaults = defaultChoices(computer, list)
   if (!several && !defaults) return null
   return (

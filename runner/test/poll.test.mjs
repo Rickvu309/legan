@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createApi } from '../api.mjs'
+import { Unreachable, createApi } from '../api.mjs'
+import { HOURS, ownClock } from './clock.mjs'
 import { CACHED, eventually, gated, rememberAccounts, setup, sleep } from './harness.mjs'
 
 const beating = { backend: { beatMs: 100, holdMs: 1000, joins: false } }
@@ -102,4 +103,54 @@ test('a new agent list, a wake and a silent server each end the open poll and ar
   const quiet = await since('the poll after the silence', () => {})
   assert.equal(quiet.length, 1)
   assert.match(quiet[0], /went quiet\. Trying again\.$/)
+})
+
+test('after a poll that failed the next one comes in its time, also when the clock jumps back', async t => {
+  const { config, start } = await setup(t)
+  const setClock = ownClock(t)
+  const api = createApi(config)
+  const { poll } = api
+  const times = []
+  api.poll = async (...args) => {
+    times.push(performance.now())
+    if (times.length > 1) return poll(...args)
+    setClock(-HOURS)
+    throw new Unreachable('No answer in this test.')
+  }
+  start({ api, gapRetryMs: [200] })
+  await eventually(() => times.length > 1, 'the next poll', 10_000)
+  assert.ok(times[1] - times[0] < 10_000)
+})
+
+async function quietRun(t, options) {
+  const ctx = await setup(t)
+  const api = createApi(ctx.config)
+  const { events } = api
+  let beats = 0
+  api.events = (runId, leaseToken, batch, ...rest) => {
+    if (!batch.length) beats++
+    return events(runId, leaseToken, batch, ...rest)
+  }
+  const { runner } = ctx.start({ api, ...options })
+  const run = ctx.backend.queueRun({ prompt: '[wait]', folder: 'quiet-run' })
+  await eventually(() => ctx.backend.events(run.id).some(({ type }) => type === 'started') && !runner.runs.get(run.id)?.pending.length, 'a job that says nothing more')
+  return { beats: () => beats, between: () => !runner.runs.get(run.id).flushing }
+}
+
+test('a job that says nothing keeps telling Legan that it goes on, also when the clock jumps back', async t => {
+  const setClock = ownClock(t)
+  const { beats, between } = await quietRun(t, { heartbeatMs: 300 })
+  await eventually(() => beats() > 1 && between(), 'the first signs of life')
+  setClock(-HOURS)
+  const before = beats()
+  await eventually(() => beats() >= before + 3, 'the signs of life after the jump', 10_000)
+})
+
+test('a job tells Legan at once that it goes on when the computer has slept', async t => {
+  let jump = 0
+  const { beats } = await quietRun(t, { heartbeatMs: 600_000, wakeCheckMs: 50, clock: () => Date.now() + jump })
+  await sleep(300)
+  const before = beats()
+  jump = 90_000
+  await eventually(() => beats() > before, 'the sign of life after the wake', 10_000)
 })

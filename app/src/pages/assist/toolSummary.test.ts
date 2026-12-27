@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { orderSteps, toolSummary } from './toolSummary.ts'
+import { orderSteps, plainDetail, toolSteps, toolSummary } from './toolSummary.ts'
 
 const line = (steps: Parameters<typeof toolSummary>[0]) => {
   const { text, failed } = toolSummary(steps)
@@ -45,4 +45,47 @@ test('steps folded into one line still count as what they were, with the ones th
 
 test('records read and suggestions made are counted as what they are', () => {
   assert.equal(line([step('mcp__legan__read_record'), step('mcp__legan__read_record'), step('mcp__legan__suggest_text'), step('mcp__legan__find_records')]), 'Read 2 records, made 1 suggestion, searched 1 time')
+})
+
+const action = (id: string, tool: string, label: string, state: 'done' | 'failed' = 'done', detail = '') => ({ id, action: { tool, label, detail, state } })
+const RETRIED = [action('a', 'Read', 'Read prices.csv', 'failed'), action('b', 'Bash', 'Used Bash'), action('c', 'Read', 'Read prices.csv')]
+const EARLIER = { id: 'e', action: { ...action('e', '', '40 earlier steps').action, folded: { tools: { Read: 40 }, failed: 3 } } }
+
+test('a step tried and then done another way is not a failure while the work goes on or once it is done', () => {
+  for (const run of ['running', 'stopping', 'waiting_input', 'done', 'stopped', undefined]) {
+    const steps = toolSteps(RETRIED, run)
+    assert.equal(line(steps), 'Read 2 files, took 1 step', run)
+    assert.deepEqual(orderSteps(steps).map(s => [s.id, s.status]), [['a', 'tried'], ['b', 'done'], ['c', 'done']], run)
+    assert.equal(line(toolSteps([EARLIER], run)), 'Read 40 files', run)
+  }
+})
+
+test('work that failed still shows the steps that failed, first and counted', () => {
+  for (const run of ['failed', 'lost']) {
+    const steps = toolSteps(RETRIED, run)
+    assert.equal(line(steps), 'Read 2 files, took 1 step, 1 failed', run)
+    assert.deepEqual(orderSteps(steps).map(s => [s.id, s.status]), [['a', 'error'], ['b', 'done'], ['c', 'done']], run)
+    assert.equal(line(toolSteps([EARLIER], run)), 'Read 40 files, 3 failed', run)
+  }
+})
+
+test('a step says no JSON beside its name, and not how long a JSON file is', () => {
+  assert.equal(plainDetail('Ran a command', 'printf \'{ "checks": [] }\' > checks.json'), '')
+  assert.equal(plainDetail('Ran a command', 'echo "{ \\"checks\\": [] }" > checks.json'), '')
+  assert.equal(plainDetail('Ran a command', 'echo "[ { says"'), '')
+  for (const kept of ['[ "$x" ] && npm test', 'python3 -c "print(d[\'price\'])"', 'jq \'.["a"]\' package.json']) assert.equal(plainDetail('Ran a command', kept), kept)
+  assert.equal(plainDetail('Writing checks.json', '12 lines'), '')
+  assert.equal(plainDetail('Wrote brief.md', '12 lines'), '12 lines')
+  assert.equal(plainDetail('Looked for files', 'data-room/{land,tax}/*'), 'data-room/{land,tax}/*')
+  assert.deepEqual(toolSteps([action('a', 'Write', 'Wrote checks.json', 'done', '12 lines')], 'done').map(s => [s.title, s.detail]), [['Wrote the points to check', '']])
+})
+
+test('a check Legan ran itself and a suggestion that was refused are failures in every run, first and counted', () => {
+  for (const [tool, label] of [['Legan', 'Installing the packages'], ['mcp__legan__suggest_text', 'Writing a suggestion'], ['mcp__legan__suggest_record', 'Writing a suggestion']] as const) {
+    for (const run of ['running', 'done']) {
+      const steps = toolSteps([...RETRIED, action('l', tool, label, 'failed')], run)
+      assert.deepEqual(orderSteps(steps).map(s => [s.id, s.status]), [['l', 'error'], ['a', 'tried'], ['b', 'done'], ['c', 'done']], `${tool} ${run}`)
+      assert.equal(toolSummary(steps).failed, '1 failed', `${tool} ${run}`)
+    }
+  }
 })

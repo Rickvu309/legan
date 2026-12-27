@@ -7,9 +7,9 @@ open /login
 mail-later
 sign-in-here ann@verify-legan.test
 url {site}/
-address task
+address office
 go /issues
-url {task}/
+url {office}/
 drawn
 click button New issue
 find dialog New issue
@@ -28,14 +28,14 @@ open /login?here
 find textbox Email address
 mail-later ben@verify-legan.test
 sign-in-here ben@verify-legan.test
-url {task}/
+url {office}/
 note The apps open as Ben, also when their address is typed: his own workspace, and nothing of Ann's
-address task
+address office
 open /
-url {task}/
+url {office}/
 find button ~Workspace menu
 go /issues
-url {task}/
+url {office}/
 drawn
 see-no Order paper cups
 server issues has no Order paper cups
@@ -46,14 +46,14 @@ url {factory}/
 drawn
 see-no Order paper cups
 note Ben logs out, and nobody is signed in at any address
-address task
+address office
 go /issues
 drawn
 click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
 find textbox Email address
-signed-out task
+signed-out office
 signed-out site
 address factory
 open /

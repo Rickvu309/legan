@@ -1,0 +1,177 @@
+sign-in builder
+{live} address office
+note setup: needs a stack started with --on bot
+{local} feature factory on
+{local} note setup: Telegram, which carries the notice
+{local} go /bot/telegram
+{local} drawn
+{local} fill textbox Bot token = {bot-token}
+{local} click button Connect
+{local} see connected
+{local} telegram-start Start in Telegram
+{live} note the Factory is on in the walk workspace's settings; Telegram's notice is walked on a local stack
+note setup: the time zone, because a notice waits while it is between 21:00 and 07:00 there; this one has daytime now
+go /bot
+drawn
+click button Bot settings
+click button ~Time zone
+type {daytime-zone}
+click menuitemradio ~{daytime-zone}
+find button Time zone: {daytime-zone}
+note setup: a computer with a repository
+{local} go /router
+{local} drawn
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-computer
+{local} see Claude Code is ready
+{local} click button Done
+{local} repository add
+{live} note the computer that router.steps added has no sandbox and holds the walk's repository under the name stock-room. A waiting computer reports it within half a minute, so drive with --timeout 40000
+{live} server computers has stock-room
+{local} server computers has github.com/acme/stock-room
+go /projects
+drawn
+click button New project
+fill textbox Project name = Stock room
+click button Create project
+url /project/
+drawn
+click tab Factory
+url /factory/
+drawn
+click link Requirements
+drawn
+note walk step 6: a requirement
+click button New requirement
+fill textbox Requirement title = Show what to reorder
+fill textbox Add a criterion = Items at or below their threshold are listed
+press Enter
+fill textbox Add a criterion = Items above their threshold are not listed
+click button Create requirement
+find-no dialog New requirement
+note walk step 6: the project's chats may read the repository
+click button Requirements, back to the main menu
+click link Settings
+drawn
+click button ~Read in chats
+{local} click menuitemradio acme/stock-room
+{live} click menuitemradio ~/
+server projects has "repository":"github.com/
+click button Settings, back to the main menu
+click link ~Requirements
+drawn
+click link ~Show what to reorder
+url /requirement/REQ-1
+drawn
+note walk step 6: the agent reads the code and drafts the blueprint. Each file it names is in the repository or is marked as new
+click button Agent
+fill textbox Ask Legan, @ to mention a record = {stand-in:chat:blueprint} Suggest one blueprint for this requirement, with the title “Low stock list in the stock module”. Name each file it changes or adds.
+press Enter
+wait run settled done
+see Could read
+see-no Answered without the code
+click button ~Low stock list in the stock module
+find dialog ~New blueprint
+see Files it names
+see In the repository
+see-no Not found
+see-no Not looked up
+shot suggested-blueprint
+click region New blueprint
+press End
+shot files-it-names
+click button Create blueprint
+find-no dialog ~New blueprint
+click button Close agent
+click button Requirements, back to the main menu
+click link ~Blueprints
+drawn
+click link ~Low stock list in the stock module
+url /blueprint/BP-1
+drawn
+see Files it names
+see In the repository
+see-no Not found
+see-no Not looked up
+server blueprints has "approved":null
+shot drafted-blueprint
+click button Approve
+see Approved revision 1
+note walk step 6: the work order is accepted for building and built
+click button New work order
+fill textbox Work order title = Add the low stock list
+fill textbox Description = {stand-in:work:good} Add lowStock(items) to src/stock.mjs and a test for it.
+click button ~Repository
+{local} click menuitemradio ~stock-room
+{live} click menuitemradio ~Verify computer
+click button Create work order
+find-no dialog New work order
+click link ~Add the low stock list
+url /work-order/WO-1
+drawn
+click button Mark ready
+find button Build
+note walk step 6: the checks are tried before the first build, and no agent starts. One check fails on purpose. A computer with no sandbox can't try them and says so, as the walk's computer on the live site does
+{local} click button Try the checks
+{local} wait run settled done
+{local} see node checks/low-stock.mjs failed, 1 passed
+{local} server workOrders has "attempts":0
+{stand-in} agents-ran 0 here, 0 there
+{live} see can’t run checks, because its safety sandbox can’t start.
+shot checks-tried
+{local} note from here the computer has no sandbox
+{local} stand-in bwrap missing
+click button Build
+wait run settled done
+see Ready for review
+{stand-in} agents-ran 1 here, 0 there
+{local} pull-requests 0
+shot built
+note walk step 6: with no sandbox the checks read Not run, never Passed
+click link Review attempt 1
+url /work-order/WO-1/review
+drawn
+see Items at or below their threshold are listed
+see Not run
+shot review
+note walk step 6: the agent says for each criterion what it did and in which files, and names what it decided. The person's own marks stand beside it
+find region Report
+see Says the agent
+see Your mark
+see-no The agent gave no list
+{stand-in} find heading Decisions
+shot agent-report of region Report
+note walk step 7: Telegram says that the build waits for a review, and Bot shows the same notice with why it came
+{local} telegram-sent WO-1 Add the low stock list needs you. Review the attempt.
+go /bot
+drawn
+find region Conversation
+see WO-1 Add the low stock list needs you.
+see You get a notice when I need an answer.
+shot notice-with-why
+go /work-order/WO-1/review
+drawn
+note walk step 7: Accept opens nothing, and Deliver opens one pull request
+in radiogroup Verdict on criterion 1: click radio Met
+in radiogroup Verdict on criterion 2: click radio Met
+click button ~Accept
+find form Accept attempt 1
+in form Accept attempt 1: click button ~Accept
+url /work-order/WO-1
+find button Deliver
+{local} pull-requests 0
+click button Deliver
+wait run settled
+server workOrders has "stage":"delivered"
+{local} pull-requests 1 with REQ-1
+{local} pull-requests 1 with BP-1
+{local} pull-requests 1 with WO-1
+find link Open pull request
+shot delivered
+note walk step 5: Router lists the build with the computer and the reason
+go /router
+drawn
+find region What happened
+in region What happened: find link ~Add the low stock list
+shot build-in-router of region What happened

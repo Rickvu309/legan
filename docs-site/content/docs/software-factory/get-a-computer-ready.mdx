@@ -99,9 +99,15 @@ If something is, it prints the commands for this computer. On Ubuntu 24.04 they 
 
 ```bash
 sudo apt-get install -y bubblewrap socat
+if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+  sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+fi
 printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap >/dev/null
 sudo systemctl reload apparmor
 ```
+
+The lines from `if` to `fi` switch off Ubuntu's own rule for bubblewrap when the computer has it. That rule is enough for Codex to start, but builds need the one that the next line writes. Only one of the two can be in use.
 
 Run `~/.legan/bin/legan status` again. When it no longer mentions the sandbox, you are done.
 
@@ -125,7 +131,7 @@ Skip this if Claude Code already works there. For Codex, use `codex` in place of
 This opens Claude Code's own sign-in. Legan never asks for your password and never sees it.
 </Step>
 <Step title="Open the computer in Legan">
-In the Factory, open **Settings**, then **Computers**, and select the computer. In the Task app, the same page is in **Settings**, **Router**.
+In the Factory, open **Settings**, then **Computers**, and select the computer. In Office, the same page is in **Settings**, **Router**.
 </Step>
 <Step title="Check that it's connected">
 Under **Accounts**, the account says **Connected**. If you disconnected it, or another account is signed in now, select **Connect** next to it.

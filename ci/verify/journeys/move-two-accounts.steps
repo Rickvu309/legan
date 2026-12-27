@@ -18,14 +18,14 @@ type Ben orders more napkins
 unsent site has more napkins
 move on
 reload
-url {task}/login
+url {office}/login
 mail-later
 sign-in-here
-url {task}/
+url {office}/
 drawn
 value textbox Message Legan = Ben orders more napkins
 see-no surprise party
-unsent task has no surprise party
+unsent office has no surprise party
 unsent site has no more napkins
 unsent site has surprise party
 shot ben-sees-only-his-text
@@ -33,11 +33,11 @@ click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
 click button Log out and lose it
-url {task}/login
-signed-out task
+url {office}/login
+signed-out office
 signed-out site
 unsent site has surprise party
-note Ann signs in at the task app's address and finds her text
+note Ann signs in at Office's address and finds her text
 mail-later ann@verify-legan.test
 sign-in-here ann@verify-legan.test
 go /workbench

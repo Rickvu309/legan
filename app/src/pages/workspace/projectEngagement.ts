@@ -1,11 +1,16 @@
 import type { Doc, Issue, Project, ProjectFile } from '../../../../shared/index.ts'
+import type { actions } from '../../shell/actions.ts'
 import { fileNote } from '../../lib/files/files.ts'
 import { dv } from './kit/dates.ts'
 
 export type Source = { kind: 'doc'; doc: Doc } | { kind: 'file'; file: ProjectFile }
 
+export type Result = ReturnType<NonNullable<typeof actions.resultsOf>>[number]
+
+export type Deliverable = { kind: 'doc'; doc: Doc; says: string[] } | { kind: 'file'; file: Result }
+
 export type Engagement = {
-  deliverables: Doc[]
+  deliverables: Deliverable[]
   work: Issue[]
   sources: Source[]
   reads: number
@@ -20,14 +25,28 @@ const OPEN_ORDER = ['triage', 'in-review', 'in-progress', 'todo', 'backlog']
 const readable = (f: ProjectFile): boolean => f.usedByLegan && fileNote(f)?.tone !== 'error' && (f.text !== 'none' || f.kind === 'img')
 const due = (i: Issue): number => dv(i.dueDate || i.due) || Infinity
 
-export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads }: Access): Engagement {
+const editedAt = (d: Doc): number => d.touched || Date.parse(d.updatedAt ?? d.createdAt ?? '') || 0
+
+function delivered(docs: readonly Doc[], results: readonly Result[]): Deliverable[] {
+  const says = new Map(results.map(result => [result.id, result.says]))
+  const files = results.filter(result => result.kind === 'file')
+  const list: Deliverable[] = []
+  for (const doc of docs) {
+    while (files[0] && Date.parse(files[0].at) > editedAt(doc)) list.push({ kind: 'file', file: files.shift()! })
+    list.push({ kind: 'doc', doc, says: says.get(doc.id) ?? [] })
+  }
+  return [...list, ...files.map((file): Deliverable => ({ kind: 'file', file }))]
+}
+
+export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads }: Access, results: readonly Result[] = []): Engagement {
   const linked = p.resources ?? []
+  const made = new Set(results.map(result => result.id))
   const own = documents.filter(d => !d.sample)
   const byId = new Map(own.map(d => [d.id, d]))
   const docs = linked.map(id => byId.get(id)).filter(d => d !== undefined)
   const files = [...p.files ?? []].sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
   return {
-    deliverables: own.filter(d => d.project === p.id && !linked.includes(d.id) && canSee(d)),
+    deliverables: delivered(own.filter(d => (d.project === p.id || made.has(d.id)) && !linked.includes(d.id) && canSee(d)), results),
     work: issues
       .filter(i => i.project === p.id && !i.parent && OPEN_ORDER.includes(i.status))
       .sort((a, b) => OPEN_ORDER.indexOf(a.status) - OPEN_ORDER.indexOf(b.status) || due(a) - due(b)),

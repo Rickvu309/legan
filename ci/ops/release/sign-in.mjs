@@ -5,7 +5,7 @@ import { ask, runProgram } from './platform.mjs'
 export const SINCE = 'SPLIT_SINCE'
 const SERVER_RULE = 'server/src/modules/identity/signInRule.ts'
 
-function has(root, commit, word, path) {
+export function has(root, commit, word, path) {
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return false
   try {
     execFileSync('git', ['grep', '--quiet', '--fixed-strings', word, commit, '--', path], { cwd: root, stdio: 'ignore' })

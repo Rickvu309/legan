@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { MOVED, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
@@ -22,8 +22,8 @@ async function setup(t) {
   repo.git('worktree', 'add', '--quiet', '--detach', other, moved)
   const children = []
   t.after(async () => { children.forEach(child => child.kill('SIGKILL')); await platform.close(); repo.remove(); fakes.remove() })
-  const start = (args, cwd = repo.work) => {
-    const child = spawn(process.execPath, [OPS, ...args, '--site-url', platform.site], { cwd, env: { ...fakes.env, HOME: home } })
+  const start = (args, cwd = repo.work, limit = 'unlimited') => {
+    const child = spawn('/bin/sh', ['-c', `ulimit -f ${limit}; exec "$@"`, 'sh', process.execPath, OPS, ...args, '--site-url', platform.site], { cwd, env: { ...fakes.env, HOME: home } })
     children.push(child)
     let text = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
@@ -131,5 +131,35 @@ process.exitCode = await run(['--site-url', ${JSON.stringify(platform.site)}], i
     one.child.kill('SIGINT')
     await one.ended
     assert.equal(readFileSync(file, 'utf8'), 'taken by another')
+  })
+
+  test('a lock that cannot be written is named with the reason and a way on, leaves nothing behind, and nothing live is touched', async t => {
+    const { platform, file, start } = await setup(t)
+    const folder = dirname(file)
+    const refused = async (why, how, limit) => {
+      const { code, text } = await start(['rollback', '--previous'], undefined, limit).ended
+      assert.equal(code, 1, text)
+      const [first, second, ...rest] = text.trimEnd().split('\n')
+      assert.ok(first.startsWith(`refuse  the release lock ${file} cannot be written: `), text)
+      assert.match(first, why)
+      assert.match(second, /^Nothing was changed\. .*then this again\./)
+      assert.match(second, how)
+      assert.deepEqual(rest, [])
+      assert.deepEqual(platform.state.controls, [])
+    }
+    await refused(/EFBIG/, /df -h and df -i/, 0)
+    assert.equal(existsSync(file), false, 'no empty lock that would stop the next command')
+    chmodSync(folder, 0o500)
+    try {
+      await refused(/EACCES/, /ls -ld/)
+    } finally {
+      chmodSync(folder, 0o700)
+    }
+    rmSync(folder, { recursive: true })
+    writeFileSync(folder, 'a file where the folder belongs')
+    await refused(/EEXIST|ENOTDIR/, /ls -ld/)
+    rmSync(folder)
+    mkdirSync(folder)
+    assert.doesNotMatch((await start(['restart', '--limit', '1']).ended).text, /release lock/)
   })
 })

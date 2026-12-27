@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../../StoryPage.tsx'
-import { addPaintedDeck, paintedSample, paintedVersion, serve, serveDemoDeck } from '../../../lib/remote/testing/paintedDeck.ts'
+import { ActionMenu, OverlayHost } from '../../../design-system/index.ts'
+import { update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { downloadItems } from './documentMenu.ts'
+import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve, serveDemoDeck } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
   title: 'Pages/Slide deck',
@@ -134,6 +137,92 @@ export const DownloadMenu: Story = {
     } finally {
       HTMLAnchorElement.prototype.click = click
     }
+  },
+}
+
+const refused = (code: string, line: string, button: string | null): Story => {
+  const id = 'refused-' + code.replaceAll('_', '-')
+  return {
+    ...deckPage(id, {
+      [`/documents/${id}/slides`]: () => ({ body: paintedSample }),
+      [`/documents/${id}/export`]: () => ({ status: button === 'How to split it' ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
+    }),
+    play: async ({ canvasElement }) => {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+      const told = (await screen.findByText(line)).closest<HTMLElement>('.toast')!
+      await waitFor(() => expect(told).toBeVisible())
+      await expect(within(told).queryAllByRole('button').map(each => each.textContent).filter(Boolean)).toEqual(button ? [button] : [])
+    },
+  }
+}
+
+export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
+export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
+export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
+export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
+
+const LONGEST = 'No PDF for some letters'
+const { kind: _, ...minutes } = { ...paintedDoc('minutes'), title: 'Minutes' }
+
+export const PdfLettersMenu: Story = {
+  render: () => <OverlayHost><ActionMenu label="Download" icon="docRow" align="start" items={downloadItems(minutes, { onPrint: () => {} }) ?? []} /></OverlayHost>,
+  beforeEach: () => {
+    update(s => ({ documents: [minutes, ...s.documents.filter(d => d.id !== minutes.id)] }))
+    server = serve({
+      '/documents/minutes/export': () => ({ file: 'Minutes.docx' }),
+      '/documents/minutes/export?format=pdf': () => ({ status: 422, body: { error: { code: 'pdf_letters', message: LONGEST } } }),
+    })
+    return () => {
+      server?.restore()
+      update(s => ({ documents: s.documents.filter(d => d.id !== minutes.id) }))
+    }
+  },
+}
+
+async function wordInstead(doc: Document, win: Window & typeof globalThis, most: number) {
+  const user = userEvent.setup({ document: doc })
+  const body = within(doc.body)
+  const saved: string[] = []
+  const click = win.HTMLAnchorElement.prototype.click
+  win.HTMLAnchorElement.prototype.click = function () { saved.push(this.download) }
+  try {
+    await user.click(body.getByRole('button', { name: 'Download' }))
+    await user.click(await body.findByRole('menuitem', { name: 'Download as PDF' }))
+    const line = await body.findByText(LONGEST)
+    const told = line.closest<HTMLElement>('.toast')!
+    await waitFor(() => expect(told).toBeVisible())
+    const button = within(told).getByRole('button', { name: 'Download Word' })
+    const words = doc.createRange()
+    words.selectNodeContents(line)
+    await expect(new Set([...words.getClientRects()].map(rect => Math.round(rect.top))).size, 'lines the message takes').toBeLessThanOrEqual(most)
+    const [text, press, box] = [words, button, told].map(each => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+    await expect(text.right, 'the line ends before the button').toBeLessThanOrEqual(press.left)
+    await expect(box.left, 'the message starts inside the page').toBeGreaterThanOrEqual(0)
+    await expect(Math.max(press.right, box.right), 'the message ends inside the page').toBeLessThanOrEqual(win.innerWidth)
+    await expect(saved).toEqual([])
+    await user.click(button)
+    await waitFor(() => expect(saved).toEqual(['Minutes.docx']))
+  } finally {
+    win.HTMLAnchorElement.prototype.click = click
+  }
+}
+
+export const PdfLetters: Story = {
+  ...PdfLettersMenu,
+  play: async ({ canvasElement }) => {
+    await wordInstead(canvasElement.ownerDocument, window, 1)
+    await expect(server!.asked).toEqual(['GET /documents/minutes/export?format=pdf', 'GET /documents/minutes/export'])
+  },
+}
+
+const LETTERS_MENU = 'pages-slide-deck--pdf-letters-menu'
+
+export const PdfLettersAt320: Story = {
+  ...inFrame(LETTERS_MENU, 320, 'A refused PDF at 320 px'),
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, LETTERS_MENU, found => found.querySelector('button[aria-label="Download"]'))
+    await wordInstead(doc, win, 3)
   },
 }
 

@@ -13,7 +13,7 @@ const signedOut = { ok: false as const, status: 401, code: 'unauthenticated', re
 const NETWORK = { ok: false as const, status: 0 as const, code: 'network' as const }
 
 const env = (changes: Partial<UnsentEnv> = {}): UnsentEnv => ({
-  session: async () => signedIn, left: account => textLeft(localStorage, account), copy: fn(async () => {}), signIn: () => SIGN_IN, host: () => HOST, ...changes,
+  session: async () => signedIn, left: account => textLeft(localStorage, account), copy: fn(async () => {}), signIn: () => SIGN_IN, again: () => false, host: () => HOST, ...changes,
 })
 
 const LONG = 'The review found three places where the numbers do not agree.\n\n1. The table on page 2 says 14, the text says 41.\n2. The total leaves out March.\n3. The source for the last chart is missing.'
@@ -107,6 +107,27 @@ export const SignedOut: Story = {
   },
 }
 export const SignedOutDark: Story = { ...SignedOut, ...dark, name: 'Signed out, dark' }
+
+export const LogInFailed: Story = {
+  args: { env: env({ session: async () => signedOut, again: () => true, left: fn(() => []) }) },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('We couldn’t log you in. Text you typed here is still in this browser.')
+    await expect(c.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', SIGN_IN)
+    await expect(document.body.textContent).not.toContain('Nothing you typed')
+    await expect(args.env!.left).not.toHaveBeenCalled()
+    await noText(canvasElement)
+  },
+}
+
+export const LoggedInAfterAll: Story = {
+  args: { env: env({ again: () => true }) },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('list', { name: 'Text left here' })).toBeVisible()
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
 
 const session = fn(async () => signedIn as Awaited<ReturnType<UnsentEnv['session']>>)
 

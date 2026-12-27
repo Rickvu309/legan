@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AgentId, AiKind, SourceSetting, WorkKind } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, SourceRoutes, SourceSetting, WorkKind } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { CLAUDE_ONLY } from './rule.ts'
 
@@ -15,11 +15,18 @@ export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentI
   return { agent: chosen, model: modelName.nullable().catch(null).parse(part(part(settings, 'models'), chosen) ?? null) }
 }
 
-export function settingFor(kind: WorkKind, settings: unknown, outside = false): SourceSetting {
+export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
   const set = route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind))
   const only = CLAUDE_ONLY.has(kind) ? 'claude' : undefined
-  const found = set.success && (!only || set.data.agent === only) ? set.data : { ...defaultAgent(settings, only), source: null }
+  const found = set.success && (!only || set.data.agent === only) && !ended(set.data.source) ? set.data : { ...defaultAgent(settings, only), source: null }
   return outside && found.source === null && found.agent !== 'claude' ? { ...defaultAgent(settings, 'claude'), source: null } : found
+}
+
+export function movedRoutes(settings: unknown, from: string, to: string): SourceRoutes | null {
+  const routes = Object.entries((part(settings, 'routes') ?? {}) as Record<string, unknown>)
+  const named = (set: unknown) => part(set, 'source') === `${part(set, 'agent')}/hub/${from}`
+  if (!routes.some(([, set]) => named(set))) return null
+  return Object.fromEntries(routes.map(([kind, set]) => [kind, named(set) ? { ...(set as SourceSetting), source: `${part(set, 'agent')}/hub/${to}` } : set]))
 }
 
 export function defaultComputer(settings: unknown): string | null {

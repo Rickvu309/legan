@@ -23,10 +23,19 @@ export function buildInstall(out, { version } = {}) {
   const node = JSON.parse(readFileSync(join(runner, 'install/node.json'), 'utf8'))
   const dir = join(out, 'runner', release)
   mkdirSync(dir, { recursive: true })
-  const files = runnerFiles().map(name => {
-    const bytes = name === 'package.json'
-      ? Buffer.from(JSON.stringify({ ...pkg, version: release }, null, 2) + '\n')
-      : readFileSync(join(runner, name))
+  const fill = (template, values) => template.replace(/@@([A-Z_]+)@@/g, (_, key) => {
+    if (!(key in values)) throw new Error(`The installer template has no value for ${key}.`)
+    return values[key]
+  })
+  const installer = readFileSync(join(runner, 'install/install.sh'), 'utf8')
+  const command = installer.match(/<<'LAUNCHER'\n([^]*?)LAUNCHER\n/)[1]
+  const versions = { RUNNER_VERSION: release, NODE_VERSION: node.version }
+  const made = {
+    'package.json': JSON.stringify({ ...pkg, version: release }, null, 2) + '\n',
+    'uninstaller.mjs': `export const command = ${JSON.stringify(command)}\nexport const uninstaller = ${JSON.stringify(fill(installer, { ...versions, RUNNER_FILES: '', NODE_CASES: '' }).trimEnd())}\n`,
+  }
+  const files = [...runnerFiles(), 'uninstaller.mjs'].map(name => {
+    const bytes = name in made ? Buffer.from(made[name]) : readFileSync(join(runner, name))
     writeFileSync(join(dir, name), bytes)
     return { path: name, sha256: sha256(bytes), size: bytes.length }
   })
@@ -39,20 +48,14 @@ export function buildInstall(out, { version } = {}) {
     },
   }
   writeFileSync(join(out, 'runner', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
-  const fill = (template, values) => template.replace(/@@([A-Z_]+)@@/g, (_, key) => {
-    if (!(key in values)) throw new Error(`The installer template has no value for ${key}.`)
-    return values[key]
-  })
-  const unix = fill(readFileSync(join(runner, 'install/install.sh'), 'utf8'), {
-    RUNNER_VERSION: release,
-    NODE_VERSION: node.version,
+  const unix = fill(installer, {
+    ...versions,
     RUNNER_FILES: files.map(f => `${f.sha256}  ${f.path}`).join('\n'),
     NODE_CASES: Object.entries(node.sha256).filter(([key]) => !key.startsWith('win-')).map(([key, hash]) => `    ${key}) echo ${hash} ;;`).join('\n'),
   })
   writeFileSync(join(out, 'install.sh'), unix)
   const windows = fill(readFileSync(join(runner, 'install/install.ps1'), 'utf8'), {
-    RUNNER_VERSION: release,
-    NODE_VERSION: node.version,
+    ...versions,
     RUNNER_FILES: files.map(f => `${f.sha256}  ${f.path}`).join('\n'),
     NODE_HASHES: Object.entries(node.sha256).filter(([key]) => key.startsWith('win-')).map(([key, hash]) => `    '${key}' = '${hash}'`).join('\n'),
   })

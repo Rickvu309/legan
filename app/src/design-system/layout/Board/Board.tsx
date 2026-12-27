@@ -1,6 +1,7 @@
 import { isSurfaceClick } from '../../foundations/interaction.ts'
 import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Icon } from '../../icons/Icon.tsx'
+import { useCutTip } from '../../hooks/useCut.ts'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { Avatar } from '../../components/data-display/Avatar/Avatar.tsx'
 import { StatusIcon, type StatusId } from '../../components/data-display/Status/Status.tsx'
@@ -67,14 +68,15 @@ export function Board({ children, className = '', style }: BoardProps) {
 }
 
 export function BoardColumn({ title, count, meta, badge, glyph, onMore, menuOpen, onAdd, addLabel = 'Add issue', empty, width, children, className = '' }: BoardColumnProps) {
+  const [titleRef, tip] = useCutTip<HTMLSpanElement>(title)
   const hasCards = Array.isArray(children) ? children.some(Boolean) : !!children
   return (
     <section className={'board-col ' + className} aria-label={title} style={width ? { width } : undefined}>
       <header className="board-col-head">
         {glyph && <span className="board-col-glyph">{glyph}</span>}
-        <span className="board-col-title">{title}</span>
+        <Tooltip label={tip}><span ref={titleRef} className="board-col-title">{title}</span></Tooltip>
         {badge != null && <span className="board-col-badge">{badge}</span>}
-        {count != null && <span className="board-col-count">{count}</span>}
+        {count != null && <span className="board-col-count">{count.toLocaleString('en')}</span>}
         <span className="spacer" />
         {onMore && <Tooltip label="Column options"><button type="button" className="board-col-btn" aria-label={title + ' column options'} aria-haspopup="menu" aria-expanded={menuOpen ?? undefined} onClick={onMore}><Icon name="more" /></button></Tooltip>}
         {onAdd && <Tooltip label={addLabel}><button type="button" className="board-col-btn" aria-label={addLabel + ' to ' + title} onClick={onAdd}><Icon name="plus" /></button></Tooltip>}
@@ -114,6 +116,23 @@ export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = f
   )
 }
 
+interface HiddenColumnProps {
+  item: BoardHiddenColumn
+  onReveal: () => void
+}
+
+function HiddenColumn({ item: { label, glyph, count }, onReveal }: HiddenColumnProps) {
+  const [labelRef, tip] = useCutTip<HTMLSpanElement>(label)
+  return (
+    <Tooltip label={tip}>
+      <button className="board-hidden-chip" onClick={onReveal}>
+        <span className="sr-only">Show column </span>{glyph}<span ref={labelRef} className="board-hidden-label">{label}</span>
+        {count != null && <span className="board-hidden-count">{count.toLocaleString('en')}</span>}
+      </button>
+    </Tooltip>
+  )
+}
+
 export function BoardHiddenRail<Id extends string = string>({ items, title = 'Hidden columns', open: openProp, defaultOpen = true, onToggle, onReveal, className = '' }: BoardHiddenRailProps<Id>) {
   const [own, setOwn] = useState(defaultOpen)
   const open = openProp ?? own
@@ -127,12 +146,7 @@ export function BoardHiddenRail<Id extends string = string>({ items, title = 'Hi
       {open && (
         <div className="board-hidden-list">
           {items.length === 0 && <div className="board-hidden-none">None</div>}
-          {items.map(it => (
-            <button key={it.id} className="board-hidden-chip" onClick={() => onReveal?.(it.id)}>
-              <span className="sr-only">Show column </span>{it.glyph}<span className="board-hidden-label">{it.label}</span>
-              {it.count != null && <span className="board-hidden-count">{it.count}</span>}
-            </button>
-          ))}
+          {items.map(it => <HiddenColumn key={it.id} item={it} onReveal={() => onReveal?.(it.id)} />)}
         </div>
       )}
     </aside>

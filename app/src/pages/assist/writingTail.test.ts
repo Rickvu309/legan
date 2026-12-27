@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { writingTail } from './writingTail.ts'
+import { showsWriting, writingTail } from './writingTail.ts'
 
 const rows = (n: number, row: (i: number) => string) => Array.from({ length: n }, (_, i) => row(i)).join('\n')
 
@@ -31,4 +31,9 @@ test('a table or a code block longer than the tail keeps its first lines, so it 
 
 test('one very long line is cut too', () => {
   assert.ok(writingTail('word '.repeat(40_000)).length <= 6144)
+})
+
+test('the text of a JSON file is never shown while it is written, and other files still are', () => {
+  for (const label of ['Writing checks.json', 'Editing deck.json', 'Writing out/Template.JSON', 'Writing rows.jsonl', 'Writing sums.ipynb']) assert.equal(showsWriting(label), false, label)
+  for (const label of ['Writing brief.md', 'Writing notes.txt', 'Editing theme.ts', 'Writing json notes.md']) assert.equal(showsWriting(label), true, label)
 })

@@ -1,3 +1,4 @@
+import './frame.js'
 import { crossfade } from './homeMotion.js'
 
 const panelFor = button => document.getElementById(button.getAttribute('aria-controls'))
@@ -89,12 +90,13 @@ highlight.addEventListener('click', () => {
   highlight.setAttribute('aria-pressed', highlight.getAttribute('aria-pressed') !== 'true')
 })
 
-const exportStatus = download.querySelector('[role="status"]')
+const exportDone = [download.querySelector('.export__done'), editor.querySelector('.announcement')]
+const sayDone = text => exportDone.forEach(place => { place.textContent = text })
 let resetExport
 download.addEventListener('click', async () => {
+  if (download.hasAttribute('aria-busy')) return
   const title = editor.querySelector('h4').textContent
   const paragraphs = draft().innerText.split(/\n+/).map(line => line.trim()).filter(Boolean)
-  download.disabled = true
   download.setAttribute('aria-busy', 'true')
   try {
     const { saveWord } = await import('../../app/src/pages/workspace/documents/documentWord.ts')
@@ -104,46 +106,14 @@ download.addEventListener('click', async () => {
     })
     clearTimeout(resetExport)
     download.classList.add('confirmed')
-    exportStatus.textContent = 'Exported'
+    sayDone('Downloaded')
     resetExport = setTimeout(() => {
       download.classList.remove('confirmed')
-      exportStatus.textContent = ''
+      sayDone('')
     }, 1800)
   } catch {
-    status.textContent = 'Export failed. Try again.'
+    status.textContent = 'Download failed. Try again.'
   } finally {
-    download.disabled = false
     download.removeAttribute('aria-busy')
   }
-})
-
-const menu = document.querySelector('.menu')
-const nav = document.getElementById('navigation')
-const menuOpen = () => menu.getAttribute('aria-expanded') === 'true'
-function setMenu(open) {
-  menu.setAttribute('aria-expanded', open)
-  if (open) nav.querySelector('a').focus()
-}
-menu.addEventListener('click', () => setMenu(!menuOpen()))
-document.addEventListener('click', event => {
-  if (menuOpen() && !menu.contains(event.target)) setMenu(false)
-})
-document.addEventListener('focusin', event => {
-  if (menuOpen() && !nav.contains(event.target) && event.target !== menu) setMenu(false)
-})
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && menuOpen()) {
-    setMenu(false)
-    menu.focus()
-  }
-})
-const dialog = document.querySelector('dialog')
-document.querySelector('.blueprint').addEventListener('click', () => {
-  dialog.showModal()
-  const view = dialog.querySelector('[role="region"]')
-  view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2
-  view.scrollTop = 0
-})
-dialog.addEventListener('click', event => {
-  if (event.target === dialog) dialog.close()
 })

@@ -351,7 +351,9 @@ test('a test run names an attempt only with the work order it belongs to and onl
   assert.equal((await run('empty', { attempt: 'att-60', workOrder: empty })).body.error?.code, 'attempt_without_commit')
   const { body: { testRun } } = await run('right', { attempt: 'att-57', workOrder: one })
   assert.deepEqual([testRun.attempt, testRun.workOrder], ['att-57', one])
-  assert.equal((await t.sync(an, { mutationId: 'swap', collection: 'testRuns', id: testRun.id, op: 'patch', data: { attempt: 'att-58' } }))?.status, 'refused')
+  for (const [n, data] of [{ attempt: 'att-58' }, { agentRun: { run: 'job', state: 'ended' } }].entries()) assert.equal((await t.sync(an, { mutationId: `swap-${n}`, collection: 'testRuns', id: testRun.id, op: 'patch', data }))?.status, 'refused')
+  const { body: { testRun: sent } } = await run('sent', { attempt: 'att-57', workOrder: one, agentRun: { run: 'job', state: 'ended' } })
+  assert.equal(sent?.agentRun, undefined)
 })
 
 test('a fix waits for the delivered work it fixes while that pull request is open, and can still be marked ready', async () => {

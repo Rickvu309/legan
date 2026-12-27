@@ -55,7 +55,7 @@ test('the note says the same as /now in the same minute, once a day, and a later
   await at('2026-12-17T08:00:00Z')
   await write('/now')
   const now = texts(s).at(-1)
-  assert.match(now ?? '', /Needs you\n• [\s\S]*Done lately\n• ABC-12 Client memo: Check the result/)
+  assert.match(now ?? '', /Needs you\n• [\s\S]*To check\n• ABC-12 Client memo: Check the result/)
   assert.match(now ?? '', /• ABC-13 Send the bill: Finish it or move the date/)
   assert.deepEqual(notes(), [`${NOTE}\n\n${now}\n\nOpen Legan: https://legan.test/khach-hang`])
   for (const time of ['08:01', '08:30', '09:00', '12:00', '18:00']) await at(`2026-12-17T${time}:00Z`)
@@ -600,7 +600,7 @@ test('with BOT_NOTICES off the note is only in the conversation, and on again no
   await finishedAt('2026-12-16T12:00:00Z')
   await at('2026-12-17T08:00:00Z')
   const kept = (await entries()).filter(one => one.text?.startsWith(NOTE))
-  assert.deepEqual(kept.map(one => [one.channel, one.heldBack, one.text]), [['app', null, `${NOTE}\n\nDone lately\n• ABC-12 Client memo: Check the result`]])
+  assert.deepEqual(kept.map(one => [one.channel, one.heldBack, one.text]), [['app', null, `${NOTE}\n\nTo check\n• ABC-12 Client memo: Check the result`]])
   s.platform.config.bot.notices = true
   for (const time of ['2026-12-17T08:30', '2026-12-17T12:00', '2026-12-18T08:00']) await at(`${time}:00Z`)
   assert.deepEqual(notes(), [])

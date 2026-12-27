@@ -18,6 +18,11 @@ export async function askLegan(request, signal, lent = false) {
   }
 }
 
+export function saidOf(found) {
+  const unasked = found.flatMap(one => one.unasked ? [one.agent] : [])
+  return { signedIn: found.filter(one => !one.unasked), ...(unasked.length && { unasked }) }
+}
+
 export function failureOf(error, lent = false) {
   if (lent && error instanceof Revoked) return new ProxyFailure('machine_revoked', 'The computer with the account was removed from Legan. Connect it again, or choose another account.')
   if (error instanceof Revoked) return new ProxyFailure('machine_revoked', 'This computer is no longer connected to Legan. Connect it again on Router.')

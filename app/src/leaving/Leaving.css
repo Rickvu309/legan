@@ -1,0 +1,5 @@
+:root[data-leaving] body > :not(:has(> .log-out)) { visibility: hidden; }
+.log-out .dialog-body { display: flex; flex-direction: column; }
+.log-out .dialog-body > p { flex: none; }
+.log-out-names { margin: 0 0 var(--space-3); padding-left: var(--space-5); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+@media (max-height: 480px) { .log-out-names { flex: none; overflow: visible; } }

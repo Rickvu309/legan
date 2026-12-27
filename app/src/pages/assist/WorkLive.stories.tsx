@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
 import { foldEvents } from '../../lib/remote/testing/live.ts'
@@ -330,11 +330,14 @@ function savedResult(doc: Pick<Doc, 'title' | 'body'>) {
 }
 
 export const SessionResultGrows: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/workbench', { setup: () => { localStorage.removeItem('legan.split.work-session'); return hostedRun() } }),
   name: 'Session document grows into its result card',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Chat details' }))
+    await userEvent.click(within(await canvas.findByRole('complementary', { name: 'Chat details' })).getByRole('button', { name: 'Close pane' }))
+    await waitFor(() => expect(canvasElement.querySelector('.split-pane')).toBeNull())
     server!.push({ type: 'started' }, { type: 'step', id: 'w1', tool: 'Write', label: 'Writing report.md', detail: '' }, { type: 'writeDelta', id: 'w1', text: BRIEF.slice(0, 4).join('\n') })
     const card = await cardIn(canvasElement, 'is-writing')
     await waitFor(() => expect(card).toHaveTextContent(/Office lease brief.*Document.*10 words/))
@@ -360,8 +363,25 @@ export const SessionResultGrows: Story = {
     const result = await canvas.findByRole('article', { name: /^Office lease brief.*Created.*Version 1/ })
     await expect(result).toHaveTextContent('The lease runs three years from March.')
     await expect(result.getBoundingClientRect().height).toBe(height)
+    await expect(canvas.getByRole('button', { name: 'Documents and details' }), 'a pane the person closed stays closed').toHaveAttribute('aria-expanded', 'false')
     await expect(canvasElement.querySelectorAll('.ses-doc')).toHaveLength(1)
     await expect(canvasElement.querySelector('.ses-thread')).not.toHaveTextContent('report.md')
+  },
+}
+
+export const SessionWritesPointsToCheck: Story = {
+  ...page('/workbench', { setup: hostedRun }),
+  name: 'Session writes the points to check, by name only',
+  play: async ({ canvasElement }) => {
+    const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread .ses-status')!)
+    server!.push({ type: 'started' },
+      { type: 'step', id: 'r1', tool: 'Read', label: 'Read budget.xlsx', detail: '' }, { type: 'stepDone', id: 'r1', ok: false },
+      { type: 'step', id: 'w1', tool: 'Write', label: 'Writing checks.json', detail: '' },
+      { type: 'writeDelta', id: 'w1', text: '{ "checks": [\n  { "says": "The rent is 60% of the cost",\n' })
+    await waitFor(() => expect(status).toHaveTextContent(/^Writing the points to check$/))
+    await expect(canvasElement.querySelector('.ses-writing')).toBeNull()
+    await expect(canvasElement.querySelector('.ses-thread')).not.toHaveTextContent(/says|\{|failed/)
+    await expect(canvasElement.querySelector('.as-tools-fold')).toHaveTextContent('Read 1 file')
   },
 }
 

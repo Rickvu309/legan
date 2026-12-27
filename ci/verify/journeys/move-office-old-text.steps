@@ -28,6 +28,8 @@ url /issue/
 drawn
 copy-link
 note Before the split: a comment for the Factory is typed at task., and one for a work item in a tab still open at legan.app
+note This stack starts with the addresses as they were before the switch
+move next off
 move on
 tab B
 address task

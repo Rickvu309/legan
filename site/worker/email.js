@@ -57,7 +57,7 @@ function headerBlock(bytes) {
 export async function handleEmail(message, env) {
   const origin = (env.BACKEND_ORIGIN || '').trim()
   const secret = env.CHANNELS_EMAIL_SECRET || ''
-  if (!origin || !secret) throw new Error('Task email is not connected to the backend yet')
+  if (!origin || !secret) throw new Error('Email is not connected to the backend yet')
 
   const declared = Number(message.rawSize) || 0
   const cap = declared > MAX_EMAIL_BYTES ? MAX_HEADER_BYTES : MAX_EMAIL_BYTES

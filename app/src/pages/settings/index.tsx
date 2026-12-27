@@ -16,12 +16,13 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
-import { ComputerRows, ComputerSettings, ModelsAndPermissions } from './computers.tsx'
+import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
 import { OneComputer } from './oneComputer.tsx'
 import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
+import { Readable } from './readable.tsx'
 import { Email, Telegram } from './channelPages.tsx'
 import { channelPath, movedChannel } from './moved.ts'
 import { FeedingChannels } from './remoteChannelPages.tsx'
@@ -44,6 +45,7 @@ actions.Computers = ({ at, id }) => {
   const Part = at.part ? PARTS[at.part] : ComputerSettings
   return <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <Part />}</ComputersPlace>
 }
+actions.ComputerState = ({ computer }) => <Readable computer={computer} instead={null}><ComputerState computer={computer} /></Readable>
 actions.FeedingChannels = FeedingChannels
 
 let lastApp: string | null = null
@@ -59,7 +61,7 @@ const backToApp = () => navigate(lastApp || '/issues')
 const NAV: NavGroup[] = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
   { group: 'Account', items: [
-    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources' },
+    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources unsent draft missing text' },
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions browsers devices logged in log out sign out' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },

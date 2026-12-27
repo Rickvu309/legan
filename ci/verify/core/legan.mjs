@@ -2,7 +2,11 @@ import { freePort, SECRETS, serverProcess, startPostgres, startTelegram } from '
 import { settingOf } from '../../products.mjs'
 import { startSite } from './site.mjs'
 
-export async function startLegan({ root, worker, work, stops, assets, sitePort, passThrough = null, headers, persistent = false, watch = false, secrets = SECRETS, builders = process.env.FACTORY_BUILDERS ?? '', bots = '', twoAddresses = false, say = () => {} }) {
+export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB' }
+
+const switchedOn = switches => Object.fromEntries(switches.map(name => [SWITCHES[name], 'on']))
+
+export async function startLegan({ root, worker, work, stops, assets, sitePort, passThrough = null, headers, persistent = false, watch = false, secrets = SECRETS, builders = process.env.FACTORY_BUILDERS ?? '', bots = '', twoAddresses = false, switches = [], say = () => {} }) {
   const pg = await startPostgres(work, { persistent })
   stops.push(() => pg.stop())
   const telegram = await startTelegram()
@@ -10,7 +14,7 @@ export async function startLegan({ root, worker, work, stops, assets, sitePort, 
   const serverPort = await freePort()
   const site = await startSite({ port: sitePort ?? await freePort(), backend: `http://127.0.0.1:${serverPort}`, assets, passThrough, headers, worker, twoAddresses, ...(twoAddresses ? { edgeSecret: SECRETS.edge } : {}) })
   stops.push(() => site.close())
-  const server = serverProcess({ ...(root ? { root } : {}), work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets, env: { FACTORY_BUILDERS: builders, ...(bots ? { BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: bots } : {}), ...(site.apps ? { ...Object.fromEntries(Object.entries(site.apps).map(([key, address]) => [settingOf(key), address])), EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' }) } })
+  const server = serverProcess({ ...(root ? { root } : {}), work, databaseUrl: pg.url, port: serverPort, origin: site.origin, telegramUrl: telegram.url, watch, secrets, env: { FACTORY_BUILDERS: builders, ...(bots ? { BOT_THREAD: 'list', BOT_THREAD_ACCOUNTS: bots } : {}), ...switchedOn(switches), ...(site.apps ? { ...Object.fromEntries(Object.entries(site.apps).map(([key, address]) => [settingOf(key), address])), EDGE_SECRET: SECRETS.edge, LEGAN_LOOPBACK_PROXIES: 'off' } : { LEGAN_LOOPBACK_PROXIES: 'on' }) } })
   stops.unshift(() => server.stop())
   say('starting the server and running migrations')
   await server.start()

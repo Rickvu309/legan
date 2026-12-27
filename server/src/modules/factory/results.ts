@@ -33,6 +33,8 @@ export type SentResult = z.infer<typeof sentResult>
 export type AgentRan = { id: string; run: string; case: string; tested: TestedText; check: AgentCheck; blocked: string | null }
 
 export type Results = {
+  textOf(tx: Tx, accountId: AccountId, testCase: TestCase): Promise<TestedText>
+  latestIn(tx: Tx, accountId: AccountId, run: string): Promise<ReadonlyMap<string, TestResult>>
   addFromAgent(tx: Tx, accountId: AccountId, ran: AgentRan): Promise<TestResult | null>
   add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
@@ -88,6 +90,21 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return { ...words, ...(shown !== undefined && { criterion: shown === first ? first : null }), ...(second !== undefined && { also: alsoShown === second ? second : null }) }
   }
 
+  const textOf: Results['textOf'] = async (tx, accountId, testCase) => {
+    const { first, second } = await criteriaOf(tx, accountId, testCase)
+    const { title, preconditions, steps: listed } = testCase
+    return { title, preconditions, steps: listed, criterion: first, ...(second !== undefined && { also: second }) }
+  }
+
+  const latestIn: Results['latestIn'] = async (tx, accountId, run) => {
+    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
+    return new Map([...Map.groupBy(all, one => one.case)].flatMap(([of, list]) => {
+      const { result, toConfirm } = standingOf(notUndone(inOrder(list)).filter(one => one.run === run))
+      const latest = toConfirm && (!result || result.agent) ? toConfirm : result
+      return latest ? [[of, latest] as const] : []
+    }))
+  }
+
   const resultsIn = async (tx: Tx, accountId: AccountId, run: string, of: string): Promise<{ heads: string[]; standing: Standing<TestResult> }> => {
     const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted && data.case === of ? [{ ...data, id }] : []))
     return { heads: headsOf(all).map(one => one.id), standing: standingOf(notUndone(inOrder(all)).filter(one => one.run === run)) }
@@ -131,6 +148,8 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   }
 
   return {
+    textOf,
+    latestIn,
     async add(tx, accountId, input) {
       await records.mutate(accountId, ORIGIN, [], { tx })
       const kept = await read(tx, accountId, input.id)

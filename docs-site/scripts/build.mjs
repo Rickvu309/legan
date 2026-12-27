@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -35,6 +36,14 @@ const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').slice(0
 
 export const KIT_URL = '/__kit'
 
+export function writeVersion(dist, repo = root) {
+  const git = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' })
+  const head = git('rev-parse', 'HEAD')
+  const commit = head.status === 0 ? head.stdout.trim() : null
+  const dirty = git('status', '--porcelain', '--untracked-files=no').stdout?.trim() !== ''
+  writeFileSync(join(dist, 'version.json'), JSON.stringify({ commit, dirty }) + '\n')
+}
+
 export async function buildSite({ quiet = false, kit = false, open = OPEN } = {}) {
   const started = performance.now()
   const log = (...args) => { if (!quiet) console.log(...args) }
@@ -53,6 +62,7 @@ export async function buildSite({ quiet = false, kit = false, open = OPEN } = {}
 
   rmSync(dist, { recursive: true, force: true })
   mkdirSync(join(dist, 'assets'), { recursive: true })
+  writeVersion(dist)
 
   const client = await build({
     configFile: false,

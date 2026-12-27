@@ -49,7 +49,7 @@ const getHighlighter = () => {
 }
 
 export function parseMeta(meta = '') {
-  const result = { filename: undefined, highlight: new Set() }
+  const result = { filename: undefined, highlight: new Set(), nowrap: /(?:^|\s)nowrap(?:\s|$)/.test(meta.replace(/"[^"]*"|'[^']*'/g, '')) }
   const named = /(?:title|filename)=(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(meta)
   if (named) result.filename = named[1] ?? named[2] ?? named[3]
   const ranges = /\{([\d,\s-]+)\}/.exec(meta)
@@ -99,6 +99,7 @@ export function rehypeCode({ warn = message => console.warn('warning: ' + messag
         dataLanguage: language,
         dataLabel: language ? (LANGUAGES[language] ?? language) : undefined,
         dataFilename: meta.filename,
+        dataWrap: language === 'text' && !meta.nowrap ? 'narrow' : undefined,
       }
       code.properties = {}
       code.children = lines.map((tokens, i) => ({

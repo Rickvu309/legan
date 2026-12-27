@@ -176,8 +176,10 @@ export function CommentLayer({ on, project, content, column, comments, active, o
     if (!lost) return
     const next = [...last.slice(at + 1), ...last.slice(0, at).toReversed()].find(id => ids.includes(id))
     const to = next && (layer.current?.querySelector<HTMLElement>(`article${threadOf(next)}`) ?? layer.current?.querySelector<HTMLElement>(`[data-tile~="${CSS.escape(next)}"]`))
-    if (to) to.focus({ preventScroll: true })
-    else giveBack(null, columnOf()?.querySelector<HTMLElement>('[data-block][contenteditable=true]') ?? null)
+    if (to) {
+      to.focus({ preventScroll: true })
+      if (to.closest('.is-drop')) to.scrollIntoView({ block: 'nearest' })
+    } else giveBack(null, columnOf()?.querySelector<HTMLElement>('[data-block][contenteditable=true]') ?? null)
   })
 
   const styleOf = (id: string): CSSProperties | undefined => {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { fixture, runner, sendEmail, setup, signIn, type Setup } from '../testing/support.ts'
-import { headerFields, mailFiles, parseEmail } from './email.ts'
-import { LARGE_MAIL, readFiles, readMail } from './large.ts'
+import { headerFields, mailFiles, MAX_EMAIL_BYTES, parseEmail } from './email.ts'
+import { LARGE_MAIL, readFiles, readMail, withoutQuote } from './large.ts'
 
 const MB = 1024 * 1024
 const LINE = `${'A lease has many pages, and each page is read. '.repeat(2)}\r\n`
@@ -106,6 +106,73 @@ test('large mails are read two at a time, and one that waits too long is not tak
   restore()
   assert.deepEqual(await answers(s, large('h')), [202, 'accepted', null])
   assert.equal(await stored(), 9)
+})
+
+test('a mail as large as Legan takes is read, also when it has to wait', async t => {
+  limits(t, { concurrent: 1 })
+  const raw = bytesOf(large('largest', { text: lines(MAX_EMAIL_BYTES), files: [] })).subarray(0, MAX_EMAIL_BYTES)
+  const all = await Promise.all([parsed(large('reads')), readMail(raw, headerFields(raw))])
+  assert.deepEqual(all.map(mail => mail.messageId), ['<reads@mail.khachhang.vn>', '<largest@mail.khachhang.vn>'])
+})
+
+test('waiting mail counts no longer once it is read, has waited too long or can’t be read', async t => {
+  const raw = bytesOf(large('waits'))
+  const broken = bytesOf(large('broken', { files: Array.from({ length: 600 }, (_, i) => file(`page-${i}.pdf`, 5_000, i)) }))
+  const sizes = { concurrent: 1, waitingBytes: Math.max(raw.byteLength, broken.byteLength) }
+  for (const [mail, changed, ended] of [[raw, {}, 'fulfilled'], [raw, { waitMs: 1 }, 'rejected'], [broken, {}, 'rejected']] as const) {
+    const restore = limits(t, { ...sizes, ...changed })
+    const first = parsed(large('reads'))
+    const [waited] = await Promise.allSettled([readMail(mail, [])])
+    assert.equal(waited?.status, ended)
+    await first
+    restore()
+    limits(t, sizes)
+    await Promise.all([parsed(large('reads')), readMail(raw, [])])
+    restore()
+  }
+})
+
+test('an arriving mail that would make too much mail wait is not taken at once, and the files of accepted mail always wait their turn', async t => {
+  const raw = bytesOf(large('waits'))
+  limits(t, { concurrent: 1, waitingBytes: 2 * raw.byteLength })
+  const taken = [parsed(large('reads')), readFiles(raw), readFiles(raw), parsed(large('waits')), parsed(large('waits'))]
+  await assert.rejects(parsed(large('waits')), { status: 503 })
+  taken.push(readFiles(raw))
+  assert.equal((await Promise.all(taken)).length, 6)
+  await parsed(large('waits'))
+})
+
+test('a long reply is split before the mail that waits, also when no more mail may wait', async t => {
+  const raw = bytesOf(large('waits'))
+  limits(t, { concurrent: 1, waitingBytes: raw.byteLength, replyWaitMs: 60_000, replyMs: 60_000 })
+  const order: string[] = []
+  const done = async (name: string, reading: Promise<unknown>) => {
+    const read = await reading
+    order.push(name)
+    return read
+  }
+  const reply = `Make it shorter.\n\nOn Tue, Dec 15, 2026 at 1:40 PM Legan <task@in.legan.app> wrote:\n> ${'The rent rises once a year. '.repeat(200)}`
+  assert.ok(reply.length > LARGE_MAIL.replyChars)
+  const taken = [done('reads', parsed(large('reads'))), done('waits', readMail(raw, headerFields(raw))), done('reply', withoutQuote(reply, error => assert.fail(String(error))))]
+  await assert.rejects(parsed(large('one more')), { status: 503 })
+  assert.equal((await Promise.all(taken))[2], 'Make it shorter.')
+  assert.deepEqual(order, ['reads', 'reply', 'waits'])
+})
+
+for (const [what, mail] of Object.entries({
+  parts: large('parts', { files: Array.from({ length: 600 }, (_, i) => file(`page-${i}.pdf`, 10, i)) }),
+  depth: Array.from({ length: 60 }, (_, i) => `Content-Type: multipart/mixed; boundary="b${i}"\r\n\r\n--b${i}\r\n`).join(''),
+})) {
+  test(`the files of a mail are read within the same limit on ${what} as the mail`, async () => {
+    await assert.rejects(parseEmail(bytesOf(mail), []))
+    await assert.rejects(mailFiles(bytesOf(mail)))
+  })
+}
+
+test('a mail at the limits gives all it is asked for', async () => {
+  const mail = bytesOf(large('full', { files: Array.from({ length: 495 }, (_, i) => file(`page-${i}.pdf`, 10, i)) }))
+  assert.equal((await parseEmail(mail, [])).attachmentCount, 495)
+  assert.equal((await mailFiles(mail)).total, 495)
 })
 
 test('the files of a mail that was accepted are read before a mail that arrives', async t => {

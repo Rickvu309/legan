@@ -1,4 +1,6 @@
 import type { DocumentTemplate } from '../../../../../shared/index.ts'
+import { MEMO_WORDS } from './documentLanguage.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
 import { layoutOf, mm } from './pageLook.ts'
 import type { PageSetup, TextStyle } from './pageLook.ts'
 
@@ -19,11 +21,14 @@ export function longVietnameseDate(value: string): string {
 
 const LEFT_SHARE = 0.42
 
+const placeAndDate = (place: string, date: string): string => [place.trim(), longVietnameseDate(date).trim()].filter(Boolean).join(', ')
+
 const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
 
-export function letterhead(setup: PageSetup, { template, title, fields = {}, guidelines = [] }: {
+export function letterhead(setup: PageSetup, { template, title, language, fields = {}, guidelines = [] }: {
   template: Pick<DocumentTemplate, 'id' | 'layout' | 'format'>
   title: string
+  language: DocumentLanguage
   fields?: Record<string, string> | undefined
   guidelines?: readonly string[] | undefined
 }): Letter {
@@ -35,6 +40,7 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
     { widths: [width], cells: [[{ ...line, style: { ...style, before: 0, after: 0 } }]], above: before, after }))
   const columns = (share: number, left: GridLine[], right: GridLine[]): Grid => ({ widths: [width * share, width * (1 - share)], cells: [left, right] })
   const memo = (rows: [string, string][]): Grid[] => rows.map(([label, value]) => ({ widths: [mm(28), width - mm(28)], cells: [[line(label, { bold: true, after: 4 })], [line(value, { after: 4 })]] }))
+  const words = MEMO_WORDS[language]
   const center = { align: 'center' } as const
   switch (layoutOf(template)) {
     case 'cong-van': {
@@ -45,14 +51,14 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
           columns(LEFT_SHARE, [
             ...(f('parentOrg') ? [line(f('parentOrg'), { ...center, size: 13, caps: true })] : []),
             line(f('org'), { ...center, size: 13, bold: true, caps: true }),
-            line('', { rule: 0.4 }),
+            line('', f('parentOrg').trim() || f('org').trim() ? { rule: 0.4 } : {}),
             line(`Số: ${f('number')}`, { ...center, size: 13, before: 6 }),
             line(aboutLine(f('subject')), { ...center, size: 12, before: 6 }),
           ], [
             line('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { ...center, size: 12, bold: true }),
             line('Độc lập - Tự do - Hạnh phúc', { ...center, size: 13, bold: true }),
             line('', { rule: 0.55 }),
-            line(`${f('place')}, ${longVietnameseDate(f('date'))}`, { ...center, size: 13, italic: true, before: 6 }),
+            line(placeAndDate(f('place'), f('date')), { ...center, size: 13, italic: true, before: 6 }),
           ]),
           ...(to.length > 1
             ? stack(line('Kính gửi:', { ...center, before: 12 }), ...to.map(name => line(`- ${name};`, center)))
@@ -72,9 +78,9 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
       return {
         titled: false, after: [],
         before: [
-          ...stack(line('BẢN GHI NHỚ PHÁP LÝ', { ...center, size: size + 2, bold: true, after: 6 }),
-            ...(guidelines.includes('confidential') ? [line('Bảo mật, đặc quyền luật sư và khách hàng', { ...center, italic: true, after: 12 })] : [])),
-          ...memo([['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')], ['V/v:', f('re')]]),
+          ...stack(line(words.legalMemo, { ...center, size: size + 2, bold: true, after: 6 }),
+            ...(guidelines.includes('confidential') ? [line(words.confidential, { ...center, italic: true, after: 12 })] : [])),
+          ...memo([[words.to, f('to')], [words.from, f('from')], [words.date, f('date')], [words.about, f('re')]]),
           ...stack(line('', { rule: 1, after: 12 })),
         ],
       }
@@ -82,8 +88,8 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
       return {
         titled: true, after: [],
         before: [
-          ...stack(line('GHI NHỚ', { size: size - 1, bold: true, after: 3 }), line(title, { id: 'title', size: size + 5, bold: true, after: 10 })),
-          ...memo([['Gửi:', f('to')], ['Từ:', f('from')], ['Ngày:', f('date')]]),
+          ...stack(line(words.memo, { size: size - 1, bold: true, after: 3 }), line(title, { id: 'title', size: size + 5, bold: true, after: 10 })),
+          ...memo([[words.to, f('to')], [words.from, f('from')], [words.date, f('date')]]),
           ...stack(line('', { rule: 1, after: 10 })),
         ],
       }

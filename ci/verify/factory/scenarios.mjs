@@ -655,7 +655,7 @@ export const SCENARIOS = {
     what: 'a person whose workspace may not build writes the whole plan, and is refused at Build',
     async run(w) {
       const other = await w.stranger({ builder: false })
-      assert.deepEqual((await w.ask('GET', '/factory', undefined, other.api)).data, { enabled: true, mayEnable: true, mayBuild: false })
+      assert.deepEqual((await w.ask('GET', '/factory', undefined, other.api)).data, { enabled: true, mayEnable: true, mayBuild: false, mayTest: false })
       const answer = await other.order({ machine: 'none', account: 'none' })
       assert.deepEqual([answer.status, answer.code, answer.message], [403, 'build_not_open', 'Building isn’t open for your account yet.'])
       assert.equal((await w.ask('GET', '/factory')).data.mayBuild, true)

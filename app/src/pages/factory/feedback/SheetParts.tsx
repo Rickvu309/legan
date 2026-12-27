@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactElement, ReactNode } from 'react'
 import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, IconButton, LabelChip, Menu, PropertyRow, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -40,7 +40,7 @@ export function ArchivedNote({ kind, record }: { kind: 'feedback' | 'theme'; rec
   )
 }
 
-type PickRowProps = { label: string; icon?: string; items: MenuItem[] | ((query: string) => MenuItem[]); search?: string; placeholder?: string; checkboxes?: boolean; trailing?: ReactNode; children: ReactNode }
+type PickRowProps = { label: string; icon?: string | ReactElement | undefined; items: MenuItem[] | ((query: string) => MenuItem[]); search?: string; placeholder?: string; checkboxes?: boolean; trailing?: ReactNode; children: ReactNode }
 
 export function PickRow({ label, icon, items, search, placeholder, checkboxes, children }: PickRowProps) {
   const menu = usePopover<HTMLElement>()

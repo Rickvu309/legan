@@ -45,6 +45,8 @@ export const several = (kind: string): string => kind === 'Feedback' ? kind : `$
 
 export type ProjectHit = { record: FoundRecord; line: string | null }
 
+export const hitWords = ({ record, line }: ProjectHit): string[] => [record.key, record.kind, record.place, line ?? '']
+
 const TEXT_FROM = 2
 const TEXT_UNDER = 100
 const AROUND = 28

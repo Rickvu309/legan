@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { z } from 'zod'
 import type { AddressCheck, AddressPlace, AddressState, AddressStates, NetworkFacts } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type MachineId } from '../../platform/index.ts'
+import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import type { Part, PartContext } from './parts.ts'
 import { CHECK, REVOKED_CHANNEL } from './store.ts'
@@ -13,7 +13,6 @@ const ANSWER_WITHIN_MS = 45_000
 const RESULTS = ['answers', 'name', 'connection', 'certificate', 'silent', 'missing'] as const
 export type CheckResult = (typeof RESULTS)[number]
 
-const isCheck = (id: string): boolean => /^chk_[0-9a-f-]{36}$/.test(id)
 const answerBody = z.object({ check: z.string(), result: z.enum(RESULTS) })
 
 type Row = {
@@ -93,7 +92,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
       const { rows } = await db.query<{ id: string; local_id: string }>(
         `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id and s.rev = k.rev
          where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
-        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking.filter(isCheck)],
+        [machineId, new Date(clock.now().getTime() - SEND_WITHIN_MS), checking.filter(id => isCheckId('chk', id))],
       )
       return rows.map(({ id, local_id }) => ({ type: 'check', check: id, source: local_id }))
     },
@@ -119,7 +118,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
               `insert into machines_address_checks as k (source_id, id, rev, asked_at) values ($1, $2, $3, $4)
                on conflict (source_id) do update set id = excluded.id, rev = excluded.rev, asked_at = excluded.asked_at, result = null, checked_at = null
                  where k.result is not null or k.rev <> excluded.rev or k.asked_at <= $5`,
-              [row.id, `chk_${randomUUID()}`, row.rev, now, new Date(now.getTime() - ANSWER_WITHIN_MS)],
+              [row.id, newCheckId('chk'), row.rev, now, new Date(now.getTime() - ANSWER_WITHIN_MS)],
             )
             if (rowCount) await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${machineId}`])
           })
@@ -128,7 +127,7 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
         app.post('/runner/checks', async c => {
           const { machineId, accountId } = await requireMachine(c)
           const { check, result } = answerBody.parse(await c.req.json())
-          if (isCheck(check) && inUse(accountId)) await db.query(
+          if (isCheckId('chk', check) && inUse(accountId)) await db.query(
             `update machines_address_checks k set result = $3, checked_at = $4 from machines_sources s
              where s.id = k.source_id and s.machine_id = $1 and k.id = $2 and k.result is null`,
             [machineId, check, result, clock.now()],

@@ -1,3 +1,5 @@
+import { nfc } from '../../platform/whole.ts'
+
 const HIDDEN = /\p{DI}|\p{Cf}|\u2800|(?!\s)\p{Cc}/u
 const STYLE = /[*`~\\]/
 const ENTITY = /^&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));/i
@@ -20,6 +22,7 @@ const LINK = /(!?)\[([^[\]]*)\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/dg
 const TARGET = /^\s*<?([^\s<>]*)/
 
 const FILE = /^[^/:?#@]+\.(?:docx?|pptx?|xlsx?|pdf|txt|csv|png|jpe?g|gif|webp|json|xml|html?|js|css)$/iu
+const SIMPLE_FILE = /^[^/:?#@.]+\.(?:7z|apk|avi|bak|bat|bmp|conf|cpp|cs|dmg|docm|dwg|eml|epub|exe|go|gz|heic|ics|ini|ipynb|jsx|key|kt|log|lua|m4a|mdx|mkv|mp3|mp4|msg|numbers|odp|ods|odt|pages|php|pptm|ps1|psd|rar|rb|rtf|scss|sql|svg|swift|tar|tgz|tiff?|toml|tsv?|tsx|vue|wav|webm|xlsm|ya?ml)$/iu
 const CITY = /^tp\.hcm$/i
 const JOINED = /\.(?!vermögensberat)\p{Script=Latin}*[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]\p{Script=Latin}*$/iu
 const BARE = new RegExp(`^${NAME}$`, 'iu')
@@ -60,9 +63,9 @@ function find(text: string, skipTags = false): Found[] {
   const read = unhidden(text, skipTags)
   return [...read.text.matchAll(ADDRESS)].flatMap(match => {
     let address = match[0].replace(/(?<![.,;:!?'’…])[.,;:!?'’…]+$/u, '')
-    if (FILE.test(address) || CITY.test(address)) return []
+    if (FILE.test(address) || SIMPLE_FILE.test(address) || CITY.test(address)) return []
     if (address.length <= LONGEST_NAME && BARE.test(address)) {
-      while (JOINED.test(address.normalize('NFC'))) address = address.slice(0, address.lastIndexOf('.'))
+      while (JOINED.test(nfc(address))) address = address.slice(0, address.lastIndexOf('.'))
       if (!BARE.test(address)) return []
     }
     const from = read.from[match.index] ?? 0

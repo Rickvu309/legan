@@ -13,11 +13,23 @@ const NOT_OPEN: Refusal = { reason: 'build_not_open', error: 'Building isn’t o
 
 const inside = (value: unknown, key: string): unknown => (typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined)
 
-export const factoryOn = (settings: unknown): boolean => ['features', 'factory', 'enabled'].reduce(inside, settings) === true
+const SWITCH = ['features', 'factory', 'enabled']
 
-async function isOn(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> {
-  const found = await records.get(accountId, 'storeValues', 'settings', options)
-  return Boolean(found && !found.deleted && factoryOn(inside(found.data, 'value')))
+export const factoryOn = (settings: unknown): boolean => SWITCH.reduce(inside, settings) === true
+
+const switchSince = (records: WorkspaceHandle, accountId: AccountId, since: number | null, options?: { tx: Tx }) => records.trueSince(accountId, 'storeValues', 'settings', ['value', ...SWITCH], since, options)
+
+export async function switchedOnAt(records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<number | null> {
+  const found = await switchSince(records, accountId, null, options)
+  return found?.now ? found.rev : null
+}
+
+const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
+
+export async function onEverSince<T extends number | null>(records: WorkspaceHandle, tx: Tx, accountId: AccountId, revs: readonly T[]): Promise<(since: T) => number | null> {
+  const known = revs.flatMap(rev => rev ?? [])
+  const found = await switchSince(records, accountId, known.length ? Math.min(...known) : null, { tx })
+  return since => (found?.now && since !== null && since >= found.from && since <= found.rev ? found.rev : null)
 }
 
 export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)
@@ -25,11 +37,15 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
 export function createSwitchState({ platform, requireAccount, records, buildGate }: Factory): Lane {
+  const mayWork = async (tx: Tx, accountId: AccountId) => {
+    const open = (await buildGate(tx, accountId)) === null
+    return { mayBuild: open, mayTest: open }
+  }
   return {
     routes(app) {
       app.get('/factory', async c => {
         const accountId = await requireAccount(c)
-        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: true, mayBuild: (await buildGate(tx, accountId)) === null }))
+        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: true, ...(await mayWork(tx, accountId)) }))
         return c.json(answer, 200, { 'cache-control': 'no-store' })
       })
     },

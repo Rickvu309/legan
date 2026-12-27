@@ -1,6 +1,6 @@
 import type { useDraft } from '../lib/drafts.ts'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
-import type { AgentSession, Doc, Issue, Team } from '../../../shared/index.ts'
+import type { AgentSession, Computer, Doc, Issue, Team } from '../../../shared/index.ts'
 import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 import type { AgentId, Label } from '../../../shared/index.ts'
@@ -85,6 +85,10 @@ type FactoryAgent = {
   Suggestions: ComponentType<{ session: string }>
 }
 
+type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
+
+type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me'> }
+
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'work' | 'models'
   defaultOnHome?: boolean
@@ -134,11 +138,14 @@ type Actions = {
   addComputer: (() => void) | null
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
+  ComputerState: ComponentType<{ computer: Computer }> | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
   PromptExtras: ComponentType<{ draft: Parameters<typeof useDraft>[0]; project: string; children: (extras: PromptExtras) => ReactNode }> | null
   BuildSends: ComponentType<{ issueId: string }> | null
+  IssueResults: ComponentType<{ issueId: string }> | null
+  resultsOf: ((issues: readonly string[], facts: ResultFacts) => IssueResult[]) | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
@@ -178,10 +185,13 @@ export const actions: Actions = {
   addComputer: null,
   editLabel: null,
   Computers: null,
+  ComputerState: null,
   FeedingChannels: null,
   ModelChip: null,
   AccountLine: null,
   PromptExtras: null,
   BuildSends: null,
+  IssueResults: null,
+  resultsOf: null,
   SessionBody: null,
 }

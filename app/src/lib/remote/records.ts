@@ -1,6 +1,6 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import { fromServer } from '../feed.ts'
-import { isData } from './stored.ts'
+import { isData, same } from './stored.ts'
 import { FOLDS, MIRRORS, NEWEST_FIRST, ORDER, SYNCED, VALUES } from './keys.ts'
 
 export type Data = Record<string, unknown>
@@ -13,19 +13,7 @@ type Timed = { id: string; at?: unknown } & Data
 
 export const rk = (collection: string, id: string): string => `${collection}\u0000${id}`
 
-export { isData } from './stored.ts'
-
-export function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
-  const x = a as Data
-  const y = b as Data
-  const ka = Object.keys(x).filter(k => x[k] !== undefined)
-  const kb = Object.keys(y).filter(k => y[k] !== undefined)
-  return ka.length === kb.length && ka.every(k => same(x[k], y[k]))
-}
+export { isData, same } from './stored.ts'
 
 function clone(value: unknown, inArray: boolean): unknown {
   if (value === null) return null
@@ -191,8 +179,31 @@ function newestFirst(list: Data[], field: string): Data[] {
   return [...dated.sort((a, b) => (b[field] as string).localeCompare(a[field] as string) || order.get(a)! - order.get(b)!), ...undated]
 }
 
+function singleRecordEdit(prev: readonly unknown[], next: readonly unknown[]): number {
+  const index = prev.findIndex((item, i) => item !== next[i])
+  if (index === -1) return -1
+  const before = prev[index]
+  const after = next[index]
+  if (!isData(before) || !isData(after)) return -1
+  const id = before['id']
+  if (typeof id !== 'string' || !id || after['id'] !== id) return -1
+  for (let i = 0; i < prev.length; i++) {
+    if (i === index) continue
+    const other = prev[i]
+    if (other !== next[i] || !isData(other) || typeof other['id'] !== 'string' || other['id'] === id) return -1
+  }
+  return index
+}
+
 export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
   if (prev === next) return []
+  if (SYNCED[key] === 'records' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
+    const index = singleRecordEdit(prev, next)
+    if (index !== -1) {
+      prev = [prev[index]]
+      next = [next[index]]
+    }
+  }
   const before = project(key, prev)
   const after = project(key, next)
   const out: Change[] = []
@@ -212,6 +223,10 @@ export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] 
     for (const f of Object.keys(n.data)) if (n.data[f] !== undefined && !same(p.data[f], n.data[f])) fields[f] = n.data[f]
     out.push({ op: 'patch', collection: n.collection, id: n.id, data: plain(fields) })
   }
-  for (const [k, p] of before) if (!after.has(k)) out.push({ op: 'delete', collection: p.collection, id: p.id })
+  for (const [k, p] of before) {
+    if (after.has(k)) continue
+    if (FOLDS[key] && isData(next) && next[p.id] !== undefined && 'value' in p.data) out.push({ op: 'put', collection: p.collection, id: p.id, data: { value: [] } })
+    else out.push({ op: 'delete', collection: p.collection, id: p.id })
+  }
   return out
 }

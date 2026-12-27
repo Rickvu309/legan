@@ -37,7 +37,7 @@ export function jobWeek({ from, first, rows }: TokenWeek, computers: Named): Wee
 }
 
 const usesAi = ({ choice, work, agentSessionId }: Pick<AgentRun, 'choice' | 'work' | 'agentSessionId'>): boolean =>
-  !!agentSessionId && choice?.kind !== 'checks' && choice?.kind !== 'delivery' && (!work || work.action === 'build')
+  !!agentSessionId && choice?.kind !== 'checks' && choice?.kind !== 'delivery' && (!work || work.action === 'build' || work.action === 'test')
 
 export function spentText(run: Pick<AgentRun, 'tokens' | 'choice' | 'work' | 'agentSessionId' | 'endedAt'>, since: string | null): string {
   const { tokens, endedAt } = run

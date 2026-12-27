@@ -8,7 +8,7 @@ import { phaseState, spanText } from '../phases/phases.ts'
 import { foldId, nested, siblingBefore, slotsOf, stepOver, unfolded, type OrderGroup } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
 import { move as moveRow, reorder, verdictOf } from './dragMoves.ts'
-import { assigneeItems, labelItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { assigneeItems, labelItems, lineItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { ORDERS } from './orders-bulk.ts'
 import { SORTS, useOrderColumns } from './OrdersColumns.tsx'
 import { OrdersPhaseEdit } from './OrdersPhaseEdit.tsx'
@@ -139,6 +139,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
       { id: 'open', label: 'Open', icon: 'expand', onSelect: () => onOpen(row.key) },
       ...(pull ? [{ id: 'pull', label: `Open pull request #${pull.number}`, icon: 'openOut', onSelect: () => { window.open(pull.url, '_blank', 'noopener') } }] : []),
       { separator: true },
+      ...lineItems(row),
       { id: 'stage', label: 'Stage', icon: 'statusTodo', submenu: stageItems(row) },
       { id: 'priority', label: 'Priority', icon: 'priorityHigh', submenu: priorityItems(row.priority, priority => editOrder(id, { priority })) },
       { id: 'assignee', label: 'Assignee', icon: 'person', submenu: assigneeItems(facts.people, me, row.assignee, assignee => editOrder(id, { assignee })), submenuSearch: true },
@@ -154,7 +155,7 @@ export function OrdersTable({ project, rows, arranged, facts, view, set, openId,
 
   return (
     <div className="ot" data-picking={picked.length > 0 || undefined} onKeyDown={onKeyDown}>
-      <RecordTable ruled fill label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
+      <RecordTable ruled fill growOnPhone label="Work orders" columns={columns} groups={sections} layout={view.columns} onLayoutChange={layout => set({ columns: layout })}
         sort={sort} onSort={onSort} onSortClear={useManual} onRowMove={onRowMove} canRowMove={canRowMove} onRowClick={row => onOpen(row.key)} rowActions={rowActions} selectedIds={pickedIds} onSelect={setSelected} openId={openId}
         depth={row => depths.get(row.id) ?? 0} empty={<NothingFound noun={ORDERS} onClear={onClear} />}
         footer={listCount(count, rows.length, ORDERS)} />

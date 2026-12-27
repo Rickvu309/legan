@@ -359,12 +359,12 @@ test('files left by a save that was killed half way are removed on start', async
   const dir = join(home.home, 'runner-runs')
   mkdirSync(dir, { recursive: true })
   const left = join(dir, `${'a'.repeat(32)}.jsonl.4242.tmp`)
-  const other = join(dir, 'notes.txt')
+  const others = ['notes.txt', 'morning.jsonl', `${'a'.repeat(31)}.jsonl`].map(name => join(dir, name))
   writeFileSync(left, 'half')
-  writeFileSync(other, 'mine')
+  for (const other of others) writeFileSync(other, 'mine')
   start()
   await eventually(() => !existsSync(left), 'the leftover to be removed', WIDE)
-  assert.ok(existsSync(other))
+  assert.ok(others.every(existsSync))
 })
 
 test('a chat turn cut off by a killed runner leaves no folder after the next start', async t => {

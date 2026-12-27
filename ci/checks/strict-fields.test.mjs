@@ -19,3 +19,17 @@ test('reports missing, mismatched, and unresolved strict fields', () => {
   assert.equal(serverStrict(["const opts = { owner: 'x', strictFields: ['body'] }\nrecords.policy('issues', opts)"]).unresolved.length, 1)
   assert.equal(serverStrict(["records.policy('issues', { owner: 'x', ...extra })"]).unresolved.length, 1)
 })
+
+test('escaped policy names resolve collection constants from sibling files before or after the call', () => {
+  const policy = String.raw`records.po\u006cicy(DOCS, { 'strict\x46ields': ['body'] })`
+  for (const files of [[policy, "const DOCS = 'documents'"], ["const DOCS = 'documents'", policy]]) {
+    const parsed = serverStrict([files, ["records.policy('notes', { strictFields: ['text'] })"]])
+    assert.deepEqual(parsed, { strict: { documents: ['body'], notes: ['text'] }, unresolved: [] })
+  }
+  assert.equal(serverStrict([[policy], ["const DOCS = 'documents'"]]).unresolved.length, 1)
+})
+
+test('a policy without a strictFields literal still rejects hidden options in an escaped call', () => {
+  const parsed = serverStrict([String.raw`records.\u{70}olicy('docs', { ...unknown })`])
+  assert.match(parsed.unresolved[0], /object spread/)
+})

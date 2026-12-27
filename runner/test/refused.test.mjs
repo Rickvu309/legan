@@ -230,6 +230,8 @@ const FULL = {
   textDelta: [{ id: 'text-1', text: 'x' }, ['id']],
   writeDelta: [{ id: 'a', text: 'x' }, ['id']],
   plan: [{ items: [{ text: 'x', state: 'completed' }] }, []],
+  testPlan: [{ plan: [{ case: 'c1', command: 'x', expected: 'x' }] }, []],
+  testResult: [{ result: { case: 'c1', command: 'npm test', exitCode: 1, durationMs: 5, log: 'fil_1', blocked: 'x' } }, []],
   done: [{ text: 'x', files: ['fil_1'], read, unchecked: true, ...spent }, ['files', 'read', 'unchecked', ...Object.keys(spent)]],
   question: [{ text: 'x', read, ...spent }, Object.keys(spent)],
   failed: [{ error: 'x', reason: 'plan_limit', limit: { window: 'five_hour' }, ...spent }, ['reason', 'limit', ...Object.keys(spent)]],
@@ -246,7 +248,7 @@ test('every kind of event has a smallest form that keeps what the server decides
     const small = smaller(event, { computer: 'Desk', place: PLACE })
     if (type === 'stopped') { assert.equal(small, null); continue }
     assert.equal(small.seq, 7)
-    assert.equal(small.type, type === 'question' ? 'failed' : type)
+    assert.equal(small.type, ({ question: 'failed', testPlan: 'step' })[type] ?? type)
     for (const name of keeps) assert.deepEqual(small[name], fields[name], `${type} keeps ${name}`)
     assert.ok(!['x', 'l'].some(value => [small.text, small.error, small.label].includes(value)), type)
     if (type !== 'done') assert.equal(smaller(small, { computer: 'Desk', place: PLACE }), null, `${type} has nothing smaller`)

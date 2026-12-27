@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import type { WorkKind } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import type { WaitsFor } from './rule.ts'
-import { saysWaiting } from './waits.ts'
+import { waitingFor } from './store.ts'
+import reasons from './testing/waitingReasons.json' with { type: 'json' }
+import { COMPUTERS_PAGES, computersPage, saysWaiting } from './waits.ts'
 
 const asked = { kind: 'message' as WorkKind, agent: 'codex' as const, source: 'codex/mark/1', computers: [{ state: 'ready' as const }] }
-const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
+const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'hub_limit', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
 
 test('every wait on a computer names the computer and ends with what makes the work begin', () => {
   for (const state of NAMED) {
@@ -24,13 +28,18 @@ test('with more than one account and nothing that names one, a build asks on the
   assert.deepEqual(saysWaiting(choose, { ...asked, source: null }), { cause: 'sign_in', text: 'You have more than one Codex account. Choose your default computer in Router, and the work begins.' })
 })
 
-const gone = (page: string) => `The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or choose another account, then`
+const gone = (page: string) => `The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or`
 
 test('with no place, the wait says whether a computer, the picked account or a program is missing', () => {
   const wait = { state: 'no_place', computer: null } as const
   assert.equal(saysWaiting(wait, { ...asked, computers: [] }).cause, 'no_computer')
-  assert.deepEqual(saysWaiting(wait, asked), { cause: 'source_gone', text: `${gone('Router')} send this again.` })
-  assert.deepEqual(saysWaiting(wait, { ...asked, kind: 'build' }), { cause: 'source_gone', text: `${gone('Settings, Computers')} build again.` })
+  assert.deepEqual(saysWaiting(wait, asked), { cause: 'source_gone', text: `${gone('Router')} send this to another account.` })
+  assert.deepEqual(saysWaiting(wait, { ...asked, kind: 'build' }), { cause: 'source_gone', text: `${gone('Settings, Computers')} choose another account, then build again.` })
+  const address = { ...wait, name: 'My gateway' }
+  const theirs = { ...asked, source: `${newId('asrc', 0)}/1` }
+  const missing = '“My gateway” isn’t on a computer that can do this work now.'
+  assert.equal(saysWaiting(address, theirs).text, `${missing} Add it there again, or send this to another account.`)
+  assert.equal(saysWaiting(address, { ...theirs, kind: 'build' }).text, `${missing} Choose another AI, then build again.`)
   assert.equal(saysWaiting(wait, { ...asked, source: null }).cause, 'agent_not_ready')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }] }).cause, 'all_offline')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }, { state: 'paused' }] }).cause, 'all_paused')
@@ -63,4 +72,42 @@ test('work of the Factory is sent to its own Settings, Computers, never to Route
     assert.ok(texts.filter(text => text.includes('Settings, Computers')).length >= 9, kind)
     assert.doesNotMatch(texts.join('\n'), /Router/, kind)
   }
+})
+
+const STATES = {
+  ready: true, offline: true, paused: true, agent_missing: true, agent_not_ready: true, agent_outdated: true, runner_outdated: true, windows: true, signed_out: true, expired: true, changed: true, disconnected: true,
+  hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true,
+} satisfies Record<WaitsFor['state'], true>
+
+const everyReason = (kind: WorkKind): string[] => {
+  const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
+  type Computers = Parameters<typeof waitingFor>[0]
+  type SignIns = Parameters<typeof waitingFor>[1]
+  const desk = { id: 'desk', name: 'Desk', status: 'online', pausedAt: null, agents: [{ id: 'codex' }] }
+  const wait = (computers: object[], refusal: string | null = null, chosen: string | null = null) =>
+    waitingFor(computers as unknown as Computers, [{ machine: 'desk', agent: 'codex', refusal }] as unknown as SignIns, 'codex', computersPage(kind), chosen as Parameters<typeof waitingFor>[4])?.text ?? ''
+  const offline = { ...desk, status: 'offline' }
+  const paused = { ...desk, pausedAt: '2026-12-25T10:00:00.000Z' }
+  const stored = [
+    wait([]), wait([offline]), wait([paused]), wait([{ ...desk, agents: [] }]), wait([{ ...desk, agents: [{ id: 'codex', problem: 'outdated', version: '0.1.0' }] }]),
+    wait([offline], null, 'desk'), wait([paused], null, 'desk'), wait([{ ...desk, agents: [] }], null, 'desk'), wait([], null, 'desk'),
+    ...['account_signed_out', 'account_expired', 'account_changed', 'account_disconnected'].map(refusal => wait([desk], refusal, 'desk')),
+  ]
+  assert.ok(stored.every(Boolean))
+  return [...new Set([...everyWait(kind), ...said, ...stored])]
+}
+
+test('the reasons that the Router page’s test reads are the ones the server writes', () => {
+  const factory = everyReason('factory_chat')
+  const task = everyReason('thread')
+  assert.equal(factory.length, task.length)
+  assert.ok(!task.some(text => text.includes(COMPUTERS_PAGES.factory)))
+  const written = { factoryAndTask: factory.map((text, i) => [text, task[i]]), builds: everyReason('build').filter(text => !factory.includes(text)) }
+  assert.deepEqual(written, reasons, 'write the new reasons into testing/waitingReasons.json')
+})
+
+test('no other file of runs writes the name of the Factory’s page by hand', () => {
+  const named = readdirSync(import.meta.dirname).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && readFileSync(join(import.meta.dirname, file), 'utf8').includes(COMPUTERS_PAGES.factory))
+  assert.deepEqual(named, ['waits.ts'])
+  assert.equal(readFileSync(join(import.meta.dirname, 'waits.ts'), 'utf8').split(COMPUTERS_PAGES.factory).length, 2)
 })

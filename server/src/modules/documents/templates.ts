@@ -1,6 +1,7 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { ConvertError, writeReport } from './convert.ts'
+import { ConvertError, writeReport, type ConvertTurn } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
 import { parseDocumentBody, type DocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
@@ -91,22 +92,22 @@ export async function templateFacts(records: WorkspaceHandle, accountId: Account
 export const hasTemplate = async (records: WorkspaceHandle, accountId: AccountId, id: string, options: { tx: Tx }): Promise<boolean> =>
   live(await records.get(accountId, TEMPLATES_COLLECTION, id, options)) !== null
 
-async function outlineOf(blocks: unknown): Promise<string | null> {
+async function outlineOf(blocks: unknown, turn: ConvertTurn): Promise<string | null> {
   const body = parseDocumentBody(blocks)
   if (!body.ok) return null
-  const outline = await writeReport(body.value).then(text => text.trim(), (error: unknown) => {
+  const outline = await writeReport(body.value, turn).then(text => text.trim(), (error: unknown) => {
     if (error instanceof ConvertError) return ''
     throw error
   })
   return outline && outline.length <= OUTLINE_CHARS ? outline : null
 }
 
-export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}): Promise<string | null> {
+export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}, turn: ConvertTurn = { line: 'starts', account: accountId }): Promise<string | null> {
   const template = live(await records.get(accountId, TEMPLATES_COLLECTION, id))
   if (!template) return null
   const standard = oneLine(str(template['standard']), 200)
   const fields = fieldsOf(template).slice(0, MAX_ITEMS)
-  const outline = await outlineOf(template['blocks'])
+  const outline = await outlineOf(template['blocks'], turn)
   return [
     `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
     'Start report.md with one line, “# ” and a title that says in a few words what the document is about: its matter, never the kind of document or the heading of a section. Legan names the document with it and takes the line out of the body.',
@@ -119,7 +120,7 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
   ].filter(Boolean).join('\n')
 }
 
-const folded = (text: string) => oneLine(text.normalize('NFC'), VALUE_CHARS).toLowerCase()
+const folded = (text: string) => oneLine(nfc(text), VALUE_CHARS).toLowerCase()
 
 const written = (blocks: DocumentBody) => blocks.filter(block => block.type !== 'p' || str(block.text))
 const levelsOf = (blocks: DocumentBody) => blocks.flatMap(block => (block.type === 'h' ? [block.level ?? 2] : []))

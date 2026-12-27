@@ -1,4 +1,4 @@
-import { Fragment, useId, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Collapse, Icon, Tooltip, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -9,10 +9,11 @@ import { recordPath, type RecordKind } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { revisionPath } from '../work-orders/links.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
+import { checkState, ENDED_BADLY } from './askIds.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, isLate, openedOf, pullTrouble, waitingWords, type Opened } from './words.ts'
+import { failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -29,6 +30,7 @@ export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { b
     <>
       {late}
       {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} />}
+      {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} />}
       {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
@@ -39,10 +41,26 @@ export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { b
   )
 }
 
+function useLastChecked(delivery: WorkDelivery | null): WorkDelivery | null {
+  const [checked, setChecked] = useState<{ attempt: string; at: string | null | undefined } | null>(null)
+  const pull = delivery?.pullRequest
+  const attempt = pull?.state === 'open' ? delivery?.attempt : undefined
+  const seenAt = pull?.seenAt
+  useEffect(() => {
+    if (!attempt) return
+    let shown = true
+    factoryApi().pullRequestText(attempt).then(({ checkedAt }) => { if (shown) setChecked({ attempt, at: checkedAt }) }, () => {})
+    return () => { shown = false }
+  }, [attempt, seenAt])
+  if (!delivery || !pull || !attempt) return delivery
+  return { ...delivery, pullRequest: { ...pull, seenAt: laterOf(pull.seenAt, checked?.attempt === attempt ? checked.at : null) } }
+}
+
 export function DeliverySlot({ order, attempts }: SlotProps) {
   const found = useDelivering(order, attempts)
+  const delivery = useLastChecked(found?.delivery ?? null)
   if (!found || !onGitHub(found.attempt.repository)) return null
-  const { attempt, delivery } = found
+  const { attempt } = found
   const pull = delivery?.pullRequest
   const above = pull && (isLate(delivery) || pullTrouble(pull, delivery.head))
   return (
@@ -70,6 +88,16 @@ function Trouble({ delivery, pullRequest, computer }: { delivery: WorkDelivery; 
     <Callout tone={tone} size="sm" icon={tone === 'error' ? 'alert' : 'woPullClosed'} title={title}>
       {text.map(one => <p key={one}>{one}</p>)}
       <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} check={check} />
+    </Callout>
+  )
+}
+
+function Unseen({ unseen, computer, repository }: { unseen: NonNullable<WorkDelivery['unseen']>; computer: string; repository: string }) {
+  const { title, text, command } = unseenWords(unseen, { computer, repository })
+  return (
+    <Callout tone="pending" size="sm" icon="alert" title={title}>
+      <p>{text}</p>
+      {command && <div className="fac-callout-acts"><CopyCommand command={command} /></div>}
     </Callout>
   )
 }
@@ -108,6 +136,7 @@ const OPENED: Record<Opened, string> = { no: 'Not opened yet', unknown: 'Not kno
 const STATE: Record<PullRequest['state'], string> = { open: 'Open', merged: 'Merged', closed: 'Closed' }
 
 function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAttempt; delivery: WorkDelivery | null }) {
+  const time = useTime()
   const computer: (Pick<Computer, 'name'> & { repos?: MachineRepository[] | null }) | undefined = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
   const target = computer?.repos?.find(one => one.key === attempt.repository)?.defaultBranch
   const pullRequest = delivery?.pullRequest ?? null
@@ -126,6 +155,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
         {pullRequest ? <Seen pullRequest={pullRequest} /> : <span className="dlv-state">{OPENED[openedOf(tries)]}</span>}
       </div>
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
+      {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}
       <WhatItSays attempt={attempt.id} />
     </div>
   )
@@ -139,19 +169,17 @@ function Seen({ pullRequest: { state, seenAt } }: { pullRequest: PullRequest }) 
 
 const seenText = (at: string | undefined, time: (text: string) => string): string => recentText(at) ?? time(whenText(at, { mid: true }))
 
-const ENDED_BADLY = new Set(['failed', 'stopped', 'lost'])
-
 function CheckAgain({ delivery, computer, kind = 'ghost' }: { delivery: WorkDelivery; computer: string; kind?: 'ghost' | 'secondary' }) {
   const time = useTime()
   const [asked, setAsked] = useState('')
   const run = useStore(s => s.agentRuns?.find(one => one.id === asked))
-  const { busy, ask } = useAsk(delivery.pullRequest?.seenAt)
+  const { busy, ask } = useAsk('refresh', useStore(s => checkState(delivery, s.agentRuns)))
   const live = run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
   const waiting = waitingWords(run ?? null, computer, `This is from ${seenText(delivery.pullRequest?.seenAt, time)}.`)
   const trouble = waiting ?? (run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null)
   const check = async () => {
     setAsked('')
-    const id = await ask('refresh', input => factoryApi().refreshDelivery(delivery.id, input))
+    const id = await ask(input => factoryApi().refreshDelivery(delivery.id, input))
     if (id) setAsked(id)
   }
   return (
@@ -175,7 +203,7 @@ function WhatItSays({ attempt }: { attempt: string }) {
       const { body } = await factoryApi().pullRequestText(attempt)
       setText({ state: 'ready', body })
     } catch (error) {
-      setText({ state: 'failed', error: refusalOf(error) })
+      setText({ state: 'failed', error: loadProblem(error) })
     }
   }
   const toggle = () => {

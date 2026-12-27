@@ -9,7 +9,9 @@ test('each kind of work starts with the default agent and its model, and follows
   const settings = { agent: 'claude', models: { claude: 'opus', codex: 'gpt-6.2-sol' }, routes: { build: { agent: 'codex', source: SOURCE, model: 'gpt-6.3-astra' } } }
   assert.deepEqual(settingFor('document', settings), { agent: 'claude', source: null, model: 'opus' })
   assert.deepEqual(settingFor('build', settings), { agent: 'codex', source: SOURCE, model: 'gpt-6.3-astra' })
-  assert.deepEqual(settingFor('test', settings), settingFor('build', settings))
+  assert.deepEqual(settingFor('test', settings), { agent: 'claude', source: null, model: 'opus' }, 'Codex can’t test')
+  const claude = { ...settings, routes: { build: { agent: 'claude', source: 'claude/mark/one', model: 'sonnet' } } }
+  assert.deepEqual(settingFor('test', claude), settingFor('build', claude))
 })
 
 test('work that only Claude Code does keeps the person’s Claude model when the default agent or its own route is Codex', () => {

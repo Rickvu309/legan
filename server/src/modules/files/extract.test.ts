@@ -4,8 +4,8 @@ import JSZip from 'jszip'
 import { extract } from './extract.ts'
 import { TEXT_LIMITS, isExtracted } from './text.ts'
 
-test('a message Node posts from a new thread is not taken as the extracted text', () => {
-  assert.equal(isExtracted({ 'watch:import': ['file:///extract-worker.ts'] }), false)
+test('a message of another shape is not taken as the extracted text', () => {
+  assert.equal(isExtracted({ lines: [{ text: 'a', row: 1 }], truncated: false }), false)
   assert.equal(isExtracted({ status: 'ok', lines: [{ text: 'a', row: 1 }], truncated: false }), true)
 })
 

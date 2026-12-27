@@ -96,6 +96,13 @@ export async function signInLocal(state, { workspace, email, builder = false } =
   return { email: address, slug, token: api.session(), account: verified.data.account.id }
 }
 
+const onThisComputer = hostname => ['localhost', '127.0.0.1'].includes(hostname) || hostname.endsWith('.localhost')
+
+export function pairingAddress(site) {
+  const { hostname, port } = new URL(site)
+  return hostname.endsWith('.localhost') ? `http://localhost:${port}` : site
+}
+
 export function target({ run, site, cookieFile }) {
   if (site) {
     if (run) throw new Error('name a run or --site, not both')
@@ -105,7 +112,7 @@ export function target({ run, site, cookieFile }) {
     } catch {
       throw new Error(`--site "${site}" is not a URL`)
     }
-    if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('--site must be https')
+    if (url.protocol !== 'https:' && !onThisComputer(url.hostname)) throw new Error('--site must be https')
     return { run: null, state: null, site: url.origin, live: true, token: readSessionFile(cookieFile) }
   }
   if (!run) throw new Error('name a run, as stack up printed it, or --site <origin> --cookie-file <file>')

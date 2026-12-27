@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { MODEL } from './agents.mjs'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { usage } from './command.mjs'
+import { hidesAddress } from './repos.mjs'
 import { PROGRAMS, checkedSource, managedFor, secretsOf } from './source.mjs'
 
 const USAGE = `Usage:
@@ -22,7 +23,8 @@ const INVISIBLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 
 const idOf = name => `src-${createHash('sha256').update(name.toLowerCase()).digest('hex').slice(0, 16)}`
 const hostOf = address => new URL(address).host
-const kindOf = ({ address, key }) => !key && /^(localhost|127\.[\d.]+|\[::1\])(:\d+)?$/.test(hostOf(address)) ? 'local' : 'key'
+const isHere = address => URL.canParse(address) && /^(localhost|127\.[\d.]+|\[::1\])(:\d+)?$/.test(hostOf(address))
+const kindOf = ({ address, key }) => !key && isHere(address) ? 'local' : 'key'
 
 export function reportSources(home, { managed = managedFor } = {}) {
   if (process.platform === 'win32') return []
@@ -81,11 +83,12 @@ async function add(home, values, { print, terminal, now, managed }) {
     if (!name || name.length > LONGEST_NAME || INVISIBLE.test(name)) { print(`A name has 1 to ${LONGEST_NAME} characters.`); return 1 }
     if (LIKE_A_KEY.test(name)) { print('That name looks like a key, and Legan shows the name on its pages. Choose another name.'); return 1 }
     const given = values.address?.trim() || await ask('Address: ')
-    const key = await ask('Key (it stays hidden; leave it empty for a model on this computer that needs none): ', { secret: true })
+    const key = await ask(isHere(given) ? 'Key (most programs on this computer need none, so leave it empty): ' : 'Key (it stays hidden): ', { secret: true })
     const { address } = checkedSource({ address: given, key })
     const model = values.model?.trim() ?? await ask('Model that this address knows (leave it empty for the usual one): ')
     if (model && !MODEL.test(model)) { print('That isn’t a model name that Legan can use.'); return 1 }
     if (secretsOf({ key }).some(secret => [name, model, address].some(text => text.includes(secret)))) { print('The key is also in the name, the address or the model, which Legan shows on its pages. Leave it out there.'); return 1 }
+    if (home.readRepos().some(repo => hidesAddress(repo, secretsOf({ key })))) { print('This key is also in the address of a repository here, so Legan would hide that repository. Leave the key empty if the program needs none, or use another key.'); return 1 }
     const known = home.readSources()
     const id = idOf(name)
     const old = known[id]

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
-import { TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPORT = '# Báo cáo quý 4\n\nDoanh thu tăng.\n'
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
+const OFFICE = 'https://office.legan.test'
 const ITEM = 'https://legan.test/an-legal/issue/ISS-1'
 
 async function withWorkspace(s: Setup): Promise<AccountId> {
@@ -70,8 +70,8 @@ test('every email receipt and result names the item and links to it, and a quest
   assert.ok(s.platform.mail.sent.at(-1)?.text.endsWith(`\n\nOpen ISS-1 in Legan: ${ITEM}`))
 })
 
-test('with a task address set, email and Telegram link to it while the bot still reports to the site', async t => {
-  const s = await setup(t, { taskOrigin: TEST_TASK_ORIGIN })
+test('with office. as the address of the main app, email and Telegram link to it while the bot still reports to the site', async t => {
+  const s = await setup(t, { taskOrigin: OFFICE })
   const accountId = await withWorkspace(s)
   await linkBot(s, accountId, an)
   await s.platform.outbox.drain()
@@ -88,7 +88,7 @@ test('with a task address set, email and Telegram link to it while the bot still
   await s.platform.outbox.drain()
   const written = [...s.telegramCalls.map(call => String(call.body['text'])), ...s.platform.mail.sent.map(message => message.text)]
   const links = written.flatMap(text => text.match(/https:\/\/\S+/g) ?? [])
-  assert.deepEqual(links.map(link => new URL(link).origin), links.map(() => TEST_TASK_ORIGIN))
-  assert.ok(links.includes(`${TEST_TASK_ORIGIN}/app/bot/email`), 'the answer to a stranger')
-  assert.ok(links.some(link => link.startsWith(`${TEST_TASK_ORIGIN}/an-legal/`)) && links.length >= 3, links.join(' '))
+  assert.deepEqual(links.map(link => new URL(link).origin), links.map(() => OFFICE))
+  assert.ok(links.includes(`${OFFICE}/app/bot/email`), 'the answer to a stranger')
+  assert.ok(links.some(link => link.startsWith(`${OFFICE}/an-legal/`)) && links.length >= 3, links.join(' '))
 })

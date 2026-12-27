@@ -1,10 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
-import { getState, update } from '../../../lib/store.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { standIn } from '../api.ts'
+import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
+import { editRecord } from '../kit/useEdits.ts'
 
 const meta = {
   title: 'Pages/Factory delivery',
@@ -92,13 +94,60 @@ export const Offline: Story = {
     const canvas = within(canvasElement)
     const card = await section(canvasElement)
     await userEvent.click(within(card).getByRole('button', { name: 'What it says' }))
-    await expect(await within(card).findByRole('alert')).toHaveTextContent(/can’t be reached/)
+    await expect(await within(card).findByRole('alert')).toHaveTextContent('Couldn’t load this.')
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled())
     await expect(within(card).getByText('Not opened yet')).toBeVisible()
     standIn.reachable = true
     await userEvent.click(within(card).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(within(card).getByRole('region', { name: 'Pull request text' }), 'the text has faded in').toBeVisible())
+  },
+}
+
+export const DeliverNotSent: Story = {
+  ...at({ stage: 'accepted' }),
+  name: 'Deliver while an edit can’t be saved: nothing is sent',
+  play: async ({ canvasElement }) => {
+    const deliver = await within(canvasElement).findByRole('button', { name: 'Deliver' })
+    standIn.reachable = false
+    editRecord('workOrders', 'wor-1', { outOfScope: 'Refunds.' })
+    await userEvent.click(deliver)
+    await waitFor(() => expect(screen.getByText('Not sent. Try again later.')).toBeVisible())
+    await expect(getState().workDeliveries).toHaveLength(0)
+    standIn.reachable = true
+    await waitFor(() => expect(deliver).toBeEnabled())
+    await userEvent.click(deliver)
+    await waitFor(() => expect(getState().workDeliveries).toHaveLength(1))
+  },
+}
+
+const deliverIds: string[] = []
+const failsUnseen = () => {
+  const all = factoryApi()
+  const before = all.deliverAttempt
+  deliverIds.length = 0
+  all.deliverAttempt = async (_, { requestId }) => {
+    deliverIds.push(requestId)
+    const id = `dlv-${deliverIds.length + 1}`
+    update(s => ({ workDeliveries: [...s.workDeliveries!, { ...s.workDeliveries![0]!, id, n: deliverIds.length + 1 }] }))
+    patch('workOrders', 'wor-1', { latestDelivery: id })
+    throw new ApiError({ code: 'network', message: '', status: 0 })
+  }
+  return () => { all.deliverAttempt = before }
+}
+const REFUSED_PUSH: Case = { stage: 'delivery_failed', delivery: { state: 'failed', reason: 'push_refused', error: 'GitHub refused the push.', endedAt: ago(5) } }
+export const DeliverAgainAfterLost: Story = {
+  ...page('/work-order/WO-1', { setup: setup(REFUSED_PUSH), beforeEach: failsUnseen }),
+  name: 'Deliver again asks for a new delivery when the one without an answer failed',
+  play: async ({ canvasElement }) => {
+    const again = await within(canvasElement).findByRole('button', { name: 'Deliver again' })
+    await userEvent.click(again)
+    await waitFor(() => expect(deliverIds).toHaveLength(1))
+    await waitFor(() => expect(again).toBeEnabled())
+    await userEvent.click(again)
+    await waitFor(() => expect(deliverIds).toHaveLength(2))
+    await expect(deliverIds[0]).not.toBe(deliverIds[1])
   },
 }
 
@@ -207,9 +256,22 @@ export const Delivered: Story = {
     const card = await section(canvasElement)
     await expect(within(card).getAllByRole('link').map(link => link.textContent)).toEqual([`WO-1 ${TITLE} #128`, 'REQ-1 revision 2', 'BP-1 revision 2', 'WO-1', 'Attempt 2', '#128'])
     await expect(card).not.toHaveTextContent(/merged|deployed|live/i)
+    await expect(within(card).getByText(/^Last checked .+ by Studio Mac$/)).toBeVisible()
     await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
     await userEvent.click(within(card).getByRole('button', { name: 'Check GitHub' }))
     await waitFor(() => expect(within(card).getByText(/Seen just now/)).toBeInTheDocument())
+  },
+}
+
+export const CannotCheck: Story = {
+  ...at({ stage: 'delivered', delivery: { state: 'delivered', pullRequest: pullRequest({ seenAt: ago(300) }), endedAt: ago(400), unseen: { at: ago(30), reason: 'gh_signed_out', error: 'gh is signed out of GitHub on this computer.' } } }),
+  name: 'Delivered, and the computer can no longer ask GitHub: why, and what to do',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan can’t check this pull request now')).toBeVisible()
+    await expect(canvas.getByText('GitHub’s command line is signed out on Studio Mac. Sign in there, then choose Check GitHub.')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
+    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeEnabled()
   },
 }
 

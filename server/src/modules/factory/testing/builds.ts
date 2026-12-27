@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import type { AgentAccount, WorkAttempt, WorkAttemptContent, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
 import type { MachineId, Module, Tx } from '../../../platform/index.ts'
-import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { isOutboxClaim, type TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { documents, type DocumentsHandle } from '../../documents/index.ts'
 import type { TestSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
@@ -25,7 +26,7 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
-type Handles = { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
+type Handles = { documents: DocumentsHandle; records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
 
 export async function setupBuilds(more: Record<string, unknown> = {}, options: TestPlatformOptions = {}) {
   let handles: Handles | undefined
@@ -34,7 +35,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     start(platform, use) {
       const records = use(workspace)
       const store = createStore(platform, records)
-      handles = { records, machines: use(machines), runs: use(runs), orders: createOrders({ platform, records, store, revisions: createRevisions(platform, store) }) }
+      handles = { documents: use(documents), records, machines: use(machines), runs: use(runs), orders: createOrders({ platform, records, store, revisions: createRevisions(platform, store) }) }
       return factory.start(platform, use)
     },
   }
@@ -113,7 +114,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     platform.db.tx = run => tx.call(platform.db, inner => run({
       ...inner,
       query: (sql, params) => {
-        seen(sql)
+        if (!isOutboxClaim(sql)) seen(sql)
         return inner.query(sql, params)
       },
     })) as ReturnType<typeof run>

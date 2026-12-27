@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CheckTry, WorkCheck } from '../../../../shared/index.ts'
+import type { TestPlatformOptions } from '../../platform/testing/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
@@ -14,8 +15,8 @@ const done = (more = {}) => [{ seq: 1, type: 'done', text: '', checked: checked(
 
 type Pressed = { tried?: CheckTry; error?: { code: string } }
 
-async function setup() {
-  const s = await setupBuilds()
+async function setup(options: TestPlatformOptions = {}) {
+  const s = await setupBuilds({}, options)
   await s.desk.claim([], RUNNER)
   const tries = async (who: TestSignIn = s.person) => (await s.records.snapshot(who.accountId)).records.filter(r => r.collection === 'checkTries' && r.data).map(r => ({ id: r.id, ...r.data }) as unknown as CheckTry)
   const ask = async (requestId: string, more: Record<string, unknown> = {}, who: TestSignIn = s.person) => {
@@ -209,6 +210,25 @@ test('an older runner is refused at the press, and is never given a try that wai
   assert.equal((await s.ask('t1')).code, 'runner_outdated')
   assert.deepEqual(await s.tries(), [])
 })
+
+for (const router of [true, false]) {
+  test(`with ROUTER=${router ? 'on' : 'off'} a try runs only on the computer that was pressed, also when that computer is signed out`, async () => {
+    const t = await setup({ router })
+    const laptop = await t.computer(t.person, 'Laptop')
+    const signedOut = { ...RUNNER, accounts: [], agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet', problem: 'signed_out' }] }
+    await laptop.claim([], signedOut)
+    const account = (await t.records.snapshot(t.person.accountId)).records.find(r => r.id === laptop.account)
+    assert.equal(account?.data?.['state'], 'signed_out')
+    const { status, tried } = await t.ask('t1', { machine: laptop.machineId })
+    assert.deepEqual([status, tried?.state, tried?.machine], [200, 'running', laptop.machineId])
+    assert.deepEqual(await t.desk.claim([], RUNNER), [])
+    const [run, ...more] = await laptop.claim([], signedOut)
+    assert.ok(run && !more.length)
+    assert.deepEqual([run.work?.action, run.model, run.source], ['checks', null, undefined])
+    await laptop.report(run, done())
+    assert.deepEqual([(await t.only()).machine, (await t.only()).state, (await t.only()).checks], [laptop.machineId, 'done', [passed, failed]])
+  })
+}
 
 test('a browser can not write, change or remove a result', async () => {
   const t = await setup()

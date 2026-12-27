@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
 import { Button, OverlayHost } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -320,6 +320,44 @@ export const LayoutLongTableHeader: Story = {
     const text = [...onSheets(canvasElement)].flatMap(sheet => [...sheet.querySelectorAll('.dl-table tr')].map(row => row.lastElementChild!.textContent))
     await expect(text.filter(cell => /^Nội dung \d+$/.test(cell)), 'all 60 rows').toHaveLength(60)
     await expect(text.filter(cell => cell.startsWith('Điều khoản')).join('').length, 'the header is not repeated').toBeLessThanOrEqual(LONG_HEADER.length)
+  },
+}
+
+const BOLD = Array(90).fill('Điều khoản áp dụng cho toàn bộ kỳ báo cáo và các phụ lục kèm theo.').join(' ')
+
+export const LayoutBoldAcrossPages: Story = {
+  name: 'Layout, bold text that runs over pages stays on the sheets, in a paragraph and in a table',
+  render: () => <OnPage id="long-bold" query={{ view: 'layout' }} setup={() => {
+    addFieldNotes('long-bold')
+    patchDoc('long-bold', { body: [
+      { id: 'text', type: 'p', text: BOLD, html: `<b>${BOLD}</b>` },
+      { id: 'cells', type: 'table', text: '', rows: [['Mục', 'Nội dung'], ['Phụ lục', BOLD]], cellHtml: [[null, null], [null, `<b>${BOLD}</b>`]] },
+    ] })
+  }} />,
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expect(onSheets(canvasElement).length, 'the text needs more than one page').toBeGreaterThan(2)
+    await expectInsideSheets(canvasElement)
+    const bold = [...canvasElement.querySelectorAll('.dl-page [data-block] b')].map(part => part.textContent).join('')
+    await expect(bold.replace(/\s/g, ''), 'no word is lost at a page break').toBe((BOLD + BOLD).replace(/\s/g, ''))
+  },
+}
+
+export const EnterWhileComposing: Story = {
+  name: 'Enter ends a composed word and only then starts a paragraph',
+  render: () => <Start setup={addFieldNotes}><Surface id="field-notes" /></Start>,
+  play: async ({ canvasElement }) => {
+    const first = await within(canvasElement).findByText(NOTES[0]![1]!)
+    const field = first.closest<HTMLElement>('[contenteditable]')!
+    const blocks = () => canvasElement.querySelectorAll('[data-block]').length
+    const before = blocks()
+    await userEvent.click(field)
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 })
+    await settle()
+    await expect(blocks()).toBe(before)
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await waitFor(() => expect(blocks()).toBe(before + 1))
   },
 }
 

@@ -86,5 +86,3 @@ export const matches = (search: string, ...texts: (string | undefined)[]): boole
   const all = plain(texts.filter(Boolean).join(' '))
   return plain(search).split(/\s+/).every(word => all.includes(word))
 }
-
-export const byText = new Intl.Collator('vi', { numeric: true }).compare

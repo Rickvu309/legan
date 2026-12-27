@@ -4,6 +4,7 @@ import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, Rec
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { byText } from '../kit/byText.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { copyRecordLink, recordMenu } from '../kit/recordMenu.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
@@ -17,7 +18,7 @@ import { openNewTestCase } from './NewTestCase.tsx'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
 import { useLast, useOrders, useResults } from './store.ts'
-import { byText, matches, useListView, type First } from './view.ts'
+import { matches, useListView, type First } from './view.ts'
 import { nowISO } from '../kit/clock.ts'
 
 type Row = TestCase & { requirementTitle: string; criterionText: string; last: Last; again: boolean; waiting: PullRequest | null; state: Shown }

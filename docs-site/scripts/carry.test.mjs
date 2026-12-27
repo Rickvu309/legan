@@ -1,9 +1,11 @@
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import worker from '../worker/index.js'
+import { writeVersion } from './build.mjs'
 import { KEEP_MS, carry, hashedFiles } from './carry.mjs'
 
 const NOW = Date.parse('2026-12-22T06:00:00Z')
@@ -77,6 +79,34 @@ test('a deploy keeps the hashed files the live release still uses', async t => {
   const version = JSON.parse(readFileSync(join(next, 'version.json'), 'utf8'))
   assert.equal(version.commit, 'b'.repeat(40))
   assert.deepEqual(version.history, [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }])
+})
+
+test('the build names its commit, and a deploy keeps it and moves the one before into the history', async t => {
+  const old = folder(release('a'))
+  const repo = folder({ '/page.txt': 'one' })
+  const next = folder({})
+  const store = newStore()
+  t.after(() => [old, repo, next, store].forEach(dir => rmSync(dir, { recursive: true, force: true })))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+  const written = () => JSON.parse(readFileSync(join(next, 'version.json'), 'utf8'))
+  git('init', '--quiet')
+  git('add', '.')
+  git('commit', '--quiet', '--message', 'one')
+  const commit = git('rev-parse', 'HEAD')
+
+  writeFileSync(join(repo, 'new.txt'), 'not in git')
+  writeVersion(next, repo)
+  assert.deepEqual(written(), { commit, dirty: false })
+
+  await carry({ from: DOCS, dist: old, store, now: NOW, fetch: missing })
+  await carry({ from: DOCS, dist: next, store, now: NOW, fetch: live(old) })
+  const { files, ...rest } = written()
+  assert.ok(files['/assets/docs-a1111111.js'])
+  assert.deepEqual(rest, { commit, dirty: false, history: [{ commit: 'a'.repeat(40), replaced: new Date(NOW).toISOString() }] })
+
+  writeFileSync(join(repo, 'page.txt'), 'two')
+  writeVersion(next, repo)
+  assert.deepEqual(written(), { commit, dirty: true })
 })
 
 const search = tag => ({

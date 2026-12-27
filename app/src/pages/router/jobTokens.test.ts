@@ -46,6 +46,7 @@ test('a job says its tokens over all its models, and the part from the cache onl
 test('only an AI job that ended after the counting began says that it was not counted', () => {
   assert.equal(spentText(job(), SINCE), 'Tokens not counted.')
   assert.equal(spentText(job({ work: { action: 'build', order: 'o', key: 'WO-1', attempt: 1 } }), SINCE), 'Tokens not counted.')
+  assert.equal(spentText(job({ work: { action: 'test', order: 'o', key: 'WO-1', attempt: 1 } }), SINCE), 'Tokens not counted.')
   const silent: [string, Partial<AgentRun>, string | null][] = [
     ['before any count', {}, null], ['ended earlier', { endedAt: '2026-12-22T08:59:59.000Z' }, SINCE], ['still running', { endedAt: null }, SINCE], ['never reached the program', { agentSessionId: null }, SINCE],
     ['a pull request', { work: { action: 'deliver', order: 'o', key: 'WO-1', attempt: 1 } }, SINCE],

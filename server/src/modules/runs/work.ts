@@ -1,15 +1,26 @@
 import { z } from 'zod'
-import type { CheckedCommit, PullRequest, SaidByNumber, SaidPlace, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import { shortened } from '../../platform/index.ts'
+import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit }
+type TestSpec = Extract<WorkSpec, { action: 'test' }>
+
+export type AgentSpec = BuildSpec | TestSpec
+
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false }
+
+export const AGENT_ACTIONS: readonly string[] = Object.entries(WITH_AGENT).filter(([, on]) => on).map(([action]) => action)
+
+export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
+
+export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable()
 const MAX_NOTE = 2000
-const shortened = (note: string): string => (note.length <= MAX_NOTE ? note : `${note.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
+const shortNote = z.string().transform(text => shortened(text, MAX_NOTE))
 const uploaded = z.string().max(64).nullable()
 
 const file = z.object({
@@ -27,19 +38,75 @@ const check = z.object({
   exitCode: z.number().int().nullable(),
   durationMs: z.number().min(0).nullable(),
   log: uploaded,
-  reason: z.string().transform(shortened).optional(),
+  reason: shortNote.optional(),
   before: z.enum(['failed', 'passed', 'not_run']).optional().catch(undefined),
-  beforeNote: z.string().transform(shortened).optional().catch(undefined),
+  beforeNote: shortNote.optional().catch(undefined),
   online: z.literal(true).optional().catch(undefined),
   waits: z.literal(true).optional().catch(undefined),
 }).transform(({ reason, before, beforeNote, online, waits, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }), ...(online && { online }), ...(waits && { waits }) }))
 
 const touched = z.array(z.object({ path: line(4096), how: z.enum(['added', 'changed', 'deleted', 'switched_off', 'decides']) })).max(10_000)
 
-const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), log: uploaded, note: z.string().transform(shortened).optional() })
+const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), log: uploaded, note: shortNote.optional() })
   .transform(({ note, ...rest }): WithoutChange => ({ ...rest, ...(note && { note }) }))
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
+
+const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit })
+
+const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
+
+const whyUnknown = z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed', 'gone'])
+
+const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: whyUnknown })
+
+const fits = z.discriminatedUnion('answer', [fitting, conflicting, notCompared])
+
+function comparedAt(found: z.output<typeof fits>, now: Date): WorkFits {
+  const at = now.toISOString()
+  if (found.answer === 'yes') return { ...found, at }
+  if (found.answer === 'unknown') {
+    const { commit: known, ...rest } = found
+    return { ...rest, ...(known && { commit: known, at }) }
+  }
+  const { more, ...rest } = found
+  return { ...rest, at, ...(more && { more }) }
+}
+
+const MOST_COMPARED = 20
+
+const pairFitting = z.object({ answer: z.literal('yes'), key: line(100) })
+
+const pairConflicting = z.object({ answer: z.literal('no'), key: line(100), files: z.array(line(600)).min(1).max(5), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
+
+const pairNotCompared = z.object({ answer: z.literal('unknown'), key: line(100), why: whyUnknown })
+
+const pair = z.discriminatedUnion('answer', [pairFitting, pairConflicting, pairNotCompared])
+
+const comparedResult = z.object({ key: line(100), attempt: z.number().int().min(1), commit, fits, others: z.array(pair).max(MOST_COMPARED - 1).optional() })
+
+const compared = z.object({ results: z.array(comparedResult).min(1).max(MOST_COMPARED) })
+
+function pairsFor(asked: readonly string[] | undefined, found: readonly z.output<typeof pair>[] = [], now: Date): ComparedPair[] | null {
+  const keys = new Set(asked)
+  if (found.length !== keys.size || new Set(found.map(one => one.key)).size !== keys.size || !found.every(one => keys.has(one.key))) return null
+  return found.map((one): ComparedPair => {
+    const at = now.toISOString()
+    if (one.answer !== 'no') return { ...one, at }
+    const { more, ...rest } = one
+    return { ...rest, ...(more && { more }), at }
+  })
+}
+
+function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compared>, now: Date): ComparedResult[] | null {
+  if (found.results.length !== asked.length) return null
+  const answers = asked.flatMap((one): ComparedResult[] => {
+    const own = found.results.filter(({ key, attempt, commit: head }) => key === one.key && attempt === one.attempt && head === one.commit)
+    const others = pairsFor(one.with, own[0]?.others, now)
+    return own[0] && own.length === 1 && others ? [{ ...one, fits: comparedAt(own[0].fits, now), ...(one.with && { others }) }] : []
+  })
+  return answers.length === asked.length ? answers : null
+}
 
 const evidence = z.object({
   repository: line(300),
@@ -54,8 +121,9 @@ const evidence = z.object({
   checks: z.array(check).max(50),
   touched: touched.optional().catch(undefined),
   without: without.optional().catch(undefined),
+  fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(packages && { packages }) }))
+}).transform(({ touched: files, without: comparison, fits: trial, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }) }))
 
 const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
 
@@ -73,7 +141,7 @@ const pullRequest = z.object({
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
 
-export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): WorkResult | null {
+export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean, now: Date): WorkResult | null {
   if (work.action === 'deliver') {
     const found = pullRequest.safeParse(event['pullRequest'])
     return found.success ? { pullRequest: found.data } : null
@@ -82,11 +150,18 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
     const found = checked.safeParse(event['checked'])
     return found.success && [found.data.install, ...found.data.checks].every(item => !item?.log || isUploaded(item.log)) ? { checked: found.data } : null
   }
+  if (work.action === 'test') return { tested: true }
+  if (work.action === 'compare') {
+    const found = compared.safeParse(event['compared'])
+    const answers = found.success ? comparedFor(work.results, found.data, now) : null
+    return answers && { compared: answers }
+  }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
   const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
-  const { unchanged, ...reported } = found.data
+  const { unchanged, fits: trial, ...rest } = found.data
+  const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }
   if (!unchanged) return { evidence: reported }
   return work.acceptUnchanged ? { evidence: { ...reported, unchanged } } : null
 }
@@ -120,6 +195,36 @@ const MAX_SAID = 64 * 1024
 export function saidBy(work: WorkSpec, event: Record<string, unknown>): SaidByNumber | null {
   const found = work.action === 'build' ? saidList.safeParse(event['said']) : null
   return found?.success && Buffer.byteLength(JSON.stringify(found.data)) <= MAX_SAID ? found.data : null
+}
+
+const plainLine = (max: number) => z.string().max(max).regex(/^[^\p{Cc}\p{Cf}]*$/u)
+
+const planItem = z.object({ case: line(200), command: plainLine(2000), expected: cleaned(1000), why: cleaned(600).optional() })
+  .transform(({ why, ...rest }): TestPlanItem => ({ ...rest, ...(why && { why }) }))
+
+const ranCase = z.object({
+  case: line(200),
+  command: plainLine(2000),
+  exitCode: z.number().int().nullable(),
+  durationMs: z.number().min(0).nullable(),
+  log: uploaded,
+  blocked: shortNote.nullable(),
+})
+
+export function plannedBy(work: WorkSpec, before: RanTests | null, event: Record<string, unknown>): RanTests | null {
+  if (before) return before
+  const found = z.array(planItem).safeParse(event['plan'])
+  const whole = work.action === 'test' && found.success && JSON.stringify(found.data.map(item => item.case)) === JSON.stringify(work.cases)
+  return whole ? { plan: found.data, ran: [] } : null
+}
+
+export function ranBy(before: RanTests | null, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): RanTests | null {
+  const found = ranCase.safeParse(event['result'])
+  if (!before || !found.success) return null
+  const result: RanCase = { ...found.data, log: found.data.log && isUploaded(found.data.log) ? found.data.log : null }
+  const planned = before.plan.some(item => item.case === result.case && item.command === result.command)
+  if (!planned) return null
+  return before.ran.some(one => one.case === result.case) ? before : { ...before, ran: [...before.ran, result] }
 }
 
 export const UNREADABLE = {

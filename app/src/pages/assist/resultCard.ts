@@ -1,4 +1,4 @@
-import type { Block, Doc, Slide, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
+import type { Block, Doc, ProposedIssue, Slide, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
 export type ResultItem = {
   id: string
@@ -11,6 +11,7 @@ export type ResultItem = {
   why?: string | undefined
   unchecked?: boolean | undefined
   checks?: VersionChecks | undefined
+  proposals?: ProposedIssue[] | undefined
   restored?: { from: number; by: string | null } | undefined
   used?: { by: string | null } | undefined
 }

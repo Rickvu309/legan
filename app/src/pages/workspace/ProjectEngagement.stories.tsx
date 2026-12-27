@@ -55,7 +55,7 @@ export const ProjectEngagementEmpty: Story = {
   ...page('/project/' + ID, { setup: engage({}) }), name: 'Project engagement with nothing yet',
   play: async ({ canvasElement }) => {
     const { made, work, sources } = await sections(canvasElement)
-    await expect(made.getByText(/^Reports and decks/)).toBeVisible()
+    await expect(made.getByText(/^Reports, decks and files/)).toBeVisible()
     await expect(work.getByText(/^Open issues/)).toBeVisible()
     await expect(sources.getByRole('button', { name: /^Add the files Legan should read/ })).toBeVisible()
     await expect(sources.queryByText(/Legan reads/)).toBeNull()
@@ -128,6 +128,29 @@ export const ProjectEngagementLongNames: Story = {
     const note = title.parentElement!.querySelector('.reslink-sub')!
     await expect(note.clientWidth, 'who made the deck and when stays whole').toBeGreaterThan(0)
     await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth)
+  },
+}
+
+const RESULT_AT = (minute: number) => new Date(2027, 0, 14, 9, minute).toISOString()
+const deliveredByIssue = () => {
+  engage({ documents: [made('q1-memo', 'Launch memo', { updated: 'Jan 14', updatedAt: RESULT_AT(5) })], work: [issue(1, 'done')] })()
+  const entry = { kind: 'comment' as const, who: 'legan', session: 'ses-result', replies: [] }
+  update(s => ({ activity: { ...s.activity, 'MKT-201': [
+    { ...entry, id: 'act-first', run: 'run-first', at: RESULT_AT(1), attach: [{ fileId: 'file_story_first', path: 'Customer calls.csv', name: 'Customer calls.csv' }] },
+    { ...entry, id: 'act-memo', run: 'run-first', at: RESULT_AT(5), attach: [], document: 'q1-memo', version: 1 },
+    { ...entry, id: 'act-last', run: 'run-last', at: RESULT_AT(9), attach: [{ fileId: 'file_story_report', path: 'report.md', name: 'report.md' }, { fileId: 'file_story_last', path: LONG_FILE, name: LONG_FILE }] },
+  ] } }))
+}
+
+export const ProjectEngagementDelivered: Story = {
+  ...page('/project/' + ID, { setup: deliveredByIssue }), name: 'Project engagement lists the files its issues delivered with the documents, newest first',
+  play: async ({ canvasElement }) => {
+    const { made } = await sections(canvasElement)
+    const titles = () => [...canvasElement.querySelectorAll('.ws-pdeliv .reslink-title')].map(el => el.textContent)
+    await waitFor(() => expect(titles()).toEqual([LONG_FILE, 'Launch memo', 'Customer calls.csv']))
+    await expect(made.getByRole('link', { name: /^Launch memo.*Document by Legan, Jan 14/ })).toBeVisible()
+    await userEvent.click(made.getByRole('button', { name: /^Customer calls\.csv.*Spreadsheet by Legan, Jan 14/ }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Customer calls.csv' })).toBeVisible())
   },
 }
 

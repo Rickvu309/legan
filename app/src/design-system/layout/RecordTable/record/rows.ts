@@ -15,6 +15,7 @@ export interface PlacedRow<T> {
   row: T
   index: number
   top: number
+  height: number
   ariaIndex: number
 }
 
@@ -38,7 +39,11 @@ export interface PlacedRows<T> {
   ariaCount: number
 }
 
-export function placeRows<T>(groups: DataTableGroup<T>[], keyOf: (row: T, index: number) => DataTableKey, rowHeight: number, ruled = false): PlacedRows<T> {
+export type Heights = ReadonlyMap<string, number>
+
+export const NONE_TALLER: Heights = new Map()
+
+export function placeRows<T>(groups: DataTableGroup<T>[], keyOf: (row: T, index: number) => DataTableKey, rowHeight: number, ruled = false, taller: Heights = NONE_TALLER): PlacedRows<T> {
   const bar = rowHeight >= TOUCH_ROW_HEIGHT ? TOUCH_ROW_HEIGHT : 39
   const headHeight = ruled ? bar : HEAD
   const groupHeight = ruled ? bar : GROUP
@@ -53,10 +58,13 @@ export function placeRows<T>(groups: DataTableGroup<T>[], keyOf: (row: T, index:
     const start = top
     const headIndex = ariaIndex
     if (headed) { top += groupHeight; ariaIndex += 1 }
-    const rows = group.open === false ? [] : group.rows.map((row, index): PlacedRow<T> => ({
-      key: keyOf(row, index), row, index, top: top + index * rowHeight, ariaIndex: ariaIndex + index,
-    }))
-    top += rows.length * rowHeight
+    const rows = group.open === false ? [] : group.rows.map((row, index): PlacedRow<T> => {
+      const key = keyOf(row, index)
+      const height = Math.max(rowHeight, taller.get(String(key)) ?? 0)
+      const at = top
+      top += height
+      return { key, row, index, top: at, height, ariaIndex: ariaIndex + index }
+    })
     ariaIndex += rows.length
     if (headed) top += rows.length ? gap : gap / 4
     sections.push({ group, headed, top: start, height: top - start, ariaIndex: headIndex, rows })
@@ -72,10 +80,10 @@ type Range = [from: number, to: number]
 export interface RowWindow {
   range: Range | null
   update: () => void
-  reveal: (top: number) => void
+  reveal: (top: number, height: number) => void
 }
 
-export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: boolean, count: number, headed: boolean, rowHeight: number, headHeight: number, groupHeight: number): RowWindow {
+export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: boolean, count: number, headed: boolean, headHeight: number, groupHeight: number): RowWindow {
   const on = fill && count > WINDOW_FROM
   const [range, setRange] = useState<Range>([0, STEP * 6])
   const update = useCallback(() => {
@@ -97,25 +105,27 @@ export function useRowWindow(scroller: RefObject<HTMLElement | null>, fill: bool
       resize.disconnect()
     }
   }, [on, update, scroller])
-  const reveal = useCallback((top: number) => {
+  const reveal = useCallback((top: number, height: number) => {
     const box = scroller.current
     if (!box || !fill) return
     const above = top - (headed ? groupHeight : 0)
-    const below = top + rowHeight + headHeight - box.clientHeight
+    const below = top + height + headHeight - box.clientHeight
     if (box.scrollTop > above) box.scrollTop = above
     else if (box.scrollTop < below) box.scrollTop = below
     update()
-  }, [fill, headed, rowHeight, scroller, update, headHeight, groupHeight])
+  }, [fill, headed, scroller, update, headHeight, groupHeight])
   return { range: on ? range : null, update, reveal }
 }
 
-export function rowsIn<T>(section: PlacedSection<T>, range: Range | null, pinned: PlacedRow<T>[], rowHeight: number): PlacedRow<T>[] {
+export function rowsIn<T>(section: PlacedSection<T>, range: Range | null, pinned: PlacedRow<T>[]): PlacedRow<T>[] {
   const { rows } = section
   if (!range || !rows.length) return rows
-  const base = rows[0]!.top
-  const clamp = (value: number) => Math.min(rows.length, Math.max(0, value))
-  const from = clamp(Math.floor((range[0] - base) / rowHeight))
-  const to = clamp(Math.ceil((range[1] - base) / rowHeight))
+  const first = (is: (row: PlacedRow<T>) => boolean) => {
+    const at = rows.findIndex(is)
+    return at < 0 ? rows.length : at
+  }
+  const from = first(row => row.top + row.height > range[0])
+  const to = first(row => row.top >= range[1])
   const kept = [...new Set(pinned)].filter(item => rows[item.index] === item && (item.index < from || item.index >= to)).sort((a, b) => a.index - b.index)
   return [...kept.filter(item => item.index < from), ...rows.slice(from, to), ...kept.filter(item => item.index >= to)]
 }
@@ -126,7 +136,7 @@ export function useLatest<V>(value: V): RefObject<V> {
   return ref
 }
 
-export function usePlacedRows<T extends object>(rows: T[], groups: DataTableGroup<T>[] | null | undefined, rowKey: string | ((row: T, index: number) => DataTableKey), rowHeight: number, ruled = false): PlacedRows<T> {
+export function usePlacedRows<T extends object>(rows: T[], groups: DataTableGroup<T>[] | null | undefined, rowKey: string | ((row: T, index: number) => DataTableKey), rowHeight: number, ruled: boolean, taller: Heights): PlacedRows<T> {
   const field = typeof rowKey === 'string' ? rowKey : null
   const read = useLatest(rowKey)
   return useMemo(() => {
@@ -134,6 +144,6 @@ export function usePlacedRows<T extends object>(rows: T[], groups: DataTableGrou
       const by = field ?? read.current
       return typeof by === 'function' ? by(row, index) : (row as Record<string, DataTableKey | undefined>)[by] ?? index
     }
-    return placeRows(groups || [{ id: 'all', rows }], keyOf, rowHeight, ruled)
-  }, [rows, groups, field, read, rowHeight, ruled])
+    return placeRows(groups || [{ id: 'all', rows }], keyOf, rowHeight, ruled, taller)
+  }, [rows, groups, field, read, rowHeight, ruled, taller])
 }

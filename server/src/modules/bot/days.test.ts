@@ -228,6 +228,22 @@ test('a waiting message is deleted at the moment the running answer is lost, and
   assert.deepEqual(await c.texts(), ['What is waiting?'])
 })
 
+test('a message that lands while its day is being deleted keeps the whole day', async t => {
+  const c = await days(t)
+  c.to('2026-12-20T10:00:00Z')
+  await c.write('Lunch at noon')
+  const looked = (await c.call('GET', '2026-12-20')).body
+  let landed = false
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async () => {
+    if (landed) return
+    landed = true
+    await c.db.query("insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at) values ('ent_late', $1, 'late', 'message', 'person', 'own', 'telegram', 'Came in late', '{\"files\":[]}', $2, $2)", [c.accountId, new Date('2026-12-20T09:00:00Z')])
+  } } })
+  const refused = await c.call('DELETE', '2026-12-20', seen(looked))
+  assert.deepEqual([landed, refused.status, refused.code], [true, 409, 'day_changed'])
+  assert.deepEqual(await c.texts(), ['Came in late', 'Lunch at noon'])
+})
+
 test('an answer that is running over two days does not count as a change of the day', async t => {
   const c = await days(t)
   c.to('2026-12-20T16:00:00Z')
@@ -345,10 +361,10 @@ test('a long day goes completely, also when the first try is cut off', async t =
   const day = { said: '', ...(await c.call('GET', '2026-12-20', '?zone=UTC')).body }
   assert.deepEqual([day.messages, day.facts, day.closedFacts], [254, 1, 1])
   assert.match(day.said, /^This deletes 254 messages \(my replies included\), 1 thing I remember and 1 thing I remembered before you corrected it from Sunday, 20 December 2026\. /)
-  c.handle.connect({ sent: { about: async () => [], forget: async (_tx, _accountId, keys) => { if (keys.includes('old:50')) throw new Error('cut off') } } })
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async (_tx, _accountId, keys) => { if (keys.includes('old:50')) throw new Error('cut off') } } })
   assert.equal((await c.remove('2026-12-20')).status, 500)
   assert.equal((await c.call('GET', '2026-12-20')).body.messages, 254, 'the day goes whole or not at all')
-  c.handle.connect({ sent: { about: async () => [], forget: async () => {} } })
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async () => {} } })
   assert.equal((await c.remove('2026-12-20')).body.messages, 254)
   assert.deepEqual([await c.texts(), (await c.db.query('select 1 from bot_facts')).rowCount], [[], 0])
 })

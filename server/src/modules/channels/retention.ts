@@ -5,7 +5,7 @@ import { STRANGER_TOPIC } from './email/stranger.ts'
 import { clearInbound, removeRawFile } from './forget.ts'
 import { HELD_DAYS, STORED_DAYS, STRANGER_ADDRESS_DAYS } from './limits.ts'
 import { NOTICE_TOPIC } from './process.ts'
-import { RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
+import { RAW_FILE_TOPIC, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC, type RawFile } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EVERY_MS = 60 * 60_000
@@ -69,6 +69,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
       if (error.code === 'ENOENT') return []
       throw error
     })
+    for (const { key } of await outbox.waiting<RawFile>([RAW_FILE_TOPIC])) leaving.add(key)
     for (const name of names) {
       if (shutdown.aborted) return
       if (!name.endsWith('.eml')) continue

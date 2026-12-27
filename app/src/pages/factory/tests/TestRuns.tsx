@@ -3,6 +3,7 @@ import type { Project, TestRun } from '../../../../../shared/index.ts'
 import { Button, CellText, EmptyState, NothingFound, RecordTable, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
+import { byText } from '../kit/byText.ts'
 import { dayText, recordPath } from '../kit/kinds.ts'
 import { recordMenu } from '../kit/recordMenu.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
@@ -12,7 +13,7 @@ import { CountsBar, RunTag, doneText } from './marks.tsx'
 import { casesIn, countsOf, doneOf, readyAgain, resultIn, runState, totalOf, type Counts, type RunState } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { useOrders, useResults } from './store.ts'
-import { byText, matches, useListView, type First } from './view.ts'
+import { matches, useListView, type First } from './view.ts'
 
 type Row = TestRun & { counts: Counts; state: RunState; again: number }
 

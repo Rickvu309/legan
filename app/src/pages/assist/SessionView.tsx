@@ -1,7 +1,7 @@
 import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
 } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -12,7 +12,9 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
+import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
+import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
@@ -26,7 +28,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -34,14 +36,17 @@ import { draftOf, plainLabel } from './resultDraft.ts'
 import type { ResultDraft } from './resultDraft.ts'
 import { ToolsFold, WorkedFor } from './chat.tsx'
 import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
+import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
-import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
+import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
+import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
-import { writingTail } from './writingTail.ts'
-import { useLiveSession } from '../../lib/remote/index.ts'
+import { toolSteps } from './toolSummary.ts'
+import { showsWriting, writingTail } from './writingTail.ts'
+import { api, useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
 import './session.css'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -59,8 +64,6 @@ type LooseShown = Omit<Shown, 'id' | 'at'> & Partial<Pick<Shown, 'id' | 'at'>>
 
 type Seg = { key?: string | undefined; run: Run | null; activities: Shown[] }
 
-type Waiting = NonNullable<ReturnType<typeof waitingOf>>
-
 type EndKind = NonNullable<ReturnType<typeof endKind>>
 
 type RunDoc = ReturnType<typeof runDocuments> extends Map<string, (infer D)[]> ? D : never
@@ -68,8 +71,6 @@ type RunDoc = ReturnType<typeof runDocuments> extends Map<string, (infer D)[]> ?
 type TurnItem = Partial<RunDoc> & { id: string; title: string | undefined; kind: 'deck' | 'document'; did?: string | undefined }
 
 type Made = { byRun: Map<string, TurnItem[]>; loose: TurnItem[] }
-
-type Line = { text: string; detail?: string | null; moving?: boolean; state?: boolean }
 
 type MenuItem = Extract<ComponentProps<typeof Menu>['items'], readonly unknown[]>[number]
 
@@ -85,11 +86,6 @@ export function useSessionOrPending(id: string | null | undefined): Session | nu
   return session && caughtUp(session, pending) ? session : pending ? pendingSession(id!, pending) as Session : null
 }
 
-export function useWaiting(session: Pick<Session, 'runs'>) {
-  const agentRuns = useStore(runFacts)
-  return waitingOf(latestRun(session), agentRuns)
-}
-
 export function SessionBadge({ session: stored }: { session: Session }) {
   const rerun = useStore(s => s.rerunning?.[stored.id] ?? null)
   const session = withConfirmation(withRerun(stored, rerun), useStore(runFacts))
@@ -101,7 +97,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 
 export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
-  const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
+  const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelName(run?.model)
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | false | null | undefined)[] = [
@@ -146,7 +142,7 @@ export function SessionPlan({ plan }: { plan: PlanItem[] | null | undefined }) {
 const PLAN_STATUS: Partial<Record<string, ComponentProps<typeof StatusIcon>['status']>> = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED: ReadonlySet<string> = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null, replyBox = null }: {
   session: Session
   stated?: boolean
   skipFirstPrompt?: boolean
@@ -155,13 +151,17 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   openDocument?: string | null | undefined
   onOpenDocument?: (id: string) => void
   onReply?: ((a: LooseShown) => void) | null
+  replyBox?: RefObject<HTMLTextAreaElement | null> | null
   onChoose?: ((choice: string) => void) | null
 }) {
   const followed = useLiveSession(stored)
   const facts = useStore(runFacts)
   const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
-  const reply = usePendingReply(session)
-  const segments: Seg[] = withReply(thread(session), reply)
+  const replies = usePendingReplies(session)
+  const segments = replies.reduce<Seg[]>((list, reply) => {
+    const note = whyRefused(session, reply)
+    return withReply(list, note ? { ...reply, note } : reply)
+  }, thread(session))
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
@@ -172,6 +172,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const checking = useCheckingOn(last)
   const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
+  const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
@@ -181,12 +182,29 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
-  const retry = useCallback(() => {
-    if (retryReply(stored.id)) return
-    const saved = unsentReply(stored.id)
-    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, requestId: saved.requestId, ...saved.with }) && live) toast('Legan is still working. Send this once it’s done.')
-  }, [stored.id, live])
-  const discard = useCallback(() => discardReply(stored.id), [stored.id])
+  const labelOf = (requestId: string) => {
+    const reply = replies.find(r => r.requestId === requestId)
+    if (!reply) return undefined
+    return needsEdit(session, reply) ? 'Edit reply' : reply.reason === 'refused' ? 'Send as new message' : 'Try again'
+  }
+  const current = useRef(session)
+  current.current = session
+  const retry = useCallback((requestId: string) => {
+    const reply = unsentReply(stored.id, requestId)
+    if (!reply) return
+    if (needsEdit(current.current, reply)) {
+      editReply(stored.id, requestId)
+      if (replyBox) replyBox.current?.focus()
+      else focusReply(stored.id)
+      return
+    }
+    const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
+    if (busy) return void toast('Legan is still working. Send this once it’s done.')
+    if (retryReply(stored.id, requestId)) return
+    const how = reply.reason === 'refused' ? { documentId: reply.with?.documentId, sources: reply.with?.sources, files: reply.with?.files, past: reply.with?.answers, instead: requestId } : { requestId, ...reply.with }
+    followUp(stored.id, reply.text, { quote: reply.quote, ...how })
+  }, [stored.id, replyBox])
+  const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
@@ -196,7 +214,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.at(-1)) : ''} />
+      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} reasons={reasons} />
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -211,7 +229,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
         const kind = run && !folded && (!live || run !== last) ? endKind(run) : null
         const ending = run && seenLive.current.has(run.id)
-        const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation')
+        const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation' && !a.about)
         const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !(folded && (a.type === 'error' || a.signal)))
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
@@ -219,7 +237,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(run && made.byRun.get(run.id) || []).map((item, n) => <ResultCard key={'doc:' + item.id} item={item} open={run!.id === openRun && item.id === openDocument} onOpen={onOpenDocument}
             again={n === 0 && run === last && run.state === 'done' && !asked ? () => runAgain(session.id) : null} refused={n === 0 && run === last && run.state === 'done' ? refused : null} className={draft?.run === run!.id ? '' : landed(run!.id + ':' + item.id)} />),
           ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
-          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
+          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" line={NOT_SAVED} />] : []),
+          ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
@@ -234,7 +253,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
-            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
+            {run?.startedAgain && <p className="ses-rerun">Started again from the link in an email.</p>}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
@@ -251,6 +272,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
                   </WorkedFor>
                 )} />
               )}
+            {run && <LateAnswer run={run.id} />}
           </div>
         )
       })}
@@ -258,35 +280,15 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   )
 }
 
-const END_HEARD_MS = 3000
 const announced = new Set<string>()
 
-function ThreadStatus({ runId = '', live, line, end }: { runId?: string | undefined; live: boolean; line: string; end: string }) {
+function ThreadStatus({ runId = '', live, line, end, reasons }: { runId?: string | undefined; live: boolean; line: string; end: string; reasons: readonly Reason[] }) {
   const [text, setText] = useState(line)
-  const now = useRef<{ watching: boolean; line: string; hold?: ReturnType<typeof setTimeout> | undefined }>({ watching: live, line })
-  useEffect(() => {
-    const at = now.current
-    at.line = line
-    const ended = at.watching && !live && !announced.has(runId)
-    at.watching = live
-    if (live) {
-      announced.delete(runId)
-      clearTimeout(at.hold)
-      at.hold = undefined
-    }
-    if (ended) {
-      announced.add(runId)
-      setText([end, line].filter(Boolean).join(' '))
-      at.hold = setTimeout(() => {
-        at.hold = undefined
-        if (at.line !== line) setText(at.line)
-      }, END_HEARD_MS)
-    } else if (at.hold === undefined) setText(line)
-  }, [runId, live, line]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const at = now.current
-    return () => clearTimeout(at.hold)
-  }, [])
+  const answered = useStore(s => !s.remote || s.remote.status === 'live')
+  const voice = useRef<ReturnType<typeof threadVoice> | null>(null)
+  voice.current ??= threadVoice({ live, line, reasons, answered }, setText, announced)
+  useEffect(() => voice.current!.next({ run: runId, live, line, end, reasons, answered }), [runId, live, line, reasons, answered]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => voice.current!.stop(), [])
   return <p className="sr-only" role="status">{text}</p>
 }
 
@@ -314,9 +316,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done', folded: a.action!.folded })
-
-function Waiting({ waiting, stated, elsewhere, refused }: { waiting: Waiting; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
+function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
@@ -394,9 +394,9 @@ function useHubEnd(run: Run, a: Shown | null | undefined, sendsOn: boolean) {
     const record = s.agentRuns?.find(r => r.id === run.id)
     const session = record && s.agentSessions.find(one => one.id === record.session)
     const about = (field: 'issue' | 'document') => session?.[field] ?? record?.[field]
-    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, hub: isHubSource(record?.choice?.source) ? record?.choice?.label ?? null : null, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
+    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, source: record?.choice?.source, label: record?.choice?.label, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
   })
-  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'hub' | 'computer'>
+  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'source' | 'label' | 'computer'>
   const said = hubEnding({ ...known, sendsOn, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
   return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
 }
@@ -466,7 +466,7 @@ export function useCheckingOn(run: Run | null | undefined) {
   return checkingOn(run, agentRuns, computers)
 }
 
-type RunSaid = { session: string; run: Run | undefined; waiting: Waiting | null; computer: string | null; checking: string | null }
+type RunSaid = { session: string; run: Run | undefined; waiting: WaitsFor | null; computer: string | null; checking: string | null }
 
 const CONFIRM_WITHIN_MS = 1000
 
@@ -487,14 +487,6 @@ function useRunSaid(now: RunSaid): RunSaid {
   useEffect(() => { if (!early) said.current = now })
   if (!early || said.current.session !== now.session) return now
   return isLive(said.current.run) ? said.current : { ...now, run: { ...run!, sending: true }, waiting: null, computer: null, checking: null }
-}
-
-function runLine(run: Run, now: Shown['action'], computer: string | null, checking: string | null): Line {
-  if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
-  if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
-  if (checking) return { text: waitingForComputer(checking) }
-  if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
-  return now ? { text: plainLabel(now.label), detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }
 
 const STATUS_EXIT: Parameters<typeof exitGhost>[1] = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
@@ -521,9 +513,10 @@ function sameProps(a: object, b: object): boolean {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]))
 }
 
-const Tools = memo(function Tools({ items, flat, className }: { items: readonly Shown[]; flat: boolean; className: string }) {
+const Tools = memo(function Tools({ items, run, flat, className }: { items: readonly Shown[]; run: string | undefined; flat: boolean; className: string }) {
   const records = useContext(RecordLinks)
-  return records ? <QuietSteps steps={items.map(stepOf)} className={className} /> : <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
+  const steps = toolSteps(items, run)
+  return records ? <QuietSteps steps={steps} className={className} /> : <ToolsFold steps={steps} flat={flat} className={className} />
 }, sameProps)
 
 const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
@@ -532,7 +525,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   live?: boolean
   stated?: boolean
   fresh?: (key: string) => string
-  waiting?: Waiting | null
+  waiting?: WaitsFor | null
   computer?: string | null
   checking?: string | null
   reply?: string | null | undefined
@@ -564,7 +557,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
       {fold}
       {[
         ...parts.map(p => Array.isArray(p)
-          ? <Tools key={p[0]!.id} items={p} flat={!live} className={fresh(p[0]!.id)} />
+          ? <Tools key={p[0]!.id} items={p} run={run?.state} flat={!live} className={fresh(p[0]!.id)} />
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
@@ -576,7 +569,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
         </div>
       )}
       {live && draft && <DraftCard draft={draft} documents={documents} writing={isDraft} />}
-      {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
+      {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && showsWriting(writing.action!.label) && <Writing text={writing.body} label={writing.action!.label} />}
     </div>
   )
 }, sameProps)
@@ -589,9 +582,7 @@ const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 
 function writtenLine(items: readonly Shown[], runId: string) {
   const last = items.findLast(a => a.runId === runId && a.action && a.action.state !== 'active' && WRITES.has(a.action.tool))?.action
-  if (!last) return ''
-  const label = plainLabel(last.label)
-  return last.state === 'failed' ? `${label} didn’t finish` : label
+  return last && last.state !== 'failed' ? plainLabel(last.label) : ''
 }
 
 const YOU_DECIDE = 'You decide'
@@ -609,12 +600,13 @@ function Writing({ text, label }: { text: string; label: string }) {
   )
 }
 
-const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
+const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, retryLabel, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
   a: LooseShown
   answered?: boolean
   className?: string
-  onRetry?: () => void
-  onDiscard?: () => void
+  onRetry?: (requestId: string) => void
+  retryLabel?: string | undefined
+  onDiscard?: (requestId: string) => void
   sentSession?: Session
   sentRun?: Run | null
   onReply?: ((a: LooseShown) => void) | null | undefined
@@ -630,8 +622,8 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
             {a.reply === 'failed' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
-                <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
-                <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
+                <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
+                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
               </>
             )}
           </div>
@@ -641,7 +633,16 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
     case 'thought': return <div className={'ses-thought ' + className}><Typed text={a.body!} /></div>
     case 'response': return a.signal === 'stop'
       ? <p className={'ses-note ' + className}>{a.body}</p>
-      : <div className={'ses-response ' + className}><Typed text={a.body!} /></div>
+      : (
+        <div className={'ses-response ' + className}>
+          <Typed text={a.body!} />
+          {a.attach && (
+            <div className="ses-file-list">
+              {a.attach.map(file => <ResourceLink key={file.fileId} icon="file" title={file.name} href={api().files.downloadUrl(file.fileId)} />)}
+            </div>
+          )}
+        </div>
+      )
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         {a.resets && <p>{a.resets}</p>}
@@ -673,7 +674,7 @@ const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = (bytes: unknown) => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session: Session) {
-  const [files, setFiles] = useState<FolderFile[]>([])
+  const [files, setFiles] = useState<FolderFile[] | null>(null)
   const run = latestRun(session)
   const key = `${session.runs.length}:${run?.state}:${session.activities.length}`
   useEffect(() => {
@@ -729,8 +730,10 @@ const madeKeys = (made: Made) => new Set([...made.loose.map(item => 'loose:' + i
 
 const isSaving = (run: Run | null | undefined, made: Made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isNotKept = (run: Run | null | undefined, made: Made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
+const isWithoutDocument = (run: Run | null | undefined, made: Made) => !!run?.noDocument && !run.saving && !run.notKept && run.state === 'done' && !made.byRun.get(run.id)?.length
 const savingLine = (computer: string | null) => computer ? waitingForComputer(computer) : 'Saving the result…'
 const NOT_SAVED = 'The result wasn’t saved as a document.'
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
 function useSavingOn(run: Run | null | undefined) {
@@ -741,10 +744,10 @@ function SavingTurn({ run, draft, documents }: { run: Run | null; draft: ResultD
   return <DraftCard draft={draft} documents={documents} saving={savingLine(useSavingOn(run))} />
 }
 
-function NotKeptTurn() {
+function NotKeptTurn({ line }: { line: string }) {
   return (
     <div className="ses-doc is-not-kept">
-      <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">{line}</span></span>
     </div>
   )
 }
@@ -757,15 +760,17 @@ function useSavingStatus(last: Run | undefined, made: Made) {
   useEffect(() => { if (saving || notKept) watched.current = last!.id })
   if (saving) return savingLine(computer)
   if (notKept) return NOT_SAVED
+  if (isWithoutDocument(last, made)) return NO_DOCUMENT
   const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
   return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''
 }
 
 export function SessionFiles({ session }: { session: Session }) {
   const files = useSessionFiles(session)
-  if (!files.length) return null
+  const arrived = useArrived(files && (files.length ? ['files'] : []))
+  if (!files?.length) return null
   return (
-    <section className="ses-files" aria-label="Files">
+    <section className={'ses-files' + (arrived('files') ? ' arrived' : '')} aria-label="Files">
       <div className="ses-label">Files <span>{files.length}</span></div>
       <div className="ses-file-list">
         {files.map(f => <ResourceLink key={f.name} block icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}
@@ -811,15 +816,14 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const attach = useReplySources(session)
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
-  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; documentId?: string } | null }
+  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; runId?: string; documentId?: string } | null }
   const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready })
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
-    const asked = quote && { label: quote.label, text: quote.text }
-    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote: asked, ...attach.sent() })) return
+    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()
-    if (asked) keepExtras(draft, { quote: null })
+    if (quote) keepExtras(draft, { quote: null })
   }
   return (
     <div ref={box} className="ses-reply-box">

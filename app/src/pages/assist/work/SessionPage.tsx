@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import type { Doc, Issue } from '../../../../../shared/index.ts'
 import { ActionMenu, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
@@ -12,7 +13,8 @@ import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts
 import { AccountLine, usesText } from '../AccountLine.tsx'
 import { useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn } from '../SessionView.tsx'
+import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
@@ -43,7 +45,7 @@ type ModelSession = NonNullable<Parameters<typeof runModel>[0]['session']>
 
 type ThreadSession = Parameters<typeof threadDocumentId>[0]
 
-type Quote = { label: string; text: string; documentId?: string }
+type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
 type Pane = Partial<Parameters<typeof paneHref>[1]>
 
@@ -201,7 +203,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const checking = useCheckingOn(run)
   const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
   const name = sessionName(session as NamedSession, issue)
-  useEffect(() => { document.title = name; return () => { document.title = 'Legan' } }, [name])
+  useEffect(() => { document.title = name; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
   useNoticeRead(session.id)
   useToastClearance(foot)
@@ -213,10 +215,9 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
-    const asked = quote && { label: quote.label, text: quote.text }
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked, ...attach.sent() })) {
+    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
-      if (asked) setQuote(null)
+      if (quote) setQuote(null)
       follow.toEnd()
     }
   }
@@ -257,7 +258,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
-              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); reply.current?.focus() }} />
+              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
           </div>

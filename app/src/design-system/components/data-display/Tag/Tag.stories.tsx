@@ -8,10 +8,16 @@ import { ActionMenu } from '../../../overlays/ActionMenu/ActionMenu.tsx'
 
 const dark = { globals: { theme: 'dark' } }
 
+const tagOf = (label: HTMLElement) => label.closest<HTMLElement>('.tag')!
+
+const wait = (ms: number) => new Promise(done => setTimeout(done, ms))
+const tipSays = (text: string) => waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text), { timeout: 1500 })
+const tipGone = () => waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+
 const Row = ({ children, width }: { children?: ReactNode, width?: number }) => <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)', width }}>{children}</div>
 
 const meta = {
-  title: 'Atoms/Data display/Tag',
+  title: 'Molecules/Data display/Tag',
   id: 'components-data-display-tag',
   component: Tag,
   args: { children: 'In review', tone: 'review', icon: 'statusInReview' },
@@ -23,7 +29,7 @@ const meta = {
     as: { control: false, description: 'Pass "button" when the tag opens a menu.' },
     className: { table: { disable: true } },
   },
-  parameters: { docs: { description: { component: 'A record\'s state, type, priority or count, on a flat tint. Use Badge for a bare number and Chip for a filter or label someone can remove.' } } },
+  parameters: { docs: { description: { component: 'A record\'s state, type, priority or count, on a flat tint. A plain text that is cut shows whole in a tooltip. Use Badge for a bare number and Chip for a filter or label someone can remove.' } } },
 } satisfies Meta<typeof Tag>
 
 export default meta
@@ -71,7 +77,8 @@ export const LongText: Story = {
     </Row>
   ),
   play: async ({ canvasElement }) => {
-    const tag = within(canvasElement).getByText(/Donaudampf/).parentElement!
+    const tag = tagOf(within(canvasElement).getByText(/Donaudampf/))
+    await expect(tag).toHaveClass('tag')
     await expect(tag.getBoundingClientRect().width).toBeLessThanOrEqual(200)
   },
 }
@@ -87,8 +94,9 @@ export const Narrow: Story = {
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    const fits = c.getByText('1'), row = tagOf(fits).parentElement!
     for (const [text, cut] of [['Needs an answer from the client', true], ['Urgent, before the audit', true], ['Waiting for review', true], ['1', false]] as const) {
-      const label = c.getByText(text), tag = label.parentElement!, icon = tag.firstElementChild as HTMLElement
+      const label = c.getByText(text), tag = tagOf(label), icon = tag.firstElementChild as HTMLElement
       const box = tag.getBoundingClientRect()
       await expect(tag).toHaveClass('tag')
       await expect(icon).toHaveClass('ico')
@@ -97,7 +105,42 @@ export const Narrow: Story = {
       await expect(icon.getBoundingClientRect().width).toBeCloseTo(parseFloat(icon.style.width), 1)
       await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(box.right)
       await expect(label.scrollWidth > label.clientWidth).toBe(cut)
+      if (tag.tagName !== 'BUTTON') await expect(tag.parentElement, 'a plain tag stays a direct child of what holds it').toBe(row)
+      await userEvent.hover(label)
+      if (cut) await tipSays(text)
+      else {
+        await wait(900)
+        await expect(screen.queryByRole('tooltip'), 'a tag that fits shows no tooltip').toBeNull()
+      }
+      await userEvent.unhover(label)
+      await tipGone()
     }
+
+    const button = c.getByRole('button', { name: 'Waiting for review' })
+    await userEvent.tab()
+    await expect(button, 'the plain tags before it are no stop for the Tab key').toHaveFocus()
+    await tipSays('Waiting for review')
+    await expect(button).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id)
+    await userEvent.tab()
+    await expect(button).not.toHaveFocus()
+    await expect(row, 'nor is the plain tag after it').not.toContainElement(document.activeElement as HTMLElement)
+    await tipGone()
+
+    const user = userEvent.setup()
+    for (const text of ['Needs an answer from the client', 'Waiting for review']) {
+      const label = c.getByText(text)
+      await user.pointer({ keys: '[TouchA>]', target: label })
+      await tipSays(text)
+      await user.pointer({ keys: '[/TouchA]', target: label })
+      await user.pointer({ keys: '[TouchA]', target: fits })
+      await tipGone()
+    }
+    await user.pointer({ keys: '[TouchA>]', target: fits })
+    await wait(800)
+    await expect(screen.queryByRole('tooltip'), 'a long press on a tag that fits shows no tooltip').toBeNull()
+    await user.pointer({ keys: '[/TouchA]', target: fits })
+    await userEvent.tab()
+    await tipSays('Waiting for review')
   },
 }
 

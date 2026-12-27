@@ -50,14 +50,14 @@ see Finished when told.
 still-open
 same-computer
 shot run-finished-after-the-move
-note Tab B lands at the task app's address, and its unsent message comes along
+note Tab B lands at Office's address, and its unsent message comes along
 tab B
 reload
-url {task}/login
+url {office}/login
 shot sign-in-at-the-new-address
 mail-later
 sign-in-here
-url {task}/
+url {office}/
 drawn
 value textbox Message Legan = {stand-in:report} Write a short note about oat milk
 unsent site has no oat milk
@@ -75,7 +75,7 @@ fill textbox Leave a comment… = Ask the roaster on Monday
 unsent site has Ask the roaster on Monday
 tab B
 open {link}
-url {task}{path}
+url {office}{path}
 drawn
 value textbox Title = Count the beans twice
 value textbox Leave a comment… = Ask the roaster on Monday
@@ -97,25 +97,25 @@ still-open
 fill textbox Reply = Count the lids too
 unsent site has Count the lids too
 tab B
-note Logging out at the task app's address ends both sign-ins and leaves nothing of this account at legan.app
+note Logging out at Office's address ends both sign-ins and leaves nothing of this account at legan.app
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 2 drafts aren’t sent yet
 shot logging-out-counts-both
 click button Log out and lose them
-url {task}/login
-signed-out task
+url {office}/login
+signed-out office
 signed-out site
 unsent site has no ask about decaf
 unsent site has no Count the lids too
-unsent task has no ask about decaf
+unsent office has no ask about decaf
 workspace-copy site has no Count the beans
 note An old link works signed out too
 open {link}
-url {task}/login
+url {office}/login
 mail-later
 sign-in-here
-url {task}{path}
+url {office}{path}
 drawn
 value textbox Title = Count the beans twice
 note Text that was sent or given up does not come back
