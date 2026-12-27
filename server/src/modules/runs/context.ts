@@ -1,4 +1,5 @@
 import { parseId, type FileId } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { TextStatus } from '../files/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
 import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from './prompt.ts'
@@ -24,7 +25,7 @@ const NAME_MAX = 120
 const EXT_MAX = 16
 
 export function safeName(name: string): string {
-  const base = name.normalize('NFC').split(/[\\/]/).at(-1) ?? ''
+  const base = nfc(name).split(/[\\/]/).at(-1) ?? ''
   const clean = base.replace(/[\p{Cc}<>:"|?*]/gu, '').replace(/^[.\s]+/, '').trim()
   const chars = [...clean]
   if (chars.length <= NAME_MAX) return clean || 'file'

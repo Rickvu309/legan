@@ -13,6 +13,7 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/timePassed
+  - app/src/lib/titles
   - app/src/lib/uploads
   - app/src/shell
   - app/src/pages/assist

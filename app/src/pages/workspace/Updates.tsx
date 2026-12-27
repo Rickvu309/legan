@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
-import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, toast, usePopover } from '../../design-system/index.ts'
+import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
@@ -63,6 +63,7 @@ function BulletEditor({ lines, onChange, autoFocus, placeholder }: { lines: Bull
   }
   const set = (id: string, text: string): void => onChange(lines.map(l => (l.id === id ? { ...l, text } : l)))
   const onKey = (e: KeyboardEvent<HTMLDivElement>, l: BulletLine, i: number): void => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     const el = e.currentTarget
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -113,13 +114,14 @@ function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void 
     onRemove?.()
   }
   const label = link.type === 'issue' ? link.id : gone ? 'Document not found' : doc?.title
+  const [labelRef, cut] = useCut<HTMLSpanElement>()
   return (
     <span className={'ws-lchip' + (gone ? ' wx-gone' : '')}>
       {gone
         ? <span className="ws-lchip-body"><Icon name="docChip" />{label}</span>
-        : <a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
-          <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} />{label}
-        </a>}
+        : <Tooltip label={cut && label ? label : ''}><a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
+          <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} /><span ref={labelRef} className="ws-pill-text">{label}</span>
+        </a></Tooltip>}
       {onRemove && <IconButton size="xs" icon="close" aria-label={'Remove ' + label} onClick={removeAndFocus} />}
     </span>
   )
@@ -206,9 +208,10 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const draft = useStore(s => s.drafts?.[target])
   const coll = kind === 'project' ? 'projects' : 'initiatives'
   const list = updates.filter(u => u.kind === kind && u.target === target)
-  const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: [{ id: uid('l'), text: '' }], links: [] })
+  const linesOf = (texts: readonly string[] = []): BulletLine[] => (texts.length ? texts : ['']).map(text => ({ id: uid('l'), text }))
+  const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: linesOf(), links: [] })
   const [mode, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
-  const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : blank()))
+  const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: linesOf(draft.lines), links: draft.links } : blank()))
   const [comment, setComment] = useState('')
   const commentRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {

@@ -1,6 +1,6 @@
-import type { ChildProcess } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
-import { PAINTER, startConfined, stopped } from './sandbox.ts'
+import { isFromPainter } from './messages.ts'
+import { PAINTER, startConfined, type Helper } from './sandbox.ts'
 
 export type ToPainter = { painter: number; ask: 'start' | 'end' } | { painter: number; bytes: Uint8Array }
 export type FromPainter = { painter: number; bytes: Uint8Array } | { painter: number; gone: NodeJS.Signals | null }
@@ -14,19 +14,19 @@ const MOST_NAMES = 1_000_000
 
 export const isForPainter = (message: unknown): message is ToPainter => typeof message === 'object' && message !== null && 'painter' in message
 
-type Painter = { id: number; process: ChildProcess; onTheWay: number }
+type Painter = { id: number; process: Helper; onTheWay: number }
 
 export type Painters = { heard(message: ToPainter): void; renew(): void; pid(): number | undefined; end(): Promise<void> }
 
-function started(): ChildProcess | null {
+function started(): Helper | null {
   try {
-    return startConfined(PAINTER, [String(MOST_MB)], { heapMb: HEAP_MB, threads: false, first: SETUP })
+    return startConfined(PAINTER, [String(MOST_MB)], { heapMb: HEAP_MB, threads: false, first: SETUP }, isFromPainter)
   } catch {
     return null
   }
 }
 
-export function createPainters(run: ChildProcess, perJob: number, endRun: (reason: string) => void): Painters {
+export function createPainters(run: Pick<Helper, 'send'>, perJob: number, endRun: (reason: string) => void): Painters {
   let held: Painter | null = null
   let left = 0
   let unread = 0
@@ -43,7 +43,7 @@ export function createPainters(run: ChildProcess, perJob: number, endRun: (reaso
   const end = () => {
     const last = held?.process
     held = null
-    return last ? stopped(last) : Promise.resolve()
+    return last ? last.stopped() : Promise.resolve()
   }
 
   const pass = (painter: Painter, bytes: Uint8Array) => {
@@ -64,14 +64,13 @@ export function createPainters(run: ChildProcess, perJob: number, endRun: (reaso
     held = painter
     if (child.pid) writeFile(`/proc/${child.pid}/oom_score_adj`, '1000').catch(() => null)
     child.unref()
-    child.channel?.unref()
     const gone = (signal: NodeJS.Signals | null) => {
       if (held !== painter) return
       held = null
       tell({ painter: id, gone: signal })
     }
     child.on('message', bytes => {
-      if (held === painter && bytes instanceof Uint8Array) tell({ painter: id, bytes })
+      if (held === painter) tell({ painter: id, bytes: bytes as Uint8Array })
     })
     child.on('error', () => gone(null))
     child.on('exit', (_code, signal) => gone(signal))

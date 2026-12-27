@@ -194,16 +194,22 @@ test('an album asks only when every part is a forward: a typed caption starts wo
   assert.ok(run.inputs.length >= 2)
 })
 
-for (const first of ['comment', 'forward'] as const) {
-  test(`a forward and its comment taken at the same moment, ${first} first, share one item and its work`, async t => {
+for (const first of ['comment', 'forward'] as const) for (const how of ['at the same moment', 'one after the other'] as const) {
+  test(`a forward and its comment taken ${how}, ${first} first, share one item and its work`, async t => {
     const c = await writing(t)
+    const next = c.s.handle.processNext
+    const lastTwo = async () => (await c.s.platform.db.query<{ status: string; item: string | null; what: string }>("select status, work_item_id as item, case when payload->>'bare' = 'true' then 'forward' else 'comment' end as what from channels_inbound where account_id = $1 order by seq desc limit 2", [c.accountId])).rows
     for (let n = 1; n <= 6; n++) {
       const both = [{ text: 'Summarise it' }, { text: THEIRS, ...FORWARDED }]
       for (const fields of first === 'comment' ? both : both.toReversed()) await c.post({ message_id: n * 10, ...fields })
-      await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()])
+      const taken = how === 'at the same moment' ? await Promise.all([next(), next()]) : [await next(), await next()]
+      const waiting = (await lastTwo()).filter(one => one.status === 'accepted').map(one => one.what)
+      const commentWaits = first === 'forward' && (how === 'one after the other' || taken.includes(false))
+      assert.deepEqual([taken.filter(Boolean).length, waiting], commentWaits ? [1, ['comment']] : [2, []])
       const said = (await c.settle()).join('\n')
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
+      assert.deepEqual((await lastTwo()).map(({ status, item }) => [status, item]), [['processed', `ISS-${n}`], ['processed', `ISS-${n}`]])
       const prompts = [(await c.answered()).prompt]
       for (const more of await c.computer.claim()) {
         prompts.push(more.prompt)
@@ -598,4 +604,19 @@ test('a forward that is read after its comment could not be acted on gets its qu
   assert.match(said[0] ?? '', ASKS)
   assert.deepEqual(await c.items(), ['ISS-1'])
   assert.deepEqual(await c.computer.claim(), [])
+})
+
+for (const names of [['lease.txt'], ['lease.txt', 'plan.txt']]) for (const words of ['Use the year in here', null]) test(`${names.length === 1 ? 'a file' : 'two files'} ${words ? 'with text' : 'without text'} as the answer to Legan’s question reach${names.length === 1 ? 'es' : ''} the work that asked`, async t => {
+  const c = await writing(t)
+  const asked = await c.asksFor('Which year?')
+  for (const [i, name] of names.entries()) await c.post({ ...(i === 0 && words && { caption: words }), ...(names.length > 1 && { media_group_id: 'answer' }), document: { file_id: `F${i}`, file_unique_id: `U${i}`, file_name: name, file_size: 12 } })
+  c.s.platform.clock.advance(2100)
+  await c.settle()
+  const [run, ...more] = await c.computer.claim()
+  assert.ok(run)
+  assert.deepEqual(more, [])
+  assert.deepEqual(run.inputs.map(input => input.path), names.map(name => `inputs/${name}`))
+  assert.match(run.prompt, words ? /Use the year in here/ : /See the attached files\./)
+  const [before, after] = await Promise.all([asked, run].map(one => c.s.runs.get(c.accountId, one.id)))
+  assert.deepEqual([after?.sessionId, after?.agent, after?.issueId], [before?.sessionId, before?.agent, 'ISS-1'])
 })
