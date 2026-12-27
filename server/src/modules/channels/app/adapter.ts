@@ -25,13 +25,17 @@ export const app = defineChannel<AppPayload, null>({
     heard: appHeard,
     said: (_address, { text, files }) => ({ kind: 'message', text, content: { files }, refs: [], repliesTo: [] }),
     saidBefore: () => null,
-    read: async ({ payload, receivedAt }) => ({
-      notes: [],
-      message: {
-        channel: id, from: 'app', name: null, text: payload.text, subject: null, origin: appOrigin(payload), at: receivedAt, thread: null,
-        attachments: payload.files,
-      },
-    }),
+    async read({ payload, album, receivedAt }) {
+      const parts: Array<Partial<AppPayload>> = [payload, ...album]
+      const files = parts.flatMap(part => part.files ?? [])
+      return {
+        notes: [],
+        message: {
+          channel: id, from: 'app', name: null, text: parts.flatMap(part => part.text || []).join('\n\n'), subject: null, origin: appOrigin({ files }), at: receivedAt, thread: null,
+          attachments: files,
+        },
+      }
+    },
     continues: async () => NEW_REQUEST,
     columns: () => NO_THREAD,
     address: () => null,

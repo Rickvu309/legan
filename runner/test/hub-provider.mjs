@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto'
 import { createServer, request } from 'node:http'
 import { createServer as tcp } from 'node:net'
 
+export const HUBS_SAY = 'The hub doesn’t answer this address.'
+
 export const WITH_ME = `--import=data:text/javascript,${encodeURIComponent(`setInterval(() => { try { process.kill(${process.pid}, 0) } catch { process.exit() } }, 500).unref()`)}`
 
 export const listen = (server, port = 0) => new Promise((ok, no) => {

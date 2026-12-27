@@ -2,7 +2,7 @@ import type { AccountId, InboundId, Platform } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { tellKey } from './keys.ts'
-import { stillThere } from './store.ts'
+import { recordOnce } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
 
@@ -28,11 +28,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
       answers_notice: `This mail only tells you what is waiting, so I started nothing. To start work, send a new mail to task@${taskEmailDomain}, or write to me in Legan.`,
     }[what]
     const key = tellKey(inboundId, what)
-    const recorded = await db.tx(async tx => {
-      if (!(await stillThere(tx, inboundId))) return false
-      await conversation.record(tx, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() })
-      return true
-    })
+    const recorded = await recordOnce(platform, conversation, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() }, inboundId)
     if (!recorded) return
     const ref = await adapter.tell({ accountId, payload: first.payload, key }, text)
     if (ref) await conversation.sent(db, accountId, key, ref)

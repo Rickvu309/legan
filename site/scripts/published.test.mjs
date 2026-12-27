@@ -89,11 +89,43 @@ test('Privacy says which calls a hub records, what its log names, and when all o
   for (const fact of [
     /a record for \{\{time:hubRecord\}\} of each call that a model began to answer\./,
     /turn the hub off, the last records stay until it is on again/,
-    / log on that computer[^.]*computer[^.]*account[^.]*time[^.]*result of each request to a model that the hub took/,
+    / log on that computer names the computer or the teammate, the account[^.]*time[^.]*result of each request to a model that the hub took/,
     /notes requests the hub turned away, and why/,
-    /no limit in days/,
-    /records, the totals and the log all go when you remove Legan[^.]*another Legan account connects it/,
+    /also keeps the name and the computer of each teammate\. If an older version of Legan removed the hub, their old list stays on that computer in a file that gives nobody access/,
+    /While the hub is on, it removes lines of the log older than \{\{time:hubLog\}\} once a day\. A hub that is off removes nothing until it is on again\. A line without a readable time stays\./,
+    /opened last in Factory<span data-when="hub"> and the teammates’ hubs you agreed to use<\/span>\./,
+    /records, the totals, the limits, the lists of teammates and the log all go when you remove Legan[^.]*another Legan account connects it/,
   ]) assert.match(source, fact)
+})
+
+test('Privacy says what a hub means for a teammate, what each of the two accounts holds, and when it goes', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const section = source.slice(source.indexOf('<section data-when="hub"')).split('</section>')[0]
+  for (const fact of [
+    /between the teammate’s computer, the hub, and the AI service\. They do not pass through our server, and we never receive the code\./,
+    /The hub’s owner can read what the teammate sends and what comes back, and can change the answers\./,
+    /In the account of the hub’s owner[^.]*the name the owner wrote[^.]*computer in Tailscale[^.]*random mark[^.]*last used the hub\./,
+    /their tokens and requests by day, account, model and kind of work, with that name\./,
+    /In the account of the teammate[^.]*the mark[^.]*the name of the hub’s owner[^.]*whether the hub answers[^.]*offers[^.]*own tokens and requests by day, model and kind of work\./,
+    /The numbers with their name stay until the owner removes the hub’s computer from Legan\./,
+    /If the owner removed them, that entry stays, marked as refused, until they leave or join another hub\./,
+    /The teammate’s own numbers stay until they remove their computer from Legan/,
+    /A job that Legan sends through the hub is stored like any other job, with its request and its answer, in the account of the teammate only\./,
+    /Neither this nor deleting the teammate’s Legan account deletes anything in the account of the hub’s owner\./,
+    /<p>Earlier versions of each entry stay until the account that holds it is deleted\./,
+  ]) assert.match(section, fact)
+})
+
+test('Privacy says what a limit for a teammate stores in each of the two accounts, and how the hub counts', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const section = source.slice(source.indexOf('<section data-when="hub"')).split('</section>')[0]
+  for (const fact of [
+    /If the owner sets a limit for a teammate, we store the limit, how much of it is used, when it starts again, and whether it is reached\./,
+    /a change of a limit, until the hub has taken it\./,
+    /In the account of the teammate[^.]*when their limit starts again if it is reached/,
+    /Those of the owner have[^.]*their limit and how much of it was used\. Those of the teammate have[^.]*when a reached limit started again\./,
+    /the hub estimates the count from the length of the texts, without keeping them\./,
+  ]) assert.match(section, fact)
 })
 
 test('Privacy says what is stored when a job stops because of a hub', () => {

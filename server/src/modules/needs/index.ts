@@ -19,15 +19,14 @@ export const needs: Module<NeedsHandle> = {
   start(platform, use) {
     const { requireAccount } = use(identity)
     const records = use(workspace)
-    const office = officeNeeds(records, platform.clock)
     const builds = use(factory)
     const runner = use(runs)
     const list = async (accountId: AccountId, zone: string | null = null): Promise<Need[]> => {
-      const known = await readKnown(records, runner, accountId)
-      const [built, rest] = await Promise.all([builds.needs(accountId, known), office(accountId, known, zone)])
+      const known = await readKnown(records, runner, platform.clock, accountId, zone)
+      const built = await builds.needs(accountId, known)
       const runOf = new Map(known.latest.map(run => [run.id as string, run]))
       const told = new Set(built.flatMap(one => one.run ?? []))
-      return [...built.map(one => ({ ...one, ...waitsForComputer(one.reason === 'working' && one.run ? runOf.get(one.run) : undefined) })), ...rest.filter(one => !one.run || !told.has(one.run))].toSorted((a, b) => b.since.localeCompare(a.since) || a.id.localeCompare(b.id))
+      return [...built.map(one => ({ ...one, ...waitsForComputer(one.reason === 'working' && one.run ? runOf.get(one.run) : undefined) })), ...officeNeeds(known).filter(one => !one.run || !told.has(one.run))].toSorted((a, b) => b.since.localeCompare(a.since) || a.id.localeCompare(b.id))
     }
     const zone: NeedsHandle['zone'] = async (accountId, options) => knownZone(zoneIn(await records.get(accountId, 'storeValues', 'settings', options)))
     use(documents).dayFrom(async accountId => {

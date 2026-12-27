@@ -1,35 +1,86 @@
-import type { AgentId, HubAccount, HubBecause, HubSource, PlanLimit } from '../../../../shared/index.ts'
+import type { AgentId, Computer, Hub, HubBecause, HubServes, HubSource, HubUse, PlanLimit } from '../../../../shared/index.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
+import { isWindows } from '../agent/computer.ts'
 
 const HUB_SOURCE = /^(claude|codex)\/hub\/./
+const GUEST_SOURCE = /^(claude|codex)\/hub\/guest_/
 
-export const hubSource = (agent: AgentId, machine: string): HubSource => `${agent}/hub/${machine}`
-
-export const isHubSource = (source: string | null | undefined): source is HubSource => HUB_SOURCE.test(source ?? '')
+export const isHubSource = (source: string | null | undefined, whose: 'any' | 'guest' = 'any'): source is HubSource => (whose === 'guest' ? GUEST_SOURCE : HUB_SOURCE).test(source ?? '')
 
 export const throughHub = (label: string | null): string => `through ${label ?? 'the hub'}`
 
 export const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 
-const servesClaude = ({ on, form }: HubAccount): boolean => on && form === 'anthropic'
+type Paid = 'always' | 'sometimes' | null
 
-export function hubPrice(accounts: readonly HubAccount[], name: string): string | null {
-  const usable = accounts.filter(servesClaude)
-  const keys = usable.filter(account => account.kind === 'key').length
-  if (!keys) return usable.length ? `${capital(name)} uses a local model.` : null
-  return keys === usable.length ? `${capital(name)} uses an API key, so your provider charges per use.` : `When ${name} uses an API key, your provider charges per use.`
+export type HubPlace = {
+  source: HubSource
+  label: string
+  guest: boolean
+  machine: string
+  users: readonly string[]
+  state: 'answers' | 'off' | 'offline' | 'silent' | 'limited'
+  until: string | null
+  serves: boolean
+  paid: Paid
+  cost: string | null
+  price: string | null
 }
 
-type StandIn = { because: HubBecause; agent: AgentId; computer: string | null; accounts?: readonly HubAccount[] }
+function priceOf({ paid, guest, serves }: Pick<HubPlace, 'paid' | 'guest' | 'serves'>, name: string): string | null {
+  if (!paid) return serves ? `${capital(name)} uses a local model.` : null
+  const pays = guest ? 'its owner pays for your use' : 'your provider charges per use'
+  return paid === 'always' ? `${capital(name)} uses an API key, so ${pays}.` : `When ${name} uses an API key, ${pays}.`
+}
 
-export function hubStandsIn({ because, agent, computer, accounts = [] }: StandIn, hub: string | null): string {
+function costOf({ paid, guest }: Pick<HubPlace, 'paid' | 'guest'>): string | null {
+  if (!paid) return null
+  if (guest) return paid === 'always' ? 'Its owner pays' : 'Its owner may pay'
+  return paid === 'always' ? 'Charged per use' : 'May be charged per use'
+}
+
+function placed(id: string, offers: readonly HubServes[], place: Pick<HubPlace, 'label' | 'guest' | 'machine' | 'users' | 'state' | 'until'>): HubPlace {
+  const usable = offers.filter(({ form }) => form === 'anthropic')
+  const keys = usable.filter(({ kind }) => kind === 'key').length
+  const paid: Paid = !keys ? null : keys === usable.length ? 'always' : 'sometimes'
+  const known = { ...place, serves: usable.length > 0, paid }
+  return { ...known, source: `claude/hub/${id}`, cost: costOf(known), price: priceOf(known, place.label) }
+}
+
+type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os'>>
+
+function guestState({ state, limited }: HubUse, now: Date): Pick<HubPlace, 'state' | 'until'> {
+  if (state === 'silent') return { state, until: null }
+  return limited && Date.parse(limited.until) > now.getTime() ? { state: 'limited', until: limited.until } : { state: 'answers', until: null }
+}
+
+export function hubPlaces(hubs: readonly Hub[] = [], uses: readonly HubUse[] = [], computers: readonly Known[] = [], now: Date = new Date()): HubPlace[] {
+  const able = (id: string): boolean => !computers.some(computer => computer.id === id && isWindows(computer))
+  const own = hubs.map(({ machine, on, accounts, callers }) => {
+    const holder = computers.find(({ id }) => id === machine)
+    return placed(machine, accounts.filter(account => account.on), {
+      label: `the hub on ${holder?.name ?? 'a computer'}`, guest: false, machine,
+      users: callers.filter(({ state, refusal }) => state === 'joined' && !refusal).map(caller => caller.machine).filter(able),
+      state: !on ? 'off' : holder?.status === 'online' ? 'answers' : 'offline', until: null,
+    })
+  })
+  const joined = new Set(hubs.flatMap(({ callers }) => callers.filter(({ state, refusal }) => state === 'joined' && !refusal).map(({ machine }) => machine)))
+  const guests = uses.filter(({ machine, state }) => !joined.has(machine) && state !== 'refused').map(use =>
+    placed(use.mark, use.forms, { label: `${use.name ?? 'another person'}’s hub`, guest: true, machine: use.machine, users: [use.machine].filter(able), ...guestState(use, now) }))
+  return [...own, ...guests]
+}
+
+type StandIn = { because: HubBecause; agent: AgentId; computer: string | null }
+
+export function hubStandsIn({ because, agent, computer }: StandIn, hub: Pick<HubPlace, 'label'> & Partial<HubPlace> | null): string {
   const has = hub ? 'has' : 'had'
   const lacks = because === 'no_sign_in' ? `None of your computers ${has} a` : `${computer ?? 'The computer'} ${has} no`
-  const why = `${lacks} connected ${AGENT_NAME[agent]} account, so ${hub ? `this runs through ${hub}` : 'the hub was used'}.`
-  return accounts.some(account => servesClaude(account) && account.kind === 'key') ? `${why} ${hubPrice(accounts, 'it')}` : why
+  const why = `${lacks} connected ${AGENT_NAME[agent]} account, so ${hub ? `this runs through ${hub.label}` : 'the hub was used'}.`
+  const { paid = null, serves = false } = hub ?? {}
+  return paid ? `${why} ${priceOf({ paid, guest: false, serves }, 'it')}` : why
 }
 
-type Ended = { reason: string | null | undefined; hub: string | null; agent: AgentId; computer?: string | null | undefined; limit?: PlanLimit | null | undefined; kind?: string | null | undefined; issue?: string | null | undefined; document?: string | null | undefined; sendsOn?: boolean }
+type Ended = { reason: string | null | undefined; source: string | null | undefined; label: string | null | undefined; agent: AgentId; computer?: string | null | undefined; limit?: PlanLimit | null | undefined; kind?: string | null | undefined; issue?: string | null | undefined; document?: string | null | undefined; sendsOn?: boolean }
 
 type Said = { title: string; text: string }
 
@@ -46,6 +97,16 @@ const ENDINGS: Record<string, (facts: Facts) => Said> = {
   account_changed: ({ hub, program, computer, again }) => ({ title: `${program} didn’t start with the key of ${hub}`, text: `Legan stopped it, and nothing else was tried. Look for another key or sign-in in the ${program} settings on ${computer} and remove it, then ${again}.` }),
 }
 
+const goesHome = ({ again }: Facts): string => `Later work no longer goes through this hub. ${capital(again)} to use your own account, or ask its owner for a new code.`
+
+const GUEST_WAYS: Record<string, (facts: Facts) => string> = {
+  hub_off: ({ again }) => `Ask its owner to check that its computer is awake and the hub is on, then ${again}.`,
+  hub_refused: goesHome,
+  hub_left: goesHome,
+  hub_no_account: ({ program, again, model }) => `Ask its owner to turn on or add an account for ${program} that has this model, then ${again}.${or(model)}`,
+  hub_account_refused: ({ again }) => `Ask its owner to check the key, then ${again}.`,
+}
+
 const MIDWAY: ReadonlySet<string> = new Set(['hub_off', 'hub_refused', 'plan_limit'])
 
 export function hubEnding(ended: Ended): Said | null {
@@ -57,6 +118,11 @@ export function hubEnding(ended: Ended): Said | null {
 function atLimit(resetsAt: string | undefined, again: string, other: string | null): string {
   if (!resetsAt) return other ? 'Wait until one resets' : `Wait until one resets, then ${again}`
   return Date.parse(resetsAt) > Date.now() ? `${capital(again)} then` : `You can ${again} now`
+}
+
+function guestAtLimit(hub: string, resetsAt: string | undefined, again: string, other: string | null): Said {
+  const wait = !resetsAt ? 'Wait until it starts again, or ask its owner' : Date.parse(resetsAt) > Date.now() ? `${capital(again)} then, or ask its owner` : `You can ${again} now`
+  return { title: `Limit reached on ${hub}`, text: `${wait}.${or(other)}` }
 }
 
 function otherAccount({ kind, issue, document, sendsOn }: Ended): string | null {
@@ -72,11 +138,16 @@ function otherModel(ended: Ended): string | null {
 }
 
 function endingOf(ended: Ended): Said | null {
-  const { reason, hub, agent, computer, limit } = ended
+  const { reason, source, label, agent, computer, limit } = ended
+  const hub = isHubSource(source) ? label ?? null : null
   const name = hub ?? 'the hub'
   const again = ended.kind === 'build' ? 'build again' : 'try again'
   const other = otherAccount(ended)
+  if (reason === 'plan_limit' && hub && isHubSource(source, 'guest')) return guestAtLimit(hub, limit?.resetsAt, again, other)
   if (reason === 'plan_limit') return hub ? { title: `Every account on ${name} is at its limit`, text: `${atLimit(limit?.resetsAt, again, other)}${other ? `, or ${other}` : ''}.` } : null
   if (!reason || !Object.hasOwn(ENDINGS, reason) || (reason === 'account_changed' && !hub)) return null
-  return ENDINGS[reason]!({ hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other, model: otherModel(ended) })
+  const facts: Facts = { hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other, model: otherModel(ended) }
+  const said = ENDINGS[reason]!(facts)
+  const way = isHubSource(source, 'guest') ? GUEST_WAYS[reason]?.(facts) : null
+  return way ? { ...said, text: way } : said
 }

@@ -193,6 +193,16 @@ test('a call that breaks a limit is refused and changes nothing', async t => {
   assert.equal(await ctx.kept(), 3000)
 })
 
+test('two calls at the same moment keep no more than a day may hold', async t => {
+  const ctx = await setup(t)
+  const full = (ledger: string) => ctx.count(ctx.desktop, { [ctx.today()]: Array.from({ length: 1000 }, (_, i) => total({ model: `m${i}` })) }, { ledger })
+  for (const ledger of ['ledger-01', 'ledger-02']) assert.equal((await full(ledger)).status, 200)
+  await ctx.platform.db.query('create function slow() returns trigger language plpgsql as $$ begin perform pg_sleep(0.4); return null; end $$')
+  await ctx.platform.db.query("create constraint trigger slow after insert on machines_hub_usage deferrable initially deferred for each row when (new.model = 'm0') execute function slow()")
+  const both = await Promise.all([full('ledger-03'), full('ledger-04')])
+  assert.deepEqual([both.map(({ status }) => status).toSorted(), await ctx.kept()], [[200, 400], 3000])
+})
+
 test('while hubs are closed for a workspace nothing is taken and nothing is shown', async t => {
   const ctx = await setup(t, { hub: { mode: 'off' } })
   const closed = async () => {

@@ -7,7 +7,10 @@ import { Readable } from 'node:stream'
 import { buildInstall } from '../../runner/install/build.mjs'
 import { baseEnv, eventually, run, runnerPid, serviceState } from '../../runner/install/check.mjs'
 import { fakeClaude } from '../../runner/test/fake-agents.mjs'
+import { onlyInCi } from '../../runner/test/real-processes.mjs'
 import { freePort, mailbox, serverProcess, startPostgres, startTelegram } from './local.mjs'
+
+onlyInCi('The install check with a server')
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 

@@ -3,7 +3,7 @@ import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTem
 import type {
   AgentAccount, Blueprint, CheckTry, FactoryComment, FactoryPhase, FactorySuggestion, FactoryViews, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
 } from './factory.ts'
-import type { Hub } from './hub.ts'
+import type { Hub, HubUse } from './hub.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AiSource } from './router.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
@@ -54,6 +54,7 @@ export type SyncedRecords = {
   agentAccounts: AgentAccount
   hubs: Hub
   aiSources: AiSource
+  hubUses: HubUse
   factoryPhases: FactoryPhase
   factoryComments: FactoryComment
   factorySuggestions: FactorySuggestion
@@ -112,7 +113,7 @@ export type FactoryKey =
   | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'checkTries' | 'agentAccounts'
   | 'factoryPhases' | 'factoryComments' | 'factorySuggestions' | 'testCases' | 'testRuns' | 'testResults' | 'feedback' | 'feedbackThemes' | 'factoryViews'
 
-export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'hubs' | 'aiSources' | 'documentVersions' | FactoryKey
+export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'hubs' | 'hubUses' | 'aiSources' | 'documentVersions' | FactoryKey
 
 export type Synced = Omit<SyncedState, UnseededKey> & Partial<Pick<SyncedState, UnseededKey>>
 

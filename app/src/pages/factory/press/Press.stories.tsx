@@ -5,9 +5,10 @@ import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { factoryApi } from '../api.ts'
+import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 import { DEMO_TARGET, fleet } from '../kit/fleet.ts'
+import { editRecord } from '../kit/useEdits.ts'
 import { addOrder, startOver } from '../work-orders/samples.ts'
 import { DEFAULT_VIEW } from '../work-orders/view.ts'
 
@@ -118,6 +119,13 @@ const checked = page(LIST, {
   },
   beforeEach: countPresses,
 })
+const slowSave = () => {
+  const counted = countPresses()
+  return () => {
+    counted()
+    standIn.waitMs = 0
+  }
+}
 const later = () => new Promise(resolve => setTimeout(resolve, 300))
 
 async function pressWhileChecking(context: { canvasElement: HTMLElement }, status: 'online' | 'offline' = 'online') {
@@ -560,6 +568,24 @@ const closeThenLose = async (role: 'dialog' | 'alertdialog', button: 'Cancel' | 
   loseIt()
   await waitFor(() => expect(screen.getByText('The list shows what happened')).toBeVisible())
   await expect(screen.queryByText(/Nothing changed/)).toBeNull()
+}
+
+export const ClosedWhileSaving: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: slowSave }),
+  name: 'Closed while the edits are saved, nothing is sent and nothing changed',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    const build = screen.getByRole('button', { name: 'Build 3' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    standIn.waitMs = 500
+    editRecord('workOrders', orderOf('WO-1').id, { outOfScope: 'Refunds.' })
+    await userEvent.click(build)
+    await userEvent.click(await within(screen.getByRole('dialog')).findByText('Cancel', { selector: 'button' }))
+    await waitFor(() => expect(screen.getByText('Nothing changed')).toBeVisible())
+    await expect(presses).toBe(0)
+    await expect(attemptsOf()).toEqual([0, 0, 0])
+    await expect(orderOf('WO-1').outOfScope).toBe('Refunds.')
+  },
 }
 
 export const ClosedThenLost: Story = {

@@ -11,11 +11,13 @@ import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubCommand, hubService } from '../hub-command.mjs'
-import { hubStore, removeFiles } from '../hub-store.mjs'
+import { hubStore } from '../hub-store.mjs'
+import { removeFiles } from '../own-files.mjs'
 import { installer, startMadeUp, withoutItsStart } from './installer.mjs'
 import { ciOnly } from './real-processes.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
+import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
@@ -150,24 +152,22 @@ test('forgetting this computer takes the hub with it, its service, its keys and 
   assert.equal(await removeHub(here.home, here.options), false)
   await here.make().start()
   here.store.saveAccounts([{ key: 'sk-made-up' }])
-  for (const name of ['hub.log', 'hub.log.1', 'hub-use.json', 'runner.log']) writeFileSync(join(here.home.home, name), '')
+  here.store.saveLimit('guest_an', { tokens: null, requests: 1 })
+  mkdirSync(join(here.store.folder, 'usage'))
+  writeFileSync(join(here.store.folder, 'usage', 'stopped'), '')
+  for (const name of ['hub.log', 'hub.log.1', 'hub.log.next', 'hub.log.lock', 'hub-use.json', 'runner.log']) writeFileSync(join(here.home.home, name), '')
   assert.equal(await removeHub(here.home, here.options), true)
   assert.match(here.calls.join('\n'), /disable legan-hub\.service/)
   assert.equal(existsSync(join(here.dir, 'person/.config/systemd/user/legan-hub.service')), false)
   assert.deepEqual(readdirSync(here.home.home).sort(), ['runner', 'runner.log'])
 })
 
-const TEMP = '.123.tmp'
-const HUB_FILES = [
-  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
-  'errors.log', 'usage/records/2026-12-24.jsonl',
-]
 const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
 const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/')).sort()
 
 test('removing the hub takes every file it writes and leaves no folder of it behind', POSIX, async t => {
   const here = computer(t, { installed: false })
-  const top = ['hub.log', 'hub.log.1', 'hub-use.json', `hub-use.json${TEMP}`]
+  const top = [...HUB_LOGS, 'hub-use.json', `hub-use.json${TEMP}`]
   put(here.home.home, ['runner.log', ...top, ...HUB_FILES.map(name => `hub/${name}`)])
   assert.equal(await removeHub(here.home, here.options), true)
   assert.deepEqual(readdirSync(here.home.home), ['runner.log'])
@@ -175,8 +175,8 @@ test('removing the hub takes every file it writes and leaves no folder of it beh
 
 test('removing the hub takes only its own files from its folder', POSIX, async t => {
   const here = computer(t, { installed: false })
-  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'accounts.json/letter.txt', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
-  put(here.home.home, [...others, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
+  const others = [...BESIDE_THE_LOGS, ...[...BESIDE_A_HUB, 'accounts.json/letter.txt'].map(name => `hub/${name}`)]
+  put(here.home.home, [...others, ...HUB_LOGS, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
   assert.equal(await removeHub(here.home, here.options), true)
   assert.deepEqual(filesIn(here.home.home), others.sort())
   for (const name of others) assert.equal(readFileSync(join(here.home.home, name), 'utf8'), name)
