@@ -185,6 +185,36 @@ test('a server that started after the limit frees the build, and two that look a
   assert.deepEqual([await s.waits(pressed.slice(2)), await s.openHolds()], [[null, 'trial', 'trial'], 1])
 })
 
+test('of two builds that stop at the limit the later reset counts, and one that ran on changes nothing while another tries', async () => {
+  const s = await holding({ atOnce: 3 })
+  const pressed = await s.pressed(6)
+  const [a, b, c] = await s.claim()
+  const rest = pressed.slice(3)
+  await s.stops(a!, s.inMs(HOUR))
+  const later = s.inMs(2 * HOUR)
+  await s.stops(b!, later)
+  assert.deepEqual([(await s.holdOf(rest[0]!))?.resetsAt, await s.openHolds()], [later, 1])
+  s.clock.advance(HOUR + 2 * MINUTE)
+  await s.look()
+  assert.deepEqual(await s.waits(rest), ['reset', 'reset', 'reset'])
+  s.clock.advance(HOUR)
+  await s.look()
+  assert.deepEqual(await s.waits(rest), [null, 'trial', 'trial'])
+  await s.stops(c!, s.inMs(HOUR))
+  assert.deepEqual([await s.waits(rest), await s.openHolds()], [[null, 'trial', 'trial'], 1])
+})
+
+test('a second build that stops with a reset more than six hours away makes the rest wait for Go on', async () => {
+  const s = await holding({ atOnce: 2 })
+  const rest = (await s.pressed(3)).slice(2)
+  const [a, b] = await s.claim()
+  await s.stops(a!, s.inMs(HOUR))
+  await s.stops(b!, s.inMs(7 * HOUR))
+  assert.deepEqual(await s.waits(rest), ['go_on'])
+  await s.pass(8 * HOUR)
+  assert.deepEqual(await s.waits(rest), ['go_on'])
+})
+
 test('without the switch every build starts and stops by itself, and nothing is stored', async () => {
   const s = await holding({ on: false })
   const { rest } = await s.limited(3, s.inMs(HOUR))
