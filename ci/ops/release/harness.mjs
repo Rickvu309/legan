@@ -1,16 +1,42 @@
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { skipFixtureMaintenance } from '../../git-fixture.mjs'
 import { addressesOf, nameOf } from '../../products.mjs'
+import { programFor } from './run.mjs'
 import { answerWithin } from './platform.mjs'
 
 answerWithin.ms = 120_000
 process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
 process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
+
+function reply(name, args, cwd, config, control, execFileSync) {
+  const ok = (stdout = '') => ({ code: 0, stdout })
+  const fail = (stdout = '') => ({ code: 1, stdout })
+  if (name === 'gh') {
+    const state = sha => config.runs?.[sha] ?? config.ci
+    const run = sha => state(sha) === 'in_progress' ? { headSha: sha, status: 'in_progress', conclusion: '' } : { headSha: sha, status: 'completed', conclusion: state(sha) }
+    if (args.includes('--commit')) {
+      const sha = args[args.indexOf('--commit') + 1]
+      return ok(JSON.stringify(state(sha) ? [run(sha)] : []))
+    }
+    const shas = execFileSync('git', ['rev-list', 'origin/main'], { cwd, encoding: 'utf8' }).split('\n').filter(Boolean)
+    return ok(JSON.stringify(shas.filter(state).map(run)))
+  }
+  if (name === 'bun' && args[0] === '--version') return ok()
+  if (name === 'railway') {
+    if (args[0] === 'whoami') return config.railway ? ok() : fail()
+    if (args[0] === 'deployment' && args[1] === 'list') return config.railwayListFails ? fail() : control('/deployments', null, 'GET').then(ok)
+  }
+  if (name === 'npx') {
+    if (args.includes('auth')) return config.token ? ok(JSON.stringify({ type: 'oauth', token: config.token })) : fail('You are not authenticated.\n')
+    if (args.includes('secret') && args.includes('list')) return config.secretListFails ? fail() : control('/secrets').then(ok)
+    if (args.at(-1) === 'whoami') return ok(config.wrangler ? 'You are logged in with an OAuth Token.\n' : 'You are not authenticated. Please run wrangler login.\n')
+  }
+}
 
 const FAKE = `#!${process.execPath}\n` + String.raw`const { appendFileSync, readFileSync } = require('node:fs')
 const { execFileSync } = require('node:child_process')
@@ -28,28 +54,12 @@ const control = (path, body = {}, method = 'POST') => new Promise((resolve, reje
 })
 const finish = code => process.exit(code)
 async function main() {
-  if (name === 'gh') {
-    const state = sha => config.runs?.[sha] ?? config.ci
-    const run = sha => state(sha) === 'in_progress' ? { headSha: sha, status: 'in_progress', conclusion: '' } : { headSha: sha, status: 'completed', conclusion: state(sha) }
-    if (args.includes('--commit')) {
-      const sha = args[args.indexOf('--commit') + 1]
-      process.stdout.write(JSON.stringify(state(sha) ? [run(sha)] : []))
-    } else {
-      const shas = execFileSync('git', ['rev-list', 'origin/main'], { encoding: 'utf8' }).split('\n').filter(Boolean)
-      process.stdout.write(JSON.stringify(shas.filter(state).map(run)))
-    }
-    return finish(0)
+  const result = await (${reply})(name, args, process.cwd(), config, control, execFileSync)
+  if (result) {
+    process.stdout.write(result.stdout)
+    return finish(result.code)
   }
   if (name === 'npx') {
-    if (args.includes('auth')) {
-      process.stdout.write(config.token ? JSON.stringify({ type: 'oauth', token: config.token }) : 'You are not authenticated.\n')
-      return finish(config.token ? 0 : 1)
-    }
-    if (args.includes('secret') && args.includes('list')) {
-      if (config.secretListFails) return finish(1)
-      process.stdout.write(await control('/secrets'))
-      return finish(0)
-    }
     if (args.includes('secret')) {
       if (config.secretFails || config.secretFailsFor === args.at(-1)) return finish(1)
       await control('/move', { name: args.at(-1), value: readFileSync(0, 'utf8') })
@@ -66,7 +76,6 @@ async function main() {
     return finish(0)
   }
   if (name === 'npm' || name === 'bun') {
-    if (name === 'bun' && args[0] === '--version') return finish(0)
     if (config.serverInstallFails && args.join(' ') === 'install --frozen-lockfile --cwd server') return finish(1)
     if (args.join(' ') === '--prefix site run build' || args.join(' ') === 'run --cwd site build') {
       if (config.siteBuildFails) return finish(1)
@@ -97,7 +106,6 @@ async function main() {
     return finish(0)
   }
   if (name === 'railway') {
-    if (args[0] === 'whoami') return finish(config.railway ? 0 : 1)
     if (args[0] === 'variable') {
       await control('/variable', { name: args[2].split('=')[0], value: args[2].slice(args[2].indexOf('=') + 1) })
       return finish(0)
@@ -105,11 +113,6 @@ async function main() {
     if (args[0] === 'up') {
       if (config.upFails) return finish(1)
       await control('/up', { message: args[args.indexOf('--message') + 1], cwd: process.cwd() })
-      return finish(0)
-    }
-    if (args[0] === 'deployment' && args[1] === 'list') {
-      if (config.railwayListFails) return finish(1)
-      process.stdout.write(await control('/deployments', null, 'GET'))
       return finish(0)
     }
     if (args[0] === 'api') {
@@ -422,9 +425,21 @@ export function fakeTools(platform, { ci = 'success', railway = true, wrangler =
   symlinkSync(process.execPath, join(bin, 'node'))
   symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), join(bin, 'git'))
   const config = join(bin, 'fake.json')
+  const env = { PATH: bin, HOME: bin, GIT_CONFIG_NOSYSTEM: '1' }
+  programFor.set(env, (name, args, cwd, timeout) => {
+    if (env.PATH !== bin || !existsSync(join(bin, name)) || !existsSync(cwd)) return
+    const settings = JSON.parse(readFileSync(config, 'utf8'))
+    const control = async (path, body = {}, method = 'POST') => {
+      const response = await fetch(settings.control + path, { method, body: method === 'GET' ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeout) })
+      return response.text()
+    }
+    const answer = reply(name, args, cwd, settings, control, execFileSync)
+    if (answer) appendFileSync(log, JSON.stringify({ name, args, cwd }) + '\n')
+    return answer
+  })
   return {
     set: patch => writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), ...patch })),
-    env: { PATH: bin, HOME: bin, GIT_CONFIG_NOSYSTEM: '1' },
+    env,
     calls: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
     remove: () => rmSync(bin, { recursive: true, force: true }),
   }

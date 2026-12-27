@@ -15,7 +15,7 @@ Install at least one agent on the computer that runs the [Legan runner](/your-co
 | Made by | Anthropic | OpenAI |
 | Install | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` |
 | Sign in | Run `claude` and follow the steps | Run `codex login` |
-| Oldest version | 2.1.319 | 0.156 on a Mac, 0.139 on other systems |
+| Oldest version | 2.1.319, or 2.1.341 for builds in the Factory | 0.156 on a Mac, 0.139 on other systems |
 | Plan | Your Claude plan or Anthropic account | Your ChatGPT plan or OpenAI account |
 | Install guide | [Claude Code setup](https://code.claude.com/docs/en/setup) | [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) |
 
@@ -38,7 +38,7 @@ For Codex, first turn on device code login in the security settings of your Chat
 
 ## See the accounts Legan can use
 
-Open **Settings**, then **Router**. **My AI** lists each account, the computers it is on, and whether your plan covers its use or your provider charges per use. Only you can use your accounts.
+Open **Settings**, then **Router**. **My AI** lists each account, the computers it is on, and whether your plan covers its use or your provider charges per use. For a Claude or ChatGPT plan it also shows how much is left and when it resets, if Claude Code or Codex reported it. Only you can use your Claude Code or Codex sign-in.
 
 To stop Legan from using one, open the menu next to it and select **Disconnect account**. Work that uses the account on that computer stops, and Legan starts nothing new with it there. Claude Code or Codex stays signed in on the computer. If another account is signed in later, Legan asks before it uses that one. With an API key or a token, Legan can't see such a change.
 
@@ -50,6 +50,8 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 | --- | --- |
 | **Ready** | Nothing. It can take work. |
 | **Installed**, with **Ready for documents and chats** | Nothing. You see this in place of **Ready** when the Factory is turned on. |
+| **Installed**, with **Documents and chats don’t start** | Claude Code's own settings on that computer add a folder. Run `~/.legan/bin/legan status` there to see which, and remove it from those settings. |
+| **Installed**, with **Its sign-in doesn’t work now** | See **Accounts** on the same page. |
 | **Not installed** | Install it, using **How to install**. The line updates by itself once it is installed. |
 | **Not signed in** | On that computer, run the command shown, such as `claude` or `codex login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
@@ -116,7 +118,7 @@ A job that goes through [a hub](/your-computer/hub) counts here and on the hub's
 
 Legan starts the agent inside the task's own folder on your computer, `.legan/tasks`, and limits what it can use:
 
-- **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and no other tools or MCP servers.
+- **Claude Code** gets tools to read, write and search files, to search the web and open web pages, and to keep a to-do list. It gets no shell, so it cannot run commands, and none of your own MCP servers. For a deck, it also gets Legan's own slide tools.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read the programs installed on your computer, such as Python, but no other files of yours. It gets no connected services, plugins or MCP servers from your own Codex settings.
 
 When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.

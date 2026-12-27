@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+export const isRunnerTest = p => /^runner\/test\/[^/]+\.test\.mjs$/.test(p)
+
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
@@ -74,7 +76,7 @@ const ROWS = [
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null } },
-  { name: 'runner tests', match: p => /^runner\/test\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['static', 'runner', 'install', 'windows'], stories: null } },
+  { name: 'runner tests', match: isRunnerTest, selects: { lanes: ['static', 'runner', 'install', 'windows'], stories: null } },
   {
     name: 'the fields of a runner’s report',
     match: p => p === 'runner/report.mjs' || p === 'runner/test/whole-report.mjs',
