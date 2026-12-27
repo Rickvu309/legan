@@ -63,6 +63,7 @@ import {
 } from './store.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
+import type { BuildHold, HeldFor } from './holds.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -92,6 +93,7 @@ export type RunsHandle = {
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
   workGrants(grants: WorkGrants): void
   buildGate(gate: BuildGate): void
+  buildHold(hold: BuildHold, accounts: ReadonlySet<AccountId>): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
@@ -278,7 +280,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -533,6 +535,9 @@ export const runs: Module<RunsHandle> = {
       },
       buildGate(gate) {
         rules.buildGate = gate
+      },
+      buildHold(ask, heldFor) {
+        rules.buildHold = { ask, accounts: heldFor }
       },
       onWorkChange(handler) {
         platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {
