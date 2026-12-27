@@ -1702,7 +1702,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (read?.truncated) cutShort.push(input.path)
       if (!meta || !isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
-      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside: meta.source === 'upload' ? null : meta.outside, idempotencyKey: `runs:text:${input.fileId}` })
+      const outside = meta.source === 'upload' ? null : ((await stored.origins(accountId, [input.fileId]))[0]?.outside ?? meta.outside)
+      const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
       added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
