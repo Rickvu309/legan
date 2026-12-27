@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { cut, HttpError, newId, parseId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
-import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { isHubKey, takesPictures, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
@@ -131,6 +131,7 @@ export type StartInput = {
   factory?: FactoryPlace | null
   mode?: 'chat'
   tool?: RunTool | null
+  pictures?: RunPictures | null
   startedBy?: AccountId
   startedFrom?: string | null
 }
@@ -777,6 +778,7 @@ const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, t
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null, pictures: string | null): string {
   const checks = row.agent === 'claude' && keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)] : []
+  if (row.work) return [pictures, row.prompt].filter(Boolean).join('\n\n')
   const rules = [...checks, pictures].filter(Boolean).join('\n')
   if (!rules) return row.prompt
   return row.prompt.replace(PROMPT_BREAK, () => `\n${rules}${PROMPT_BREAK}`)
@@ -1020,6 +1022,7 @@ export type WorkInput = {
   machineId: MachineId
   work: WorkSpec
   pick: SourcePick | null
+  pictures: RunPictures | null
   startedBy: AccountId
 }
 
@@ -2106,10 +2109,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const inserted = await one(
       tx,
       `insert into runs_runs (id, account_id, session_id, request_id, project_id, agent, model, message, prompt, inputs, folder, machine_id, state, queued_reason, queued_cause, created_at, work,
-         kind, source, source_label, source_reason, computer_reason, bound, started_by)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22) returning ${COLUMNS}`,
+         kind, source, source_label, source_reason, computer_reason, bound, started_by, pictures)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]', $10, $11, 'queued', $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) returning ${COLUMNS}`,
       [id, accountId, input.sessionId, input.requestId, input.projectId, agent, model, input.message, input.prompt,
-        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify(input.work), kind, ...choiceColumns(chosen).slice(0, 4), bound && JSON.stringify(bound), input.startedBy],
+        folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify(input.work), kind, ...choiceColumns(chosen).slice(0, 4), bound && JSON.stringify(bound), input.startedBy, input.pictures && JSON.stringify(input.pictures)],
     )
     if (!inserted) throw new Error('A work run was not written.')
     if (hasSession(input.work) && !isQuiet(input.work)) await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
@@ -2126,7 +2129,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!asked?.work || !asked.machine_id) throw notFound()
       return queueWork(tx, accountId, {
         sessionId: asked.session_id, requestId: answer.requestId, projectId: asked.project_id, title: null, message: answer.text,
-        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, startedBy: accountId,
+        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, pictures: asked.pictures, startedBy: accountId,
       }, asked.id)
     })
   }
@@ -2480,7 +2483,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const signIns = await machines.signIns(tx, poll.accountId, poll.machineId)
       const signInOf = (row: RunRow) => (row.work || isHubKey(row.source) || usesOwn(row) ? null : signIns.find(s => s.agent === row.agent) ?? null)
-      const expects = (row: RunRow) => (isHubKey(row.source) || usesOwn(row) ? undefined : (row.work ? signIns.find(s => s.id === signInUsed(row, null)) : signInOf(row))?.expects)
+      const signInHere = (row: RunRow) => (isHubKey(row.source) || usesOwn(row) ? null : row.work ? signIns.find(s => s.id === signInUsed(row, null)) ?? null : signInOf(row))
+      const expects = (row: RunRow, official: boolean): RunSpec['signIn'] => {
+        const expected = signInHere(row)?.expects
+        return expected && { ...expected, ...(official && { official: true as const }) }
+      }
       const signedIn = signIns.filter(s => !s.refusal && poll.agents.some(a => a.id === s.agent && !a.problem)).map(s => s.agent)
       const reached = joined && facts ? (await machines.hubs.places(tx, poll.accountId, facts.computers)).filter(place => place.machine === poll.machineId && place.state === 'ready') : []
       const everySignIn = reached.length ? await machines.signIns(tx, poll.accountId) : []
@@ -2488,20 +2495,24 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const own = ownOnly(facts?.computers.filter(c => mayUse(c, started_by)) ?? [], reached, everySignIn)
         return standIns(own.places, own.signIns, machine_id).find(place => place.agent === agent) ?? null
       }
-      const picturesFor = async (row: RunRow, viaHub: boolean): Promise<string | null> => {
-        if (row.work || row.turn || row.mode === 'chat') return null
-        const hadPictures = await pictureFolder(tx, row)
-        if (!row.pictures && !hadPictures) return null
+      const picturesFor = async (row: RunRow, viaHub: boolean, away: boolean): Promise<{ says: string | null; official: boolean }> => {
+        const none = { says: null, official: false }
+        if (row.turn || row.mode === 'chat') return none
+        const hadPictures = !row.work && (await pictureFolder(tx, row))
+        if (!row.pictures && !hadPictures) return none
         const isOwn = async (id: MachineId | null) => id !== null && (await machines.get(row.account_id, id, tx))?.owner === row.started_by
         const because = wordsOnly({
           own: await isOwn(poll.machineId),
+          away,
           hub: !viaHub ? null : !joined?.guest && (await isOwn(parseId('mach', joined?.hub))) ? 'own' : 'other',
-          reaches: usesOwn(row) ? 'custom' : signInOf(row)?.reaches ?? 'unknown',
+          reaches: usesOwn(row) ? 'custom' : signInHere(row)?.reaches ?? 'unknown',
+          ready: takesPictures(poll.version),
+          build: row.work !== null,
         })
         if (because && hadPictures) await leaveFolder(tx, row)
         const there = row.pictures && picturesThere(row.pictures, await stored.present(tx, row.account_id, pictureFiles(row.pictures).map(file => file.fileId)))
         row.pictures_sent = there && !because && there.shown.length ? pictureFiles(there) : null
-        return there && saysPictures(there, because)
+        return { says: there && saysPictures(there, because, row.work ? 'build' : 'request'), official: !because && !viaHub }
       }
       const usable = [...signedIn, ...reached.map(place => place.agent)]
       const builds = builder?.data ? canBuild(builder.data) : false
@@ -2589,7 +2600,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         const failedBefore = unreadSince.has(row.id)
-        const pictures = await picturesFor(row, hub !== null)
+        const pictures = await picturesFor(row, hub !== null, typeof grant?.proxy.address === 'string')
         const material = await materialFor(tx, row, poll.machineId, left)
         if (!material) {
           lookAgain ||= !failedBefore
@@ -2600,7 +2611,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text, pictures }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row, pictures.official), hub, own: own?.local ?? null, material: material.text, pictures: pictures.says }) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -2665,7 +2676,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           }
           if (row.turn && !(await beginTurn(tx, row, row.turn))) continue
           const failedBefore = unreadSince.has(row.id)
-          const pictures = await picturesFor(row, hub !== null)
+          const pictures = await picturesFor(row, hub !== null, typeof grant?.proxy.address === 'string')
           const material = await materialFor(tx, row, poll.machineId, left)
           if (!material) {
             lookAgain ||= !failedBefore
@@ -2681,7 +2692,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
-          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text, pictures }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row, pictures.official), hub, own: own?.local ?? null, material: material.text, pictures: pictures.says }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }

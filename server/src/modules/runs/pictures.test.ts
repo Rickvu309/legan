@@ -2,10 +2,31 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, parseId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { oneBefore, PICTURES_FROM } from '../machines/testing/install.ts'
 import { gatherPictures, RUN_PICTURES, saysPictures, wordsOnly, type Pictured } from './pictures.ts'
-import { account, bench, MARK, type Paired } from './testing/router.ts'
+import { account as signIn, AGENTS, bench as plainBench, MARK, type Paired } from './testing/router.ts'
 
 const picture = (file: string, alt = 'The new screen') => ({ type: 'picture', id: file, file, alt, width: 4, height: 4 })
+const account = (agent: 'claude' | 'codex', mark: string | null, over: object = {}) => signIn(agent, mark, { ...(agent === 'claude' && { official: true }), ...over })
+const NEW = { version: PICTURES_FROM }
+
+async function bench() {
+  const s = await plainBench()
+  const own = [account('claude', MARK), account('codex', null)]
+  const reported = new Map<string, unknown[]>()
+  const poll = (on: Paired, accounts = reported.get(on.token) ?? own, more: object = NEW) => {
+    reported.set(on.token, accounts)
+    return s.poll(on, accounts, [], AGENTS, more)
+  }
+  const claim = async (on: Paired, more: object = NEW) => (await poll(on, undefined, more)).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  const computer = async (name: string, accounts = own) => {
+    const paired = await s.computer(name, accounts)
+    await poll(paired, accounts)
+    return paired
+  }
+  return { ...s, poll, claim, computer }
+}
+
 const HOLDS = /The texts for this request hold pictures/
 const paths = (spec: RunSpec | undefined) => spec?.inputs.map(input => input.path).filter(path => path.startsWith('inputs/pictures/'))
 
@@ -50,6 +71,8 @@ const WORDS: [string, 'claude' | 'codex', object, RegExp][] = [
   ['another address with the person’s own sign-in', 'claude', { address: { host: 'ai.example.net', custom: false } }, /reached at another address than its provider’s own/],
   ['a computer that says nothing about the address', 'claude', { address: undefined }, /can’t tell at which address/],
   ['an address that can’t be read', 'claude', { address: { host: 'ai.example.net/v1?key=1', custom: true } }, /can’t tell at which address/],
+  ['a computer whose company settings or variables may send the work elsewhere', 'claude', { official: false }, /can’t tell at which address/],
+  ['a computer that says something unreadable of it', 'claude', { official: 'yes' }, /can’t tell at which address/],
   ['a cloud provider', 'claude', { method: 'third_party', fingerprint: null }, /can’t tell at which address/],
   ['Codex, which reports no address', 'codex', {}, /can’t tell at which address/],
 ]
@@ -69,13 +92,41 @@ for (const [what, agent, over, why] of WORDS) test(`${what} gets the words only,
 })
 
 test('a computer or a hub that is not the person’s own gets no picture, whatever the address of its account', () => {
-  assert.equal(wordsOnly({ own: true, hub: null, reaches: 'official' }), null)
-  assert.equal(wordsOnly({ own: true, hub: 'own', reaches: 'unknown' }), null)
-  assert.equal(wordsOnly({ own: true, hub: 'other', reaches: 'official' }), 'hub')
-  for (const hub of [null, 'own', 'other'] as const) assert.equal(wordsOnly({ own: false, hub, reaches: 'official' }), 'lent')
+  const route = { own: true, away: false, hub: null, reaches: 'official', ready: true, build: false } as const
+  assert.equal(wordsOnly(route), null)
+  assert.equal(wordsOnly({ ...route, hub: 'own', reaches: 'unknown' }), null)
+  assert.equal(wordsOnly({ ...route, hub: 'other' }), 'hub')
+  for (const hub of [null, 'own', 'other'] as const) assert.equal(wordsOnly({ ...route, away: true, hub }), 'away')
+  for (const hub of [null, 'own', 'other'] as const) for (const build of [false, true]) assert.equal(wordsOnly({ ...route, own: false, hub, build }), 'lent')
   const pictures = { shown: [], left: [] }
   assert.match(saysPictures(pictures, 'lent'), /because this computer is not the person’s own\./)
   assert.match(saysPictures(pictures, 'hub'), /because this work goes through a hub that is not the person’s own\./)
+})
+
+test('a runner too old to say what else may send the work elsewhere gets the words, and only a new one that says so gets pictures', async () => {
+  const route = { own: true, away: false, hub: null, reaches: 'official', ready: true, build: false } as const
+  for (const reaches of ['official', 'unsaid'] as const) assert.equal(wordsOnly({ ...route, reaches, ready: false }), 'outdated')
+  assert.equal(wordsOnly({ ...route, reaches: 'unsaid' }), 'unknown')
+  for (const reaches of ['custom', 'unknown'] as const) assert.equal(wordsOnly({ ...route, reaches, ready: false }), reaches)
+  assert.deepEqual([false, true].map(build => wordsOnly({ ...route, hub: 'own', ready: false, build })), [null, 'outdated'])
+  for (const official of [undefined, true]) {
+    const s = await picturesBench()
+    const laptop = await s.computer('Laptop', [account('claude', MARK, { official })])
+    await s.start({ sources: ['doc-1'] })
+    const [spec] = await s.claim(laptop, { version: oneBefore(PICTURES_FROM) })
+    assert.deepEqual([spec?.inputs, spec?.signIn && 'official' in spec.signIn], [[], false])
+    assert.match(spec?.prompt ?? '', /because Legan on this computer is too old to be given pictures and needs an update\./)
+    assert.equal(await s.fetched(laptop, spec!, s.one), 404)
+  }
+})
+
+test('work that is sent pictures because of the address tells the runner to hold to it, and other work does not', async () => {
+  const s = await picturesBench()
+  const laptop = await s.computer('Laptop')
+  await s.start({ sources: ['doc-1'] })
+  await s.start({ message: 'No pictures' })
+  const specs = await s.claim(laptop)
+  assert.deepEqual(specs.map(spec => [spec.inputs.length, spec.signIn?.official, spec.signIn?.method, spec.signIn?.address]), [[2, true, 'claude.ai', null], [0, undefined, 'claude.ai', null]])
 })
 
 test('what counts is the address when the work is handed over, not when it was sent', async () => {

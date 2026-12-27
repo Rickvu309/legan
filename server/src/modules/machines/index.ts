@@ -15,7 +15,7 @@ import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts
 import { createHubs } from './hubs.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
-import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION, PICTURES_FROM } from './install.ts'
 import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
@@ -30,6 +30,8 @@ import { CHECK, createStore, isToken, LOOK, REVOKED_CHANNEL, type Computer, type
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
 
+export const takesPictures = (runnerVersion: string | null): boolean => !isBehind(runnerVersion, PICTURES_FROM)
+
 export type RunSpec = {
   id: RunId
   leaseToken: string
@@ -42,7 +44,7 @@ export type RunSpec = {
   inputs: Array<{ fileId: FileId; path: string; sha256?: string; size?: number }>
   streams: Array<'textDelta' | 'writeDelta'>
   tools?: { path: string; token: string; allow: readonly string[] }
-  signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null }
+  signIn?: { method: string; fingerprint: string | null; mark: string | null; address?: string | null; official?: true }
   closed?: true
   read?: { repository: string }
   mode?: 'chat' | 'outside' | 'work'

@@ -8,6 +8,7 @@ import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type IdentityHandle } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { PICTURES_FROM } from '../machines/testing/install.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { inTurn } from './convert.ts'
@@ -1261,7 +1262,7 @@ test('work on a document gets its pictures as files, named by their place in rep
   const kept = await s.upload('kitchen.png', png(40, 30))
   await s.put('documents', 'doc-kitchen', { title: 'Kitchen', body: [{ type: 'p', id: 'a', text: 'Before' }, { type: 'picture', id: 'b', file: kept.id, alt: 'The new kitchen', width: 40, height: 30 }] })
   const run = await s.start(null, 'Describe the picture', { documentId: 'doc-kitchen', sources: ['doc-kitchen'] })
-  const spec = await s.claim(run.id, { accounts: [{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: null, address: null, expiresAt: null }] })
+  const spec = await s.claim(run.id, { version: PICTURES_FROM, accounts: [{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: null, address: null, official: true, expiresAt: null }] })
   assert.deepEqual(spec.inputs.map(input => input.path), ['report.md', 'inputs/pictures/picture-1.png'])
   assert.equal(spec.inputs[1]?.fileId, kept.id)
   assert.match(await s.read(spec, 'report.md'), /!\[The new kitchen\]\(picture:/)
