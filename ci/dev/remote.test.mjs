@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { executable, spawnFixture } from './gh-fixture.mjs'
 import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
+import { fakeClock, LIMITED } from './poll-fixture.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
@@ -39,7 +40,7 @@ function setup(rules = []) {
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, FAKE_GH_LOG: join(dir, 'gh.log'), FAKE_GH_RULES: rulesFile, LEGAN_REMOTE_POLL_MS: '1' }
   const remoteCmd = async (argv, extra = {}) => {
     const lines = []
-    const io = { spawnSync: spawnFixture, out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
+    const io = { pace: { pause: async () => {} }, spawnSync: spawnFixture, out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -59,7 +60,9 @@ const NO_FILES = { args: 'run download', status: 1, stderr: 'no valid artifacts 
 test('a green lane pushes the scratch ref, starts the workflow with the run id GitHub returns, and deletes the ref after', async () => {
   const s = setup([DISPATCH(41), { ...RUN(41, 'queued'), once: true }, { ...RUN(41, 'in_progress'), once: true }, RUN(41, 'completed', 'success'), NO_FILES])
   const head = s.git('rev-parse', 'HEAD')
-  const r = await s.remote(['site'], { spawnSync: undefined })
+  const pauses = []
+  const r = await s.remote(['site'], { spawnSync: undefined, pace: { pause: async ms => pauses.push(ms) } })
+  assert.deepEqual(pauses, [1000, 1000])
   assert.equal(r.code, 0, r.text)
   const dispatched = s.ghCalls().find(c => c.includes('POST'))
   assert.ok(dispatched.includes('ref=remote/feat/remote/site'))
@@ -275,21 +278,14 @@ test('the command asks GitHub for the run id when it starts the workflow, and fo
   assert.match(r.lines.at(-1), /^Green: remote site on [0-9a-f]{7} in \d/)
 })
 
-const LIMITED = (args, seconds) => ({
-  args,
-  once: true,
-  status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
-  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
-})
 
 test('a run read that meets GitHub\'s API limit says until when, waits for the reset, and goes on to the verdict', async () => {
-  const s = setup([DISPATCH(91), LIMITED('api repos/{owner}/{repo}/actions/runs/91', 2), RUN(91, 'completed', 'success'), NO_FILES])
-  const began = Date.now()
-  const r = await s.remote(['site'])
+  const s = setup([DISPATCH(91), LIMITED('api repos/{owner}/{repo}/actions/runs/91'), RUN(91, 'completed', 'success'), NO_FILES])
+  const { at, limits } = fakeClock(2000)
+  const r = await s.remote(['site'], { limits })
   assert.equal(r.code, 0, r.text)
-  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
-  assert.ok(Date.now() - began >= 1000)
+  assert.deepEqual(r.lines.filter(line => line.startsWith("GitHub's API limit is reached")), ["GitHub's API limit is reached. Waiting until 21:36:04Z."])
+  assert.deepEqual(at.pauses, [2000])
   assert.equal(s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/91').length, 2)
   assert.match(r.lines.at(-1), /^Green: remote site/)
 })
