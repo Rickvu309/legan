@@ -64,6 +64,7 @@ const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved'
 const WHY = {
   long: 'The comments on this issue are too long to add more.',
   deleted: 'The comment was deleted before your edit was saved.',
+  edited: 'The comment was edited somewhere else before your edit was saved.',
   other: 'Legan couldn’t save this.',
 }
 

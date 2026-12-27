@@ -118,8 +118,8 @@
 .ds-working-text { position: relative; flex: 1 1 0; min-width: max-content; overflow: hidden; white-space: nowrap; }
 .ds-working-long { position: absolute; inset-block-start: 0; inset-inline-start: 0; }
 .ds-working-text[data-fit=long] > .ds-working-short, .ds-working-text[data-fit=short] > .ds-working-long, .ds-working-text[data-fit=none] > .ds-working-short, .ds-working-text[data-fit=cut] > .ds-working-long { visibility: hidden; }
-.ds-working-text[data-fit=cut] { min-width: 0; }
-.ds-working-text[data-fit=cut] > .ds-working-short { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ds-working-text[data-fit=cut] { min-width: 0; overflow: var(--shorten); }
+.ds-working-text[data-fit=cut] > .ds-working-short { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .ds-working-text[data-fit=none] { min-width: 0; }
 .ds-working-text[data-fit=none] > .ds-working-long { clip-path: inset(50%); }
 .ds-working > .btn { flex: none; }

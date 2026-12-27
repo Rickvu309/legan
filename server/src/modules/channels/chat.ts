@@ -10,7 +10,7 @@ import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
-import { ENDED_BY, isStep, type Steps } from './steps.ts'
+import { ENDED_BY, isStep, startedBy, type Steps } from './steps.ts'
 import { howItWent, INBOUND_NOTIFY, partOf, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
@@ -119,6 +119,15 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     const { rows } = await tx.query<{ id: string }>('select id from channels_inbound where account_id = $1 and (run_id = $2 or step = $3)', [accountId, runId, requestId])
     return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
   })
+  work.standing(async (tx, accountId, runs) => {
+    const { rows } = await tx.query<{ id: string; run_id: string }>('select id, run_id from channels_inbound where account_id = $1 and run_id = any($2)', [accountId, runs.map(run => run.id)])
+    return conversation.standing(tx, accountId, runs.map(({ id, agreed }) => ({ agreed, keys: rows.flatMap(row => (row.run_id === id ? [row.id] : [])) })))
+  })
+
+  work.startedIn(async (tx, { accountId, requestId }) => {
+    const { rows } = await tx.query<{ channel: string }>('select channel from channels_inbound where account_id = $1 and id = $2 and channel = any($3)', [accountId, startedBy(requestId), chats])
+    return rows[0]?.channel ?? null
+  })
 
   const sent = createSent(platform, channels)
 
@@ -139,8 +148,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     sent: {
       lock: sent.lock,
       about: sent.about,
-      async forget(tx, accountId, keys) {
-        await sent.forget(tx, accountId, keys)
+      async forget(tx, accountId, keys, unsent) {
+        await sent.forget(tx, accountId, keys, unsent)
         if (keys !== 'all') await lookAtQuiet(platform, tx, accountId)
       },
     },

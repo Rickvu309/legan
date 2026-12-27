@@ -214,6 +214,10 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       const all = await mine(tx, place)
       const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
+      const named = open ? [] : all.filter(item => item.run === place.run && item.kind === kind && !item.of && isOpen(item) && item.record?.title === record.title)
+      const sent = named.length ? contentMark([record, tests]) : null
+      const same = named.find(item => contentMark([item.record, item.tests]) === sent)
+      if (same) return same
       if (!open && all.filter(item => !item.of && isOpen(item)).length >= MAX_NEW) throw new HttpError(422, 'too_many_suggestions', `There are already ${MAX_NEW} new records waiting for the person. Stop here and let them decide.`)
       return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() })
     },

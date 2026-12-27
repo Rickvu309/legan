@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { followUpInput, quotedFrom, withReplyAdded } from './followUpInput.ts'
+import { answerInput, followUpInput, quotedFrom, withReplyAdded } from './followUpInput.ts'
 
 type FollowUp = Parameters<typeof followUpInput>[0]
 
@@ -45,4 +45,10 @@ test('a quoted reply added to a first message keeps both quotes with their own w
   assert.equal(both.requestId, 'req-6')
   const plain = withReplyAdded({ requestId: 'req-7', message: 'Count the pages' }, { text: 'And this one', quote: { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' } }, 'req-8')
   assert.deepEqual([plain.message, (plain as FollowUp['quote'] & { quote?: object }).quote], ['> **Prices**\n> Rice costs more.\n\nCount the pages\n\nAnd this one', { document: 'doc-1' }])
+})
+
+test('an answer carries the documents and files added to it and the run its quoted words come from, and no field for what was not added', () => {
+  assert.deepEqual(answerInput({ requestId: 'req-4', text: 'Jan 19', sources: ['doc-2', 'doc-2'], files: [{ fileId: 'file-1', name: 'Send dates.csv' }] }), { requestId: 'req-4', text: 'Jan 19', sources: ['doc-2'], files: [{ fileId: 'file-1' }] })
+  assert.deepEqual(answerInput({ requestId: 'req-5', text: 'Jan 19', sources: [], files: [] }), { requestId: 'req-5', text: 'Jan 19' })
+  assert.deepEqual(answerInput({ requestId: 'req-6', text: 'This one', quote: { runId: 'run_1' }, sources: ['doc-2'], files: [{ fileId: 'file-1' }] }), { requestId: 'req-6', text: 'This one', quote: { run: 'run_1' }, sources: ['doc-2'], files: [{ fileId: 'file-1' }] })
 })

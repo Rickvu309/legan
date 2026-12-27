@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { skipFixtureMaintenance } from '../../git-fixture.mjs'
 import { addressesOf, nameOf } from '../../products.mjs'
 import { answerWithin } from './platform.mjs'
 
@@ -387,6 +388,7 @@ export function makeRepo({ backendOrigin }) {
     git('push', '--quiet', 'origin', 'HEAD:main')
     return git('rev-parse', 'HEAD')
   }
+  skipFixtureMaintenance(work, origin)
   const first = commit({
     'app/bun.lock': '{}\n',
     'site/bun.lock': '{}\n',

@@ -10,7 +10,7 @@ export const DEV_TESTS = 'ci/dev/*.test.mjs'
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g
 const LITERAL = /['"`]([\w.@-]*[/.][\w./@-]*\.(?:mjs|js|ts|tsx|json|md|yml|steps|html|css))['"`]/g
-const FOLDER = /['"`]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*)['"`]/g
+const FOLDER = /(['"`])((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*)\1/g
 
 function expand(root, glob) {
   const [dir, pattern] = [dirname(glob), glob.slice(dirname(glob).length + 1)]
@@ -52,7 +52,7 @@ function treeOf(root) {
   const folder = once(path => isFolder(join(root, path)))
   const text = once(path => readFileSync(join(root, path), 'utf8'))
   const imports = once(path => [...text(path).matchAll(IMPORT)].map(([, spec]) => normalize(join(dirname(path), spec))))
-  const folders = once(path => [...new Set([...text(path).matchAll(FOLDER)].flatMap(([, literal]) => [dirname(path), ''].map(base => normalize(join(base, literal)))))]
+  const folders = once(path => [...new Set([...text(path).matchAll(FOLDER)].flatMap(([, , literal]) => [dirname(path), ''].map(base => normalize(join(base, literal)))))]
     .filter(found => !found.startsWith('..') && found !== '.' && folder(found)))
   return { file, text, imports, folders }
 }
