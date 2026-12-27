@@ -1,3 +1,4 @@
+import { nfc } from '../../platform/whole.ts'
 import { cut, shortened } from '../../platform/index.ts'
 import { withoutAddresses } from './addresses.ts'
 
@@ -69,7 +70,7 @@ const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks
 const MOST_WORDS_OF_YES = 8
 
 export function onlyAgrees(text: string): boolean {
-  const said = text.trim().normalize('NFC').toLowerCase()
+  const said = nfc(text.trim()).toLowerCase()
   const words = said.match(/[\p{L}\p{N}]+/gu) ?? []
   return AGREES.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
 }
