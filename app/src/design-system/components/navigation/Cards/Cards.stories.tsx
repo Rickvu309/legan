@@ -22,6 +22,7 @@ const meta = {
     title: { control: 'text', description: 'The page the card links to.' },
     href: { control: 'text', description: 'Where the card goes. The whole card is the link.' },
     icon: { control: 'text', description: 'A shared icon name. Leave it out for a text-only card.' },
+    external: { control: 'boolean', description: 'For a link that leaves the site: it opens in a new tab and says so.' },
     children: { control: 'text', description: 'One line about the page.' },
     className: { table: { disable: true } },
   },
@@ -52,4 +53,15 @@ export const Dark: Story = { ...dark }
 
 export const WithoutIcons: Story = {
   render: () => <Cards>{CARDS.map(c => <Card key={c.title} title={c.title} href={c.href}>{c.text}</Card>)}</Cards>,
+}
+
+export const LeavesTheSite: Story = {
+  args: { title: 'Privacy', href: 'https://example.com/privacy', icon: 'shield', external: true, children: 'What is stored, and how long it stays.' },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const out = c.getByRole('link', { name: /^Privacy \(opens in a new tab\)/ })
+    await expect(out).toHaveAttribute('target', '_blank')
+    await expect(out).toHaveAttribute('rel', 'noreferrer')
+    await expect(c.getByRole('link', { name: /Email/ })).not.toHaveAttribute('target')
+  },
 }

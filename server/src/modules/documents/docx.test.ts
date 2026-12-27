@@ -304,6 +304,12 @@ test('links and bold text inside a table cell reach the Word file, and a link ne
   assert.deepEqual(edited.links, [undefined, 'https://nguon.vn/1', undefined, 'https://nguon.vn/3'])
 })
 
+test('a document that names the mark of a table in its text keeps that text and its tables', async () => {
+  const mark = '<legan:rows n="0"/>'
+  const { xml } = await exported('Bảng', [{ id: 'p', type: 'p', text: mark }, { id: 't', type: 'table', rows: [['Kho'], [mark]] }])
+  assert.deepEqual(paragraphs(xml).map(textOf).filter(Boolean), ['Bảng', ...Array.from([mark, 'Kho', mark], text => text.replace(/[<>"]/g, sign => ({ '<': '&lt;', '>': '&gt;', '"': '&quot;' })[sign] ?? ''))])
+})
+
 const regionRow = (label: string) => [label, '36', '186,9', '25,5%', '2,6%', '4.786', '37', '14,4%', '47%']
 
 const monthRows = (n: number) => [['Tháng', 'Số'], ...Array.from({ length: n }, (_, i) => [`T${i}`, String(i)])]

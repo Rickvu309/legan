@@ -146,7 +146,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const sheet = (canvas: HTMLElement) => within(canvas).queryByRole('region', { name: /^WO-/ })!
-const rowOf = (canvas: HTMLElement, key: string) => within(canvas).getByText(key, { selector: 'td' }).closest('tr')!
+const rowOf = (canvas: HTMLElement, key: string) => within(canvas).getByRole('cell', { name: key }).closest('tr')!
 const listOf = (canvas: HTMLElement) => canvas.querySelector<HTMLElement>('.sheet-list')!
 const shift = (el: HTMLElement) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41
 const gone = (canvas: HTMLElement) => waitFor(() => expect(sheet(canvas)).toBeNull())

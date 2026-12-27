@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blueprintStep, orderStep } from './nextStep.ts'
+import { blueprintStep, leftStep, orderStep } from './nextStep.ts'
 
 const order = (key: string, group: Parameters<typeof orderStep>[0][number]['group']) => ({ key, group })
 
@@ -13,6 +13,10 @@ test('a blueprint leads to the work order that matters, and says how many there 
 test('when every work order is over, the next step is a new one', () => {
   assert.deepEqual(orderStep([order('WO-1', 'Delivered'), order('WO-2', 'Delivered')]), { open: null, words: '2 work orders, all delivered' })
   assert.deepEqual(orderStep([]), { open: null, words: null })
+})
+
+test('criteria in no work order are counted, and nothing is said when none is left or it isn’t known yet', () => {
+  assert.deepEqual([null, [], ['a'], ['a', 'b']].map(leftStep), [null, null, '1 criterion is in no work order', '2 criteria are in no work order'])
 })
 
 test('a requirement leads to the blueprint that still needs approval, else the newest', () => {

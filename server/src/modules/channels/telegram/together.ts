@@ -1,4 +1,4 @@
-import type { Platform } from '../../../platform/index.ts'
+import type { Queryable } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { NEW_REQUEST, type Claim, type Placement } from '../channel.ts'
 import type { TelegramPayload } from './receive.ts'
@@ -8,10 +8,10 @@ const LATE = '1 day'
 
 type Beside = { id: string; bare: boolean; item: string | null; joins: boolean; queued: boolean }
 
-export async function sentTogether(db: Platform['db'], conversation: Pick<BotHandle, 'openAmong'>, { id, accountId, channel, kind, receivedAt, payload, album }: Claim<TelegramPayload>, bare: boolean): Promise<Placement | null> {
+export async function sentTogether(q: Queryable, conversation: Pick<BotHandle, 'openAmong'>, { id, accountId, channel, kind, receivedAt, payload, album }: Claim<TelegramPayload>, bare: boolean): Promise<Placement | null> {
   const sentAt = [payload, ...album].flatMap(part => part.sentAt ?? [])
   if (!sentAt.length || (!bare && (kind === 'new' || payload.viaBot))) return null
-  const { rows } = await db.query<Beside>(
+  const { rows } = await q.query<Beside>(
     `select id, case when item is null then bare else wordless end as bare, item, kind <> 'new' as joins, status = 'accepted' as queued from (
        select id, seq, kind, status, wordless, coalesce((payload->>'bare')::boolean, false) as bare,
          nullif(coalesce(work_item_id, waits_for), (select planned_item_id from channels_inbound where id = $3)) as item
@@ -31,6 +31,6 @@ export async function sentTogether(db: Platform['db'], conversation: Pick<BotHan
   const begun = words.find(row => row.item)?.item
   if (begun) return { continues: begun, instead: null, beside: 'work' }
   const comments = words.filter(row => row.joins)
-  if (comments.some(row => row.queued) || (comments.length && (await conversation.openAmong(db, accountId, comments.map(row => row.id))).size)) return { continues: saved, instead: null, beside: 'words' }
+  if (comments.some(row => row.queued) || (comments.length && (await conversation.openAmong(q, accountId, comments.map(row => row.id))).size)) return { continues: saved, instead: null, beside: 'words' }
   return saved ? { continues: saved, instead: null, beside: 'question' } : null
 }

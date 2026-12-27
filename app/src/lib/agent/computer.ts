@@ -4,7 +4,7 @@ import { remoteMode } from '../mode.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
-type AgentSpec = { label: string; version: string; min: string; install: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
+type AgentSpec = { label: string; version: string; min: string; minOnMac?: string; install: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -46,7 +46,7 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     ],
   },
   codex: {
-    label: 'Codex', version: '0.177.3', min: '0.139', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
+    label: 'Codex', version: '0.177.3', min: '0.139', minOnMac: '0.156', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
     models: [OWN_DEFAULT],
   },
 }

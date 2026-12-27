@@ -63,6 +63,7 @@ url {site}/
 url ?choose
 address site
 find heading Choose a product
+click button ~Account:
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
 see An unfinished comment on VER-1 in Office
@@ -73,6 +74,7 @@ find-no alertdialog 2 drafts aren’t sent yet
 unsent factory has Ask the owner how many cups are enough
 unsent office has Ask the roaster on Monday
 note Losing them ends every sign-in and leaves nothing at either address
+click button ~Account:
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
 click button Log out and lose them

@@ -208,6 +208,7 @@ export function ToolsFold({ steps: given, flat = false, className = '' }: { step
           <span className="as-tool-name">{s.title}</span>
           {s.detail && <span className="as-tool-detail">{s.detail}</span>}
           {s.status === 'error' && <span className="as-tool-state">Failed</span>}
+          {s.status === 'tried' && <span className="as-tool-state is-tried">Tried</span>}
         </li>
       ))}
       {rest > 0 && <li className="as-tool more"><Button variant="ghost" size="sm" onClick={showAll}>{`Show ${rest.toLocaleString('en-US')} more`}</Button></li>}
@@ -246,9 +247,10 @@ export function MsgActions({ items, align = 'start', latest = false }: { items: 
   )
 }
 
-export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, stamp, follow = true }: {
+export function Thread({ messages, stream, arrived, onTask, onEdit, onReply, onBranch, stamp, follow = true }: {
   messages: ChatMessage[]
   stream: Stream | null
+  arrived: (id: string) => boolean
   onTask?: ((task: string, issue: string | undefined) => void) | undefined
   onEdit?: ((message: ChatMessage) => void) | undefined
   onReply?: ((message: Item) => void) | undefined
@@ -269,7 +271,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
       {head && <div className="as-stamp">{head}</div>}
       {items.map((m, i) => m.role === 'user'
         ? (
-          <div key={m.id} className="as-msg user">
+          <div key={m.id} className={'as-msg user' + (arrived(m.id) ? ' arrived' : '')}>
             <PromptBubble text={m.text} files={m.files} connection={m.connection} />
             <MsgActions align="end" items={[
               { copy: m.text },
@@ -277,7 +279,7 @@ export function Thread({ messages, stream, onTask, onEdit, onReply, onBranch, st
             ]} />
           </div>
         ) : (
-          <div key={m.id} className={'as-msg agent' + (m.live ? ' live' : '')}>
+          <div key={m.id} className={'as-msg agent' + (m.live ? ' live' : '') + (arrived(m.id) ? ' arrived' : '')}>
             {m.live && <Shimmer>{m.label}</Shimmer>}
             {(m.worked || m.elapsed) && (m.steps?.length ?? 0) > 0 && (
               <WorkedFor seconds={(m.worked || m.elapsed)!} stopped={m.stopped}><ToolsFold steps={m.steps!} flat /></WorkedFor>

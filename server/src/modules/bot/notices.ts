@@ -1,6 +1,6 @@
 import type { Hono } from 'hono'
 import type { Need, NeedReason } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, shortened, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
 import type { Buttons, ShowChoice, Step } from './buttons.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
@@ -15,7 +15,7 @@ import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } 
 import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
 import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
-import { short, SUBJECT_CHARS } from './words.ts'
+import { SUBJECT_CHARS } from './words.ts'
 
 const ZONE_KEY = 'zone:'
 const CHANGED_TOPIC = 'runs.changed.bot'
@@ -213,7 +213,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {

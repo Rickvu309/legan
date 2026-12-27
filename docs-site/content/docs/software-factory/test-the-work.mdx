@@ -88,7 +88,7 @@ Open a test case marked **To confirm**, read what the command printed and select
 
 A failed command is recorded as **Failed**. A command that couldn't start or took too long is **Blocked**, with the reason. The commands run without the internet. When Legan can tell that a test failed because of that, it is **Blocked** too. Otherwise it is **Failed**, so read what it printed.
 
-The agent takes at most 20 test cases at a time. The others are **Blocked**. When you run it again, it first takes test cases that are Blocked or have no result, in the order of the list.
+The agent takes at most 20 test cases at a time. One that has to wait keeps the result it has, or is **Blocked** if it has none. When you run the agent again, it starts with the test cases it hasn't taken yet, then the ones it took longest ago. So it reaches all of them if you run it often enough.
 
 The agent works on the computer that built the attempt, with a Claude Code account on that computer. It takes the place of one build there. When it can't work, the button says why. You can't start it while the same work order is being built.
 

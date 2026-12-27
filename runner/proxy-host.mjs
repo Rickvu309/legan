@@ -2,20 +2,21 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS, quiet } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { markOf } from './connection.mjs'
 import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
 import { startAgent, validModel } from './proxy-agent.mjs'
-import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
+import { askLegan, failureOf, keepAsking, saidOf } from './proxy-grant.mjs'
 import { hiddenText, lineHider } from './proxy-hide.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { dropLeftChecks } from './lent-check.mjs'
+import { tempForRuns } from './reach.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
@@ -23,12 +24,21 @@ import { ANYWHERE } from './command.mjs'
 
 export const PROXY_PORT = 47810
 const PREFIX = 'legan-proxy-'
+
+function tempBeside(dir) {
+  if (process.platform !== 'darwin') return null
+  const temp = join(dir, 'tmp')
+  mkdirSync(temp, { mode: 0o700 })
+  return temp
+}
 const GRANT = /^Bearer (lgg_[A-Za-z0-9_-]{43})$/
+const TICKET = /^Bearer (lgc_[A-Za-z0-9_-]{43})$/
 const MAX_CONNECTIONS = 32
 const MAX_ASKING = 8
 const MAX_ASKING_EACH = 2
 const MAX_CONNECTIONS_EACH = 8
 const CHECK_MS = 2000
+const VOUCH_MS = 7000
 const SESSION_MS = 3 * 60 * 60_000
 const MAX_TRIES = 10
 const TRIES_MS = 10 * 60_000
@@ -37,16 +47,37 @@ const TURNED_OFF = `The proxy was turned off on the computer with the account. R
 
 const bad = message => new ProxyFailure('proxy_cut', message)
 
+function count(map, key, by) {
+  const next = (map.get(key) ?? 0) + by
+  if (next > 0) map.set(key, next)
+  else map.delete(key)
+}
+
+function doorCount() {
+  const tries = new Map()
+  const asking = new Map()
+  return {
+    tooManyTries(from) {
+      const since = Date.now() - TRIES_MS
+      for (const [who, at] of tries) if (at.every(t => t <= since)) tries.delete(who)
+      return (tries.get(from) ?? []).filter(t => t > since).length >= MAX_TRIES
+    },
+    missed: from => void tries.set(from, [...(tries.get(from) ?? []), Date.now()].slice(-MAX_TRIES)),
+    askingTooMuch: from => [...asking.values()].reduce((sum, n) => sum + n, 0) >= MAX_ASKING || (asking.get(from) ?? 0) >= MAX_ASKING_EACH,
+    asks: (from, by) => count(asking, from, by),
+  }
+}
+
 export function createProxyHost({
   home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
-  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tmpdir(), sessionMs = SESSION_MS, gitMs,
+  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tempForRuns(), sessionMs = SESSION_MS, vouchMs = VOUCH_MS, gitMs,
 }) {
   const log = line => write(plain(line, 2000, home.secrets()))
   const turned = proxySwitch(home)
   const records = join(home.home, 'proxy-sessions')
   const sessions = new Map()
-  const tries = new Map()
-  const asking = new Map()
+  const builds = doorCount()
+  const checks = doorCount()
   const connected = new Map()
   let server = null
   let bound = null
@@ -63,20 +94,51 @@ export function createProxyHost({
     said = line
   }
 
-  function tooManyTries(from) {
-    const since = Date.now() - TRIES_MS
-    for (const [who, at] of tries) if (at.every(t => t <= since)) tries.delete(who)
-    return (tries.get(from) ?? []).filter(t => t > since).length >= MAX_TRIES
-  }
-
-  function missed(from) {
-    tries.set(from, [...(tries.get(from) ?? []), Date.now()].slice(-MAX_TRIES))
-  }
-
   function refuse(socket, status, reason, message) {
     const body = JSON.stringify({ reason, message, version: PROXY_VERSION })
     socket.end(`HTTP/1.1 ${status} Refused\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`, () => socket.destroy())
     setTimeout(() => socket.destroy(), CHECK_MS).unref()
+  }
+
+  function hangUp(socket) {
+    const left = new AbortController()
+    const leave = () => left.abort()
+    const look = () => { if (socket.readableLength) leave(); else socket.read(0) }
+    socket.once('end', leave).once('close', leave).on('readable', look)
+    return { signal: left.signal, off: () => socket.off('end', leave).off('close', leave).off('readable', look) }
+  }
+
+  async function vouch(req, res) {
+    const say = (status, body) => {
+      const text = body ? JSON.stringify(body) : ''
+      res.writeHead(status, { connection: 'close', 'content-length': Buffer.byteLength(text), ...(body && { 'content-type': 'application/json' }) }).end(text)
+    }
+    const from = plainAddress(req.socket.remoteAddress)
+    if (req.method !== 'GET' || req.url !== '/check' || req.headers.origin !== undefined) return say(404)
+    if (!turned.on()) return say(403, { reason: 'proxy_off' })
+    if (checks.tooManyTries(from)) return say(429, { reason: 'proxy_busy' })
+    const ticket = TICKET.exec(req.headers.authorization ?? '')?.[1]
+    if (!ticket) {
+      checks.missed(from)
+      return say(401, { reason: 'grant_refused' })
+    }
+    if (checks.askingTooMuch(from)) return say(503, { reason: 'proxy_busy' })
+    say(...await Promise.race([redeemed(ticket, from), sleep(vouchMs, [503, { reason: 'proxy_busy' }], { ref: false })]))
+  }
+
+  async function redeemed(ticket, from) {
+    checks.asks(from, 1)
+    try {
+      const { word } = await api.connections.redeem({ ticket, mark: markOf(ticket, from) })
+      return [200, { word }]
+    } catch (error) {
+      log(`proxy: refused a check of the connection: ${error.message}`)
+      if (!(error instanceof Refused)) return [503, { reason: 'proxy_busy' }]
+      checks.missed(from)
+      return [403, { reason: 'grant_refused' }]
+    } finally {
+      checks.asks(from, -1)
+    }
   }
 
   async function welcome(req, socket, head) {
@@ -87,30 +149,35 @@ export function createProxyHost({
     const grant = GRANT.exec(req.headers.authorization ?? '')?.[1]
     if (!grant) return refuse(socket, 401, 'grant_refused', 'This request has no permission from Legan.')
     if (!turned.on()) return refuse(socket, 403, 'proxy_off', TURNED_OFF)
-    if (tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
-    const waiting = [...asking.values()].reduce((sum, n) => sum + n, 0)
-    if (waiting >= MAX_ASKING || (asking.get(from) ?? 0) >= MAX_ASKING_EACH) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
+    if (builds.tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
+    if (builds.askingTooMuch(from)) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
     const full = () => refuse(socket, 503, 'proxy_busy', `The computer with the account is already working on ${sessions.size === 1 ? 'a run' : `${sessions.size} runs`} for other computers. Run it again when one has finished.`)
     if (sessions.size >= maxSessions) return full()
     const session = randomUUID()
-    count(asking, from, 1)
+    const caller = hangUp(socket)
+    builds.asks(from, 1)
     let allowedRun = null
     let here = []
     let welcomed = false
     try {
-      await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
+      await askLegan(() => api.grants.check({ grant, session, address: from }), caller.signal, true)
       joining++
       welcomed = true
-      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: here = await signedIn() }), undefined, true)
+      allowedRun = await askLegan(async () => {
+        here = await signedIn(caller.signal)
+        if (caller.signal.aborted) throw cut('The computer that asked didn’t wait until the run started.')
+        return api.grants.redeem({ grant, session, address: from, ...saidOf(here) })
+      }, caller.signal, true)
     } catch (error) {
-      if (error.reason === 'grant_refused' && !error.unheard) missed(from)
+      if (error.reason === 'grant_refused' && !error.unheard) builds.missed(from)
       log(`proxy: refused a request (${error.reason ?? 'error'}): ${error.message}`)
       return refuse(socket, 403, error.reason ?? 'grant_refused', error.reason ? error.message : 'The computer with the account couldn’t check this request.')
     } finally {
-      count(asking, from, -1)
+      builds.asks(from, -1)
       if (welcomed) joining--
+      caller.off()
     }
-    const gone = closed || !server || socket.destroyed
+    const gone = closed || !server || socket.destroyed || caller.signal.aborted
     const off = !turned.on()
     if (gone || off || sessions.size >= maxSessions) {
       if (gone) socket.destroy()
@@ -202,7 +269,7 @@ export function createProxyHost({
         over.signal.throwIfAborted()
         await wire.put('ready', home.secrets().some(secret => received.work.includes(secret)) ? {} : { dir: received.work })
         const { stop: end, exited, out, err } = await startAgent({
-          agent, model, prompt, work: received.work, home, commands, signIn, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
+          agent, model, prompt, work: received.work, temp: tempBeside(dir), home, commands, signIn, signal: over.signal, stallMs: killGraceMs, graceMs: killGraceMs,
           onKept: kept => writeFileSync(record, JSON.stringify({ dir, ...kept }), { mode: 0o600 }),
         })
         over.signal.addEventListener('abort', end, { once: true })
@@ -223,12 +290,6 @@ export function createProxyHost({
         return { ...ended, limit }
       }
     }
-  }
-
-  function count(map, key, by) {
-    const next = (map.get(key) ?? 0) + by
-    if (next > 0) map.set(key, next)
-    else map.delete(key)
   }
 
   async function clear(dir, record) {
@@ -268,7 +329,7 @@ export function createProxyHost({
   }
 
   async function open(at) {
-    const next = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 10_000, connectionsCheckingInterval: CHECK_MS }, (_, res) => res.writeHead(404, { connection: 'close' }).end())
+    const next = createServer({ maxHeaderSize: 8192, headersTimeout: 10_000, requestTimeout: 10_000, connectionsCheckingInterval: CHECK_MS }, (req, res) => void vouch(req, res))
     next.maxConnections = MAX_CONNECTIONS
     next.on('connection', socket => {
       const from = plainAddress(socket.remoteAddress)

@@ -35,10 +35,11 @@ test('only a ready account that can run now is shown as connected', () => {
     view({}, withProblem('sandbox')),
     view({}, withProblem('outdated')),
     view({}, withProblem('own_folder')),
+    view({}, withProblem('codex_folder')),
     view({}, { agents: [] }),
     view({ state: 'something_new' as AgentAccountState }),
   ].map(v => v.state)
-  assert.deepEqual(words, ['Computer is offline', 'Can’t start', 'Needs an update', 'Wrong folder', 'Not installed', 'Not checked yet'])
+  assert.deepEqual(words, ['Computer is offline', 'Can’t start', 'Needs an update', 'Wrong folder', 'Wrong folder', 'Not installed', 'Not checked yet'])
 })
 
 test('connecting needs the computer online', () => {

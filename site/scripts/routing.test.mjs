@@ -109,9 +109,11 @@ test('the pages beside the app files answer only through the Worker', async () =
       assert.deepEqual([path, status, started], [path, 404, true])
     }
   }
-  const login = await at('legan.app', '/login')
-  assert.deepEqual([login.status, login.started, login.headers['cache-control'], login.headers.vary], [200, true, 'private, no-store', 'cookie'])
-  assert.match(String(login.body), /login-B1igFZ6z/)
+  for (const path of ['/login', '/signup', '/signup/']) {
+    const page = await at('legan.app', path)
+    assert.deepEqual([page.status, page.started, page.headers['cache-control'], page.headers.vary], [200, true, 'private, no-store', 'cookie'])
+    assert.match(String(page.body), /login-B1igFZ6z/)
+  }
 })
 
 for (const { when, next, apps } of STATES) test(`the address of each app keeps the 404s it gives for files of the site, ${when}`, async () => {
@@ -122,6 +124,20 @@ for (const { when, next, apps } of STATES) test(`the address of each app keeps t
       assert.deepEqual([host, path, status, started, headers['x-robots-tag'], String(body)], [host, path, 404, true, 'noindex', FILES['/404.html']])
     }
     assert.equal((await at(host, '/favicon.svg')).status, 200)
+  }
+})
+
+for (const { when, next, apps } of STATES) test(`a workspace whose name begins like a product page is answered like any other workspace, ${when}`, async () => {
+  const at = (...asked) => askAt(next ? moved : local, ...asked)
+  const seen = async (host, slug, path) => {
+    const { status, started, headers } = await at(host, `/${slug}${path}`)
+    return { status, started, location: headers.location?.replaceAll(slug, 'acme'), cache: headers['cache-control'] }
+  }
+  for (const host of [hostOf(SITE), ...apps]) {
+    for (const path of ['', '/', '/issues', '/issues/ACME-1']) {
+      const plain = await seen(host, 'acme', path)
+      for (const slug of ['office-team', 'factory-one', 'routers', 'botany']) assert.deepEqual([host, slug, path, await seen(host, slug, path)], [host, slug, path, plain])
+    }
   }
 })
 

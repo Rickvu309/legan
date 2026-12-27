@@ -650,7 +650,7 @@ const PLACES = 'legan.drafts.documents.a1'
 const leftText = (requestId: string, text: string, at = 1) => ({ requestId, baseRev: 7, content: { body: [text] }, base: [{ body: ['b1'] }], at })
 const locksWith = (...names: string[]) => ({ request: async (_name: string, _options: object, work: () => unknown) => work(), query: async () => ({ held: names.map(name => ({ name })) }) }) as unknown as TabLocks
 
-async function openedOn(places: Record<string, object>, { locks = null, setItem }: { locks?: TabLocks | null; setItem?: (key: string, value: string, write: () => void) => void } = {}) {
+async function openedOn(places: Record<string, object | string>, { locks = null, setItem }: { locks?: TabLocks | null; setItem?: (key: string, value: string, write: () => void) => void } = {}) {
   const storage = memoryStorage()
   for (const [tab, entries] of Object.entries(places)) storage.setItem(PLACES + tab, JSON.stringify(entries))
   const write = storage.setItem
@@ -668,7 +668,7 @@ async function openedOn(places: Record<string, object>, { locks = null, setItem 
   await bring
   await new Promise(resolve => globalThis.setImmediate(resolve))
   const places2 = () => Object.fromEntries(Array.from({ length: storage.length }, (_, i) => storage.key(i)!).map(key => [key.slice(PLACES.length), Object.keys(JSON.parse(storage.getItem(key)!)).sort()]))
-  return { shown: client.held('documents', 'd')?.fields['body'], places: places2(), saver }
+  return { shown: client.held('documents', 'd')?.fields['body'], places: places2(), saver, textAt: (tab: string) => storage.getItem(PLACES + tab) }
 }
 
 test('a tab takes the text of a tab that is gone, and never that of a tab still open', async () => {
@@ -692,6 +692,13 @@ test('a page the browser set aside for Back holds its lock until somebody asks, 
 
 test('a browser without locks takes every text it finds, as before', async () => {
   assert.deepEqual((await openedOn({ '.gone': { d: leftText('r1', 'theirs') } })).shown, ['theirs'])
+})
+
+test('documents this version cannot read stay where they are, and the others beside them still come', async () => {
+  for (const locks of [null, locksWith('legan.place.a1.mine')]) for (const [name, later] of Object.entries({ 'a list': [leftText('r1', 'Later words')], 'one text': 'Later words' })) for (const tab of ['.later', '']) {
+    const { shown, textAt } = await openedOn({ [tab]: later, '.gone': { d: leftText('r2', 'theirs') } }, { locks })
+    assert.deepEqual([name, shown, textAt(tab), textAt('.gone')], [name, ['theirs'], JSON.stringify(later), null])
+  }
 })
 
 test('two texts for one document from two closed tabs are both kept, the newest first', async () => {

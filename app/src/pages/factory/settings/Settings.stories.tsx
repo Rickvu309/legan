@@ -172,6 +172,21 @@ export const General: Story = {
   },
 }
 
+export const GeneralNameTooLong: Story = {
+  ...page(GENERAL, { setup: fill }),
+  name: 'A project name over the limit stays in the field and is not saved',
+  play: async ({ canvasElement }) => {
+    const name = await main(canvasElement).findByRole('textbox', { name: 'Project name' })
+    const called = project()?.name
+    await userEvent.clear(name)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await main(canvasElement).findByRole('alert')).toHaveTextContent('This name is too long to save. The most is 500 characters.')
+    await expect(name).toHaveValue('Plan '.repeat(120))
+    await expect(project()?.name).toBe(called)
+  },
+}
+
 export const RepositoryForChats: Story = {
   ...page(GENERAL, { setup: fill }),
   name: 'The repository that chats read is chosen, and Undo takes it back',
@@ -225,6 +240,24 @@ export const Labels: Story = {
 }
 
 export const LabelsDark: Story = { ...page(LABELS, { setup: fill }), globals: { theme: 'dark' } }
+
+export const ReviewLimit: Story = {
+  ...page(GENERAL, { setup: fill }),
+  name: 'How many results may wait for review is 3 until it is changed',
+  play: async ({ canvasElement }) => {
+    const limit = await main(canvasElement).findByRole('button', { name: /^Results waiting for review/ })
+    await expect(limit).toHaveTextContent('3')
+    await expect(main(canvasElement).getByText('When this many results wait for your review, work orders in line don’t start.')).toBeVisible()
+    await userEvent.click(limit)
+    await expect(await screen.findAllByRole('menuitemradio')).toHaveLength(20)
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '5' }))
+    await waitFor(() => expect(getState().projects.find(one => one.id === 'invoices')?.reviewLimit).toBe(5))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(limit).toHaveTextContent('3'))
+  },
+}
+
+export const ReviewLimitDark: Story = { ...page(GENERAL, { setup: fill }), name: 'General, dark', globals: { theme: 'dark' } }
 
 export const Empty: Story = {
   ...page(GENERAL, { setup: () => update({ ...NO_RECORDS, computers: [], labels: [] }) }),

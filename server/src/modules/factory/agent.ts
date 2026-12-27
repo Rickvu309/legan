@@ -43,6 +43,7 @@ const RULES = [
   '- Read a record with read_record before you suggest a change to it. The open record is below in full unless it says it was cut or left out.',
   '- Change text with suggest_text. Keep every paragraph the request doesn’t ask to change, word for word. Prefer edits for a small change and text for a first draft.',
   '- Suggest something new with suggest_record: a requirement, a blueprint, or work orders from an approved blueprint. Look at what exists first and don’t suggest the same thing twice.',
+  '- If suggest_text or suggest_record fails and the answer doesn’t say what to change in the suggestion, send the same suggestion once more. If that fails too, stop trying, even if the answer says to try again, and say in your last message which suggestion isn’t there. If the answer says what to change, change the suggestion that way.',
   '- A good requirement says who needs it, the problem and what should happen, without saying how to build it. Each acceptance criterion is one thing a person can check, with numbers where they matter.',
   '- When a blueprint says where in the code something goes, write each file with its whole path from the top of the repository, such as src/stock.mjs. After a file that the work will add, write (new), in every language: src/low-stock.mjs (new). Name only files that you saw or that the work adds.',
   '- A good work order is one change that can be reviewed alone, with its own criteria and with what is out of scope. Together the work orders of a blueprint cover all of it, without overlap. Name what has to be done first in blocked_by.',
@@ -149,11 +150,11 @@ export function createAgentLane(factory: Factory): Lane {
     return found.filter(({ data }) => !data.archivedAt).map(({ kind, id, data }) => rowOf(kind, id, data, texts))
   }
 
-  const shown = async (record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {
+  const shown = async (accountId: AccountId, record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {
     const open = mine.find(item => item.of === record.id && item.state === 'open') ?? null
     const waiting = open?.changes.filter(change => change.state === 'open').length ?? 0
     const text = withOpen(record, open)
-    const words = await documents.markdown(text.body)
+    const words = (await documents.markdown(accountId, [text.body])).join('')
     const refused = mine.filter(item => item.of === record.id).flatMap(item => item.changes).filter(change => change.state === 'rejected' && change.after)
     const links = linksOf(record, rows)
     const state = rows.find(row => row.id === record.id)?.state
@@ -190,7 +191,7 @@ export function createAgentLane(factory: Factory): Lane {
       parts.push(part)
     }
     for (const record of open) {
-      const text = await shown(record, mine, rows, Math.min(RECORD_CHARS, left - LEAST_RECORD_CHARS))
+      const text = await shown(place.accountId, record, mine, rows, Math.min(RECORD_CHARS, left - LEAST_RECORD_CHARS))
       if (left < 2 * LEAST_RECORD_CHARS || text.length + AROUND_CHARS > left) {
         leftOut.push(record.key)
         continue
@@ -245,27 +246,39 @@ export function createAgentLane(factory: Factory): Lane {
     return make(tx)
   })
 
-  const deskOf = (place: Place): ToolDesk => ({
+  const projectRows = (place: Place) => {
+    const reads = new WeakMap<Tx, Promise<Row[]>>()
+    return (tx: Tx) => {
+      const prior = reads.get(tx)
+      if (prior) return prior
+      const rows = rowsOf(tx, place.accountId, place.project)
+      reads.set(tx, rows)
+      return rows
+    }
+  }
+
+  const deskOf = (place: Place, rowsIn = projectRows(place)): ToolDesk => ({
     change: make => change(place, tx => make(tx, place)),
     suggestions,
-    documents,
+    documents: { markdown: async body => (await documents.markdown(place.accountId, [body])).join(''), blocks: (text, previous) => documents.blocks(place.accountId, text, previous) },
     find: async (tx, words, kind) => {
       const wanted = words.toLocaleLowerCase().split(/\s+/).filter(Boolean)
-      const rows = (await rowsOf(tx, place.accountId, place.project)).filter(row => (!kind || row.kind === kind) && wanted.every(word => row.words.includes(word)))
+      const rows = (await rowsIn(tx)).filter(row => (!kind || row.kind === kind) && wanted.every(word => row.words.includes(word)))
       const lines = rows.slice(0, FOUND_ROWS).map(rowText)
       return rows.length ? section('project-records', {}, [...lines, rows.length > FOUND_ROWS && `[${rows.length - FOUND_ROWS} more. Use more words.]`].filter(Boolean).join('\n')) : 'Nothing matches.'
     },
     byKey: async (tx, key) => {
-      const row = (await rowsOf(tx, place.accountId, place.project)).find(item => item.key === key.trim().toUpperCase())
+      const wanted = key.trim().toUpperCase()
+      const row = (await rowsIn(tx)).find(item => item.key === wanted)
       return row ? suggestions.record(tx, place, row.id) : null
     },
     show: async (tx, record) => {
       await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
-      const rows = await rowsOf(tx, place.accountId, place.project)
-      return () => shown(record, mine, rows, READ_CHARS)
+      const rows = await rowsIn(tx)
+      return () => shown(place.accountId, record, mine, rows, READ_CHARS)
     },
-    uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsOf(tx, place.accountId, place.project), await suggestions.mine(tx, place))),
+    uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsIn(tx), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {
       const mine = await suggestions.mine(tx, place)
       const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>

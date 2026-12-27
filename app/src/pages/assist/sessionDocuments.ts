@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useStore } from '../../lib/store.ts'
 import { readableDocuments } from './access.ts'
-import type { Doc, VersionChecks } from '../../../../shared/index.ts'
+import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 
 type SessionDocs = { documents?: readonly string[] | undefined; document?: string | null | undefined }
 
@@ -15,6 +15,7 @@ type Version = {
   why?: string | null | undefined
   unchecked?: boolean | undefined
   checks?: VersionChecks | null | undefined
+  proposals?: ProposedIssue[] | null | undefined
   reason?: string | undefined
   restoredFrom?: number | null | undefined
   by?: string | null | undefined
@@ -34,6 +35,7 @@ type RunDoc = {
   why?: string
   unchecked?: true
   checks?: VersionChecks
+  proposals?: ProposedIssue[]
   restored?: { from: number; by: string | null }
   used?: { by: string | null }
 }
@@ -57,12 +59,23 @@ export function sessionDocuments<D extends { id: string }>(session: SessionDocs 
 
 export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<string, RunDoc[]> {
   const byRun = new Map<string, RunDoc[]>()
+  if (!docs.length || !Array.isArray(versions) || !versions.length) return byRun
+  const byDocument = new Map<string, { versions: Numbered[]; restores: Numbered[] }>()
+  for (const doc of docs) byDocument.set(doc.id, { versions: [], restores: [] })
+  for (const v of versions) {
+    const id = v?.document
+    if (id === undefined) continue
+    const history = byDocument.get(id)
+    if (!history || !isInteger(v.n)) continue
+    history.versions.push(v)
+    if (v.reason === 'restore') history.restores.push(v)
+  }
   for (const doc of docs) {
-    const mine = (Array.isArray(versions) ? versions : []).filter((v): v is Numbered => v?.document === doc.id && isInteger(v.n))
+    const mine = byDocument.get(doc.id)!.versions
     const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
-      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }) }
+      const made: RunDoc = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' : 'document', n: v.n, created: v.n === first, applied: v.applied !== false, ...(typeof v.why === 'string' && v.why.trim() && { why: v.why.trim() }), ...(v.unchecked && { unchecked: true }), ...(v.checks && { checks: v.checks }), ...(v.proposals?.length && { proposals: v.proposals }) }
       const list = byRun.get(v.run) ?? []
       const at = list.findIndex(x => x.id === doc.id)
       if (at < 0) list.push(made)
@@ -71,9 +84,11 @@ export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<s
     }
   }
   for (const list of byRun.values()) list.forEach((item, at) => {
-    const restored = restoredOver(item, versions)
+    const restores = byDocument.get(item.id)!.restores
+    if (!restores.length) return
+    const restored = restoredOver(item, restores)
     if (restored) list[at] = { ...item, restored }
-    const used = usedLater(item, versions)
+    const used = usedLater(item, restores)
     if (used) list[at] = { ...item, used }
   })
   return byRun

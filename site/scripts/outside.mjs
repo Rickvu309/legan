@@ -3,6 +3,8 @@ import { linkOf, PRODUCTS } from '../products.js'
 
 export const OUTSIDE = [
   'https://docs.legan.app',
+  'https://docs.legan.app/channels/telegram',
+  'https://docs.legan.app/get-started/connect-your-computer',
   'https://docs.legan.app/get-started/quickstart',
   'https://docs.legan.app/how-it-works/how-the-products-fit',
   'https://docs.legan.app/resources/changelog',

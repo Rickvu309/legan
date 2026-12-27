@@ -5,7 +5,6 @@ import { readableAccounts } from './accounts.ts'
 import { readableLeft } from './left.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
-import { withMinimum } from './minimum.ts'
 import { readableNetwork } from './network.ts'
 
 export const MAX_REPOS = 100
@@ -26,7 +25,7 @@ const agentSchema = z.object({
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
-}).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
+}).transform(({ models, settings, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -68,6 +67,8 @@ const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
     .nullable()
     .catch(null)
 
+const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
+
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
 export const pollBody = (loopback: boolean) => z.object({
@@ -76,7 +77,8 @@ export const pollBody = (loopback: boolean) => z.object({
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
   looking: z.boolean().optional().catch(undefined),
-  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
+  version: z.string().regex(VERSION).optional(),
+  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started']) }).optional().catch(undefined),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),

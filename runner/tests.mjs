@@ -2,12 +2,11 @@ import { basename, join } from 'node:path'
 import { AGENTS } from './agents.mjs'
 import { builtHere } from './git.mjs'
 import { claimFolder, removeTree } from './place.mjs'
-import { toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { unsupported } from './repos.mjs'
 import { splitReport } from './said.mjs'
 import { spentOf } from './tokens.mjs'
-import { HASH, KEY, WorkError, checkout, commandRun, mayBuild, must, notSaved, packagesFor, shortened, step, talk } from './work.mjs'
+import { HASH, KEY, WorkError, checkout, commandRun, mayBuild, must, notSaved, openedTools, packagesFor, shortened, step, talk } from './work.mjs'
 
 const MAX_CASES = 20
 const MAX_COMMAND = 2000
@@ -125,7 +124,7 @@ export async function testAttempt(job, context) {
       const problem = await unsupported(repo.path, job.commit)
       if (problem) throw new WorkError('repo_unsupported', problem)
       const base = await must(['rev-parse', '--verify', `${job.commit}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the attempt started')
-      return { base, place: await checkout(repo, dir, { base, start: job.commit }, repo.defaultBranch, { signal, contain: contained, reads: toolFolders(repo.tools) }) }
+      return { base, place: await checkout(repo, dir, { base, start: job.commit }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
     const packages = await packagesFor({ from: null }, base, place, kept, context)
     await freshCopy(job.commit, place, packages)

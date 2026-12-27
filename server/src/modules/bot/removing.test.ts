@@ -35,6 +35,20 @@ for (const linked of [true, false]) {
   })
 }
 
+test('a stored reply to /stop goes with the message it names, however it shortened the words', async t => {
+  const c = await removing(t)
+  const text = `The secret word is apples 👨‍👩‍👧 ${'x'.repeat(40)} and nothing else at all`
+  for (const shown of [`The secret word is apples 👨 👩 👧 ${'x'.repeat(40)} and…`, `The secret word is apples 👨‍👩‍👧 ${'x'.repeat(40)} and…`]) {
+    const apples = await c.write(text)
+    c.at(1000)
+    await c.write('/stop')
+    await c.said()
+    await c.db.query("update bot_entries set text = $1, content = content - 'quotes' where author = 'legan'", [`Stopped:\n• My answer to “${shown}”`])
+    await c.remove(apples)
+    assert.deepEqual((await c.texts()).filter(said => said !== '/stop'), [])
+  }
+})
+
 test('a reply to a reply goes too, however deep, and no message of the person does', async t => {
   const c = await removing(t)
   const turn = await c.ask('The secret word is apples')

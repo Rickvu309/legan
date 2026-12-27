@@ -15,7 +15,7 @@ const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunter
 const HEBREW = 'שליחת החשבונית ללקוח!'
 const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
 
-function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true, titles = [] }: { state: Leaving['state']; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean; titles?: string[] }) {
+function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean; titles?: string[] }) {
   useState(() => {
     const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
     update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' }, issueDrafts: started ? { adv: { title: 'New pricing' } } : {} } as unknown as Partial<AppState>)
@@ -25,7 +25,7 @@ function Page({ state, count = 3, from = 0, unsaved, started = false, reachable 
       { collection: 'messages', id: 'ses-1', stuck: true },
       ...issues.slice(1).map(issue => ({ collection: 'issues', id: issue.id, stuck: false })),
     ].slice(from, count)
-    update({ leaving: { state, reachable, left } })
+    update({ leaving: { state, reachable, left, ...(endsWithPage && { endsWithPage }) } })
   })
   return (
     <OverlayHost>
@@ -196,6 +196,14 @@ export const Offline: Story = {
     await waitFor(() => expect(dialog).toBeVisible())
     await hidden(canvasElement)
     await expect(within(dialog).queryByRole('button', { name: /Log out and lose/ })).toBeNull()
+  },
+}
+
+export const OfflineWithAChangeInThisTabOnly: Story = {
+  render: () => <Page state="offline" endsWithPage />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('dialog', { name: 'You can’t log out while offline' })
+    await waitFor(() => expect(within(dialog).getByText('Keep this tab open until you’re online again. Some of your changes aren’t kept on this device.')).toBeVisible())
   },
 }
 

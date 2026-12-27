@@ -1,7 +1,7 @@
 metadata:
   purpose: The one conversation a person has with Legan, with what needs them above it.
 layer: feature
-public: [index.tsx]
+public: { runtime: [index.tsx], testing: [testing/unsent.ts] }
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib

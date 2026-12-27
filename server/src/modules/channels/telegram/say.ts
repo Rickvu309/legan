@@ -1,6 +1,7 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { telegramRef } from '../refs.ts'
+import { recordOnce } from '../store.ts'
 import type { Bots } from './bots.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
@@ -17,6 +18,7 @@ const SAY = {
 export type Say = { accountId: AccountId; botId: number; chatId: number; what: keyof typeof SAY | Unsupported; conversation?: true; replyTo?: number | null }
 
 const MAX_SAY_ATTEMPTS = 5
+const MAX_SAY_WAITS = 20
 
 const LINKED_TO_CONVERSATION = 'Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.'
 
@@ -34,13 +36,14 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
     const linked = bot.chatId === chatId
     const text = textOf(message.payload)
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
-    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
+    if (linked && !(await recordOnce(platform, conversation, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() }))) return
     try {
       const messageId = await bot.api.sendMessage(chatId, text, replyTo ?? null)
       if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))
     } catch (error) {
       const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
-      if (final || message.attempt >= MAX_SAY_ATTEMPTS) {
+      const isOver = error instanceof TelegramError && error.retryAfterMs !== null ? message.waits + 1 >= MAX_SAY_WAITS : message.attempt >= MAX_SAY_ATTEMPTS
+      if (final || isOver) {
         platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
         await conversation.holdBack(platform.db, accountId, key, 'refused')
         return

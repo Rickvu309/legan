@@ -11,6 +11,7 @@ import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
 import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf, withoutNames } from '../source.mjs'
 import { plainly } from './builder.mjs'
+import { HOURS, ownClock } from './clock.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
@@ -585,4 +586,21 @@ test('after a crash the next runner ends the agent that still holds a key, and o
   assert.ok(agent.signalCode === 'SIGKILL' || await once(agent, 'exit').then(([, signal]) => signal === 'SIGKILL'))
   assert.equal(existsSync(missed), false)
   assert.equal(other.exitCode ?? other.signalCode, null)
+})
+
+test('an agent left from before gets its time to end by itself, also when the clock jumps ahead', UNIX, async t => {
+  const c = await setup(t)
+  const folder = join(c.home.sources, 'run-slow00')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'key'), KEY)
+  const agent = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => { console.log('asked'); setTimeout(() => process.exit(0), 1000) }); setInterval(() => {}, 1000); console.log('up')", folder], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => agent.kill('SIGKILL'))
+  await once(agent.stdout, 'data')
+  writeFileSync(join(folder, 'agent'), String(agent.pid))
+  const setClock = ownClock(t)
+  agent.stdout.once('data', () => setClock(HOURS))
+  const ended = once(agent, 'exit')
+  c.start({ killGraceMs: 10_000 })
+  assert.deepEqual(await ended, [0, null])
+  await eventually(() => !existsSync(folder), 'the folder to go')
 })

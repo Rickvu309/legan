@@ -134,3 +134,36 @@ test('on the real server a module’s background job runs on its period, a faili
   assert.ok(stopping > 0)
   assert.equal(lines.slice(stopping).filter(l => l['event'] === 'ticker.tick' || l['event'] === 'every.job_failed').length, 0, 'no job runs after the stop starts')
 })
+
+test('on SIGTERM the message in hand is sent, and the next one waits for the next server even while a request still runs', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const child = spawn(process.execPath, [new URL('./fixtures/serve.ts', import.meta.url).pathname], {
+    env: { PATH: process.env['PATH'], DATABASE_URL: platform.config.databaseUrl.reveal(), SITE_ORIGIN: 'https://legan.test', PORT: '0', FILES_DIR: platform.config.filesDir },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  t.after(() => child.kill('SIGKILL'))
+  const lines: Array<Record<string, unknown>> = []
+  const reader = createInterface({ input: child.stdout })
+  const seen = async (event: string) => {
+    for (;;) {
+      const found = lines.find(line => line['event'] === event)
+      if (found) return found
+      await once(reader, 'line')
+    }
+  }
+  reader.on('line', text => void lines.push(JSON.parse(text) as Record<string, unknown>))
+  const { port } = await seen('server.listening')
+  await fetch(`http://127.0.0.1:${String(port)}/api/messages`, { method: 'POST' })
+  await seen('message.started')
+  const slow = fetch(`http://127.0.0.1:${String(port)}/api/slow`)
+  await seen('slow.started')
+  const exited = once(child, 'exit')
+  child.kill('SIGTERM')
+  assert.equal((await slow).status, 200)
+  const [code] = (await exited) as [number | null]
+  assert.equal(code, 0)
+  assert.deepEqual(lines.filter(line => line['event'] === 'message.sent').map(line => line['key']), ['a'])
+  const { rows } = await platform.db.query("select key, attempts, delivered_at is not null as delivered from platform_outbox where topic = 'slow.message' order by id")
+  assert.deepEqual(rows, [{ key: 'a', attempts: 1, delivered: true }, { key: 'b', attempts: 0, delivered: false }])
+})

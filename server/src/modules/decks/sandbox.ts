@@ -8,30 +8,27 @@ const HERE = import.meta.dirname
 const PACKAGE = realpathSync(resolve(dirname(fileURLToPath(import.meta.resolve('legan-deck-engine'))), '../..'))
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const READABLE = [HERE, PACKAGE, join(MODULES, '@napi-rs'), join(dirname(MODULES), 'package.json')]
+export const PAINTER = join(PACKAGE, 'dist/server/picture-child.js')
+const CONFINED = new URL('./confined.ts', import.meta.url).href
 const V8_THREADS = 2
 const IO_THREADS = 2
 
-export type Allowed = { heapMb: number; programs: boolean }
+export type Allowed = { heapMb: number; threads: boolean; first?: string }
 
-const sandboxFlags = ({ heapMb, programs }: Allowed): string[] => [
+const sandboxFlags = ({ heapMb, threads, first }: Allowed): string[] => [
   `--max-old-space-size=${heapMb}`,
   `--v8-pool-size=${V8_THREADS}`,
   '--permission',
   ...READABLE.map(path => `--allow-fs-read=${path}`),
-  ...(programs ? ['--allow-child-process'] : []),
-  '--allow-worker',
+  ...(threads ? ['--allow-worker'] : []),
   '--allow-addons',
   '--no-experimental-sqlite',
+  `--import=${CONFINED}`,
+  ...(first ? [`--import=${first}`] : []),
 ]
 
 export const startConfined = (file: string, args: readonly string[], allowed: Allowed): ChildProcess =>
   fork(file, args, { cwd: HERE, detached: true, env: { UV_THREADPOOL_SIZE: String(IO_THREADS) }, execArgv: sandboxFlags(allowed), serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
-
-const childrenOf = async (pid: number): Promise<number[]> => {
-  const listed = await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')
-  const own = listed.trim().split(' ').filter(Boolean).map(Number)
-  return [...own, ...(await Promise.all(own.map(childrenOf))).flat()]
-}
 
 async function memoryOf(pid: number): Promise<number> {
   const status = await readFile(`/proc/${pid}/status`, 'utf8').catch(() => '')
@@ -39,16 +36,14 @@ async function memoryOf(pid: number): Promise<number> {
   return kb('RssAnon') + kb('RssShmem')
 }
 
-export async function groupMemoryMb(pid: number): Promise<number> {
-  const each = await Promise.all([pid, ...(await childrenOf(pid))].map(memoryOf))
+export async function memoryMb(pids: readonly (number | undefined)[]): Promise<number> {
+  const each = await Promise.all(pids.map(pid => (pid ? memoryOf(pid) : 0)))
   return Math.round(each.reduce((sum, kb) => sum + kb, 0) / 1024)
 }
 
-export function killGroup(pid: number | undefined): void {
-  if (!pid) return
-  try {
-    process.kill(-pid, 'SIGKILL')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-  }
-}
+export const stopped = (child: ChildProcess): Promise<void> =>
+  new Promise(done => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return done()
+    child.once('exit', () => done())
+    child.kill('SIGKILL')
+  })

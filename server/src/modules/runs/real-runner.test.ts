@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
+import type { LateAnswer } from '../../../../shared/index.ts'
 import { type Module, type OutboxMessage } from '../../platform/index.ts'
-import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
+import { ENDS_WITH_TEST, NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
@@ -27,7 +28,7 @@ function agentScript(calls: string): string {
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd() }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? ${JSON.stringify(SESSION)}, model: 'claude-haiku-5-5' })
 const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } })
@@ -40,6 +41,19 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   }
   init()
   if (prompt.includes('[wait]')) { say('Working on it.'); setInterval(() => {}, 1000); return }
+  if (prompt.includes('[late]')) {
+    const first = !fs.existsSync('working')
+    fs.writeFileSync('working', '')
+    say('Working on it.')
+    if (!first) { result('The newer answer.'); return }
+    const wait = setInterval(() => {
+      if (!fs.existsSync(${JSON.stringify(calls)} + '.go')) return
+      clearInterval(wait)
+      fs.writeFileSync('late.md', 'late')
+      result('The late answer.')
+    }, 50)
+    return
+  }
   if (prompt.includes('[ask]')) { result('I need one thing.\\nLEGAN_QUESTION: Which year?'); return }
   if (prompt.includes('[summarize]')) {
     const brief = fs.readFileSync('inputs/brief.md', 'utf8')
@@ -71,7 +85,8 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
     },
   }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe])
-  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  let isOffline = false
+  const server = serve({ fetch: (...args: Parameters<typeof app.fetch>) => (isOffline ? new Response(null, { status: 503 }) : app.fetch(...args)), port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-runs-real-'))
@@ -82,15 +97,10 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
-    for (const line of existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []) {
-      try {
-        process.kill((JSON.parse(line) as { pid: number }).pid, 'SIGKILL')
-      } catch {}
-    }
     await platform.close()
     if ('closeAllConnections' in server) server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   if (!h) throw new Error('runs did not start')
   const { runs: handle, files: stored } = h
@@ -98,7 +108,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
@@ -177,6 +187,21 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   assert.equal(stopping.state, 'stopping')
   await assert.rejects(settled(slow.id, ['done'], 1), /It is stopp(ing|ed)\. The runner said last:\n.*\w/)
   await settled(slow.id, ['stopped'])
+
+  const late = await post('/api/runs', { requestId: 'real-late', sessionId: 'ses-late', agent: 'claude', message: '[late] count' })
+  await until(async () => ((await handle.events(accountId, late.id))?.events.length ?? 0) >= 2, 'the run that loses contact to start')
+  isOffline = true
+  writeFileSync(`${calls}.go`, '')
+  platform.clock.advance(61_000)
+  await handle.sweep()
+  assert.equal(await stateOf(late.id), 'lost')
+  const newer = await handle.rerun(accountId, late.id, { requestId: 'real-late-again' })
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  isOffline = false
+  await settled(newer.id, ['done', 'failed'], 40_000)
+  const lateAnswer = (await h.records.get(accountId, 'agentRuns', late.id))?.data?.['late'] as LateAnswer | undefined
+  assert.deepEqual([lateAnswer?.text, lateAnswer?.files.map(file => file.path).includes('late.md')], ['The late answer.', true], lastLines())
+  assert.deepEqual([await stateOf(late.id), (await handle.get(accountId, newer.id))?.text], ['lost', 'The newer answer.'])
 
   const killed = await post('/api/runs', { requestId: 'real-5', sessionId: 'ses-kill', agent: 'claude', message: '[wait] then die' })
   await untilLater(async () => ((await handle.events(accountId, killed.id))?.events.length ?? 0) >= 2, 'the doomed run to start')

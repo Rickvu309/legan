@@ -1,4 +1,4 @@
-import type { HubUsageWeek, TokenWeek } from '../../../../shared/index.ts'
+import type { HubLimit, HubUsageWeek, HubUsedWeek, TokenWeek } from '../../../../shared/index.ts'
 import { api, remote, type ApiError } from '../../lib/remote/index.ts'
 
 const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
@@ -7,7 +7,10 @@ export const hubCalls = {
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,
+  used: async (machine: string, from: string): Promise<HubUsedWeek | null> => remote() ? api().request<HubUsedWeek>('GET', `${at(machine)}/used?from=${from}`) : null,
+  remove: async (hub: string, guest: string): Promise<void> => { await api().request('DELETE', `${at(hub)}/guests/${encodeURIComponent(guest)}`) },
   jobs: async (from: string): Promise<TokenWeek | null> => remote() ? api().request<TokenWeek>('GET', `/runs/tokens?${new URLSearchParams({ from, zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`) : null,
+  limit: async (hub: string, guest: string, limit: HubLimit | null): Promise<void> => { await api().request('PUT', `${at(hub)}/guests/${encodeURIComponent(guest)}/limit`, { json: { limit } }) },
   stop: async (machine: string): Promise<void> => { await api().request('DELETE', at(machine)) },
 }
 

@@ -1,12 +1,14 @@
 import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Keys } from '../../components/data-display/Kbd/Kbd.tsx'
+import { useCutTip } from '../../hooks/useCut.ts'
 import { hasOpenLayer } from '../layers.ts'
 import { focusMovedByKey } from '../modality.ts'
 import './Tooltip.css'
 
 export interface TooltipProps {
   tap?: boolean
+  whileExpanded?: boolean
   label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
@@ -29,6 +31,16 @@ interface TipPosition {
   at: 'tip-right' | 'tip-left' | 'up' | null
 }
 
+interface Shown {
+  root: HTMLElement
+  hide: () => void
+}
+
+interface Watch {
+  check: () => void
+  stop: () => void
+}
+
 interface Held {
   target: Element
   x: number
@@ -39,24 +51,66 @@ interface Held {
 
 let tipClosedAt = 0
 let touchedAt = 0
+let shown: Shown | null = null
 const PRESS = 500
 const SLOP = 10
 const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v: number, max: number) => Math.max(8, Math.min(v, max - 8))
 
-export function Tooltip({ tap, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
+export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
   const [tip, setTip] = useState<Tip | null>(null)
   const [pos, setPos] = useState<TipPosition | null>(null)
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLSpanElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
+  const watched = useRef<Watch | null>(null)
+  const latest = useRef(label)
   const press = useRef<Held | null>(null)
-  const read = () => typeof label === 'function' ? label() : label
-  function hide() {
+  const covers = (target: Element) => !whileExpanded && target.getAttribute('aria-expanded') === 'true'
+  const read = () => typeof latest.current === 'function' ? latest.current() : latest.current
+  const isShown = () => !!shown && shown.root === root.current
+  function stopTimer() {
     clearTimeout(timer.current)
-    if (tip) tipClosedAt = Date.now()
+    timer.current = 0
+  }
+  function close() {
+    if (isShown()) {
+      tipClosedAt = Date.now()
+      shown = null
+    }
     setTip(null)
     setPos(null)
+  }
+  function hide() {
+    stopTimer()
+    watched.current?.stop()
+    close()
+  }
+  function open(next: Tip) {
+    const own = root.current
+    if (!own) return
+    if (shown && shown.root !== own) {
+      if (own.contains(shown.root)) return
+      shown.hide()
+    }
+    shown = { root: own, hide }
+    setTip(next)
+  }
+  function watch(target: Element, reopen?: () => void) {
+    watched.current?.stop()
+    const check = () => {
+      const text = target.isConnected && read()
+      if (isShown()) {
+        if (text) setTip(was => was && { ...was, text, rect: target.getBoundingClientRect() })
+        else close()
+      } else if (text && !timer.current) reopen?.()
+    }
+    const size = typeof latest.current === 'function' ? new ResizeObserver(check) : null
+    const words = size && new MutationObserver(check)
+    for (const el of size ? [target, ...target.querySelectorAll('*')] : []) size!.observe(el)
+    words?.observe(target, { characterData: true, childList: true, subtree: true })
+    watched.current = { check, stop: () => { size?.disconnect(); words?.disconnect(); watched.current = null } }
   }
   function release() {
     const held = press.current
@@ -83,10 +137,11 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     target.setAttribute('data-tip-press', '')
     const held: Held = { target, x: e.clientX, y: e.clientY, shown: false }
     held.timer = setTimeout(() => {
-      if (!target.isConnected || target.getAttribute('aria-expanded') === 'true') return
+      if (!target.isConnected || covers(target)) return
       held.shown = true
-      clearTimeout(timer.current)
-      setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text })
+      stopTimer()
+      watch(target)
+      open({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text })
     }, PRESS)
     press.current = held
   }
@@ -103,17 +158,25 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     if (held.shown) hide()
   }
   function show(target: Element | null, keyboard: boolean) {
-    const text = !tip && target && read()
-    if (!target || !text) return
-    clearTimeout(timer.current)
-    const instant = keyboard || Date.now() - tipClosedAt < 400
-    timer.current = setTimeout(() => {
-      if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
-        setTip({ target, rect: target.getBoundingClientRect(), instant, keyboard, text })
-      }
-    }, instant ? 0 : 500)
+    if (!target || tip) return
+    const later = () => {
+      stopTimer()
+      const instant = keyboard || Date.now() - tipClosedAt < 400
+      timer.current = setTimeout(() => {
+        timer.current = 0
+        const text = read()
+        if (text && target.isConnected && !covers(target)) {
+          open({ target, rect: target.getBoundingClientRect(), instant, keyboard, text })
+        }
+      }, instant ? 0 : 500)
+    }
+    watch(target, later)
+    if (read()) later()
   }
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current?.timer) }, [])
+  const says = typeof label === 'function' || !!label
+  useLayoutEffect(() => { latest.current = label })
+  useEffect(() => { watched.current?.check() }, [says])
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current?.timer); watched.current?.stop() }, [])
   useLayoutEffect(() => {
     if (!tip || !ref.current) return
     const { rect } = tip
@@ -135,7 +198,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       hide()
-      if (!tip.keyboard && hasOpenLayer()) return
+      if (!tip.keyboard && hasOpenLayer() || tip.target.closest('[data-escape-passes]')) return
       e.preventDefault()
       e.stopPropagation()
     }
@@ -154,11 +217,12 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
   }, [tip, side, align, tap])
 
   if (label === false) return children
-  const child = tip && isValidElement<{ 'aria-describedby'?: string }>(children)
+  const text = tip && (typeof label === 'function' ? tip.text : label)
+  const child = text && isValidElement<{ 'aria-describedby'?: string }>(children)
     ? cloneElement(children, { 'aria-describedby': [children.props['aria-describedby'], id].filter(Boolean).join(' ') })
     : children
   return (
-    <span style={{ display: 'contents' }}
+    <span ref={root} style={{ display: 'contents' }}
       onMouseEnter={e => { if (!afterTouch()) show(e.currentTarget.firstElementChild, false) }}
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
@@ -167,17 +231,23 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
         const held = press.current
         if (tap && held && !held.shown && e.pointerType === 'touch') {
           const { target } = held
-          setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text: read() })
+          watch(target)
+          open({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text: read() })
         }
         release()
       }} onPointerCancel={cancelPress}
       onContextMenu={e => { const menu = e.nativeEvent; setTimeout(() => { if (menu.defaultPrevented) cancelPress() }) }}>
       {child}
-      {tip && createPortal(
+      {tip && text && createPortal(
         <div ref={ref} id={id} role="tooltip" className={'tooltip' + (pos?.at ? ' ' + pos.at : '')}
           data-instant={tip.instant || undefined} style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}>
-          {typeof label === 'function' ? tip.text : label}{keys && <Keys keys={keys} />}
+          {text}{keys && <Keys keys={keys} />}
         </div>, document.body)}
     </span>
   )
+}
+
+export function CutText({ className, children }: { className: string; children: string }) {
+  const [ref, tip] = useCutTip<HTMLSpanElement>(children)
+  return <Tooltip label={tip}><span ref={ref} className={className}>{children}</span></Tooltip>
 }

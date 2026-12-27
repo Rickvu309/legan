@@ -162,6 +162,66 @@ export const IssueFromChannels: Story = {
   },
 }
 
+const WHY_FILE = 'deck.json'
+const WHY_TEXT = `Legan saved slides, but could change only “${TITLE}” here. To change “Slides for the Northwind partner briefing in January”, open it in Legan and ask there. The file is attached.`
+const withResultNotTaken = () => {
+  const to = channelRequest()
+  const file = { fileId: 'file_story_why', name: WHY_FILE }
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === SESSION ? { ...x, activities: [...x.activities, { id: BUDGET + '-document-new', runId: BUDGET, at: at(9, 24, 3), type: 'response', about: 'result', body: WHY_TEXT, attach: [file] }] } : x),
+    activity: { ...s.activity, [ID]: [...s.activity[ID]!, { id: `act-${BUDGET}-document-new`, kind: 'comment', who: 'legan', text: WHY_TEXT, at: at(9, 24, 3), replies: [], attach: [{ ...file, path: WHY_FILE }], session: SESSION, run: BUDGET }] },
+  }))
+  return to
+}
+
+const RESULT_NOT_TAKEN = 'pages--issue-result-not-taken'
+
+export const IssueResultNotTaken: Story = { ...page('/issue', { setup: withResultNotTaken }), name: 'A work item says why a result did not change its document, with the file' }
+
+const resultNotTakenAt = (width: number): Story => ({
+  ...inFrame(RESULT_NOT_TAKEN, width, 'Why a result was not taken at ' + width + 'px'),
+  name: 'A work item says once why a result did not change its document, with the file, at ' + width + 'px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, RESULT_NOT_TAKEN, (found: Document) => !!found.querySelector('li.ses-card .ses-response .ses-file-list a'))
+    const chips = doc.querySelectorAll<HTMLAnchorElement>('li.ses-card .ses-response .ses-file-list a')
+    await expect(chips).toHaveLength(1)
+    const chip = chips[0]!
+    await expect(chip).toHaveTextContent(WHY_FILE)
+    await expect(chip.getAttribute('href')).toMatch(/\/files\/file_story_why$/)
+    const why = chip.closest<HTMLElement>('.ses-response')!
+    await expect(why).toHaveTextContent(WHY_TEXT)
+    await expect(doc.body.textContent.split('Legan saved slides, but could change only')).toHaveLength(2)
+    await expect(box(chip).right).toBeLessThanOrEqual(box(why).right + 1)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+})
+
+export const IssueResultNotTakenAt1280 = resultNotTakenAt(1280)
+export const IssueResultNotTakenAt390 = resultNotTakenAt(390)
+
+export const IssueFromMailWithoutTeam: Story = {
+  ...page('/issue', { setup: () => {
+    const to = channelRequest()
+    update(s => ({ issues: s.issues.map(i => i.id === ID ? { ...i, team: null } : i) }))
+    return to
+  } }),
+  name: 'Request from email in no team',
+  play: async () => {
+    const row = await screen.findByRole('button', { name: 'Team: No team' })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
+export const IssueFromMailWithTeam: Story = {
+  ...page('/issue', { setup: channelRequest }),
+  name: 'Request from email in a team',
+  play: async () => {
+    const team = getState().teams.find(t => t.id === getState().issues.find(i => i.id === ID)?.team)!
+    const row = await screen.findByRole('button', { name: `Team: ${team.name}` })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
 const openMenuOf = async (name: string) => {
   await userEvent.click(await screen.findByRole('button', { name }))
   const menu = await screen.findByRole('menu')
@@ -932,6 +992,68 @@ export const IssueOneFile: Story = {
   },
 }
 
+const PARTLY_FILES = [
+  { fileId: 'file_story_partly', name: 'supplier-contract.docx', size: 18432, text: 'ok', lineCount: 2, truncated: false, damaged: true as const },
+  { fileId: 'file_story_whole', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
+]
+
+export const IssueFilePartlyRead: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(PARTLY_FILES) }),
+  name: 'A file with a part Legan could not read, on a work item',
+  play: async () => {
+    await expect(await fileRow('supplier-contract.docx')).toHaveAccessibleName(expect.stringContaining('Part of this file couldn’t be read'))
+    await expect(await fileRow('opening-hours.txt')).not.toHaveAccessibleName(/read/)
+  },
+}
+
+const WAITING_FILES = [
+  { fileId: 'file_story_waits', name: 'lease.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_gave_up', name: 'market-plan.docx', size: 18432, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_read_since', name: 'opening-hours.txt', size: 2048, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_unread', name: 'orders.csv', size: 40960, text: 'unread', lineCount: 0, truncated: false },
+]
+const WAITS = 'Legan can’t read this file right now and will try again'
+const GAVE_UP = 'Legan couldn’t read this file. Upload it again later'
+const readNow = { status: 'ok', lines: [{ text: 'Open from 9 to 5' }], truncated: false }
+const nowSaid = new Map<string, Record<string, unknown>>()
+const askedFor = new Set<string>()
+
+const answerForFiles = () => {
+  const stored = api().files
+  const { text } = stored
+  nowSaid.clear()
+  askedFor.clear()
+  nowSaid.set('file_story_waits', { status: 'waiting', lines: [], truncated: false })
+  nowSaid.set('file_story_gave_up', { status: 'unread', lines: [], truncated: false })
+  nowSaid.set('file_story_read_since', readNow)
+  stored.text = async fileId => {
+    askedFor.add(fileId)
+    return nowSaid.get(fileId) ?? { status: 'failed', lines: [], truncated: false }
+  }
+  return () => { stored.text = text }
+}
+
+export const IssueFilesWaiting: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(WAITING_FILES), beforeEach: answerForFiles }),
+  name: 'Files Legan could not read right now, on a work item',
+  play: async () => {
+    const says = (name: string, words: string) => waitFor(async () => expect(await fileRow(name)).toHaveAccessibleName(expect.stringContaining(words)))
+    const saysNothing = (name: string) => waitFor(async () => expect(await fileRow(name)).not.toHaveAccessibleName(/Legan|read/))
+    await says('lease.pdf', WAITS)
+    await says('market-plan.docx', GAVE_UP)
+    await saysNothing('opening-hours.txt')
+    await says('orders.csv', GAVE_UP)
+    await expect([...askedFor].toSorted()).toEqual(['file_story_gave_up', 'file_story_read_since', 'file_story_waits'])
+    nowSaid.set('file_story_waits', readNow)
+    await says('lease.pdf', WAITS)
+    navigate('/issues')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^lease\.pdf/ })).toBeNull())
+    navigate('/issue/ADV-1')
+    await saysNothing('lease.pdf')
+    await says('orders.csv', GAVE_UP)
+  },
+}
+
 const SIZELESS = [
   { fileId: 'file_story_live', name: 'live-desc.csv', text: 'ok', lineCount: 12, truncated: false },
   { fileId: 'file_story_zero', name: 'renewals.csv', size: 0, text: 'ok', lineCount: 8, truncated: false },
@@ -1058,6 +1180,7 @@ const DELIVERIES = [
   replyRecord('run_story_sent', 40, { channel: 'email', what: 'result', outcome: 'sent', reason: null }, 'Legan replied by email with the brief.', [{ fileId: 'file_story_brief', name: 'q1-launch-brief.pdf' }]),
   replyRecord('run_story_refused', 41, { channel: 'telegram', what: 'question', outcome: 'not_sent', reason: 'not_connected' }, 'Legan’s question could not be sent on Telegram because Telegram is not connected.'),
   replyRecord('run_story_lost', 42, { channel: 'telegram', what: 'result', outcome: 'unknown', reason: 'lost_contact' }, 'Legan lost contact with Telegram while sending its reply, so it may not have arrived.'),
+  replyRecord('run_story_part', 43, { channel: 'telegram', what: 'result', outcome: 'part', reason: 'held_back' }, 'Sent part of the result on Telegram. Legan held back the rest because it can no longer be shared.'),
 ]
 const withDeliveries = () => {
   const path = channelRequest()
@@ -1078,9 +1201,9 @@ export const ChannelReplies: Story = {
       outcomes.push([...mark!.classList].find(c => c.startsWith('is-')))
       if (r.delivery.outcome === 'sent') expect(within(row).getByText('q1-launch-brief.pdf')).toBeInTheDocument()
     }
-    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown'])
+    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown', 'is-part'])
     const shapes = DELIVERIES.map(r => screen.getByText(r.text).closest('li')!.querySelector('.ev-delivery')!.innerHTML)
-    expect(new Set(shapes).size).toBe(3)
+    expect(new Set(shapes).size).toBe(4)
   },
 }
 export const ChannelRepliesDark: Story = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }
@@ -1279,7 +1402,8 @@ export const IssueLongLinksAt320: Story = {
       const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)!
       expect(text, 'the name sits in its own box').toBeTruthy()
       const style = getComputedStyle(text)
-      expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
+      expect(style.textOverflow).toBe('ellipsis')
+      expect(['clip', 'hidden']).toContain(style.overflowX)
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
     const short = chips.find(el => el.textContent.includes('Tax alert brief'))!
@@ -1287,6 +1411,7 @@ export const IssueLongLinksAt320: Story = {
     const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    expect(doc.querySelectorAll('[role=tooltip]').length, 'the cut chip has one tooltip').toBe(1)
     leaveChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
     tabTo(doc, cut)
@@ -1733,5 +1858,46 @@ export const IssueOpensResult: Story = {
   play: async () => {
     await screen.findByText('The launch report is ready.')
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
+  },
+}
+
+export const IssueTitleTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Issue title over the limit',
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: 'Title' })
+    const stored = () => getState().issues.find(issue => issue.id === 'ADV-1')!.title
+    const before = stored()
+    await userEvent.click(field)
+    await userEvent.clear(field)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('This title is too long to save. The most is 500 characters.')
+    await expect(field, 'the typed title stays').toHaveValue('Plan '.repeat(120))
+    await expect(stored()).toBe(before)
+    await userEvent.click(field)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    await expect(field).toHaveValue(before)
+  },
+}
+
+export const IssueNewProjectNameTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'New project from the issue, name over the limit',
+  play: async ({ canvasElement }) => {
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!)
+    const made = async (typed: string) => {
+      await userEvent.click(canvasElement.querySelector<HTMLElement>('.iss-proj')!.closest('button')!)
+      await userEvent.click(await screen.findByRole('textbox', { name: 'Move to project…' }))
+      await userEvent.paste(typed)
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Create new project/ }))
+      const id = getState().issues.find(issue => issue.id === 'ADV-1')!.project
+      return getState().projects.find(p => p.id === id)?.name
+    }
+    await expect(await made('a'.repeat(500)), 'a name at the limit stays whole').toBe('a'.repeat(500))
+    await expect(toasts.queryByText('Name shortened to 500 characters')).toBeNull()
+    await expect(await made('b'.repeat(501))).toBe('b'.repeat(499) + '…')
+    await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
   },
 }

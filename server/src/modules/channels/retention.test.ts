@@ -154,6 +154,97 @@ test('a raw file that two rows share goes with the last of them', async t => {
   assert.deepEqual(rawFiles(s), [])
 })
 
+const failCommits = (s: Setup) =>
+  s.platform.db.query(
+    `create function fail_commit() returns trigger language plpgsql as $$ begin raise exception 'the commit fails'; end $$;
+     create constraint trigger fail_commit after update on channels_inbound deferrable initially deferred for each row execute function fail_commit()`,
+  )
+
+async function mailInConversation(s: Setup) {
+  const { headers } = await signIn(s, 'an@khachhang.vn')
+  assert.equal((await sendEmail(s, NEW)).status, 202)
+  const { entries } = (await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Array<{ id: string; author: string }> }
+  const mail = entries.filter(entry => entry.author === 'person')
+  assert.equal(mail.length, 1)
+  const remove = async (path: string) => (await s.app.request(`/api/bot/entries${path}`, { method: 'DELETE', headers })).status
+  return { one: () => remove(`/${mail[0]?.id}`), all: () => remove('') }
+}
+
+test('the hourly pass keeps the row and its raw file when the commit fails', async t => {
+  const s = await setup(t)
+  await sendEmail(s, from('la@khachhang.vn'))
+  const before = [await inbound(s), rawFiles(s)]
+  assert.equal(rawFiles(s).length, 1)
+  await failCommits(s)
+  s.platform.clock.advance(8 * DAY)
+  assert.equal((await sweep(s)).inbound, 0)
+  await s.platform.outbox.drain()
+  assert.deepEqual([await inbound(s), rawFiles(s)], before)
+})
+
+for (const which of ['one', 'all'] as const) {
+  const what = which === 'one' ? 'a message' : 'the conversation'
+  test(`deleting ${what} keeps the row and its raw file when the commit fails`, async t => {
+    const s = await setup(t, { thread: 'on' })
+    const remove = await mailInConversation(s)
+    const before = [await inbound(s), rawFiles(s)]
+    assert.equal(rawFiles(s).length, 1)
+    await failCommits(s)
+    assert.equal(await remove[which](), 500)
+    await s.platform.outbox.drain()
+    assert.deepEqual([await inbound(s), rawFiles(s)], before)
+  })
+
+  test(`deleting ${what} removes the raw file after the commit`, async t => {
+    const s = await setup(t, { thread: 'on' })
+    const remove = await mailInConversation(s)
+    assert.equal(await remove[which](), which === 'one' ? 200 : 204)
+    assert.deepEqual((await inbound(s)).map(row => [row.payload, row.raw_file_key]), [[{}, null]])
+    await s.platform.outbox.drain()
+    assert.deepEqual(rawFiles(s), [])
+  })
+}
+
+test('a raw file that could not be removed goes on the next try, and no pass counts it twice', async t => {
+  const s = await setup(t)
+  await sendEmail(s, from('la@khachhang.vn'))
+  const [name] = rawFiles(s)
+  s.platform.clock.advance(8 * DAY)
+  const old = new Date(s.platform.clock.now().getTime() - 8 * DAY)
+  utimesSync(join(mailFolder(s), name!), old, old)
+  const { remove } = s.platform.files
+  s.platform.files.remove = async () => {
+    throw new Error('the disk is away')
+  }
+  assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 1, files: 1, strangers: 1 })
+  await s.platform.outbox.drain()
+  assert.deepEqual(rawFiles(s), [name])
+  s.platform.files.remove = remove
+  assert.deepEqual(await sweep(s), NOTHING)
+  assert.deepEqual(rawFiles(s), [name])
+  s.platform.clock.advance(60_000)
+  await s.platform.outbox.drain()
+  assert.deepEqual(rawFiles(s), [])
+})
+
+test('a mail that arrives again before the removal keeps its raw file, which goes when that mail is cleared too', async t => {
+  const s = await setup(t)
+  const raw = from('la@khachhang.vn')
+  await sendEmail(s, raw)
+  const names = rawFiles(s)
+  s.platform.clock.advance(8 * DAY)
+  assert.equal((await sweep(s)).files, 1)
+  await s.platform.db.query('delete from channels_inbound')
+  assert.equal((await sendEmail(s, raw)).status, 202)
+  await s.platform.outbox.drain()
+  assert.deepEqual(rawFiles(s), names)
+  assert.equal((await inbound(s)).length, 1)
+  s.platform.clock.advance(8 * DAY)
+  assert.equal((await sweep(s)).files, 1)
+  await s.platform.outbox.drain()
+  assert.deepEqual(rawFiles(s), [])
+})
+
 test('a mail still waiting is not touched, and one that failed five times goes', async t => {
   const s = await setup(t)
   await owner(s)

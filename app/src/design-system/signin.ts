@@ -1,5 +1,4 @@
 import './tokens/tokens.css'
-import './tokens/brand.css'
 import './foundations/base.css'
 import './foundations/typography.css'
 import './foundations/motion.css'
@@ -24,6 +23,7 @@ export { Badge } from './components/data-display/Badge/Badge.tsx'
 export { useHotkey } from './hooks/useHotkey.ts'
 export { Spinner } from './components/feedback/Spinner/Spinner.tsx'
 export { SettingsCard, SettingsRow } from './layout/SettingsList/SettingsList.tsx'
+export { Popover, usePopover } from './overlays/Popover/Popover.tsx'
 export { LeganLogo } from './components/brand/LeganLogo/LeganLogo.tsx'
 
 import './foundations/press.css'

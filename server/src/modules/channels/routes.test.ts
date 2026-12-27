@@ -111,3 +111,54 @@ test('with no channel settings the browser sees both channels as not available',
   assert.equal(((await add.json()) as { error: { code: string } }).error.code, 'channel_unavailable')
   assert.deepEqual(await errorOf(await call(s, '/telegram/bot', a.headers, 'POST', { token: BOT_TOKEN })), { status: 404, code: 'channel_unavailable' })
 })
+
+const pointsOf = async (s: Setup, headers: Record<string, string>) => ((await (await call(s, '/telegram/bot/points', headers)).json()) as { points: string }).points
+const looksAt = (s: Setup) => s.telegramCalls.filter(one => one.method === 'getWebhookInfo').map(one => one.token)
+const AWAY = '/their/own/address'
+
+for (const where of ['another service', 'nowhere']) test(`a bot that points to ${where} is told apart until it is connected again, and Legan does not take it back`, async t => {
+  const s = await setup(t)
+  const a = await signIn(s, 'a@example.com')
+  await call(s, '/telegram/bot', a.headers, 'POST', { token: BOT_TOKEN })
+  assert.equal(await pointsOf(s, a.headers), 'here')
+  if (where === 'nowhere') s.webhooks.delete(BOT_TOKEN)
+  else s.webhooks.set(BOT_TOKEN, { path: AWAY, secret: 'theirs' })
+  assert.equal(await pointsOf(s, a.headers), 'here', 'an answer is kept for a minute')
+  assert.equal(looksAt(s).length, 1)
+  s.platform.clock.advance(60_000)
+  const res = await call(s, '/telegram/bot/points', a.headers)
+  assert.deepEqual(await res.json(), { points: 'elsewhere' })
+  assert.equal(s.telegramCalls.filter(one => one.method === 'setWebhook').length, 1)
+  assert.equal(s.webhooks.get(BOT_TOKEN)?.path, where === 'nowhere' ? undefined : AWAY)
+  assert.equal(JSON.stringify(s.platform.logs).includes(AWAY), false)
+  await call(s, '/telegram/bot', a.headers, 'POST', { token: BOT_TOKEN })
+  assert.equal(await pointsOf(s, a.headers), 'here', 'the earlier answer does not outlive the earlier connection')
+})
+
+test('when Telegram refuses or does not answer, where the bot points is unknown, and the token stays out of the answer and the log', async t => {
+  const s = await setup(t)
+  const a = await signIn(s, 'a@example.com')
+  await call(s, '/telegram/bot', a.headers, 'POST', { token: BOT_TOKEN })
+  s.telegramAnswer.next = () => ({ status: 502, body: null })
+  assert.equal(await pointsOf(s, a.headers), 'unknown')
+  s.platform.clock.advance(60_000)
+  s.telegramAnswer.next = () => 'hang'
+  const asked = performance.now()
+  assert.equal(await pointsOf(s, a.headers), 'unknown')
+  assert.ok(performance.now() - asked < 8000, 'it gives up long before connecting would')
+  assert.equal(s.platform.logs.filter(line => line['event'] === 'channels.telegram_look_failed').length, 2)
+  assert.equal(JSON.stringify(s.platform.logs).includes(BOT_TOKEN), false)
+})
+
+test('an account learns only where its own bot points', async t => {
+  const s = await setup(t)
+  const [a, b] = [await signIn(s, 'a@example.com'), await signIn(s, 'b@example.com')]
+  await call(s, '/telegram/bot', a.headers, 'POST', { token: BOT_TOKEN })
+  s.webhooks.set(BOT_TOKEN, { path: AWAY, secret: 'theirs' })
+  assert.equal(await pointsOf(s, b.headers), 'unknown')
+  assert.deepEqual(looksAt(s), [])
+  await call(s, '/telegram/bot', b.headers, 'POST', { token: OTHER_TOKEN })
+  assert.deepEqual([await pointsOf(s, a.headers), await pointsOf(s, b.headers)], ['elsewhere', 'here'])
+  assert.deepEqual(looksAt(s), [BOT_TOKEN, OTHER_TOKEN])
+  assert.equal((await s.app.request('/api/channels/telegram/bot/points')).status, 401)
+})

@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { firstPart } from './cut.mjs'
 import { hiding } from './redact.mjs'
 
 const FOLDER = /^[a-z0-9][a-z0-9._-]{0,127}$/i
@@ -125,7 +126,7 @@ export async function copyDraft(dir, report) {
 
 export async function checkReply(dir, marker = CHECK_FILE, secrets = []) {
   const { push, end } = hiding({}, secrets)
-  return (push(await readFile(join(dir, marker), 'utf8').catch(() => '')) + end()).trim().split('\n')[0].slice(0, 1000)
+  return firstPart((push(await readFile(join(dir, marker), 'utf8').catch(() => '')) + end()).trim().split('\n')[0], 1000)
 }
 
 export async function inOrder(items, limit, work, signal) {

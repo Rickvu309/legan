@@ -17,6 +17,7 @@ test('a check that ends well without its closing line did not run', t => {
   assert.equal(fault(''), 'some-check.mjs did not run: it ended without “The check passed.”')
   assert.equal(fault("console.log('\\nThe check passed.')"), null)
   assert.equal(fault("console.log('The check passed.'); process.exit(1)"), 'some-check.mjs failed.')
+  assert.equal(fault("console.log('FAIL  a file stays closed\\npass  a file opens\\nFAIL  it builds: code 1\\n\\n2 failed.'); process.exit(1)"), 'some-check.mjs failed.\n  failed | a file stays closed\n  failed | it builds: code 1')
 })
 
 test('both checks of a build end with the line the installer check waits for', () => {

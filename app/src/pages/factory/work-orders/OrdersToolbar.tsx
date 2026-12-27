@@ -2,6 +2,7 @@ import type { WorkOrdersView } from '../../../../../shared/index.ts'
 import { IconButton, ListTools, toast } from '../../../design-system/index.ts'
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import { Filtered } from '../kit/Filtered.tsx'
+import { StopAll } from '../press/StopAll.tsx'
 import type { Arranged, OrderFacts } from './arrange.ts'
 import { useOrderFacets } from './facets.tsx'
 import { orderCount, ORDERS } from './orders-bulk.ts'
@@ -35,6 +36,7 @@ export function OrdersToolbar({ project, rows, arranged, facts, views, search, o
       view={{ value: view.show, options: VIEWS, onChange: show => set({ show: show as WorkOrdersView['show'] }) }}
       end={<>
         <IconButton kind="secondary" icon="woExport" label="Export as CSV" disabledReason={arranged.count ? undefined : 'Clear the filters to export work orders.'} onClick={save} />
+        <StopAll project={project} rows={rows} />
         <CreateButton project={project} module="work-orders" />
       </>} />
       <Filtered count={arranged.count} total={rows.length} search={search} filters={facets} onClear={onClear} /></>

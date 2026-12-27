@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { join } from 'node:path'
 import test from 'node:test'
 import { alive, legan } from '../home.mjs'
@@ -9,7 +10,7 @@ import { SLOW_BUILD } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeGitHub } from './fake-github.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, hasPid, pair, pidIn, setup } from './harness.mjs'
+import { eventually, hasPid, pair, pidIn, setup, WIDE } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
@@ -26,7 +27,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.7 } })
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   const go = prompt.split('[until ')[1]?.split(']')[0]
-  while (go && !fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  while (go && !fs.existsSync(go) && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
   if (prompt.includes('[refused]')) return out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 OAuth token has expired.' })
   fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed sum.' })
@@ -69,6 +70,40 @@ async function twoComputers(t, own) {
   const proxy = { machine: machineId, address: b.machine(machineId).proxy.address, grant: `lgg_${'a'.repeat(43)}` }
   return { ...b, lender, lenderHome: home, accountMachine: () => b.machine(machineId), proxy }
 }
+
+test('a caller that hangs up ends the sign-in checks of both programs on the computer with the account', UNIX, async t => {
+  const b = await setup(t, { network })
+  const stuck = join(b.dir, 'stuck')
+  const pidOf = name => join(b.dir, `${name}.checks`)
+  const program = (name, version, question) => fakeAgent(b.dir, name, `
+if (process.argv.includes('--version')) { console.log('${version}'); process.exit(0) }
+if (!process.argv.includes('${question}')) process.exit(1)
+const fs = require('node:fs')
+if (!fs.existsSync(${JSON.stringify(stuck)})) process.exit(1)
+fs.writeFileSync(${JSON.stringify(b.dir)} + '/${name}.checks', String(process.pid))
+setInterval(() => {}, 1000)`)
+  proxySwitch(b.home).turn(true)
+  const { lines } = b.start({ commands: { claude: program('claude', '2.1.347 (Claude Code)', 'auth'), codex: program('codex', 'codex-cli 0.177.3', 'login') } })
+  const { proxy } = await b.backend.until(() => b.backend.machines.get(b.config.machineId)?.proxy && b.backend.machines.get(b.config.machineId), WIDE, 'the proxy address')
+  b.backend.grants.answer = allow
+  writeFileSync(stuck, '')
+  const { hostname, port } = new URL(`http://${proxy.address}`)
+  const socket = connect(Number(port), hostname)
+  t.after(() => socket.destroy())
+  socket.on('error', () => {}).resume()
+  socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer lgg_${'a'.repeat(43)}\r\n\r\n`)
+  const pids = []
+  for (const name of ['claude', 'codex']) {
+    await eventually(() => hasPid(pidOf(name)), `the sign-in check of ${name}`)
+    pids.push(pidIn(pidOf(name)))
+  }
+  const began = performance.now()
+  socket.end()
+  await eventually(() => lines.some(line => /didn’t wait until the run started/.test(line)), 'the end of the call')
+  assert.ok(performance.now() - began < 5000, 'no check runs to its own limit')
+  await eventually(() => pids.every(pid => !alive(pid)), 'both programs to end')
+  assert.deepEqual(b.backend.grants.asked.map(({ step }) => step), ['redeem'])
+})
 
 test('a delivery needs no agent here, shows its steps, and ends with the pull request', UNIX, async t => {
   const ctx = await setup(t, { network })
@@ -171,7 +206,7 @@ test('an update waits for a delivery and goes ahead right after it', UNIX, async
   ctx.home.writeRepos([hub.repo])
   const go = join(ctx.dir, 'go')
   const gh = fakeAgent(ctx.dir, 'slow-gh', `const fs = require('node:fs')
-while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+while (!fs.existsSync(${JSON.stringify(go)}) && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
 process.exit(require('node:child_process').spawnSync(${JSON.stringify(hub.gh)}, process.argv.slice(2), { stdio: 'inherit' }).status)`)
   const { runner } = ctx.start({ commands: { claude: join(ctx.dir, 'none'), codex: join(ctx.dir, 'none'), gh } })
   const run = ctx.backend.queueRun({ agent: null, prompt: null, folder: 'wo-1', work: hub.work })

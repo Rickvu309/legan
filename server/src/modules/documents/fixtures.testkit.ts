@@ -1,4 +1,7 @@
-import type { Deck } from './model.ts'
+import { getDocumentProxy } from 'unpdf'
+import type { ExportableDocument } from './docx.ts'
+import { pageFormat, type DocxTemplate } from './docxLayout.ts'
+import type { Block, Deck } from './model.ts'
 
 export const SAMPLE: Deck = {
   slides: [
@@ -13,4 +16,72 @@ export const SAMPLE: Deck = {
     { id: 's6', layout: 'table', title: 'Kết quả so với kế hoạch', body: '', notes: '', source: '', table: { columns: ['Chỉ tiêu', 'Kế hoạch'], rows: [['Doanh thu', '1.480'], ['EBITDA', '148']] } },
     { id: 's7', layout: 'action', title: 'Bố cục cũ giữ lại', body: 'x', notes: '', source: '', chart: { label: 'cũ', unit: '%', series: [] }, columns: [{ heading: 'A', text: '' }] },
   ],
+}
+
+export const para = (id: string, text: string): Block => ({ type: 'p', id, text })
+export const template = (layout: string, font: string, fields: Record<string, string>, more: Record<string, unknown> = {}): DocxTemplate => ({ layout, format: pageFormat({ font, size: 13, line: 1.3, align: 'justify', ...more }), fields, guidelines: ['confidential'] })
+
+const LETTERS = ['a', 'ă', 'â', 'e', 'ê', 'i', 'o', 'ô', 'ơ', 'u', 'ư', 'y'].flatMap(base => ['', '\u0300', '\u0301', '\u0303', '\u0309', '\u0323'].map(mark => (base + mark).normalize('NFC'))).join('') + 'đ'
+export const ALPHABET = LETTERS + LETTERS.toUpperCase()
+
+export const LETTER: ExportableDocument = {
+  title: 'Về việc gia hạn hợp đồng thuê kho',
+  template: template('cong-van', 'Times New Roman', { parentOrg: 'Tổng công ty Mây Trắng', org: 'Công ty Kho vận Bến Sông', number: '12/CV-BS', subject: 'gia hạn hợp đồng thuê kho', place: 'Hà Nội', date: '16/12/2026', recipient: 'Công ty Bao bì Lá Xanh', cc: 'Như trên\nLưu: VT', signerTitle: 'Giám đốc', signer: 'Người Ký Mẫu' }, { size: 14, line: 1.15, indent: 10, margins: { top: 20, bottom: 20, left: 30, right: 15 } }),
+  body: [
+    para('1', 'Căn cứ hợp đồng thuê kho đã ký, Công ty Kho vận Bến Sông đề nghị quý công ty xem xét gia hạn thêm mười hai tháng kể từ ngày hết hạn, với các điều kiện giữ nguyên như sau.'),
+    { type: 'ol', id: '2', text: 'Diện tích thuê: 1.200 m², tại kho số 3.' },
+    { type: 'ol', id: '3', text: 'Giá thuê: 85.000 đồng mỗi mét vuông một tháng, chưa gồm thuế giá trị gia tăng.' },
+    para('4', 'Rất mong nhận được phản hồi của quý công ty trước ngày 30 tháng 12 năm 2026.'),
+    para('5', ALPHABET),
+  ],
+}
+
+export const MEMO: ExportableDocument = {
+  title: 'Rủi ro khi gia hạn',
+  template: template('legal-memo', 'Times New Roman', { to: 'Ban giám đốc', from: 'Phòng pháp chế', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê kho' }, { margins: { top: 25, bottom: 25, left: 30, right: 20 } }),
+  body: [
+    { type: 'h', id: '1', level: 1, text: 'Kết luận' },
+    { type: 'p', id: '2', text: 'Nên gia hạn, với hai điều kiện. Xem điều 7.', html: '<b>Nên gia hạn</b>, với <i>hai điều kiện</i>. Xem <a href="https://example.com/dieu-7?a=1&amp;b=2">điều 7</a>.' },
+    { type: 'check', id: '3', done: true, text: 'Đã đọc hợp đồng cũ' },
+    { type: 'check', id: '4', done: false, text: 'Chưa hỏi bên cho thuê' },
+    { type: 'quote', id: '5', text: 'Bên thuê được ưu tiên gia hạn nếu báo trước ba mươi ngày.' },
+    para('6', ALPHABET),
+  ],
+}
+
+export const ROWS = Array.from({ length: 180 }, (_, i) => [`Hàng số ${i + 1}`, i % 20 === 7 ? 'Kiện này được đóng lại vì thùng cũ đã ướt, và phải kiểm tra thêm một lần trước khi giao cho khách.' : 'Đã kiểm tra', `${(i + 1) * 12}.000`])
+
+export const REPORT: ExportableDocument = {
+  title: 'Báo cáo tồn kho quý 4',
+  project: 'Kho Bến Sông',
+  body: [
+    { type: 'h', id: '1', level: 1, text: 'Tóm tắt' },
+    para('2', 'Kho còn 180 kiện hàng. Số lượng giảm so với quý trước.'),
+    { type: 'callout', id: '3', text: 'Cần kiểm tra lại các kiện ở dãy C.' },
+    { type: 'h', id: '4', level: 2, text: 'Danh sách kiện hàng' },
+    { type: 'table', id: '5', rows: [['Kiện', 'Tình trạng', 'Giá trị (đồng)'], ...ROWS] },
+    { type: 'code', id: '6', text: 'if (kho < 200) {\n  báo("sắp hết")\n}' },
+    para('7', ALPHABET),
+  ],
+}
+
+type Item = { str: string; hasEOL: boolean; transform: number[]; fontName: string }
+export type ReadPdf = { pages: string[]; text: string; links: string[]; items: Item[][]; info: Record<string, unknown>; outline: string[] }
+
+export const flat = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim()
+
+export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
+  const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0, disableFontFace: true, useSystemFonts: false })
+  const pages: string[] = []
+  const links: string[] = []
+  const items: Item[][] = []
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n)
+    const found = (await page.getTextContent()).items as Item[]
+    items.push(found)
+    pages.push(flat(found.map(i => i.str + (i.hasEOL ? '\n' : '')).join('')))
+    links.push(...((await page.getAnnotations()) as { url?: string }[]).flatMap(a => (a.url ? [a.url] : [])))
+  }
+  const outline = ((await pdf.getOutline()) ?? []) as { title: string }[]
+  return { pages, text: pages.join(' '), links, items, info: (await pdf.getMetadata()).info as Record<string, unknown>, outline: outline.map(o => o.title) }
 }

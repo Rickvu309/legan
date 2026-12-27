@@ -14,7 +14,7 @@ const page = `<!doctype html><html lang="en"><head><title>Telegram</title></head
 <h1>Telegram</h1><p>Send work from Telegram.</p>
 <div class="docs-table"><table><thead><tr><th>You send</th><th>It goes to</th></tr></thead><tbody><tr><td>A reply</td><td>The issue</td></tr></tbody></table></div>
 <h2 id="see-also">See also</h2>
-<div class="cards mdx-cards"><a class="cards-item mdx-card" href="/channels/email"><span class="cards-icon"><span class="ico" aria-hidden="true"></span></span><span class="cards-title">Email<span class="mdx-card-arrow" aria-hidden="true"></span></span><span class="cards-text">Send requests from your mail app.</span></a><a class="cards-item no-icon mdx-card" href="/install"><span class="cards-title">Install the runner</span><span class="cards-text">Connect the computer.</span></a></div>
+<div class="cards mdx-cards"><a class="cards-item mdx-card" href="/channels/email"><span class="cards-icon"><span class="ico" aria-hidden="true"></span></span><span class="cards-title">Email<span class="ico cards-arrow" aria-hidden="true"></span></span><span class="cards-text">Send requests from your mail app.</span></a><a class="cards-item no-icon mdx-card" href="/install"><span class="cards-title">Install the runner</span><span class="cards-text">Connect the computer.</span></a></div>
 </article></main></body></html>`
 
 function fragments(dir) {

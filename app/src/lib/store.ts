@@ -9,7 +9,7 @@ type FreshInfo = Parameters<typeof fresh>[1]
 
 type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
 
-type Quote = { label: string; text: string }
+type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
 type AgentContext = {
   type?: string
@@ -111,10 +111,11 @@ type LaterState = {
   issueNumbers?: Record<string, number>
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
-  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; history?: true }[] } | null
+  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; endsWithPage?: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; history?: true }[] } | null
   projectHistory?: ProjectHistory | 'failed'
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
+  olderReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
   stoppedWork?: Record<string, PendingStart>
   refusedRuns?: Record<string, string>
@@ -229,7 +230,7 @@ export function useStore<T>(select: (s: AppState) => T = s => s as T): T {
 const ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
 export const uid = (prefix = 'id'): string => `${prefix}-${Array.from(crypto.getRandomValues(new Uint8Array(14)), b => ID_ALPHABET[b % 36]).join('')}`
 
-type AskedChange = { id: string; collection: string; record: string; kind: 'changed' | 'taken' | 'gone' | 'refused' | 'old'; mine: Record<string, unknown>; theirs: Record<string, unknown> | null; stays?: { issues: string[]; documents: number } }
+type AskedChange = { id: string; collection: string; record: string; kind: 'changed' | 'taken' | 'gone' | 'refused' | 'old'; mine: Record<string, unknown>; theirs: Record<string, unknown> | null; stays?: { issues: string[]; documents: number }; said?: { what: 'comment' | 'edit'; why: 'long' | 'deleted' | 'edited' | 'other' } }
 
 type Lists = { [K in keyof AppState as NonNullable<AppState[K]> extends readonly { id: string }[] ? K : never]-?: NonNullable<AppState[K]> }
 

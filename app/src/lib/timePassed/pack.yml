@@ -1,0 +1,6 @@
+metadata:
+  purpose: Shows a page again when a time it depends on has passed, such as the time when a limit starts again.
+layer: platform
+public: [useTimePassed.ts]
+dependencies: []
+max_public_names: 1

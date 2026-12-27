@@ -113,7 +113,7 @@ const statusLine = (c: ThisComputer, id: AgentId): string => {
   const st = agentOf(c, id)
   if (st.state === 'unknown') return 'Checked when Legan runs on this computer'
   if (st.state === 'missing') return 'Not found on this computer'
-  return `Version ${st.version}` + (st.state === 'outdated' ? `, needs ${a.min} or newer` : '')
+  return `Version ${st.version}` + (st.state === 'outdated' ? `, needs ${agentIssue(c, id)!.needs} or newer` : '')
 }
 const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { variant: 'field', align: 'end' }
 

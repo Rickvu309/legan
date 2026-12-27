@@ -154,6 +154,10 @@ export type VersionCheck = { says: string; where: string; source: string; quote:
 
 export type VersionChecks = { ran: false } | { ran: true; entries: VersionCheck[] }
 
+export type ProposalDecision = { kind: 'accepted'; issue: string } | { kind: 'declined' }
+
+export type ProposedIssue = { id: string; title: string; description: string; owner: string; date: string; decision: ProposalDecision | null }
+
 export type DocumentVersion = {
   id: string
   document: string
@@ -169,6 +173,7 @@ export type DocumentVersion = {
   why?: string | null
   unchecked?: boolean
   checks?: VersionChecks | null
+  proposals?: ProposedIssue[] | null
   title: string
   bytes: number
   at: string

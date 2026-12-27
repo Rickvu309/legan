@@ -1,12 +1,13 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
-import { LEFT_MARK, TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
+import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
-import { ONE_WRITER, keysOf } from './device.ts'
-import { FORMAT, KEPT_PREFIX, isKept } from './kept.ts'
+import { FORMAT, KEPT_PREFIX, SLICES, asideOf, isKept, isOwn, isUnread, putText } from './stored.ts'
 import type { Data } from './records.ts'
+import type { TabLocks } from './tabs.ts'
 import { isData, same } from './records.ts'
 
-type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[] }
+type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[]; look?: unknown }
 
 export type Ask = (question: Question) => Promise<unknown>
 
@@ -59,8 +60,6 @@ const partsOf = (place: unknown): string[] | null => {
   return Array.isArray(parts) && parts.every(part => typeof part === 'string') ? parts : null
 }
 
-const wholeChange = (value: unknown): boolean => isKept(value) && (value.follow === undefined || (Array.isArray(value.follow) && value.follow.every(wholeChange)))
-
 function takenNotes(storage: DraftStorage, account: string, at: string) {
   const before = TAKEN_PREFIX + account + (at && `@${at}`)
   const older = (): Data => {
@@ -87,21 +86,74 @@ function takenNotes(storage: DraftStorage, account: string, at: string) {
   }
 }
 
-export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { document?: Document; window?: Window; limit?: number; say?: (said: Data) => void } = {}): { ask: (question: object) => Promise<unknown>; close: () => void } {
+type Said = (said: Data) => void
+type Frame = { opened: Promise<{ apart: boolean }>; isReady(): boolean; post(question: object): void; hears: Set<Said>; free(hear: Said): void }
+
+const shared = new WeakMap<Document, Map<string, Frame>>()
+
+function loadKept(origin: string, document: Document, window: Window, gone: () => void): Frame {
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = `${origin}/kept`
-  const asked = new Map<string, (answer: unknown) => void>()
-  let ready = () => {}
-  const opened = new Promise<void>(resolve => { ready = resolve })
+  const hears = new Set<Said>()
+  let isReady = false
+  let ready = (_said: { apart: boolean }) => {}
+  const opened = new Promise<{ apart: boolean }>(resolve => { ready = resolve })
   const hear = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !isData(event.data)) return
-    if (event.data['type'] === 'ready') return ready()
-    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') return asked.get(event.data['id'])?.(event.data['answer'])
-    say(event.data)
+    if (event.data['type'] !== 'ready') return hears.forEach(fn => fn(event.data))
+    isReady = true
+    ready({ apart: event.data['apart'] === true })
   }
   window.addEventListener('message', hear)
   document.documentElement.append(frame)
+  return {
+    opened, hears,
+    isReady: () => isReady,
+    post: question => frame.contentWindow?.postMessage(question, origin),
+    free(fn) {
+      hears.delete(fn)
+      if (hears.size) return
+      window.removeEventListener('message', hear)
+      frame.remove()
+      gone()
+    },
+  }
+}
+
+export type Kept = { ask: (question: object) => Promise<unknown>; mustAnswer: () => void; close: () => void }
+
+export function openKept(origin: string, { asker, document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { asker: 'taking' | 'leaving'; document?: Document; window?: Window; limit?: number; say?: Said }): Kept {
+  const asked = new Map<string, (answer: unknown) => void>()
+  const hear: Said = said => {
+    if (said['type'] !== 'answer') return say(said)
+    if (typeof said['id'] === 'string') asked.get(said['id'])?.(said['answer'])
+  }
+  const frames = shared.get(document) ?? new Map<string, Frame>()
+  shared.set(document, frames)
+  const mine = new Set<Frame>()
+  const join = (frame: Frame) => {
+    mine.add(frame)
+    frame.hears.add(hear)
+    return frame.opened.then(({ apart }) => ({ frame, apart }))
+  }
+  const load = () => {
+    const frame = loadKept(origin, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
+    if (!frames.has(origin)) frames.set(origin, frame)
+    return join(frame)
+  }
+  const leave = (frame: Frame) => {
+    mine.delete(frame)
+    frame.free(hear)
+  }
+  const known = frames.get(origin)
+  let chosen = known ? join(known).then(one => {
+    if (one.apart || !mine.has(known)) return one
+    const own = load()
+    leave(known)
+    return own
+  }) : load()
+  let isAgain = false
   return {
     ask: question => new Promise((resolve, reject) => {
       const id = crypto.randomUUID()
@@ -114,12 +166,17 @@ export function openKept(origin: string, { document = globalThis.document, windo
         asked.delete(id)
         resolve(answer)
       })
-      void opened.then(() => frame.contentWindow?.postMessage({ ...question, id }, origin))
+      void chosen.then(({ frame }) => { if (asked.has(id) && mine.has(frame)) frame.post({ ...question, asker, id }) })
     }),
-    close() {
-      window.removeEventListener('message', hear)
-      frame.remove()
+    mustAnswer() {
+      if (isAgain || [...mine].some(frame => frame.isReady())) return
+      isAgain = true
+      chosen = Promise.race([chosen, load()]).then(first => {
+        for (const frame of mine) if (frame !== first.frame) leave(frame)
+        return first
+      })
     },
+    close: () => { for (const frame of mine) leave(frame) },
   }
 }
 
@@ -128,6 +185,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   const full = new Set<string>()
   const nothing = (came = 0): Taken => ({ came, left: [], busy: [], settle: async () => {} })
   const known: string[] = []
+  let look: unknown
   const writing = <T>(work: () => T | Promise<T>): Promise<T> | T => (locks ? locks.request(ONE_WRITER, async () => {
     await pause(0)
     const done = await work()
@@ -180,10 +238,11 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   }
 
   function change(tab: string, value: unknown): boolean {
-    if (running() || !wholeChange(value)) return false
+    if (running() || !isKept(value)) return false
     const key = `${KEPT_PREFIX}${account}.${tab}`
     const saved = parsed(storage.getItem(key))
-    const changes: unknown[] = isData(saved) && Array.isArray(saved['changes']) ? saved['changes'] : []
+    if (storage.getItem(key) !== null && !(isData(saved) && saved['format'] === FORMAT && Array.isArray(saved['changes']))) return false
+    const changes: unknown[] = isData(saved) ? (saved['changes'] as unknown[]) : []
     if (changes.some(one => isData(one) && one['id'] === (value as Data)['id'])) return true
     return keep(key, { format: FORMAT, changes: [...changes, value] })
   }
@@ -191,7 +250,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   const loggedOut = () => storage.getItem(LEFT_MARK + account) !== null
 
   async function confirm(): Promise<void> {
-    const reply = await ask({ type: 'confirm', account, app, places: known })
+    const reply = await ask({ type: 'confirm', account, app, places: known, ...(look !== undefined && { look }) })
     if (loggedOut() || !isData(reply) || !Array.isArray(reply['gone'])) return
     for (const place of reply['gone']) if (typeof place === 'string') taken.drop(place)
   }
@@ -200,6 +259,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     if (loggedOut()) return nothing()
     const answer = await ask({ type: 'list', account, app })
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return nothing()
+    look = answer['look']
     const listed = new Set<string>()
     const again: { place: string; print: string; store: () => boolean }[] = []
     let came = 0
@@ -247,6 +307,29 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   const inTurn = <T>(turn: () => Promise<T>): Promise<T> => (locks ? locks.request('legan.takeover', turn) : turn())
   return inTurn(work)
 }
+
+const PRINT = /^(?:\d+\.){3}/
+
+export function putBack(storage: DraftStorage, account: string): void {
+  const beside = asideOf(account)
+  for (const key of keysOf(storage)) {
+    const place = key.startsWith(beside) ? key.slice(beside.length).replace(PRINT, '') : ''
+    const slice = SLICES.find(slice => place.startsWith(`${slice}.`))
+    const saved = parsed(storage.getItem(key))
+    if (!slice || !isOwn(saved, slice)) continue
+    const id = place.slice(slice.length + 1)
+    const value = saved[slice]?.[id]
+    if (isUnread(slice, value)) continue
+    const here = readDraft(storage, account, slice, id)
+    const all = !VALID[slice](value) || same(here, value) ? here : here === undefined ? value : slice === 'composerDrafts' && PLAIN.test(id) && !isData(parsed(String(value))) && !isData(parsed(String(here))) ? joined(String(value), String(here)) : null
+    if (all === null || (all !== here && writeDraft(storage, account, slice, id, all, undefined, key) !== true)) continue
+    storage.removeItem(key)
+  }
+}
+
+const BACK_WITHIN_MS = 1000
+
+export const putBackAlone = (storage: DraftStorage, account: string, tab: string, locks: TabLocks | null) => whenAlone(account, tab, locks, () => putBack(storage, account), AbortSignal.timeout(BACK_WITHIN_MS))
 
 export type Handover = {
   left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]

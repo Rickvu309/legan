@@ -55,6 +55,13 @@ test('a line Legan can’t use is dropped alone, and the first line for a criter
   for (const bad of ['{"criteria":[', '[]', 'null', '{}', '"done"', JSON.stringify({ alsoFound: Array.from({ length: 20 }, () => 'ế'.repeat(600)), notRun: Array.from({ length: 20 }, () => 'ế'.repeat(600)) })]) assert.throws(() => readSaid(bad), bad)
 })
 
+test('a line that is too long is cut between whole characters', () => {
+  for (const one of ['👨‍👩‍👧', '🇻🇳', 'e\u0302\u0301']) {
+    const { alsoFound: [cut] } = readSaid(JSON.stringify({ alsoFound: [`${'x'.repeat(598)}${one} and more`] }))
+    assert.equal(cut, `${'x'.repeat(598)}…`)
+  }
+})
+
 test('a text is cleaned of keys before it is shortened, so no half of a key is left', () => {
   const key = `sk-${'a'.repeat(40)}`
   const { alsoFound: [cut], notRun: [own] } = readSaid(JSON.stringify({ alsoFound: [`${'x '.repeat(290)}${key} and more words to cut away here`], notRun: ['The token is rt_secret.'] }), ['rt_secret'])

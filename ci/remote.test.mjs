@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { main, readTask } from './remote.mjs'
+import { main, readTask, setupFor } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, sitesOf, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
@@ -29,10 +29,21 @@ test('the workflow offers exactly the tasks ci/remote.mjs knows, and keeps input
   assert.ok(runLines.length)
   assert.ok(runLines.every(line => !line.includes('${{')), runLines.join('\n'))
   assert.match(workflow, /^permissions:\n {2}contents: read$/m)
+  assert.equal(workflow.match(/persist-credentials: false/g).length, workflow.match(/uses: actions\/checkout@/g).length)
+  assert.doesNotMatch(workflow.split('\n  remote:\n')[0], /actions: read/)
   assert.match(workflow, /cancel-in-progress: true/)
   assert.match(workflow, /timeout-minutes: \d+/)
   assert.doesNotMatch(workflow, /pull_request_target|secrets\./)
   for (const uses of workflow.match(/uses: \S+/g).filter(u => !u.includes('./.github'))) assert.match(uses, /@[0-9a-f]{40}$/)
+})
+
+test('the setup action installs each package in its scope and leaves only the extra installs to the workflow', () => {
+  assert.deepEqual(setupFor([]), { scope: 'app', extra: [] })
+  assert.deepEqual(setupFor(['server']), { scope: 'app-server', extra: [] })
+  assert.deepEqual(setupFor(['site', 'server']), { scope: 'app-server-site', extra: [] })
+  assert.deepEqual(setupFor(['docs-site']), { scope: 'app', extra: ['docs-site'] })
+  assert.deepEqual(setupFor(['.railway']), { scope: 'app', extra: ['.railway'] })
+  assert.deepEqual(setupFor(['runner']), { scope: 'app', extra: ['runner'] })
 })
 
 test('a task outside the list is refused', () => {
@@ -50,6 +61,33 @@ test('a story task passes the pattern and shard as their own arguments', () => {
   assert.deepEqual(checked.problems, [])
   assert.deepEqual(laneArgs(checked), ['ci/run.mjs', 'stories', '--only', '^components-button--', '--shard', '2/3'])
   assert.equal(describeTask(checked), 'stories --only ^components-button-- --shard 2/3')
+})
+
+test('each machine runs a different shard of the full story suite', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
+  assert.ok(workflow.includes('REMOTE_COPY: ${{ matrix.copy }}'))
+  for (const task of ['stories', 'parity', 'a11y']) {
+    const env = { REMOTE_TASK: task, REMOTE_COPIES: copiesInput(3), REMOTE_OPTIONS: '{"machines":3}' }
+    for (const copy of [1, 2, 3]) {
+      const checked = readTask({ ...env, REMOTE_COPY: String(copy) }, JOURNEYS)
+      assert.deepEqual(checked.problems, [])
+      assert.deepEqual(laneArgs(checked), ['ci/run.mjs', task, '--shard', `${copy}/3`])
+    }
+    for (const bad of [{}, { REMOTE_COPY: '4' }, { REMOTE_COPY: '0' }, { REMOTE_COPY: '1.5' }, { REMOTE_COPY: '1', REMOTE_COPIES: '[1,2]' }]) {
+      assert.match(readTask({ ...env, ...bad }, JOURNEYS).problems[0], /match --machines/)
+    }
+    const filtered = readTask({ ...env, REMOTE_COPY: '2', REMOTE_OPTIONS: '{"only":"^pages-","machines":3}' }, JOURNEYS)
+    assert.deepEqual(filtered.problems, [])
+    assert.deepEqual(laneArgs(filtered), ['ci/run.mjs', task, '--only', '^pages-', '--shard', '2/3'])
+    const shared = { ...env, REMOTE_COPY: '2', REMOTE_STORYBOOK: 'success' }
+    const built = readTask({ ...shared, REMOTE_OPTIONS: '{"only":"^pages-","machines":3}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(built), ['ci/run.mjs', task, '--only', '^pages-', '--shard', '2/3', '--no-build'])
+    const single = readTask({ ...shared, REMOTE_OPTIONS: '{"shard":"2/3"}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(single), ['ci/run.mjs', task, '--shard', '2/3'])
+    assert.ok(readTask({ ...shared, REMOTE_OPTIONS: '{"noBuild":true}' }, JOURNEYS).problems.length)
+    const repeated = readTask({ ...shared, REMOTE_COPY: '3', REMOTE_OPTIONS: '{}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(repeated), ['ci/run.mjs', task])
+  }
 })
 
 test('ui takes a test name pattern and passes it to its lane', () => {
@@ -163,7 +201,7 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   const summary = join(scratch, 'summary.md')
   const env = { REMOTE_OUT: join(scratch, 'out'), GITHUB_OUTPUT: outputs, GITHUB_STEP_SUMMARY: summary }
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'server', REMOTE_OPTIONS: '{"files":["src/a.test.ts"]}' }), 0)
-  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server\n')
+  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\nscope=app-server\ninstall=\n')
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'stories', REMOTE_OPTIONS: '{"only":"("}' }), 2)
   assert.match(readFileSync(summary, 'utf8'), /### remote stories: refused\n\nCommit `unknown`\.\n- only must be a regular expression/)
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)

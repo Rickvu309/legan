@@ -60,10 +60,30 @@ async function talking(t: TestContext) {
     const { answer, expiresAt } = await last()
     return answer === null && expiresAt !== null && new Date(expiresAt) > s.platform.clock.now()
   }
-  const sayAgain = async () => {
+  const sentKey = async () => {
     const { rows } = await s.platform.db.query<{ key: string }>("select regexp_replace(key, '(:[0-9]+)+$', '') as key from channels_sends where key like 'turn:%' order by created_at desc limit 1")
-    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${rows[0]?.key}:again-${++change}`, { accountId, key: rows[0]?.key }))
+    assert.ok(rows[0])
+    return rows[0].key
+  }
+  const sayAgain = async (more: { markdown?: true } = {}) => {
+    const key = await sentKey()
+    await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'bot.say', `${key}:again-${++change}`, { accountId, key, ...more }))
     await settleAll(s)
+  }
+  const stopAfterTheFixedWords = async (left: string) => {
+    const { db } = s.platform
+    const { tx } = db
+    s.telegramAnswer.next = call => {
+      if (call.method === 'sendChatAction') return null
+      db.tx = async () => {
+        db.tx = tx
+        throw new Error('stopped')
+      }
+      return FAULT
+    }
+    await settleAll(s)
+    assert.equal(db.tx, tx)
+    await s.conversation.holdBack(db, accountId, await sentKey(), left)
   }
   const answer = async (text = 'It is nine.', messages = ['What does it say?']) => {
     const one = await turn(...messages)
@@ -76,7 +96,7 @@ async function talking(t: TestContext) {
     await one.use('continue_work', { item: 'PAY-1', messages: one.ids })
     await one.done('')
   }
-  return { s, accountId, computer, write, turn, calls, said, later, answers, shut, last, isOpen, sayAgain, answer, askToAdd, settle: () => settleAll(s) }
+  return { s, accountId, computer, write, turn, calls, said, later, answers, shut, last, isOpen, sayAgain, stopAfterTheFixedWords, answer, askToAdd, settle: () => settleAll(s) }
 }
 
 test('an answer that was refused and is tried again follows its issue’s state', async t => {
@@ -253,6 +273,128 @@ test('an answer does not follow fixed words that may have arrived, also when its
   await c.shut(false)
   await c.sayAgain()
   assert.deepEqual(c.said(), [CANT_SEND])
+})
+
+const LONG = `It is nine. ${'More of it. '.repeat(700)}`
+const LONG_QUESTION = `${LONG}\nLEGAN_ASKS: Shall I raise it?`
+const partsOf = (c: Awaited<ReturnType<typeof talking>>, answerTo: (part: number) => typeof FAULT | null | Promise<typeof FAULT | null>) => {
+  let part = 0
+  c.s.telegramAnswer.next = call => (call.method === 'sendChatAction' ? null : answerTo(++part))
+}
+
+for (const [when, answerTo] of [
+  ['its second part has to wait', (part: number) => (part === 2 ? BUSY : null)],
+  ['its first part may have arrived and the next has to wait', null],
+] as const) test(`a long question is closed when its issue becomes private before its last part went: ${when}`, async t => {
+  const c = await talking(t)
+  if (answerTo) partsOf(c, answerTo)
+  else c.s.telegramAnswer.next = call => {
+    if (call.method === 'sendChatAction') return null
+    setImmediate(() => c.answers(BUSY))
+    return FAULT
+  }
+  await c.answer(LONG_QUESTION)
+  await c.settle()
+  assert.equal(c.calls().length, 2)
+  assert.equal(await c.isOpen(), true)
+  await c.shut()
+  await c.later()
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [false, 'not_readable'])
+  await c.shut(false)
+  await c.sayAgain()
+  assert.equal(c.calls().length, 2)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [false, 'not_readable'])
+})
+
+test('a long question of which a part is missing is closed also when Telegram is no longer linked', async t => {
+  const c = await talking(t)
+  partsOf(c, part => (part === 2 ? BUSY : null))
+  await c.answer(LONG_QUESTION)
+  await c.settle()
+  await c.shut()
+  await c.s.platform.db.query('update channels_telegram_bots set chat_id = null, linked_at = null where account_id = $1', [c.accountId])
+  await c.later()
+  assert.equal(c.calls().length, 2)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [false, 'not_readable'])
+})
+
+test('a long question is closed when its issue becomes private while its first part goes out', async t => {
+  const c = await talking(t)
+  partsOf(c, async part => {
+    if (part === 1) await c.shut()
+    return null
+  })
+  await c.answer(LONG_QUESTION)
+  await c.settle()
+  assert.equal(c.calls().length, 1)
+  assert.ok(!c.said().includes(DROPPED))
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [false, 'not_readable'])
+})
+
+for (const [what, words, open, heldBack] of [['question is closed', LONG_QUESTION, false, 'not_readable'], ['answer keeps its reason', LONG, false, 'lost_contact']] as const) test(`a long ${what} when its first part may have arrived and its issue becomes private before the next`, async t => {
+  const c = await talking(t)
+  partsOf(c, async part => {
+    if (part === 1) await c.shut()
+    return FAULT
+  })
+  await c.answer(words)
+  await c.settle()
+  assert.equal(c.calls().length, 1)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [open, heldBack])
+  await c.shut(false)
+  await c.later()
+  assert.equal(c.calls().length, 1)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [open, heldBack])
+})
+
+test('a long question whose first part may have arrived and whose other parts went stays open, also when its issue becomes private later', async t => {
+  const c = await talking(t)
+  partsOf(c, () => FAULT)
+  await c.answer(LONG_QUESTION)
+  await c.settle()
+  const all = c.calls().length
+  assert.ok(all > 1)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, 'lost_contact'])
+  await c.shut()
+  await c.sayAgain({ markdown: true })
+  assert.equal(c.calls().length, all)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, 'lost_contact'])
+})
+
+for (const plain of [false, true]) test(`a long question that arrived whole stays open when its issue becomes private${plain ? ', also when its parts went as plain words' : ''}`, async t => {
+  const c = await talking(t)
+  if (plain) c.answers({ status: 400, body: { ok: false, error_code: 400, description: 'Bad Request' } })
+  await c.answer(plain ? `**It is nine.** ${LONG_QUESTION}` : LONG_QUESTION)
+  await c.settle()
+  const all = c.calls().length
+  assert.ok(all > 1)
+  await c.shut()
+  await c.sayAgain({ markdown: true })
+  assert.equal(c.calls().length, all)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, null])
+})
+
+for (const left of ['not_readable', 'lost_contact']) for (const shares of [false, true]) test(`a question is closed when the server stops while its fixed words are on their way, with “${left}” left behind${shares ? ' and its issue shared again' : ''}`, async t => {
+  const c = await talking(t)
+  await c.askToAdd()
+  await c.shut()
+  await c.stopAfterTheFixedWords(left)
+  assert.equal(await c.isOpen(), true)
+  if (shares) await c.shut(false)
+  await c.later()
+  assert.deepEqual(c.said(), [DROPPED])
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [false, 'not_readable'])
+})
+
+test('no part of a long answer follows its fixed words when the server stopped behind them and its issue is shared again', async t => {
+  const c = await talking(t)
+  await c.answer(LONG)
+  await c.shut()
+  await c.stopAfterTheFixedWords('lost_contact')
+  await c.shut(false)
+  await c.later()
+  assert.deepEqual(c.said(), [CANT_SEND])
+  assert.equal((await c.last()).heldBack, 'not_readable')
 })
 
 test('no other words follow the plain parts of an answer when the first of them may have arrived', async t => {

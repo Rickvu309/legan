@@ -11,7 +11,9 @@ import { PRODUCTS, STEPS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { serveSite } from './serve.mjs'
+import { PAGES, pathOf } from './product-pages.mjs'
 import { PUBLISHED } from './published.mjs'
+import { pageWithTasks } from './show-product-pages.mjs'
 import { unusedFiles } from './unused.mjs'
 
 const GROUPS = ['public', 'app']
@@ -34,6 +36,7 @@ let unreachable = () => false
 let fontDelay = 0
 const LATE_FONT = 1500
 const HOME_WEIGHT = 460
+const PRODUCT_PATHS = PRODUCTS.map(({ key }) => pathOf(key))
 const LICENCES = '/assets/app/licences.txt'
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
@@ -104,10 +107,13 @@ const lab = createServer(async (req, res) => {
 })
 await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
 
-async function serveBuild(folder) {
+async function serveBuild(folder, draw = () => null) {
   const files = {
     async fetch(input) {
-      const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+      const url = new URL(input instanceof Request ? input.url : input)
+      const path = decodeURIComponent(url.pathname)
+      const drawn = url.searchParams.has('tasks') && draw(path, Number(url.searchParams.get('tasks')))
+      if (drawn) return new Response(drawn, { headers: { 'content-type': types['.html'] } })
       const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, folder, normalize(name))).find(file => existsSync(file) && extname(file))
       return new Response(readFileSync(found ?? join(site, folder, '404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
     },
@@ -123,7 +129,7 @@ async function serveBuild(folder) {
   await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
   return serving
 }
-const open = await serveBuild('dist-open')
+const open = await serveBuild('dist-open', pageWithTasks)
 const former = await serveBuild('dist-former')
 const openOrigin = `http://localhost:${open.address().port}`
 const formerOrigin = `http://localhost:${former.address().port}`
@@ -142,6 +148,8 @@ try {
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width))]]),
+    ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
@@ -189,8 +197,8 @@ async function checkLanding(width) {
   })()`)
   if (result.scroll > result.view) fail(where, `scrolls horizontally (${result.scroll} > ${result.view})`)
   if (!result.font || !result.bodyFont.startsWith('"Inter Variable"')) fail(where, 'Inter Variable did not load')
-  if (!result.primary.length || result.primary.some(p => p !== '/login')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
-  for (const [label, path] of result.actions) if (path !== '/login') fail(where, `${label} leads to ${path}`)
+  if (!result.primary.length || result.primary.some(p => p !== '/signup')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
+  for (const [label, path] of result.actions) if (path !== (label === 'Log in' ? '/login' : '/signup')) fail(where, `${label} leads to ${path}`)
   if (result.h1 !== 1) fail(where, `expected one h1, found ${result.h1}`)
   if (width === 390 || width === 1440) {
     await axe(where)
@@ -205,9 +213,9 @@ async function checkLanding(width) {
 
 async function checkLinks(where, from) {
   const paths = await cdp.evaluate("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]")
-  for (const path of ['/login', LICENCES]) if (!paths.includes(path)) fail(where, `has no link to ${path}`)
+  for (const path of ['/login', '/signup', LICENCES]) if (!paths.includes(path)) fail(where, `has no link to ${path}`)
   for (const path of paths) {
-    const res = await fetch((path === '/login' || path === LICENCES ? origin : from) + path, { redirect: 'manual' })
+    const res = await fetch((path === '/login' || path === '/signup' || path === LICENCES ? origin : from) + path, { redirect: 'manual' })
     if (res.status !== 200) fail(where, `links to ${path}, which answers ${res.status}`)
     else if (path === LICENCES && !/^docx \S+: MIT$/m.test(await res.text())) fail(where, `links to ${path}, which does not name docx, the package of the Word export`)
   }
@@ -365,6 +373,55 @@ async function checkLegal(width) {
   if (links !== '/privacy /terms /assets/app/licences.txt https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
 }
 
+async function checkProducts(width) {
+  await checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS.flatMap(path => [path, `${path}?tasks=1`, `${path}?tasks=3`]), width)
+  for (const { key, name, stage, open } of PRODUCTS) {
+    const where = `${pathOf(key)} at ${width}px`
+    await cdp.open(openOrigin + pathOf(key), { width, height: 900 })
+    const seen = await cdp.evaluate(`(() => {
+      const box = node => { const { left, right } = node.getBoundingClientRect(); return left >= 0 && right <= document.documentElement.clientWidth }
+      return {
+        title: document.querySelector('h1').innerText.replace(/\\s+/g, ' ').trim(),
+        buttons: document.querySelectorAll('main .actions .button').length,
+        samples: [...document.querySelectorAll('figure')].filter(node => /\\bSample\\b/.test(node.innerText)).length,
+        hides: [...document.querySelectorAll('.shot--end')].some(node => node.querySelector('img').getBoundingClientRect().right > node.getBoundingClientRect().right + 1),
+        cut: [...document.querySelectorAll('.site-header a, .site-header button, main h1, main h2, main .actions a, main li')].filter(node => node.checkVisibility() && !box(node)).map(node => node.textContent.trim()),
+      }
+    })()`)
+    if (seen.title !== `Legan ${name} ${stage}`) fail(where, `is headed ${seen.title}`)
+    if (seen.buttons !== Number(open)) fail(where, `has ${seen.buttons} buttons to an address that is ${open ? 'open' : 'not open'}`)
+    if (seen.samples !== (PAGES[key].shot ? 1 : 0)) fail(where, `has ${seen.samples} pictures that say Sample`)
+    if (seen.hides) fail(where, 'cuts the open document off the picture')
+    if (seen.cut.length) fail(where, `cuts off ${seen.cut.join(', ')}`)
+    if (width === 1440) await checkLinks(where, openOrigin)
+    for (const error of cdp.takeErrors()) fail(where, error)
+  }
+}
+
+async function checkProductKeys(width) {
+  for (const { key } of PRODUCTS) {
+    const where = `${pathOf(key)} by keyboard at ${width}px`
+    await cdp.open(openOrigin + pathOf(key), { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    await cdp.key('Tab')
+    await expect(where, 'the first stop is not the link to the content', hasFocus('.skip'))
+    if (PAGES[key].shot) {
+      await cdp.evaluate("document.querySelector('.blueprint').focus()")
+      await cdp.key('Enter')
+      await expect(where, 'the picture does not open', "document.querySelector('dialog').open && document.querySelector('dialog img').naturalWidth > 0")
+      await cdp.key('Escape')
+      await expect(where, 'Escape does not close the picture and give the focus back', `!document.querySelector('dialog').open && ${hasFocus('.blueprint')}`)
+    }
+    if (width < 740) {
+      await cdp.evaluate("document.querySelector('.menu').focus()")
+      await cdp.key('Enter')
+      await expect(where, 'the menu does not open on its first link', `${shown('navigation')} && ${hasFocus('#navigation a')}`)
+      await cdp.key('Escape')
+      await expect(where, 'Escape does not close the menu and give the focus back', `!${shown('navigation')} && ${hasFocus('.menu')}`)
+    }
+    for (const error of cdp.takeErrors()) fail(where, error)
+  }
+}
+
 async function checkHome(width) {
   await checkReading(openOrigin, 'with every page published, ', ['/'], width)
   const where = `the new home page at ${width}px`
@@ -443,10 +500,10 @@ async function checkHeld() {
   if (PUBLISHED.home ? now.status !== 200 || now.body !== shipped.body : now.status !== 404 || now.body !== unknown.body) fail('/home', `answers ${now.status} while published.mjs says home: ${PUBLISHED.home}`)
   if (live.body.includes('/home') || checked.body.includes('/home')) fail('/sitemap.xml', 'names /home, which is the page at /')
   for (const file of unusedFiles(dist)) fail(`site/dist/${file}`, 'ships, but no published page uses it')
-  for (const path of ['/privacy', '/terms']) {
+  for (const [path, group] of [['/privacy', 'legal'], ['/terms', 'legal'], ...PRODUCT_PATHS.map(path => [path, 'products'])]) {
     const { status, body } = await answer(origin, path)
-    if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
-    if (live.body.includes(path) !== PUBLISHED.legal) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
+    if (PUBLISHED[group] ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says ${group}: ${PUBLISHED[group]}`)
+    if (live.body.includes(`<loc>https://legan.app${path}</loc>`) !== PUBLISHED[group]) fail('/sitemap.xml', `does not follow published.mjs for ${path}`)
     if (!checked.body.includes(`<loc>https://legan.app${path}</loc>`)) fail('/sitemap.xml with every page published', `does not name ${path}`)
   }
 }
@@ -840,6 +897,7 @@ async function checkSignIn() {
 
     for (const [path, expected] of [
       ['/login', `/${slug}/`],
+      ['/signup', `/${slug}/`],
       ['/', `/${slug}/`],
       ['/app/#/projects', `/${slug}/projects`],
       ['/app/projects/launch-plan', `/${slug}/projects/launch-plan`],
@@ -875,6 +933,11 @@ async function checkSignIn() {
     if (flashed) fail(`signed-out /${slug} at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
     if (await cdp.evaluate('location.search') !== '?next=' + encodeURIComponent(`/${slug}/projects?tab=all`)) fail(`signed-out /${slug} at ${width}px`, `the sign-in page does not remember the address: ${await here()}`)
     await until(where, `document.activeElement?.id === 'email'`)
+    await until(where, `[...document.querySelectorAll('.auth-help button')].some(b => b.textContent === 'Forget last sign-in method')`)
+    if (await cdp.evaluate(`!!document.querySelector('.auth-last')`)) fail(where, 'the only way to log in is marked as the last used one')
+    await cdp.evaluate(`document.querySelector('.auth-switch a').click()`)
+    await until(where, `location.pathname === '/signup' && document.activeElement?.id === 'email'`)
+    if (await cdp.evaluate(`!!document.querySelector('.auth-help')`)) fail(where, 'sign-up offers to forget the last login method')
     await signInWithCode(where + ' returning', email)
     await until(where + ' returning', appAt(slug), 20000)
     if (await here() !== `/${slug}/projects?tab=all`) fail(where + ' returning', `a returning account landed on ${await here()} instead of where it was`)
@@ -946,7 +1009,7 @@ async function checkKeyboard() {
   await cdp.open(origin + '/login?next=%2Fkbstudio%2Fprojects', { width: 390, height: 900 })
   await expectFocus(where, 'email')
   await cdp.key('Tab')
-  await expectFocus(where, 'Continue with email')
+  await expectFocus(where, 'continue-email')
   await cdp.key('Tab', { shift: true })
   await cdp.key('Tab', { shift: true })
   await expectFocus(where, 'Legan home')
@@ -956,9 +1019,7 @@ async function checkKeyboard() {
   await cdp.key('Enter')
   await until(where, visible('code'))
   await expectFocus(where, 'code')
-  await cdp.key('Tab')
-  await expectFocus(where, 'Continue')
-  await cdp.key('Tab')
+  await cdp.key('Tab', { shift: true })
   await expectFocus(where, 'change-email')
   await cdp.key('Enter')
   await until(where, visible('email'))

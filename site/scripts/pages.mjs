@@ -19,7 +19,7 @@ export const hashOf = bytes => createHash('sha256').update(bytes).digest('hex').
 const tokensCss = readFileSync(join(system, 'tokens/tokens.css'), 'utf8')
 const roots = tokensCss.match(/:root\s*\{[^}]*\}/g)
 if (!roots || roots.length < 3) throw new Error('Missing design system tokens or sizing rules')
-const tokens = [...roots, readFileSync(join(system, 'tokens/brand.css'), 'utf8')].join('\n')
+const tokens = [...roots, readFileSync(join(src, 'brand.css'), 'utf8')].join('\n')
 
 const readFont = file => {
   const bytes = readFileSync(file)

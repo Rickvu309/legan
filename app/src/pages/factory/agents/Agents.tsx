@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Button, Crumbs, DURATION, EASE, EmptyState, Panel, reduced } from '../../../design-system/index.ts'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { Button, Crumbs, DURATION, EASE, EmptyState, Panel, Tooltip, reduced } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -32,7 +32,7 @@ export function Agents({ project, section }: ModulePageProps) {
   const { ProjectChat } = actions
   const home = agentPath(project.id)
   if (build) return <Studio key={build.order.id} facts={facts} project={project.id} section={section} following={build.order.id} name="Build" title={<Crumbs items={[{ label: 'Agents', to: home }, { label: build.order.title }]} />}
-    actions={<Button icon="facWorkOrders" to={recordPath('workOrder', build.order.key)}>Open {build.order.key}</Button>}><Following build={build} /></Studio>
+    actions={<HeadButton label={`Open ${build.order.key}`} icon="facWorkOrders" to={recordPath('workOrder', build.order.key)} />}><Following build={build} /></Studio>
   const open = (id: string | null) => {
     if (!id) return newChat(project.id)
     const was = document.querySelector('.ap-page[data-new] .ap-foot')?.getBoundingClientRect().top
@@ -47,6 +47,15 @@ export function Agents({ project, section }: ModulePageProps) {
       {!known ? <EmptyState title="Chat not found" text="It may have been deleted, or it belongs to another project."><Button kind="primary" onClick={() => newChat(project.id)}>New chat</Button></EmptyState>
         : ProjectChat && <ProjectChat key={section ?? 'new'} project={project.id} {...(section && (answers ? { chatId: section } : { session: section }))} onOpen={open} />}
     </Studio>
+  )
+}
+
+function HeadButton({ label, className = '', ...button }: ComponentProps<typeof Button> & { label: string }) {
+  const words = useRef<HTMLSpanElement>(null)
+  return (
+    <Tooltip label={() => words.current && getComputedStyle(words.current).position === 'absolute' ? label : ''}>
+      <Button {...button} className={`fac-studio-act ${className}`} aria-label={label}><span ref={words} className="fac-studio-label">{label}</span></Button>
+    </Tooltip>
   )
 }
 
@@ -65,7 +74,7 @@ function Studio({ facts, project, section, following, name, title, actions: own,
     <Panel className="fac-agents" bodyClassName="fac-studio" title={title} actions={(
       <>
         {own}
-        {anything && <Button kind="ghost" className="fac-studio-turn" icon={asked ? 'chat' : 'sidebar'} onClick={() => navigate(asked ? path : `${path}?show=${tab}`)}>{asked ? name : 'Workspace'}</Button>}
+        {anything && <HeadButton label={asked ? name : 'Workspace'} kind="ghost" className="fac-studio-turn" icon={asked ? 'chat' : 'sidebar'} onClick={() => navigate(asked ? path : `${path}?show=${tab}`)} />}
       </>
     )}>
       <div className="fac-panes" data-workspace={!!asked || undefined} data-alone={!anything || undefined}>

@@ -3,7 +3,7 @@ import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { same } from './records.ts'
-import { ASIDE, LEFT_PREFIX, documentPlaces, isData, readPlace } from './stored.ts'
+import { ASIDE, LEFT_PREFIX, documentPlaces, isData, isPlace, readPlace } from './stored.ts'
 import type { Content, DraftStorage, KeptDocument, Place } from './stored.ts'
 import { RUN_READS } from './runReads.ts'
 
@@ -130,7 +130,7 @@ function leftBehind(storage: DraftStorage | null, account: string | null, tab: s
   }
   function take(place: string, mine: (id: string, entry: KeptDocument | null) => boolean) {
     const text = storage!.getItem(place)
-    if (text === null) return
+    if (text === null || !isPlace(text)) return
     const all = join(read(), readPlace(storage, place), mine)
     if (write(all)) return storage!.removeItem(place)
     storage!.removeItem(place)

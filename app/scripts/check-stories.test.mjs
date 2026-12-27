@@ -11,7 +11,7 @@ const catalog = [
   ['Introduction/Overview', []], ['Introduction/Composition', ['Playground']],
   ['Foundations/Color', ['Palette']], ['Foundations/Layout', ['Spacing']], ['Foundations/Motion lab', ['Playground']],
   ['Atoms/Actions/Button', ['Playground', 'Disabled']], ['Atoms/Forms/Checkbox', ['Playground']], ['Atoms/Brand/Legan logo', ['Playground']],
-  ['Atoms/Data display/Tag', ['Playground', 'Tones', 'Dark']],
+  ['Molecules/Data display/Tag', ['Playground', 'Tones', 'Dark']],
   ['Molecules/Forms/Color field', ['Playground', 'Invalid']], ['Molecules/Navigation/Segmented control', ['Playground']],
   ['Pages/Workspace', ['Home', 'Documents']], ['Pages/Issues', ['Issue', 'Board', 'Empty']],
   ['Pages/Workflows', ['Plan issue', 'Pin documents']],
@@ -89,7 +89,7 @@ test('--concurrency keeps the selection and rejects anything but a positive whol
 test('the axe checks read every story of a Factory part, and exactly the set the width names', async () => {
   const lines = (await run(build, '--with-a11y')).ids
   const marked = new Set(lines.filter(line => line.endsWith(' a11y')).map(line => line.split(' ')[0]))
-  for (const name of ['playground', 'tones', 'dark']) assert.ok(marked.has('atoms-data-display-tag--' + name), name)
+  for (const name of ['playground', 'tones', 'dark']) assert.ok(marked.has('molecules-data-display-tag--' + name), name)
   const counted = entries.filter(e => e.type === 'story' && readsA11y({ id: e.id, title: e.title, playground: e.name === 'Playground' })).map(e => e.id)
   assert.deepEqual(marked, new Set([...counted, 'introduction-overview--docs']))
 })

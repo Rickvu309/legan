@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Board, Button, NothingFound } from '../../../design-system/index.ts'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Board, Button, NothingFound, useCut } from '../../../design-system/index.ts'
 import { phaseState } from '../phases/phases.ts'
 import { BoardBar } from './BoardBar.tsx'
 import { BoardGlyph } from './BoardGlyph.tsx'
@@ -12,6 +12,14 @@ import './orders-board.css'
 const ScrollX = '.board'
 const SCROLL = { x: ScrollX, y: ScrollY }
 
+const NONE: ReadonlySet<string> = new Set()
+
+function TabName({ id, name, onCut }: { id: string; name: string; onCut: (id: string, cut: boolean) => void }) {
+  const [text, cut] = useCut<HTMLSpanElement>()
+  useLayoutEffect(() => { onCut(id, cut) }, [id, cut, onCut])
+  return <span ref={text} className="wob-switch-name">{name}</span>
+}
+
 export function OrdersBoard(props: OrdersViewProps) {
   const { arranged: { groups, count, narrowed }, onClear } = props
   return count === 0 && narrowed ? <NothingFound noun={ORDERS} onClear={onClear} /> : <Lanes {...props} groups={groups} />
@@ -22,6 +30,8 @@ function Lanes({ project, facts, view, set, openId, onOpen, onAdd, groups }: Ord
   const { held, menu, said, active, onKeyDown, onFocus, onPointerDown } = useCards({ root, groups, walk: 'columns', scroll: SCROLL, project, facts, view, set, openId, onOpen })
   const labels = useMemo(() => new Map(facts.labels.map(one => [one.id, one])), [facts.labels])
   const [at, setAt] = useState(0)
+  const [cutTabs, setCutTabs] = useState(NONE)
+  const onCut = useCallback((id: string, cut: boolean) => setCutTabs(now => now.has(id) === cut ? now : new Set(cut ? [...now, id] : [...now].filter(one => one !== id))), [])
   const board = () => root.current!.querySelector<HTMLElement>(ScrollX)!
   const lanes = () => [...root.current!.querySelectorAll<HTMLElement>('.wob-lane')]
   const show = (i: number, behavior: ScrollBehavior = 'instant') => {
@@ -55,12 +65,12 @@ function Lanes({ project, facts, view, set, openId, onOpen, onAdd, groups }: Ord
       <div ref={tabs} className="wob-switch" role="group" aria-label="Column">
         {groups.map((group, i) => (
           <Button key={group.id} kind="ghost" className="wob-plain wob-switch-tab" aria-pressed={at === i} data-drop={group.id} data-tab={group.label} data-verdict={held?.carried ? held.verdicts.get(group.id)?.kind : undefined} onClick={() => show(i)}>
-            <BoardGlyph group={group} /><span className="wob-switch-name">{group.label}</span><span className="wob-switch-count">{group.rows.length}</span>
+            <BoardGlyph group={group} /><TabName id={group.id} name={group.label} onCut={onCut} /><span className="wob-switch-count">{group.rows.length}</span>
           </Button>
         ))}
       </div>
       <Board>
-        {groups.map(group => <BoardLane key={group.id} group={group} phases={facts.phases} today={facts.today} labels={labels} openId={openId} active={active} held={held} menu={menu} onOpen={onOpen} onAdd={onAdd} />)}
+        {groups.map(group => <BoardLane key={group.id} group={group} named={cutTabs.has(group.id)} phases={facts.phases} today={facts.today} labels={labels} openId={openId} active={active} held={held} menu={menu} onOpen={onOpen} onAdd={onAdd} />)}
       </Board>
       <BoardBar within={root} scroller={ScrollX} axis="x" />
       <div role="status" className="sr-only">{said}</div>

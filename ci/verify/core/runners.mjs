@@ -7,7 +7,7 @@ import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { readCalls } from './call-log.mjs'
 import { processesUnder, SERVICE_FILES, isThrowawayHome } from './homes.mjs'
 import { ownsPid, readAccount, readState, repo, scratchDir, scratchRoot } from './runs.mjs'
-import { client, readSessionFile } from './session.mjs'
+import { client, pairingAddress, readSessionFile } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const RECORD = 'verify-runner.json'
@@ -190,14 +190,14 @@ export async function runnerUp({ target, standIn = null, model = null, install =
       say(`installed; renaming the computer to ${computerName}`)
       await killAll(home)
       const second = await pairingCommand(api)
-      const renamed = run(join(home, '.legan/bin/legan'), ['pair', second.code, '--server', target.site, '--name', computerName], env, join(home, 'install.log'))
+      const renamed = run(join(home, '.legan/bin/legan'), ['pair', second.code, '--server', pairingAddress(target.site), '--name', computerName], env, join(home, 'install.log'))
       if (renamed.status !== 0) throw new Error(`pairing as ${computerName} exited ${renamed.status}: ${masked(renamed.output, second.code)}`)
       const restarted = run(join(home, '.legan/bin/legan'), ['restart'], env, join(home, 'install.log'))
       if (restarted.status !== 0) throw new Error(`legan restart exited ${restarted.status}`)
     } else {
       const env = runnerEnv(home, shim, { real })
       const pairing = code ? { code } : await pairingCommand(api)
-      const paired = run(process.execPath, [join(repo, 'runner/cli.mjs'), 'pair', pairing.code, '--server', target.site, '--name', computerName], env, join(home, 'runner.log'))
+      const paired = run(process.execPath, [join(repo, 'runner/cli.mjs'), 'pair', pairing.code, '--server', pairingAddress(target.site), '--name', computerName], env, join(home, 'runner.log'))
       if (paired.status !== 0) throw new Error(`runner pair exited ${paired.status}: ${masked(paired.output, pairing.code)}`)
       startRunner(home, env)
     }

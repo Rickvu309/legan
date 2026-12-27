@@ -6,6 +6,7 @@ import { CHROME_ARGS, chromeStopper, findChrome } from '../../../app/scripts/chr
 import { countRequests } from '../../ops/release/budget.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
 import { addressesOf, nameOf, readList } from '../../products.mjs'
+import { createRequestCount } from './public-requests.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -102,12 +103,14 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   if (!first) throw new Error('Chrome opened no page')
   const viewport = { width, height, deviceScaleFactor: scale, mobile: false }
   const downloads = []
+  const requestCount = createRequestCount()
   const openTab = async target => {
     const cdp = connect(target.webSocketDebuggerUrl)
     await cdp.opened
     const log = { calls: [], errors: [], failed: [], page: [], loads: 0 }
     const requests = new Map()
     const inflight = new Map()
+    requestCount.watchTab(cdp, target.id)
     cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
       if (/^https?:/.test(request.url)) countRequests(request.url)
       if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
@@ -191,6 +194,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     const side = connect(target.webSocketDebuggerUrl)
     try {
       await side.opened
+      requestCount.watchTab(side, target.id)
+      await side.send('Network.enable')
       await side.send('Page.navigate', { url: `${origin}/version.json` })
       return await use(async () => {
         const { result, exceptionDetails } = await side.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
@@ -361,7 +366,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   }
 
   return {
-    cdp, get log() { return now.log }, tab, closeTab, peek, downloads, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
+    cdp, get log() { return now.log }, tab, closeTab, peek, downloads, requestCount, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
     boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, close, sleep, resize, network,
   }
 }

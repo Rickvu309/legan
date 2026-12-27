@@ -1,10 +1,13 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkLine, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
+import { askToLook } from './line.ts'
+import { waitedFor } from './pulls.ts'
 import type { Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
@@ -29,6 +32,7 @@ export type Orders = {
   lock(tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder>
   startAttempt(tx: Tx, accountId: AccountId, id: string): Promise<AttemptInputs>
   record(tx: Tx, accountId: AccountId, fact: OrderFact): Promise<WorkOrder>
+  line(tx: Tx, accountId: AccountId, id: string, line: WorkLine | null): Promise<WorkOrder>
 }
 
 type Gate = 'open' | 'building' | 'review' | 'accepted' | 'undelivered' | 'delivering' | 'delivered' | 'closed' | 'canceled'
@@ -85,6 +89,8 @@ const allow = (order: WorkOrder, refusals: Refusals): void => {
   const refusal = refusals[GATE[order.stage]]
   if (refusal) throw new HttpError(409, `work_order_${GATE[order.stage]}`, refusal(order.key))
 }
+
+const leavesLine = (order: WorkOrder): boolean => !!START[GATE[order.stage]] || !order.ready || !!order.archivedAt
 
 const unreadable = (key: string, code: string) => new HttpError(422, code, `Part of ${key} can’t be read. Open it, change the text and try again.`)
 
@@ -143,8 +149,10 @@ function createFacts({ platform, records, store }: Stores) {
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
     const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
-    const patch = Object.fromEntries(Object.entries({ ...change, stage }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
+    const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, delivery?.attempt === current ? delivery : null) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) return order
+    if ('stage' in patch || 'blockedBy' in patch) await askToLook(platform, tx, accountId)
+    if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
   }
 
@@ -203,8 +211,16 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       const { delivery } = fact
       const order = await lock(tx, accountId, delivery.order)
       const last = await read(tx, accountId, 'workDeliveries', order.latestDelivery ?? null)
+      const before = delivery.id === last?.id ? last : await read(tx, accountId, 'workDeliveries', delivery.id)
       await save(tx, accountId, 'workDeliveries', delivery.id, delivery)
+      await askToLook(stores.platform, tx, accountId)
+      await askToCompare(stores, tx, accountId, before, delivery)
       return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
+    },
+
+    async line(tx, accountId, id, line) {
+      const order = await lock(tx, accountId, id)
+      return order.line || line ? settle(tx, accountId, order, { line }) : order
     },
   }
 }
@@ -222,6 +238,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   repository: attempt.repository,
   feedback: attempt.feedback,
   ...(attempt.answers && { answers: attempt.answers }),
+  ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
   builtOn: attempt.builtOn,
   checks: attempt.checks,
   startedAt: attempt.startedAt,
@@ -279,6 +296,7 @@ export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platfo
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
+  await waitedFor(tx, accountId, factory.platform.clock.now(), planning.blockedBy ?? [])
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
     repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
@@ -315,6 +333,7 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
   await requireLinked(factory, tx, accountId, order.project, [...(parent && parent !== order.parent ? [parent] : []), ...added])
   if (parent && await reaches(factory, tx, accountId, [parent], id, one => one.parent ? [one.parent] : [])) throw new HttpError(422, 'parent_loop', parent === id ? `${order.key} can’t be its own parent.` : `That work order already sits under ${order.key}. Choose another parent.`)
   if (await reaches(factory, tx, accountId, added, id, one => one.blockedBy ?? [])) throw new HttpError(422, 'blocker_loop', added.includes(id) ? `${order.key} can’t block itself.` : `That work order already waits for ${order.key}, so both would wait forever. Choose another one.`)
+  await waitedFor(tx, accountId, factory.platform.clock.now(), added)
   return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
 }
 

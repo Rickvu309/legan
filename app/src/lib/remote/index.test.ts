@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
+import type { TabLocks } from './tabs.ts'
 
 interface FakeUpload {
   headers: Record<string, string>
@@ -45,6 +46,7 @@ globalThis.XMLHttpRequest ??= class implements Partial<FakeUpload> {
 const { getState, startStore, update } = await import('../store.ts')
 const { LOGIN } = await import('../address.ts')
 const LOGOUT = '/logout'
+const withoutMark = (path: string) => path.replace(/^\/logout\?by=[\w-]{36}$/, LOGOUT)
 const { api, currentWorkspace, flushDocument, onDocumentSave, saveWorkspace, signOut, startRemote } = await import('./index.ts')
 
 const response = (status: number, body: unknown = {}): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
@@ -68,6 +70,7 @@ interface Call {
   url: string
   method: string
   account: string | null
+  mark: string | null
   body?: unknown
 }
 
@@ -95,7 +98,7 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
   const calls: Call[] = []
   const sources: FakeSource[] = []
   async function fetch(url: string, init: RequestInit = {}): Promise<SyncResponse> {
-    calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account') })
+    calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account'), mark: new Headers(init.headers).get('x-legan-leaving') })
     if (url.endsWith('/auth/session')) {
       const answer = next(session)
       if (answer instanceof Error) throw answer
@@ -241,8 +244,9 @@ test('Log out in the app ends the server session, then goes to the sign-in page'
   update(s => ({ session: { ...s.session, signedIn: false } }))
   assert.equal(getState().session.signedIn, true, 'the demo sign-in screen never draws')
   for (let i = 0; i < 200 && !left.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
-  assert.ok(server.calls.some(c => c.url === '/api/auth/sign-out' && c.method === 'POST'))
-  assert.deepEqual(left, [LOGOUT])
+  const [asked, ...more] = server.calls.filter(c => c.url === '/api/auth/sign-out' && c.method === 'POST')
+  assert.match(asked?.mark ?? '', /^[\w-]{36}$/)
+  assert.deepEqual([asked?.account, more, left], ['acct_1', [], [`${LOGOUT}?by=${asked?.mark}`]])
   assert.equal(clientOf(result).status, 'stopped')
   assert.ok(server.sources.every(s => s.closed))
 })
@@ -322,7 +326,7 @@ test('an address that never answers holds up neither the start nor logging out',
   const left: string[] = []
   const { handover, asked } = otherAddress([], { silent: true })
   const began = Date.now()
-  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage, handover })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(withoutMark(path)), storage, handover })
   t.after(() => clientOf(started).stop())
   assert.ok(Date.now() - began < 2500)
   const done = signOut()
@@ -365,7 +369,7 @@ test('drafts typed before a reload come back for the same account, and Log out r
   const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:ENG-1': 'Ship it' } }) })
   const server = backend()
   const left: string[] = []
-  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(withoutMark(path)), storage })
   t.after(endPage)
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
@@ -381,6 +385,17 @@ test('drafts typed before a reload come back for the same account, and Log out r
   await new Promise(resolve => setTimeout(resolve, 350))
   assert.deepEqual(texts(), [])
   assert.deepEqual(left, [LOGOUT])
+})
+
+test('text put aside by a version that could not read what was typed over is back in its box, joined, when the page starts', async t => {
+  fresh()
+  const one = 'legan.drafts.one.acct_1.'
+  const storage = memoryStorage({ [`${one}composerDrafts.work`]: JSON.stringify({ composerDrafts: { work: 'Second' } }), [`${one}aside.1.2.3.composerDrafts.work`]: JSON.stringify({ composerDrafts: { work: 'First' } }) })
+  const server = backend()
+  const alone: TabLocks = { request: async (_name, _options, work) => work(), query: async () => ({ held: [] }) }
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, locks: alone })
+  t.after(() => clientOf(started).stop())
+  assert.deepEqual([getState().composerDrafts['work'], textKeys(storage)], ['First\n\nSecond', [`${one}composerDrafts.work`]])
 })
 
 test('on a full device a draft on a deleted record makes room first, and only then is it said that new text isn’t kept', async t => {
@@ -781,7 +796,7 @@ function memoryDatabase(rows: Stored) {
 
 const DOCS = ['d', 'e'].map(id => ({ collection: 'documents', id, data: { id, title: id, body: ['as saved'] }, rev: 4, deleted: false }))
 
-async function openPage(t: TestContext, answer: (url: string, init: RequestInit) => Promise<SyncResponse>, { entries = {}, over = () => false, signOut: out }: { entries?: Record<string, string>; over?: () => boolean; signOut?: () => Promise<SyncResponse> } = {}) {
+async function openPage(t: TestContext, answer: (url: string, init: RequestInit) => Promise<SyncResponse>, { entries = {}, over = () => false, cut = () => false, signOut: out }: { entries?: Record<string, string>; over?: () => boolean; cut?: () => boolean; signOut?: () => Promise<SyncResponse> } = {}) {
   fresh()
   t.mock.method(globalThis, 'fetch', answer)
   const server = backend({ records: DOCS })
@@ -795,6 +810,7 @@ async function openPage(t: TestContext, answer: (url: string, init: RequestInit)
     fetch: async (url: string, init?: RequestInit) => {
       if (closing) return response(204)
       if (over()) return response(401)
+      if (cut() && url.endsWith('/sync/mutations')) throw new TypeError('Failed to fetch')
       if (!url.endsWith('/auth/sign-out')) return server.fetch(url, init)
       signOuts.push(url)
       return out ? out() : server.fetch(url, init)
@@ -802,7 +818,7 @@ async function openPage(t: TestContext, answer: (url: string, init: RequestInit)
     EventSource: server.EventSource,
     storage,
     indexedDB: memoryDatabase(rows),
-    leave: path => left.push(path),
+    leave: path => left.push(withoutMark(path)),
     onSignOutFailed: () => { told++ },
   })
   t.after(async () => {
@@ -845,6 +861,33 @@ test('when the sign-out itself cannot reach the server, the person stays with ev
   assert.deepEqual((getState().documents.find(d => d.id === 'd') as unknown as { body: unknown }).body, ['typed'])
   through = true
   assert.equal((await flushDocument('d', { until: 'stored' }))?.status, 'saved')
+})
+
+test('without a connection the logout says whether everything that waits is kept on the device', async t => {
+  let through = true
+  const down = async () => { if (!through) throw new TypeError('Failed to fetch'); return response(204) }
+  const page = await openPage(t, async () => response(200, { status: 'saved', rev: 5, version: { n: 2 } }), { cut: () => !through, signOut: down })
+  const said = (text: string) => update(s => ({ activity: { ...s.activity, 'ENG-1': [{ id: 'c1', kind: 'comment', who: 'me', text, time: '' }] } }))
+  const press = async () => {
+    const done = signOut()
+    await soon(300)
+    void signOut('lose')
+    await becomes(() => getState().leaving?.state, 'offline')
+    const ends = getState().leaving?.endsWithPage ?? false
+    void signOut('stay')
+    assert.equal(await done, false)
+    return ends
+  }
+  await becomes(() => clientOf(page.started).pendingCount(), 0)
+  through = false
+  said('written')
+  assert.equal(await press(), false)
+  said('edited')
+  assert.equal(await press(), false)
+  update(s => ({ documents: s.documents.filter(({ id }) => id !== 'e') }))
+  assert.equal(await press(), true)
+  assert.deepEqual(page.left, [])
+  through = true
 })
 
 test('a save refused as signed out while Log out is still being answered wipes no less', async t => {

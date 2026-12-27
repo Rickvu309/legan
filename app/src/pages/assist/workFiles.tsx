@@ -7,6 +7,8 @@ const TEXT: Record<string, string | null> = {
   none: 'No text to read',
   unsupported: 'Legan can’t read this kind of file',
   failed: 'Legan couldn’t read the text',
+  waiting: 'Legan can’t read this file right now and will try again',
+  unread: 'Legan couldn’t read this file right now',
 }
 
 const uploading = (progress: number) => <>Uploading <span className="as-progress">{Math.round(progress)}%</span></>

@@ -1,11 +1,14 @@
 import type { ComponentProps } from 'react'
 import type { Blueprint, FactoryPhase, Label, Person, PriorityId, WorkOrder, WorkOrderType } from '../../../../../shared/index.ts'
 import { Avatar, Icon, type Menu, PRIORITIES, PriorityIcon } from '../../../design-system/index.ts'
+import { byText } from '../kit/byText.ts'
 import { archiveRecord } from '../kit/RecordPage.tsx'
 import { recordMenu } from '../kit/recordMenu.ts'
 import { stageIs } from '../kit/stages.ts'
 import { addPhase, phaseState, spanText } from '../phases/phases.ts'
 import { stageChanges, changeStage } from './changes.ts'
+import { leaveLine } from '../press/leaveLine.ts'
+import { openPress } from '../press/PressDialog.tsx'
 import { TYPES, type OrderRow } from './row.ts'
 
 export type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
@@ -17,7 +20,7 @@ export const typeItems = (value: WorkOrderType | null, pick: (id: WorkOrderType)
   TYPES.map(({ id, label }) => ({ id, label, radio: true, checked: value === id, onSelect: () => pick(id) }))
 
 export function assigneeItems(people: readonly Pick<Person, 'id' | 'name'>[], me: string, value: string | null | undefined, pick: (id: string | null) => void): MenuItem[] {
-  const ordered = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me) || a.name.localeCompare(b.name))
+  const ordered = people.toSorted((a, b) => Number(b.id === me) - Number(a.id === me) || byText(a.name, b.name))
   return [
     { id: 'none', label: 'No assignee', icon: 'person', radio: true, checked: value === null, onSelect: () => pick(null) },
     ...ordered.map(({ id, name }) => ({ id, label: name, searchText: name, iconNode: <Avatar id={id} size={18} />, radio: true, checked: value === id, onSelect: () => pick(id) })),
@@ -63,6 +66,12 @@ export function stageItems(row: OrderRow): MenuItem[] {
     id: change, label, iconNode: <Icon name={STAGE_ICONS[change]} />, disabled: !!missing, danger: change === 'cancel', ...(missing && { trail: missing }), onSelect: () => changeStage(row, change),
   }))
 }
+
+export const lineItems = ({ id, key, order }: Pick<OrderRow, 'id' | 'key' | 'order'>): MenuItem[] => order.line ? [
+  { id: 'anyway', label: 'Build anyway…', icon: 'bot', onSelect: () => openPress({ project: order.project, orders: [id], now: true }) },
+  { id: 'leave', label: 'Take out of the line', icon: 'close', onSelect: () => leaveLine({ id, key }) },
+  { separator: true },
+] : []
 
 export const orderMenu = (order: WorkOrder, own: MenuItem[], open = false): MenuItem[] => recordMenu({
   kind: 'workOrder', record: order, own, open, archive: stageIs(order.stage, 'keepsPlace') || order.archivedAt ? null : () => archiveRecord('workOrder', order),

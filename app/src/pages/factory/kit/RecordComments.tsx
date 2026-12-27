@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { FactoryComment, FactoryCommentMessage, FactoryLink } from '../../../../../shared/index.ts'
 import { ActionMenu, ActivityTimeline, Avatar, Button, Composer, IconButton, Tooltip, toast } from '../../../design-system/index.ts'
 import type { DraftKey } from './edits.ts'
@@ -39,21 +39,21 @@ export function CommentComposer({ onSend, onCancel, placeholder = 'Leave a comme
   )
 }
 
-type CommentThreadProps = { comment: FactoryComment; state?: 'older'; onQuote?: () => void }
+type CommentThreadProps = { comment: FactoryComment; state?: 'older'; onQuote?: () => void; onUnfold?: () => void }
 
-export function CommentThread({ comment, state, onQuote }: CommentThreadProps) {
+export function CommentThread({ comment, state, onQuote, onUnfold }: CommentThreadProps) {
   const { id, quote, messages, resolvedAt } = comment
   return (
     <div className="fac-thread" data-resolved={!!resolvedAt || undefined}>
       <div className="fac-thread-top">
         {quote && (onQuote
-          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}><span className="fac-thread-words">{quote.text}</span></Button>
-          : <blockquote className="fac-thread-quote"><span className="fac-thread-words">{quote.text}</span></blockquote>)}
+          ? <Button size="sm" kind="ghost" className="fac-thread-quote" onClick={onQuote}><span className="fac-thread-words" dir="auto">{quote.text}</span></Button>
+          : <blockquote className="fac-thread-quote"><span className="fac-thread-words" dir="auto">{quote.text}</span></blockquote>)}
         {state === 'older' && <span className="fac-thread-older">Points at older text</span>}
       </div>
       <ol className="fac-thread-list">
         {messages.map((message, i) => (
-          <Message key={message.id} thread={id} message={message} end={!i && (
+          <Message key={message.id} thread={id} message={message} onUnfold={onUnfold} end={!i && (
             <IconButton size="sm" icon={resolvedAt ? 'back' : 'check'} label={resolvedAt ? 'Reopen thread' : 'Resolve thread'} onClick={() => {
               resolveThread(id, !resolvedAt)
               toast(resolvedAt ? 'Thread reopened' : 'Thread resolved', { action: 'Undo', onAction: () => resolveThread(id, !!resolvedAt) })
@@ -77,28 +77,46 @@ function EditMessage({ thread, message: { id, text }, onClose }: { thread: strin
   }} />
 }
 
-function Message({ thread, message, end }: { thread: string; message: FactoryCommentMessage; end: ReactNode }) {
+function Message({ thread, message, onUnfold, end }: { thread: string; message: FactoryCommentMessage; onUnfold: (() => void) | undefined; end: ReactNode }) {
   const { id, by, text, at, editedAt, agent } = message
   const [editing, setEditing] = useState(false)
+  const item = useRef<HTMLLIElement>(null)
+  const options = useRef<HTMLElement>(null)
+  const closed = useRef(false)
+  useLayoutEffect(() => {
+    if (editing || !closed.current) return
+    closed.current = false
+    if (document.activeElement && document.activeElement !== document.body) return
+    const to = options.current?.checkVisibility({ visibilityProperty: true }) ? options.current : item.current?.closest<HTMLElement>('[data-thread]')
+    to?.focus({ preventScroll: true })
+  }, [editing])
   const time = useTime()
   const me = useStore(s => s.session.me)
   const name = useDisplayPeople().find(one => one.id === by)?.name
+  const edit = () => {
+    setEditing(true)
+    onUnfold?.()
+  }
+  const close = () => {
+    closed.current = true
+    setEditing(false)
+  }
   const drop = () => {
     const undo = deleteMessage(thread, id)
     toast('Comment deleted', { action: 'Undo', onAction: undo })
   }
   return (
-    <li className="fac-message">
+    <li ref={item} className="fac-message">
       <div className="fac-message-head">
         <Avatar id={agent ? 'legan' : by} size={18} />
         <span className="fac-message-who"><span className="fac-message-name">{agent ? 'Legan' : name ?? 'Someone who left'}</span>
         <Tooltip label={time(whenText(at))}><time dateTime={at} className="fac-message-time">{shortTime(at)}{editedAt && ', edited'}</time></Tooltip></span>
         {end}
-        {by === me && !agent && <ActionMenu label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: () => setEditing(true) }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
+        {by === me && !agent && <ActionMenu ref={options} label="Comment options" items={[{ id: 'edit', label: 'Edit', icon: 'pencil', onSelect: edit }, { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: drop }]} />}
       </div>
-      {editing
-        ? <EditMessage thread={thread} message={message} onClose={() => setEditing(false)} />
-        : <p className="fac-message-text">{text}</p>}
+      {editing && !onUnfold
+        ? <EditMessage thread={thread} message={message} onClose={close} />
+        : <p className="fac-message-text" dir="auto">{text}</p>}
     </li>
   )
 }

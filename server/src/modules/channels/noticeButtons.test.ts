@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
 import { an, buttonsOn, onTelegram, texts, type MessageButton } from './testing/chatting.ts'
-import { inThisOrder } from './testing/holding.ts'
+import { answerLost, inThisOrder } from './testing/holding.ts'
 import { postUpdate, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
 const NEWER = 'There is newer work on this already, so nothing has changed.'
 const GONE = 'This button no longer works.'
+const UNSURE = 'I’m not sure that worked. You can safely press again.'
 const MOVED_ON = 'This work has moved on since, so nothing has changed.'
 
 async function told(t: TestContext) {
@@ -292,6 +293,20 @@ test('a press on a notice by another person, in another chat, on another message
   assert.equal((await c.kinds())['failed'], 'at_once')
 })
 
+test('a press whose saving gets no answer is not called undone, and a second press changes nothing twice', async t => {
+  const c = await told(t)
+  const { again, less, message } = await c.fails()
+  const lost = answerLost(t, c.s.platform, /content - 'retry'|set less = /)
+  assert.equal(await c.press(less, { on: message }), UNSURE)
+  assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
+  assert.equal((await c.kinds())['failed'], 'morning')
+  assert.equal(await c.press(again, { on: message }), UNSURE)
+  assert.equal(lost(), 2)
+  assert.equal(await c.press(again, { on: message }), NEWER)
+  const run = await c.claimed()
+  assert.deepEqual(await c.computer.claim([run.id]), [])
+})
+
 test('when the server fails after the run is queued, the button still works and starts no second run', async t => {
   const c = await told(t)
   const { again, message } = await c.fails()
@@ -300,7 +315,7 @@ test('when the server fails after the run is queued, the button still works and 
     await rerun(...given)
     throw new Error('The answer was lost.')
   })
-  assert.equal(await c.press(again, { on: message }), 'That didn’t work, so nothing has changed. Press again.')
+  assert.equal(await c.press(again, { on: message }), UNSURE)
   assert.equal(broken.mock.callCount(), 1)
   broken.mock.restore()
   assert.equal(await c.press(again, { on: message }), 'All right, I’ll try again.')

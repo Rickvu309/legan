@@ -68,6 +68,6 @@ test('mail that answers a notice Legan does not know is explained once, under a 
 
 test('a test platform refuses a message key with an address or words in it', async t => {
   const { platform } = await setup(t)
-  for (const key of ['bao@example.com:1', 'Annual report', 'Báo-cáo', '']) await assert.rejects(platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', key, {})), /made of something else/)
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'run_01:2026-12-25T09:00:00.000Z', {}))
+  for (const key of ['bao@example.com:1', 'Annual report', 'Báo-cáo', '']) await assert.rejects(platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', key, { order: 'none' })), /made of something else/)
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'run_01:2026-12-25T09:00:00.000Z', { order: 'none' }))
 })

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 import type { AgentRun, RunChoice } from '../../../../shared/index.ts'
 import { happened } from './happened.ts'
@@ -31,6 +33,12 @@ test('a try of the checks has its own title, no session and no link', () => {
   assert.deepEqual([row!.title, row!.says, row!.to], ['Tried the checks of acme/stock-room', 'Checks on Desk. No AI account was used.', null])
 })
 
+test('a check of a work order names the order, and a try by hand names the repository', () => {
+  const checks = (key: string | null) => run('check', 1, { choice: choice({ kind: 'checks', source: null, label: null, reason: 'built_here', computer: 'built_here' }), work: { action: 'checks', order: key && 'o', key, attempt: key ? 1 : null, repository: 'kestrel/catalogue' } as AgentRun['work'] })
+  assert.equal(shown([checks('WO-1')])[0]!.title, 'Checks of WO-1')
+  assert.equal(shown([checks(null)])[0]!.title, 'Tried the checks of kestrel/catalogue')
+})
+
 test('a job in line says what it waits for, and a job without a session has no link', () => {
   const [row] = shown([run('a', 1, { state: 'queued', machine: null, queuedReason: 'Waiting for Desk. 2 jobs are ahead.' })], { sessions: [] })
   assert.deepEqual([row!.title, row!.state, row!.says, row!.to], ['Untitled job', 'Waiting', 'Waiting for Desk. 2 jobs are ahead.', null])
@@ -45,4 +53,22 @@ test('a job’s tokens come last, after why it ran there', () => {
 test('a removed computer is said only once the computers are here', () => {
   assert.match(shown([run('a', 1, { machine: 'gone' })])[0]!.says, /on a computer you removed\./)
   assert.doesNotMatch(shown([run('a', 1, { machine: 'gone' })], { computers: undefined })[0]!.says, /removed/)
+})
+
+test('a waiting job of the Factory names this page, in the words the Task app has for the same reason', () => {
+  const { factoryAndTask, builds } = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../server/src/modules/runs/testing/waitingReasons.json'), 'utf8')) as { factoryAndTask: [string, string][]; builds: string[] }
+  const waiting = (queuedReason: string, more: Partial<AgentRun>) => run('a', 1, { state: 'queued', machine: null, queuedReason, ...more })
+  const says = (queuedReason: string, more: Partial<AgentRun>) => shown([waiting(queuedReason, more)])[0]!.says
+  const work = { action: 'build', order: 'o', key: 'WO-3', attempt: 1 } as const
+  assert.ok(factoryAndTask.filter(([factory]) => factory.includes('Settings, Computers')).length > 9)
+  assert.ok(builds.some(text => text.includes('Settings, Computers')))
+  for (const more of [{ work }, { choice: choice({ kind: 'factory_chat' }) }, { work, choice: choice({ kind: 'build' }) }]) {
+    for (const [factory, task] of factoryAndTask) assert.equal(says(factory, more), task)
+    for (const text of builds) assert.doesNotMatch(says(text, more), /Settings/)
+  }
+  for (const [factory, task] of factoryAndTask) {
+    const { choice: _, ...withoutChoice } = waiting(factory, {})
+    assert.equal(shown([withoutChoice])[0]!.says, task)
+    assert.equal(says(task, { choice: choice() }), task)
+  }
 })

@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto'
-import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { takeOver, type ZoneShown } from './controls.ts'
 import { edgesOf } from './day.ts'
 import { APP, card, withReplies } from './entries.ts'
 import type { Thinking, Turns } from './turns.ts'
 import { firstWords, safeTitle } from './words.ts'
 
+export type Unsent = { key: string; channel: string }
+
 export type Sent = {
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   about(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string[]>
-  forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void>
+  forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all', unsent: readonly Unsent[]): Promise<void>
 }
 
 export type Day = { day: string; zone: string; messages: number; facts: number; closedFacts: number; said: string; seen: string }
@@ -29,6 +32,12 @@ type Counts = Pick<Day, 'messages' | 'facts' | 'closedFacts'>
 type Found = { about: string[]; gone: Message[] }
 
 type Going = { entries: string[]; facts: string[]; closedFacts: string[] }
+
+type Taken = Unsent & { id: string; unsent: boolean }
+
+const TAKEN = `returning id, key, channel, author = 'legan' and channel <> '${APP}' and sent_at is null as unsent`
+
+const unsentOf = (rows: readonly Taken[]): Unsent[] => rows.filter(row => row.unsent).map(({ key, channel }) => ({ key, channel }))
 
 const NO_DAY = 'That is not a day.'
 const DAY_CHANGED = 'This day has changed since you looked. Look again before you delete it.'
@@ -76,9 +85,14 @@ const countsOf = ({ entries, facts, closedFacts }: Going): Counts => ({ messages
 
 const seenIn = ({ entries, facts, closedFacts }: Going): string => createHash('sha256').update(JSON.stringify([entries, facts, closedFacts].map(ids => ids.toSorted()))).digest('base64url')
 
+const formerWords = (text: string): string => {
+  const line = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+  return line.length > 80 ? `${cut(line, 79).trimEnd()}…` : line
+}
+
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and text <> ''", [accountId, ids])
-  const quotes = rows.flatMap(({ text }) => [firstWords(text), safeTitle(firstWords(text))]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
+  const quotes = rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(words => [words, safeTitle(words)]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
   const { rows: said } = await tx.query<{ id: string }>(
     `select id from bot_entries where account_id = $1 and author = 'legan' and (key like 'command:%' or key like 'step:%:refused' or key like 'turn:%:steps') and not content ? 'quotes'
        and exists (select 1 from unnest($2::text[]) as quote where strpos(text, quote) > 0)`,
@@ -113,8 +127,8 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     await turns.closeAsked(tx, accountId, ids)
     await takeOver(tx, accountId, { entryIds: ids })
     const going = await goingWith(tx, accountId, ids)
-    const { rows } = await tx.query<{ id: string }>('delete from bot_entries where account_id = $1 and id = any($2) returning id', [accountId, ids])
-    await sent()?.forget(tx, accountId, [...new Set([...messages.map(message => message.key), ...about, ...gone.map(entry => entry.key)])])
+    const { rows } = await tx.query<Taken>(`delete from bot_entries where account_id = $1 and id = any($2) ${TAKEN}`, [accountId, ids])
+    await sent()?.forget(tx, accountId, [...new Set([...messages.map(message => message.key), ...about, ...gone.map(entry => entry.key)])], unsentOf(rows))
     return { ...going, entries: rows.map(row => row.id) }
   }
 
@@ -188,9 +202,10 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     async all(accountId) {
       const { ended, messages } = await db.tx(async tx => {
         const closed = await turns.close(tx, accountId)
+        await sent()?.lock(tx, accountId)
         await takeOver(tx, accountId)
-        const { rowCount } = await tx.query('delete from bot_entries where account_id = $1', [accountId])
-        await sent()?.forget(tx, accountId, 'all')
+        const { rows, rowCount } = await tx.query<Taken>(`delete from bot_entries where account_id = $1 ${TAKEN}`, [accountId])
+        await sent()?.forget(tx, accountId, 'all', unsentOf(rows))
         return { ended: closed.turns, messages: rowCount }
       })
       await stopped(accountId, ended)

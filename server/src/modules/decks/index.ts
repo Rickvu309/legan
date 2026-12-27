@@ -7,7 +7,7 @@ import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type 
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
 
-export { asksForDeck, DECK_FONT }
+export { asksForDeck, DECK_FONT, DeckEngineError }
 export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
@@ -16,14 +16,15 @@ type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'do
 
 export type DecksHandle = {
   on: boolean
-  check(deck: unknown): Promise<DeckFile | null>
-  outline(deck: DeckFile): Promise<DeckOutline>
-  paint(key: string, deck: DeckFile): Promise<PaintedDeck>
-  edit(deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
-  file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
+  check(accountId: AccountId, deck: unknown): Promise<DeckFile | null>
+  outline(accountId: AccountId, deck: DeckFile): Promise<DeckOutline>
+  paint(accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck>
+  edit(accountId: AccountId, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
+  file(accountId: AccountId, kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
+  hasDraft(tx: Tx, accountId: AccountId, runId: string): Promise<boolean>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
-  targets(provider: (accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>): void
+  targets(provider: (accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>): void
 }
 
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
@@ -50,6 +51,7 @@ function atLeast(version: string | null, least: readonly number[]): boolean {
 const FAILED: Readonly<Record<string, string>> = {
   no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
+  limit: 'That change asked for something the slide tools may not do, so it was not made. The deck is as it was before it. Make the change in another way.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
 }
 
@@ -88,22 +90,22 @@ export const decks: Module<DecksHandle> = {
     const agentRuns = use(runs)
     const engine = createEngine(platform.config.decks, log)
     platform.shutdown.addEventListener('abort', () => engine.end(), { once: true })
-    let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
+    let target: ((accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>) | null = null
     const painted = new Map<string, Promise<PaintedDeck>>()
 
     let outlined: { key: string; made: Promise<DeckOutline> } | null = null
-    const outlineOf = (key: string, deck: DeckFile): Promise<DeckOutline> => {
+    const outlineOf = (accountId: AccountId, key: string, deck: DeckFile): Promise<DeckOutline> => {
       if (outlined?.key === key) return outlined.made
-      const made = engine.outline(deck)
+      const made = engine.outline(accountId, deck)
       outlined = { key, made }
       made.catch(() => { if (outlined?.made === made) outlined = null })
       return made
     }
 
-    const paint = (key: string, deck: DeckFile): Promise<PaintedDeck> => {
+    const paint = (accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck> => {
       const held = painted.get(key)
       if (held) return held
-      const made = engine.paint(deck)
+      const made = engine.paint(accountId, deck)
       painted.set(key, made)
       made.catch(() => painted.delete(key))
       for (const old of [...painted.keys()].slice(0, -PAINTED_KEPT)) painted.delete(old)
@@ -112,7 +114,7 @@ export const decks: Module<DecksHandle> = {
 
     agentRuns.tools(async (tx, run) => {
       if (!platform.config.decks.on || run.factory || run.mode === 'chat' || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
-      const wanted = await target?.(run.accountId, run)
+      const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
@@ -124,7 +126,7 @@ export const decks: Module<DecksHandle> = {
       )
       if (drafts[0]?.first) await wanted.opened?.(tx)
       engine.close(run.runId)
-      engine.warm(run.runId)
+      engine.warm(run.accountId, run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
     })
 
@@ -179,7 +181,7 @@ export const decks: Module<DecksHandle> = {
       const report = (event: string, more: object) => log[event === 'decks.call' ? 'info' : 'warn'](event, { runId, method: asked?.method, tool: asked?.tool, ms: Math.round(performance.now() - began), ...more })
       let reply
       try {
-        reply = await engine.request({ runId, request, rev: row.rev, deck: async () => row.deck ?? (await unfinished(row)) ?? engine.start(row.title), open, signal })
+        reply = await engine.request({ account: row.account_id, runId, request, rev: row.rev, deck: async start => row.deck ?? (await unfinished(row)) ?? start(row.title), open, signal })
       } catch (error) {
         if (!(error instanceof DeckEngineError)) throw error
         report('decks.call_failed', { reason: error.reason })
@@ -234,6 +236,7 @@ export const decks: Module<DecksHandle> = {
       edit: engine.edit,
       file: engine.file,
       draft,
+      hasDraft: async (tx, accountId, runId) => (await tx.query('select 1 from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])).rowCount > 0,
       async kept(tx, accountId, runId) {
         await tx.query('update decks_drafts set kept = true where account_id = $1 and run_id = $2', [accountId, runId])
         engine.close(runId)
@@ -250,7 +253,7 @@ export const decks: Module<DecksHandle> = {
           const found = runId && (await draft(accountId, runId))
           if (!found) throw notFound()
           c.header('cache-control', 'no-store')
-          const [drawn, outline] = await Promise.all([paint(`run:${runId}:${found.rev}`, found.deck), outlineOf(`${runId}:${found.rev}`, found.deck)])
+          const [drawn, outline] = await Promise.all([paint(accountId, `run:${runId}:${found.rev}`, found.deck), outlineOf(accountId, `${runId}:${found.rev}`, found.deck)])
           const ready = new Set(outline.filter(slide => slide.texts.length > 1).map(slide => slide.id))
           return c.json({ rev: found.rev, waiting: engine.waiting(runId), ...drawn, slides: drawn.slides.map(({ texts: _texts, charts: _charts, ...slide }) => ({ ...slide, ready: ready.has(slide.id) })) })
         })

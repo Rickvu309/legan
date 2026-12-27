@@ -11,6 +11,8 @@ test('fence meta gives a filename and highlighted lines', () => {
   assert.deepEqual([...meta.highlight], [2, 4, 5])
   assert.equal(parseMeta('filename=app.ts').filename, 'app.ts')
   assert.equal(parseMeta('').filename, undefined)
+  assert.equal(parseMeta('nowrap').nowrap, true)
+  assert.equal(parseMeta('title="keep nowrap here"').nowrap, false)
 })
 
 test('image size reads WebP and PNG headers', () => {

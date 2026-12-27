@@ -3,7 +3,7 @@ import { AGENTS, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
 import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
-export type Help = 'sign_in' | 'fix_agent' | null
+type Help = 'sign_in' | 'fix_agent' | null
 
 type AccountView = {
   tone: Tone
@@ -33,7 +33,7 @@ const METHODS: Record<string, string> = {
 
 type Situation = keyof typeof STATES
 
-const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'missing', 'unchecked', 'not_found', 'offline']
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder', 'missing', 'unchecked', 'not_found', 'offline']
 
 const FIXED_ON_AGENT: readonly Situation[] = FAULTS
 

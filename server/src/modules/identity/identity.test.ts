@@ -89,7 +89,14 @@ test('a code signs in, creates the account once, and sets a host-only session co
   const { message, code, token } = lastMail(platform, 'ada@example.com')
   assert.ok(!message.subject.includes(code))
   assert.match(message.text, new RegExp(`^${TEST_SITE_ORIGIN}/login\\?mail#token=${token}$`, 'm'))
-  assert.ok(message.html?.includes(code))
+  assert.ok(message.html)
+  assert.ok(message.html.includes(`>${code}</span>`))
+  const image = message.attachments?.[0]
+  assert.equal(image?.contentType, 'image/png')
+  assert.ok(image?.contentId && message.html.includes(`src="cid:${image.contentId}"`))
+  assert.ok(image.content.byteLength > 0)
+  assert.ok(message.html.includes(`href="${TEST_SITE_ORIGIN}/login?mail#token=${token}"`))
+  for (const body of [message.html, message.text]) assert.match(body, /once within 10 minutes/)
 
   const verified = await post(app, '/api/auth/verify', { email: 'ada@example.com', code })
   assert.equal(verified.status, 200)

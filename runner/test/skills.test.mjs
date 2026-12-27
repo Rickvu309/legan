@@ -9,7 +9,7 @@ import test from 'node:test'
 import { legan } from '../home.mjs'
 import { dropLeftChecks, keepsToTheRequest } from '../lent-check.mjs'
 import { lentArgs, startAgent } from '../proxy-agent.mjs'
-import { personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
+import { LookTookTooLong, personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
 import { fakeAgent, lentCodex } from './fake-agents.mjs'
 import { eventually, withEnv } from './harness.mjs'
 import { lookFor } from './recorded.mjs'
@@ -49,16 +49,39 @@ test('every personal skill file is on the list, once and by its real path', POSI
   await assert.rejects(personalSkills(copy, { most: 3 }), /too many folders/)
 })
 
+function onRead(t, before) {
+  const { readdir } = files
+  t.mock.method(files, 'readdir', async (path, options) => { await before(path); return readdir(path, options) })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+}
+
 test('a folder that goes away while it is looked at refuses the list', POSIX, async t => {
   const { dir, work, skill } = computer(t)
   skill('home/.agents/skills/a', 'x')
   const going = join(dir, 'home/.agents/skills/a')
-  const { readdir } = files
-  t.mock.method(files, 'readdir', (path, options) => { if (path === going) rmSync(going, { recursive: true, force: true }); return readdir(path, options) })
-  syncBuiltinESMExports()
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
-  await assert.rejects(personalSkills(work), { code: 'ENOENT' })
+  onRead(t, path => { if (path === going) rmSync(going, { recursive: true, force: true }) })
+  await assert.rejects(personalSkills(work), { message: `ENOENT at ${JSON.stringify(going)}` })
   assert.deepEqual(await personalSkills(work), [])
+})
+
+test('a folder that doesn’t answer ends the look in time and by name, and holds one look at most', POSIX, async t => {
+  const { dir, work, skill } = computer(t)
+  skill('home/.agents/skills/a', 'x')
+  const slow = join(dir, 'home/.agents/skills/a')
+  const silent = Promise.withResolvers()
+  let asked = 0
+  onRead(t, path => { if (path === slow) { asked++; return silent.promise } })
+  const late = error => error instanceof LookTookTooLong && error.message === `no answer in 0.2 seconds from ${JSON.stringify(slow)}`
+  await assert.rejects(personalSkills(work, { lookMs: 200 }), late)
+  await assert.rejects(personalSkills(work, { lookMs: 200 }), late)
+  const stop = new AbortController()
+  const stopped = assert.rejects(personalSkills(work, { signal: stop.signal }), error => error === stop.signal.reason)
+  stop.abort(new Error('stopped'))
+  await stopped
+  assert.equal(asked, 1)
+  silent.resolve()
+  assert.deepEqual(await personalSkills(work), [join(slow, 'SKILL.md')])
 })
 
 const bytes = (...parts) => Buffer.concat(parts.map(part => typeof part === 'string' ? Buffer.from(part) : Buffer.from([part])))
@@ -169,12 +192,13 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   await refused(fakeAgent(dir, 'codex-silent', `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown') }`), /doesn’t keep to the limits of a lent build/)
 
   link('home/.agents/skills/itself', 'home/.agents/skills/itself')
-  await refused(program(), /can’t be read in full, so nothing was run there\. Make them readable/)
+  await refused(program(), /can’t be read in full, so nothing was run there\. The runner’s log on that computer names the folder/)
   rmSync(join(dir, 'home/.agents/skills/itself'))
   if (process.getuid() !== 0) {
     put('home/.agents/skills/shut/a', '')
     chmodSync(join(dir, 'home/.agents/skills/shut'), 0)
     await refused(program(), /can’t be read in full/)
+    await assert.rejects(personalSkills(work), { message: `EACCES at ${JSON.stringify(join(dir, 'home/.agents/skills/shut'))}` })
     chmodSync(join(dir, 'home/.agents/skills/shut'), 0o700)
   }
   const asked = join(dir, 'asked')
@@ -204,6 +228,10 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   const before = AbortSignal.abort(new Error('stopped before the look'))
   await assert.rejects(start(program(), { signal: before }), error => error === before.reason)
   assert.equal(existsSync(started), false, 'a stopped build ends at the look at the copy')
+  const silent = Promise.withResolvers()
+  onRead(t, path => path === join(dir, 'home/.codex/skills/a') ? silent.promise : undefined)
+  await refused(program(), /didn’t answer in time, so nothing was run there\. .*Build again when it answers/, { lookMs: 200 })
+  silent.resolve()
   const long = 'x'.repeat(200)
   for (let n = 0; n < 600; n++) skill(`home/.agents/skills/${long}${n}`, 'x')
   await refused(program(), /too many personal Codex skills to switch them off/)

@@ -1,7 +1,7 @@
 .tag { --tag-tint: var(--tone-neutral-tint); --tag-text: var(--tone-neutral-text); display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; min-width: 0; height: 22px; padding: 0 7px; border-radius: var(--r-md); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; color: var(--tag-text); background: var(--tag-tint); white-space: nowrap; vertical-align: middle; }
 .tag.has-icon { padding-left: 6px; }
 .tag > .ico { flex: none; color: inherit; }
-.tag-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tag-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; line-height: 18px; font-variant-numeric: tabular-nums; }
 .tag.tone-info { --tag-tint: var(--tone-info-tint); --tag-text: var(--tone-info-text); }
 .tag.tone-progress { --tag-tint: var(--tone-progress-tint); --tag-text: var(--tone-progress-text); }
 .tag.tone-review { --tag-tint: var(--tone-review-tint); --tag-text: var(--tone-review-text); }

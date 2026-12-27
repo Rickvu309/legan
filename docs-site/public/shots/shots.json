@@ -23,17 +23,21 @@
     "source": "src/pages/factory/requirements/Requirements.stories.tsx",
     "hash": "f0c6b13e5d1ad680"
   },
+  "pages--home-start": {
+    "source": "src/pages/workspace/home/Start.stories.tsx",
+    "hash": "e7eb4df9d5351808"
+  },
   "pages--issue": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
     "hash": "e20845d6084a4570"
   },
   "pages--log-in-email": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "0f907fc890e71a64"
+    "hash": "6e315f7b8538f0ca"
   },
   "pages--log-in-workspace-typed": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "0f907fc890e71a64"
+    "hash": "6e315f7b8538f0ca"
   },
   "pages--marketing-board": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
@@ -61,7 +65,7 @@
   },
   "pages--session-with-document": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "73524bc46cfdc572"
+    "hash": "616b820a5aed6f27"
   },
   "pages--settings-document-template": {
     "source": "src/pages/settings/Settings.stories.tsx",
@@ -182,6 +186,10 @@
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",
     "hash": "8b085f1e98ea4eab"
+  },
+  "pages-result-checks--three-checks": {
+    "source": "src/pages/assist/ResultChecks.stories.tsx",
+    "hash": "df58fe48d6f478e3"
   },
   "pages-router--one-computer": {
     "source": "src/pages/router/Router.stories.tsx",

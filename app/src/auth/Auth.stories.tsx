@@ -26,14 +26,20 @@ const defaults: Record<Step, Partial<StepProps[Step]>> = { email: {}, code: { em
 const dark = { globals: { theme: 'dark' } }
 const screen = (step: Step, props: Partial<StepProps[Step]>, name: string): Story => ({ name, render: () => <AuthFlow step={step} home="/" props={{ ...handlers, ...defaults[step], ...props }} /> })
 
+const SPAM = /^Check your spam folder/
+const withoutHelp = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await expect(within(canvasElement).queryByRole('button', { name: 'Help' })).toBeNull()
+}
+
 export const LogInEmail: Story = {
   ...screen('email', {}, 'Email'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText('Leave the legwork')).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: COPY.emailTitle })).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup')
     const mark = within(canvas.getByRole('link', { name: 'Legan home' })).getByRole('img', { name: 'Legan' })
     const token = document.createElement('i')
-    token.style.color = 'var(--mark)'
+    token.style.color = 'light-dark(var(--on-bright), var(--on-fill))'
     canvasElement.append(token)
     const brand = getComputedStyle(token).color
     token.remove()
@@ -61,6 +67,17 @@ export const LogInEmailSessionExpired = screen('email', { email: 'linh@tranadvis
 export const LogInEmailSessionExpiredDark = { ...LogInEmailSessionExpired, ...dark, name: 'Email session expired, dark' }
 export const LogInCode = screen('code', { wait: 60 }, 'Code')
 export const LogInCodeDark = { ...LogInCode, ...dark, name: 'Code, dark' }
+export const LogInCodeHelp: Story = {
+  ...screen('code', { wait: 60 }, 'Code, Help open'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Help' }))
+    await waitFor(() => expect(c.getByText(SPAM)).toBeVisible())
+    await expect(c.queryByText(COPY.remembers)).toBeNull()
+    await expect(c.queryByRole('button', { name: 'Forget last sign-in method' })).toBeNull()
+  },
+}
+export const LogInCodeHelpDark = { ...LogInCodeHelp, ...dark, name: 'Code, Help open, dark' }
 export const LogInCodeTyped = screen('code', { code: '1234', wait: 48 }, 'Code typed')
 export const LogInCodeTypedDark = { ...LogInCodeTyped, ...dark, name: 'Code typed, dark' }
 export const LogInCodeChecking = screen('code', { code: '123456', busy: true, wait: 45 }, 'Code checking')
@@ -81,7 +98,7 @@ export const LogInCodeResendLimited = screen('code', { error: startMessage({ cod
 export const LogInCodeResendLimitedDark = { ...LogInCodeResendLimited, ...dark, name: 'Code resend limited, dark' }
 export const LogInCodeLongEmail = screen('code', { email: 'nguyen.thi.minh.chau.partner@longfirmname-legal-advisory.com.vn', wait: 60 }, 'Code long email')
 export const LogInCodeLongEmailDark = { ...LogInCodeLongEmail, ...dark, name: 'Code long email, dark' }
-export const LogInWorkspace = screen('workspace', {}, 'Workspace')
+export const LogInWorkspace: Story = { ...screen('workspace', {}, 'Workspace'), play: withoutHelp }
 export const LogInWorkspaceDark = { ...LogInWorkspace, ...dark, name: 'Workspace, dark' }
 export const LogInWorkspaceTyped = screen('workspace', { name: 'Tran Advisory', address: 'tran-advisory' }, 'Workspace typed')
 export const LogInWorkspaceTypedDark = { ...LogInWorkspaceTyped, ...dark, name: 'Workspace typed, dark' }
@@ -99,8 +116,8 @@ export const LogInWorkspaceAddressShape = screen('workspace', { name: 'Kestrel C
 export const LogInWorkspaceAddressShapeDark = { ...LogInWorkspaceAddressShape, ...dark, name: 'Workspace address shape, dark' }
 export const LogInWorkspaceAddressEdited = screen('workspace', { name: 'Kestrel Co', address: 'kestrel-co', editing: true, slug: 'kestrel-co-hanoi' }, 'Workspace address edited')
 export const LogInWorkspaceAddressEditedDark = { ...LogInWorkspaceAddressEdited, ...dark, name: 'Workspace address edited, dark' }
-export const LogInLink = screen('link', {}, 'Link')
-export const LogInAgain = screen('again', {}, 'Not logged in at an app')
+export const LogInLink: Story = { ...screen('link', {}, 'Link'), play: withoutHelp }
+export const LogInAgain: Story = { ...screen('again', {}, 'Not logged in at an app'), play: withoutHelp }
 export const LogInAgainDark = { ...LogInAgain, ...dark, name: 'Not logged in at an app, dark' }
 export const LogOutFailed: Story = {
   ...screen('still-in', {}, 'Still logged in'),
@@ -108,6 +125,7 @@ export const LogOutFailed: Story = {
     const retry = await within(canvasElement).findByRole('link', { name: 'Try again' })
     await expect(retry).toHaveAttribute('href', '/logout')
     await expect(retry).toHaveAttribute('referrerpolicy', 'origin')
+    await withoutHelp({ canvasElement })
   },
 }
 export const LogOutFailedDark = { ...LogOutFailed, ...dark, name: 'Still logged in, dark' }
@@ -173,7 +191,7 @@ const cameFrom = (product: string, at: { search: string; origin: string }): Stor
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', hash: '', ...at }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.getByText(`You’ll continue to ${product}.`)).toBeVisible()
   },
 })
@@ -186,7 +204,7 @@ const toNoProduct = (name: string, search: string): Story => ({
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search, hash: '', origin: 'https://legan.app' }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.queryByText(/You’ll continue to/)).toBeNull()
   },
 })
@@ -415,6 +433,62 @@ export const LogInOtherTabLater: Story = {
   },
 }
 const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
+export const SignUpToOffice: Story = {
+  name: 'Sign up on the way to Office',
+  render: () => <Login env={{ ...plainEnv, location: () => ({ ...plainEnv.location(), pathname: '/signup', search: '?app=task&next=%2Fapp%2Finbox' }) }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { name: COPY.signupTitle })).toBeVisible()
+    await expect(c.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login?app=task&next=%2Fapp%2Finbox')
+    await expect(c.getByRole('button', { name: 'Sign up with email' })).toBeVisible()
+    await expect(c.queryByText('Last used')).toBeNull()
+  },
+}
+export const SignUpToOfficeDark = { ...SignUpToOffice, ...dark, name: 'Sign up on the way to Office, dark' }
+
+export const LogInLastUsed: Story = {
+  ...screen('email', { lastMethod: 'email', onGoogle: noop }, 'Last used, email'),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText('Last used')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Continue with email' })).toHaveAccessibleDescription('Last used')
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).not.toHaveAccessibleDescription()
+  },
+}
+export const LogInLastUsedDark = { ...LogInLastUsed, ...dark, name: 'Last used, email, dark' }
+
+const REMEMBERED = 'legan.last-sign-in'
+const remembered = () => {
+  localStorage.setItem(REMEMBERED, 'email')
+  return () => localStorage.removeItem(REMEMBERED)
+}
+export const LogInRemembered: Story = {
+  name: 'One way to log in, remembered',
+  beforeEach: remembered,
+  render: () => <Login env={{ ...plainEnv, methodKey: REMEMBERED }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Help' }))
+    await waitFor(() => expect(c.getByText(COPY.remembers)).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Forget last sign-in method' })).toBeVisible()
+    await expect(c.queryByText('Last used')).toBeNull()
+    await expect(c.queryByText(SPAM)).toBeNull()
+  },
+}
+export const LogInRememberedDark = { ...LogInRemembered, ...dark, name: 'One way to log in, remembered, dark' }
+export const LogInForgotten: Story = {
+  ...LogInRemembered,
+  name: 'One way to log in, forgotten',
+  play: async context => {
+    await LogInRemembered.play!(context)
+    const c = within(context.canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Forget last sign-in method' }))
+    await waitFor(() => expect(c.queryByRole('button', { name: 'Help' })).toBeNull())
+    await expect(localStorage.getItem(REMEMBERED)).toBeNull()
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+
 const tagged = () => {
   const tag = document.createElement('meta')
   tag.name = 'legan-legal'
@@ -422,7 +496,7 @@ const tagged = () => {
   document.head.append(tag)
   return () => tag.remove()
 }
-const formEnd = (canvasElement: HTMLElement) => canvasElement.querySelector('.auth-col')!.lastElementChild!
+const footer = (canvasElement: HTMLElement) => within(canvasElement).getByRole('contentinfo')
 export const LogInLegalLinks: Story = {
   name: 'Privacy and Terms are open',
   beforeEach: tagged,
@@ -437,9 +511,10 @@ export const LogInLegalLinks: Story = {
       await expect(link).toHaveAttribute('href', href)
       await expect(link).toHaveAttribute('target', '_blank')
       await expect(link).toHaveAttribute('rel', 'noreferrer')
-      await expect(formEnd(canvasElement)).toContainElement(link)
+      await expect(footer(canvasElement)).toContainElement(link)
     }
-    await expect(formEnd(canvasElement)).not.toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
+    await withoutHelp({ canvasElement })
   },
 }
 export const LogInLegalLinksDark = { ...LogInLegalLinks, ...dark, name: 'Privacy and Terms are open, dark' }
@@ -450,7 +525,8 @@ export const LogInLegalLinksHeld: Story = {
     const c = within(canvasElement)
     const email = await c.findByRole('textbox', { name: 'Email address' })
     await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
-    await expect(formEnd(canvasElement)).toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
+    await withoutHelp({ canvasElement })
   },
 }
 const behindEnv: SignInEnv = { ...plainEnv, location: () => ({ pathname: '/login', search: '?here', hash: '', origin: location.origin }), wasBehind: () => true }

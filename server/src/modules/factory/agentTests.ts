@@ -46,19 +46,30 @@ export const agentRunOf = (run: Job, { machineName, cases, note }: Pick<TestAgen
   }
 }
 
-type Asked = { id: string; data: TestCase; latest: TestResult | undefined }
+type Asked = { id: string; data: TestCase; latest: TestResult | undefined; lastTurn: number }
 
 const waiting = ({ latest }: Asked): boolean => !latest || latest.status === 'blocked' || latest.status === 'untested'
 
 export function chosenFrom(cases: readonly Asked[]): { asked: Asked[]; left: Asked[] } {
   const eligible = cases.filter(({ data, latest }) => !data.archivedAt && proofOf(data) === 'command' && (!latest || latest.agent))
-  const [first, others] = [eligible.filter(waiting), eligible.filter(one => !waiting(one))]
-  const ordered = [...first, ...others]
+  const ordered = eligible.toSorted((a, b) => a.lastTurn - b.lastTurn || Number(waiting(b)) - Number(waiting(a)))
   return { asked: ordered.slice(0, MAX_CASES), left: ordered.slice(MAX_CASES) }
 }
 
 const textsOf = async (tx: Tx, accountId: AccountId, run: string): Promise<Record<string, TestedText>> =>
   (await tx.query<{ cases: Record<string, TestedText> }>('select cases from factory_test_jobs where account_id = $1 and run_id = $2', [accountId, run])).rows[0]?.cases ?? {}
+
+const pressKey = (testRun: string, request = ''): string => `test-agent:${testRun}:${request}`
+
+async function lastTurns(tx: Tx, accountId: AccountId, testRun: string): Promise<ReadonlyMap<string, number>> {
+  const { rows } = await tx.query<{ case: string; at: Date }>(
+    `select taken.id as case, max(pressed.created_at) as at
+     from factory_requests pressed cross join jsonb_array_elements_text(pressed.response->'agentRun'->'cases') taken(id)
+     where pressed.account_id = $1 and starts_with(pressed.key, $2) group by taken.id`,
+    [accountId, pressKey(testRun)],
+  )
+  return new Map(rows.map(({ case: of, at }) => [of, at.getTime()]))
+}
 
 export function createAgentTests({ requireAccount, platform, records, machines, runs, store, results, buildGate }: Factory): Lane {
   const targetFor = async (tx: Tx, accountId: AccountId, { target, repository }: Pick<WorkAttempt, 'target' | 'repository'>): Promise<{ target: WorkTarget; source: string; note: string | undefined }> => {
@@ -90,10 +101,11 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     const order = (await store.require(accountId, 'workOrders', attempt.order, tx)).data
     if (BEING_BUILT.has(order.stage)) throw new HttpError(409, 'being_built', `${order.key} is being built. Wait for that build to end.`)
     const latest = await results.latestIn(tx, accountId, id)
+    const turns = await lastTurns(tx, accountId, id)
     const found: Asked[] = []
     for (const one of new Set(testRun.cases)) {
       const testCase = await store.read(accountId, 'testCases', one, tx)
-      if (testCase) found.push({ id: one, data: testCase.data as TestCase, latest: latest.get(one) })
+      if (testCase) found.push({ id: one, data: testCase.data as TestCase, latest: latest.get(one), lastTurn: turns.get(one) ?? 0 })
     }
     const { asked, left } = chosenFrom(found)
     if (!asked.length) throw new HttpError(422, 'nothing_to_test', 'The agent only runs test cases whose proof is a command, and none is left for it here.')
@@ -154,7 +166,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
         const accountId = await requireAccount(c)
         const id = c.req.param('id')
         const { requestId: request, act } = askBody.parse(await c.req.json())
-        return c.json({ testRun: act === 'stop' ? await stop(accountId, id) : await store.once(accountId, `test-agent:${id}:${request}`, tx => start(tx, accountId, id, request)) })
+        return c.json({ testRun: act === 'stop' ? await stop(accountId, id) : await store.once(accountId, pressKey(id, request), tx => start(tx, accountId, id, request)) })
       })
     },
   }

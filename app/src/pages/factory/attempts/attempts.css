@@ -25,10 +25,10 @@
 .fac-at .fac-at-files { margin-inline: calc(-1 * var(--space-2)); color: inherit; text-decoration: none; }
 .fac-at-files .fac-mark { color: var(--muted); }
 .fac-at-diff { flex: none; font: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
-.fac-at .fac-at-checks { margin: 0; padding: 0; list-style: none; }
+.fac-at .fac-at-checks { container: fac-checks / inline-size; margin: 0; padding: 0; list-style: none; }
 .fac-at-check-row { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-lg); font-size: var(--text-sm); color: var(--body); }
 .fac-at-check-row .fac-mark { color: var(--muted); }
-.fac-at-check-name { min-width: 0; }
+.fac-at-check-name { min-width: 0; overflow-wrap: anywhere; }
 .fac-at-check-words { flex: none; max-width: 60%; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fac-at-check-row > .btn { flex: none; margin-inline-start: auto; }
 .fac-at-check:is([data-status=failed], [data-status=timed_out]) :is(.fac-mark, .fac-at-check-words) { color: var(--error-text); }
@@ -46,6 +46,8 @@
 
 @container actfeed-card (width < 420px) {
   .fac-at-files .fac-ref-title { white-space: normal; }
+}
+@container fac-checks (width < 420px) {
   .fac-at-check { padding-block: var(--space-1); }
   .fac-at-check-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 var(--space-2); min-height: 0; }
   .fac-at-check-row .fac-mark { align-self: start; margin-top: 2px; }

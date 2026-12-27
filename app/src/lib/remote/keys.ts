@@ -75,6 +75,7 @@ export const SYNCED: SyncedKinds = {
   agentAccounts: 'records',
   hubs: 'records',
   aiSources: 'records',
+  hubUses: 'records',
   factoryPhases: 'records',
   factoryComments: 'records',
   factorySuggestions: 'records',
@@ -108,6 +109,22 @@ export const DERIVED: Record<string, Derived> = {
 
 export const STRICT: Partial<Record<string, readonly string[]>> = {
   documents: ['body', 'slides', 'design'],
+}
+
+export const JOINED: Partial<Record<string, readonly string[]>> = {
+  activity: ['replies', 'reactions'],
+  issues: ['reactions', 'labels', 'files', 'links'],
+  projects: ['comments', 'activity', 'milestones', 'files', 'resources', 'labels', 'members'],
+  initiatives: ['comments', 'activity', 'projects'],
+  documents: ['access', 'visibility'],
+  documentTemplates: ['fields'],
+  teams: ['members'],
+  people: ['teams'],
+  favorites: ['value'],
+}
+
+export const ALONGSIDE: Partial<Record<string, readonly string[]>> = {
+  documents: ['draft', 'owner'],
 }
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {

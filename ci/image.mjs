@@ -140,9 +140,9 @@ async function main() {
 
   await step('documents converter', () => {
     const made = docker(['exec', '-i', '--user', 'node', app, 'node', '--input-type=module', '-'], { input: readFileSync(join(import.meta.dirname, 'image-convert.mjs'), 'utf8'), allowFail: true })
-    const expected = { blocks: 3, word: 'PK\u0003\u0004', powerpoint: 'PK\u0003\u0004', isLimited: true }
+    const expected = { blocks: 3, word: 'PK\u0003\u0004', powerpoint: 'PK\u0003\u0004', pdf: '%PDF', isLimited: true }
     if (made.code !== 0 || !isDeepStrictEqual(jsonLines(made.out).at(-1), expected)) throw new Error('the files were not made under the limit')
-    return 'a Word file and a PowerPoint file made under the limit'
+    return 'a Word file, a PowerPoint file and a PDF made under the limit'
   })
 
   await step('file reader', () => {

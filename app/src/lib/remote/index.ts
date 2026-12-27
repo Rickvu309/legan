@@ -17,7 +17,7 @@ import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { browserStorage, draftedOn, flushDrafts, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
+import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
@@ -87,6 +87,7 @@ let saver: Saver | null = null
 const KEPT_WITHIN_MS = 2000
 const TAKE_OVER_WITHIN_MS = 1500
 const LOGOUT = '/logout'
+const LEAVING = 'x-legan-leaving'
 const CLEAR_WITHIN_MS = 500
 const SESSION_WITHIN_MS = 5000
 const COVERED_WITHIN_MS = 13_000
@@ -100,10 +101,10 @@ function openHandover(): Promise<Handover> | null {
   const app = pageApp()
   const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
   return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
-    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })),
+    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin, { asker: 'taking' }).ask })),
     ...late.map(origin => {
       let kept: ReturnType<typeof m.openKept> | null = null
-      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin)).ask(question) }
+      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin, { asker: 'taking' })).ask(question) }
     }),
   ], app)) : null
 }
@@ -267,6 +268,7 @@ export async function startRemote({
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
   const bring = (only?: 'late') => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
   if (handover && storage) await bring()
+  if (kept && hasAside(kept, account.id)) await import('./takeover.ts').then(m => m.putBackAlone(kept, account.id, tab, locks)).catch(() => {})
   running = true
   const useless = (key: string) => {
     const on = draftedOn(key)
@@ -311,7 +313,7 @@ export async function startRemote({
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
-    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }) }))
+    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }), onFull: onStorageFull }))
     return keeper.taken
   }).catch(() => {}))
   const started = createClient({
@@ -333,12 +335,13 @@ export async function startRemote({
   let leaving = false
   let tabs: Tabs | null = null
   let wiped = false
+  let logout = LOGOUT
   const cleared = () => (copy ? Promise.race([copy.clear().catch(() => {}), pause(CLEAR_WITHIN_MS)]) : null)
   const goTo = (path: string) => {
     if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
-    const go = () => leave(path)
+    const go = () => leave(path === LOGOUT ? logout : path)
     if (path !== LOGOUT && (left() || halted !== null)) path = LOGIN
     if (path === LOGOUT) {
       started.stop()
@@ -375,13 +378,14 @@ export async function startRemote({
     if (status === 'stopped') tabs?.stop()
   })
 
+  let counted: import('./onDevice.ts').Kept[] = []
   const out = async (late = false) => {
     if (wiped) return
     wiped = true
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
+    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
   }
@@ -480,7 +484,8 @@ export async function startRemote({
     },
     unsaved: () => {
       flushDrafts()
-      const onDevice = [...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
+      counted = m.unreadHere(storage, account.id, own.answered())
+      const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
       return m.together(mine(m, true), onDevice, tabs.left())
     },
     online: () => currentSaveState().online,
@@ -491,7 +496,7 @@ export async function startRemote({
     close: () => tabs.close().then(commit),
     open: tabs.open,
     stayed: () => { presses++; tabs.stay() },
-    show: leaving => update({ leaving }),
+    show: leaving => update({ leaving: leaving?.state === 'offline' && client?.endsWithPage() ? { ...leaving, endsWithPage: true } : leaving }),
     end: async () => {
       if (!tabs.leads()) return outUnlessLate(true)
       agreed = true
@@ -500,8 +505,10 @@ export async function startRemote({
       marked = left()
       await Promise.all(nextDoors.map(door => door.mark(true)))
       void copy?.clear().catch(() => {})
+      const mark = crypto.randomUUID()
+      logout = `${LOGOUT}?by=${mark}`
       const ended = await m.endSession({
-        ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
+        ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json', [LEAVING]: mark }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },
         onSignedOut: fn => { heardSignedOut = fn },
         out: outUnlessLate,

@@ -6,7 +6,10 @@
 .cards-item.no-icon { grid-template-columns: minmax(0, 1fr); }
 .cards-icon { display: inline-flex; align-items: center; justify-content: center; width: var(--space-6); height: var(--space-6); border-radius: var(--r-md); color: var(--muted); background: var(--hover-control); }
 .cards-item:hover .cards-icon { color: var(--heading); }
-.cards-title { font-size: var(--text-md); font-weight: var(--weight-medium); line-height: 20px; color: var(--heading); overflow-wrap: anywhere; }
+.cards-title { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-md); font-weight: var(--weight-medium); line-height: 20px; color: var(--heading); overflow-wrap: anywhere; }
+.cards-arrow { flex: none; color: var(--muted); }
+.cards-item:not(.is-external) .cards-arrow { opacity: 0; transform: translateX(-4px); transition: opacity var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out); }
+.cards-item:is(:hover, :focus-visible) .cards-arrow { opacity: 1; transform: none; }
 .cards-text { grid-column: 1 / -1; font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-wrap: pretty; }
 @media (max-width: 640px) {
   .cards { grid-template-columns: minmax(0, 1fr); }

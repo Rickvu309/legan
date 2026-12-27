@@ -87,7 +87,7 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
     alsoTold.set(doc.id, [issue])
   }
   const notices = turn.mayRead ? all.flatMap(row => (row.notice && row.item_id ? [row.item_id] : [])) : []
-  const later = notices.length ? await work.latest(accountId) : []
+  const later = notices.length ? await work.latest(accountId, { tx }) : []
   const isOver = (row: Row): boolean => later.some(run => run.issueId === row.item_id && new Date(run.createdAt) > row.at)
   const madeAgain = await records.madeAgainAt(accountId, notices, { tx })
   const mayShow = (row: Row) => !written.get(row)?.ids.some(id => isClosed(row, id))

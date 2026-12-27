@@ -1,29 +1,39 @@
 import { redact } from './redact.mjs'
 
 const KINDS = new Set(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test', 'delivery', 'checks'])
-const COUNTED = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact'])
+const COUNTED = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact', '/v1/chat/completions'])
 const ENDS = new Set(['message_stop', 'response.completed', 'response.incomplete', 'response.failed'])
 const READ = new Set([...ENDS, 'message_delta', 'message_start', 'response.created'])
 
 const USAGE = { input_tokens: 'input', output_tokens: 'output', cache_read_input_tokens: 'cached', cache_creation_input_tokens: 'written', input_tokens_details: { cached_tokens: 'inside', cache_write_tokens: 'stored' } }
 const ANSWER = { model: 'model', usage: USAGE }
-const EVENT = { type: 'type', ...ANSWER, message: ANSWER, response: ANSWER, delta: { stop_reason: 'stop' } }
-const TEXTS = new Set(['type', 'model', 'stop'])
+const EVENT = { type: 'type', ...ANSWER, message: ANSWER, response: ANSWER }
+const SAID = { content: 'words', refusal: 'words', reasoning: 'thought', reasoning_content: 'same', tool_calls: [{ function: { arguments: 'words' } }] }
+const SHAPES = {
+  anthropic: { ...EVENT, delta: { stop_reason: 'stop', text: 'words', thinking: 'words', partial_json: 'words' }, content: [{ text: 'words', thinking: 'words' }] },
+  responses: { ...EVENT, delta: 'words', output: [{ arguments: 'words', content: [{ text: 'words', refusal: 'words' }] }] },
+  chat: { model: 'model', choices: [{ delta: SAID, message: SAID }], usage: { prompt_tokens: 'input', completion_tokens: 'output', prompt_tokens_details: { cached_tokens: 'inside' } } },
+}
+const PIECES = /^content_block_delta$|(?<!audio)\.delta$/
+const LONG = new Set(['words', 'thought', 'same'])
+const TEXTS = new Set(['type', 'model', 'stop', ...LONG])
 
 const MAX_TOKEN = 1024
 const MAX_COUNT = 1e9
 const ASKED_BYTES = 1024 * 1024
 const NAME_LENGTH = 100
+const TOKEN_BYTES = 4
+const NAME_BYTES = 128
 const KEYS = /lg[a-z]_[\w-]{20}|sk-[\w-]{16}/
 const HOST = /^(?:\[[\da-f:.]+\](?::\d+)?|\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?|[\w.-]+:\d+(?=\/))(?:\/|$)/i
 const FOLDER = /^(?:[/~]|[a-z]:\\|\\\\)/i
 const OTHER = 'other'
 
-const [NEWLINE, RETURN, QUOTE, COMMA, COLON, BACKSLASH] = Buffer.from('\n\r",:\\')
+const [NEWLINE, RETURN, QUOTE, COMMA, COLON, BACKSLASH, FALSE, NULL] = Buffer.from('\n\r",:\\fn')
 const [OPEN, CLOSE, OPEN_LIST, CLOSE_LIST] = Buffer.from('{}[]')
 const DATA = Buffer.from('data:')
 
-function jsonReader({ shape, onType = () => true, onObject }) {
+function jsonReader({ shape, onType = () => true, onObject, onList = () => {}, onWords }) {
   const token = Buffer.allocUnsafe(MAX_TOKEN)
   const parents = []
   let found, node, target, skipped, inText, escaped, isName, atName, keeps, size
@@ -44,6 +54,12 @@ function jsonReader({ shape, onType = () => true, onObject }) {
 
   function endText() {
     inText = false
+    if (LONG.has(target) && !isName) {
+      onWords(size, target)
+      size = 0
+      keeps = false
+      return true
+    }
     const raw = size > MAX_TOKEN ? null : token.toString('utf8', 0, size)
     const text = raw?.includes('\\') ? JSON.parse(`"${raw}"`) : raw
     size = 0
@@ -98,22 +114,30 @@ function jsonReader({ shape, onType = () => true, onObject }) {
       } else if (skipped) {
         if (byte === OPEN || byte === OPEN_LIST) skipped++
         else if (byte === CLOSE || byte === CLOSE_LIST) skipped--
-      } else if (byte === OPEN && (node === null || (target !== null && typeof target === 'object'))) {
+      } else if (byte === OPEN && (node === null || (target !== null && typeof target === 'object' && !Array.isArray(target)))) {
         parents.push(node)
         node = node === null ? shape : target
         atName = true
+      } else if (byte === OPEN_LIST && Array.isArray(target)) {
+        parents.push(node)
+        node = target
+        target = node[0]
+      } else if (byte === CLOSE_LIST && Array.isArray(node)) {
+        node = parents.pop()
+        target = null
       } else if (byte === OPEN || byte === OPEN_LIST) {
+        if (node === null) onList()
         skipped = 1
       } else if (byte === COLON) {
         atName = false
       } else if (byte === COMMA) {
         endNumber()
-        atName = true
+        atName = !Array.isArray(node)
       } else if (byte === CLOSE) {
         endNumber()
         if (node === null) throw new SyntaxError()
         node = parents.pop()
-        target = null
+        target = Array.isArray(node) ? node[0] : null
         atName = false
         if (node === null) {
           const whole = found
@@ -131,18 +155,24 @@ function jsonReader({ shape, onType = () => true, onObject }) {
   return { read, open: () => node !== null || skipped > 0 || inText }
 }
 
-function answerReader() {
+function answerReader(form) {
+  const chat = form === 'chat'
   const seen = {}
   let total = false
   let ended = false
   let whole = null
   let matched = 0
   let ignored = false
+  const words = { words: 0, thought: 0, same: 0 }
+  const wordsNow = () => words.words + Math.max(words.thought, words.same)
   const json = jsonReader({
-    shape: EVENT,
-    onType: type => whole || READ.has(type),
+    shape: SHAPES[form],
+    onWords: (size, where) => { words[where] += size },
+    onList: () => { ended ||= chat },
+    onType: type => whole || READ.has(type) || PIECES.test(type),
     onObject({ type, stop, ...found }) {
-      if (!whole && !READ.has(type)) return
+      Object.assign(words, { words: wordsNow(), thought: 0, same: 0 })
+      if (!whole && !chat && !READ.has(type)) return
       Object.assign(seen, found)
       total ||= found.output !== undefined && type !== 'message_start' && type !== 'response.created'
       ended ||= whole || ENDS.has(type) || stop !== undefined
@@ -171,6 +201,7 @@ function answerReader() {
 
   return {
     seen,
+    words: wordsNow,
     complete: () => total && ended,
     take(bytes) {
       let from = 0
@@ -207,13 +238,102 @@ function nameOf(text, key) {
 }
 
 function numbers({ input, output, cached = 0, written = 0, inside = 0, stored = 0 }, form) {
-  const count = form === 'responses' ? { fresh: input - inside - stored, cached: inside, written: stored, output } : { fresh: input, cached, written, output }
+  const count = form !== 'anthropic' ? { fresh: input - inside - stored, cached: inside, written: stored, output } : { fresh: input, cached, written, output }
   return Object.values(count).every(number => Number.isInteger(number) && number >= 0 && number <= MAX_COUNT) ? count : null
 }
 
-export function createCount({ form, path }, { key, headers }) {
+const FILES = new Set(['data', 'file_data'])
+const LINKS = new Set(['url', 'image_url'])
+const STORED = new Set(['background', 'previous_response_id', 'conversation'])
+
+function plainName(raw) {
+  try {
+    return raw.includes('\\') ? JSON.parse(`"${raw}"`) : raw
+  } catch {
+    return null
+  }
+}
+
+export function createQuestion() {
+  let size = 0
+  let depth = 0
+  let inText = false
+  let escaped = false
+  let start = ''
+  let length = 0
+  let last = 0
+  let before = null
+  let name = null
+  let asks = false
+  let stored = false
+
+  function readText(bytes, from) {
+    const begin = from + (escaped ? 1 : 0)
+    let end = begin
+    let odd = false
+    for (let after = begin; ; after = end + 1) {
+      end = bytes.indexOf(QUOTE, after)
+      const until = end < 0 ? bytes.length : end
+      let slash = until
+      while (slash > after && bytes[slash - 1] === BACKSLASH) slash--
+      odd = (until - slash) % 2 === 1
+      if (end < 0 || !odd) break
+    }
+    const until = end < 0 ? bytes.length : end
+    if (start.length < NAME_BYTES) start += bytes.toString('latin1', from, Math.min(until, from + NAME_BYTES))
+    length += until - from
+    escaped = end < 0 && odd
+    if (end < 0) return bytes.length
+    inText = false
+    last = FILES.has(name) || (LINKS.has(name) && start.startsWith('data:')) ? 0 : length
+    size += last
+    before = length <= NAME_BYTES ? start : null
+    name = null
+    return end + 1
+  }
+
+  return {
+    size: () => size,
+    stored: () => stored,
+    take(bytes) {
+      for (let at = 0; at < bytes.length;) {
+        if (inText) {
+          at = readText(bytes, at)
+          continue
+        }
+        const byte = bytes[at++]
+        if (byte <= 32) continue
+        if (asks) stored ||= byte !== FALSE && byte !== NULL
+        asks = false
+        if (byte === QUOTE) {
+          inText = true
+          start = ''
+          length = 0
+        } else if (byte === COLON) {
+          size -= last
+          last = 0
+          name = before === null ? null : plainName(before)
+          asks = depth === 1 && STORED.has(name)
+        } else {
+          name = null
+          if (byte === OPEN || byte === OPEN_LIST) depth++
+          else if (byte === CLOSE || byte === CLOSE_LIST) depth--
+        }
+      }
+    },
+  }
+}
+
+function guessOf({ seen, words }, form, question) {
+  const given = numbers({ ...seen, output: 0 }, form)
+  const input = given ? given.fresh + given.cached + given.written : 0
+  const output = numbers({ input: 0, output: seen.output }, form)?.output ?? 0
+  return Math.ceil((input || question / TOKEN_BYTES) + Math.max(output, words() / TOKEN_BYTES))
+}
+
+export function createCount({ form, path }, { key, headers, question = null, model = null }) {
   if (!COUNTED.has(path)) return null
-  const reader = answerReader()
+  const reader = answerReader(form)
   let asked = null
   let began = false
   let broken = false
@@ -229,7 +349,7 @@ export function createCount({ form, path }, { key, headers }) {
   return {
     begin(answer, body) {
       began = true
-      asked = modelAsked(body)
+      asked = model ?? modelAsked(body)
       broken ||= (answer.headers['content-encoding'] ?? 'identity').trim().toLowerCase() !== 'identity'
       answer.on('data', piece => safely(reader.take, piece))
     },
@@ -242,6 +362,7 @@ export function createCount({ form, path }, { key, headers }) {
         kind: KINDS.has(kind) ? kind : null,
         ...(count ?? { fresh: 0, cached: 0, written: 0, output: 0 }),
         counted: count !== null,
+        ...(question && !count && { guess: guessOf(reader, form, question.size()) }),
       }
     },
   }

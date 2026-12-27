@@ -22,7 +22,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
   const journals = runJournals(path('runner-runs'))
-  const readConfig = () => readJson(path('runner.json'))
+  const readConfig = () => readJson(path('runner.json'), 'Move it away and pair again. This computer then starts empty: pairing deletes its hub with every key in it, the key it uses another hub with, its AI addresses and its list of repositories, and turns off the sharing of its AI accounts.')
   const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
   const seen = new Set()
   const secrets = () => {
@@ -34,6 +34,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     home,
     tasks: path('tasks'),
     work: path('work'),
+    ends: path('ends'),
     log: path('runner.log'),
     disconnected: path('disconnected'),
     background: path('background.pid'),
@@ -46,7 +47,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       if (WINDOWS) onlyMe(path('runner.json'))
     },
     readState() {
-      const state = readJson(path('runner-state.json')) ?? { folders: {} }
+      const state = readJson(path('runner-state.json'), 'Move it away and start Legan again.') ?? { folders: {} }
       return { ...state, runs: { ...state.runs, ...journals.read() } }
     },
     journals,
@@ -60,8 +61,14 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       const saved = readJson(path('repos.json'), 'Fix it, or move it away and add your repositories again.')
       const known = secrets()
       const whole = check => String(check?.name).endsWith('…') ? { ...check, name: checkName(check.command, known) } : check
+      const cutName = ({ name, key }) => {
+        const [, start, sign] = /^(.*?)(…?)$/su.exec(name)
+        const shown = hiding({}, known).push(start).trim()
+        return shown ? shown + sign : key
+      }
+      const wasCut = name => typeof name === 'string' && (name.endsWith('…') || name.length >= MAX_REPO_NAME)
       const named = repo => repo && ({
-        ...repo, ...(repo?.name?.length >= MAX_REPO_NAME && { name: hiding({}, known).push(repo.name).trim() || repo.key }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
+        ...repo, ...(wasCut(repo.name) && { name: cutName(repo) }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
       })
       return Array.isArray(saved?.repositories) ? saved.repositories.map(named) : []
     },
@@ -140,7 +147,7 @@ export function onlyMe(file) {
   if (result.status !== 0) throw new Error(`Couldn't make ${file} readable only by you: ${(result.stdout || result.stderr || '').trim()}`)
 }
 
-function readJson(file, fix = 'Move it away and pair again.') {
+function readJson(file, fix) {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {

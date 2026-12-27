@@ -4,12 +4,13 @@ import { ActionMenu, Button, Icon, Stack, Text } from '../../design-system/index
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
+import { ProposedIssues } from './ProposedIssues.tsx'
 import { fillFields } from './fillFields.ts'
 import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, placeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 import type { Cover, ResultItem } from './resultCard.ts'
 import type { Doc, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
-const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'powerpoint'])
+const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'print', 'powerpoint'])
 
 export const exportsOf = (doc: Pick<Doc, 'id' | 'kind'>) => documentMenuItems(doc, { onFill: () => fillFields(doc.id), onPrint: () => navigate(`/document/${doc.id}?view=layout&print=1`) })
   .filter(item => 'id' in item && EXPORTS.has(item.id ?? ''))
@@ -95,7 +96,7 @@ function Checks({ checks }: { checks: VersionChecks }) {
   )
 }
 
-const fromControl = (event: MouseEvent) => event.target instanceof Element && !!event.target.closest('button, a, .ses-checks, [role="menu"], .action-menu-layer')
+const fromControl = (event: MouseEvent) => event.target instanceof Element && !!event.target.closest('button, a, .ses-checks, .ses-proposals, [role="menu"], .action-menu-layer')
 
 export function ResultCard({ item, open = false, onOpen, again = null, refused = null, className = '' }: { item: ResultItem; open?: boolean; onOpen: (id: string) => void; again?: (() => void) | null; refused?: string | null; className?: string }) {
   const id = useId()
@@ -139,6 +140,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
         {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
         {current && doc && <Preview doc={doc} />}
         {item.checks && <Checks checks={item.checks} />}
+        {item.proposals && item.n != null && <ProposedIssues document={item.id} n={item.n} proposals={item.proposals} />}
       </article>
       {why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}
     </>

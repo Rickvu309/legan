@@ -36,19 +36,7 @@ export function Cards({ children }: { children?: ReactNode }) {
 }
 
 export function Card({ title, href, icon, children }: { title: string; href: string; icon?: string; children?: ReactNode }) {
-  const external = isExternal(href)
-  const heading = (
-    <>
-      {title}
-      <span className="mdx-card-arrow" aria-hidden="true"><Icon name="arrowRight" /></span>
-      {external && <span className="docs-visually-hidden"> (opens in a new tab)</span>}
-    </>
-  )
-  return (
-    <DsCard className="mdx-card" title={heading} href={href} icon={icon} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
-      {children}
-    </DsCard>
-  )
+  return <DsCard className="mdx-card" title={title} href={href} icon={icon} external={isExternal(href)}>{children}</DsCard>
 }
 
 export function Products() {
@@ -208,13 +196,14 @@ interface PreProps {
   'data-language'?: string
   'data-label'?: string
   'data-filename'?: string
+  'data-wrap'?: string
 }
 
-function Pre({ children, 'data-language': language, 'data-label': label, 'data-filename': filename }: PreProps) {
+function Pre({ children, 'data-language': language, 'data-label': label, 'data-filename': filename, 'data-wrap': wrap }: PreProps) {
   const lines = isValidElement(children) ? (children.props as { children?: ReactNode }).children : children
   const head = filename || label
   return (
-    <figure className={`cblock mdx-code${head ? ' has-head' : ''}`} data-language={language}>
+    <figure className={`cblock mdx-code${head ? ' has-head' : ''}`} data-language={language} data-wrap={wrap}>
       {head && (
         <figcaption className="cblock-head">
           {filename && <span className="cblock-file">{filename}</span>}

@@ -104,8 +104,8 @@
 .s-cell-title, .s-cell-person { display: inline-flex; max-width: 100%; align-items: center; gap: var(--space-2-5); vertical-align: middle; text-align: left; }
 .s-cell-title { color: var(--heading); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .s-cell-title .ico, .s-team-key { color: var(--muted); }
-.s-cell-title span, .s-cell-person span, .s-cell-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.s-clip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-cell-title span, .s-cell-person span, .s-cell-title small { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.s-clip { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .s-cell-title small { display: block; color: var(--muted); font-size: var(--text-xs); }
 .s-label-dot { flex: none; width: var(--space-2); height: var(--space-2); border-radius: 50%; }
 .s-note { padding: 25px var(--space-4) 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--muted); }
@@ -287,7 +287,7 @@
 .s-nav.is-search .s-group { display: none; }
 .s-nav.is-search .s-navgroup + .s-navgroup { margin-top: var(--space-2); }
 .s-item.s-hit { padding-left: var(--space-8); }
-.s-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.s-hit-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .s-item.s-hit:has(+ .s-item:not(.s-hit)) { margin-bottom: var(--space-2); }
 .setlist-card.s-statuses { padding: var(--space-4) 0 var(--space-1); }
 .s-strow { display: flex; align-items: center; gap: 10px; min-height: 56px; margin: 0 var(--space-4); }

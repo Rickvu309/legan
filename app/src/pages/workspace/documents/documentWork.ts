@@ -1,4 +1,5 @@
 import type { Block, Doc, DocumentTemplate, ParagraphBlock } from '../../../../../shared/index.ts'
+import { cutTitle } from '../../../lib/titles/titles.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, insert, uid, update } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
@@ -40,7 +41,7 @@ export function createTemplatedDocument({ template, ...where }: Where & { templa
   const body = templateBlocks(tpl)
   const fields = Object.fromEntries((tpl.fields || []).map(f => [f.id, f.id === 'date' ? today() : '']))
   insert('documents', {
-    id, title: tpl.name, owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
+    id, title: cutTitle(tpl.name), owner: me, pinned: false, template: tpl.id, fields, guidelines: [...(tpl.guidelines || [])],
     ...placement(where), body, ...firstRevision(me, fresh(body)), ...touch(),
   }, true)
   return id
