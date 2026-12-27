@@ -317,6 +317,23 @@ test('a lost reply in the middle of a restarted backlog retries just that batch'
   assert.deepEqual(backend.events(run.id), pending)
 })
 
+test('an old state file with a repeated event past the first batch sends the next event once', async t => {
+  const { backend, home, config, start } = await setup(t)
+  const run = backend.queueRun({ prompt: 'x', folder: 'old' })
+  Object.assign(run, { status: 'running', leaseUntil: Date.now() + 60000, machineId: config.machineId })
+  const first = [{ seq: 1, type: 'started', sessionId: 's' }, ...range(99).map(n => ({ seq: n + 1, type: 'text', text: String(n) }))]
+  const pending = [...first, first[49], { seq: 101, type: 'done', text: 'ok', files: [] }]
+  home.writeState({ runs: { [run.id]: { id: run.id, leaseToken: run.leaseToken, folder: 'old', agent: 'claude', state: 'settling', seq: 101, pending } }, folders: {} })
+  const sent = []
+  run.onPost.push(events => {
+    sent.push(...seqs(events))
+    return false
+  })
+  start({ heartbeatMs: 60000 })
+  await backend.settled(run.id, WIDE)
+  assert.deepEqual(sent, range(101))
+})
+
 test('runs saved by an older runner are in their journals before the old state file lets them go', async t => {
   const { backend, home, start, config } = await setup(t)
   const runs = {}
