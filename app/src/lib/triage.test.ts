@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   acceptChanges, ago, declineChanges, defaultStatus, inTriage, intake, issueFromMessage, nextPick, routeMessage, senderName,
-  showsTriage, sourceOf, triageList, triageTeam,
+  sourceOf, triageCounts, triageList, triageTeam,
 } from './triage.ts'
 import type { Issue } from '../../../shared/index.ts'
 
@@ -128,12 +128,21 @@ test('Decline moves the issue to Canceled with an optional reason', () => {
 
 test('Triage shows under a team with requests waiting or a channel feeding it', () => {
   const ctx = { issues: [{ id: 'FIN-1', team: 'fin', status: 'triage' }], channels, teams }
-  assert.equal(showsTriage({ id: 'fin' }, ctx), true)
-  assert.equal(showsTriage({ id: 'mkt' }, ctx), true)
-  assert.equal(showsTriage({ id: 'cl' }, ctx), true)
-  assert.equal(showsTriage({ id: 'ops' }, ctx), false)
-  assert.equal(showsTriage({ id: 'cl' }, { ...ctx, channels: { email: { status: 'not_connected' } } }), false)
+  assert.deepEqual(triageCounts(ctx), new Map([['fin', 1], ['mkt', 0], ['cl', 0]]))
+  assert.deepEqual(triageCounts({ ...ctx, channels: { email: { status: 'not_connected' } } }), new Map([['fin', 1]]))
   assert.deepEqual(inTriage(ctx.issues, 'fin').map(i => i.id), ['FIN-1'])
+})
+
+test('Triage counts requests once even when several channels use the same fallback team', () => {
+  const issues = [
+    { team: 'mkt', status: 'triage' }, { team: 'mkt', status: 'todo' },
+    { team: 'mkt', status: 'triage' }, { team: null, status: 'triage' },
+  ]
+  const ctx = { issues, teams: [{ ...teams[0]!, archived: true }, teams[1]!], channels }
+  assert.deepEqual(triageCounts(ctx), new Map([['mkt', 2]]))
+  assert.deepEqual(triageCounts({ ...ctx, issues: [] }), new Map([['mkt', 0]]))
+  assert.deepEqual(triageCounts({ ...ctx, teams: [], issues: [] }), new Map())
+  assert.deepEqual(triageCounts({ ...ctx, channels: null }), new Map([['mkt', 2]]))
 })
 
 test('the list is newest first, filters by source and sender, and turns around for oldest first', () => {

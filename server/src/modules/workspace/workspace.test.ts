@@ -1115,6 +1115,28 @@ test('a record id or a collection name that would need a repair is refused, and 
   assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [{ title: 'Mine' }, { title: 'Fine' }])
 })
 
+test('the last saved fields at a revision skip deletions and leave the complete history available', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [
+    put('documents', 'memo', { issue: 'A', title: 'First' }),
+    patch('documents', 'memo', { issue: 'B', copiedFor: ['C'] }),
+    del('documents', 'memo'),
+    put('documents', 'memo', { title: 'New' }),
+    put('documents', 'other', { issue: 'D' }),
+    put('issues', 'memo', { issue: 'E' }),
+  ])
+  await ws.mutate(account(), 'browser', [put('documents', 'memo', { issue: 'F' })])
+  const fields = ['issue', 'copiedFor']
+  const last = (upTo: number | null) => ws.past(a, 'documents', 'memo', fields, { upTo, lastOnly: true })
+  const second = { issue: 'B', copiedFor: ['C'] }
+  assert.deepEqual(await last(0), [])
+  assert.deepEqual(await last(1), [{ issue: 'A' }])
+  assert.deepEqual(await last(2), [second])
+  assert.deepEqual(await last(3), [second])
+  assert.deepEqual(await last(null), [{}])
+  assert.deepEqual(await ws.past(a, 'documents', 'memo', fields), [{ issue: 'A' }, second, {}])
+})
+
 const choice = (on: unknown, id = 's-1') => put('choices', id, { value: { on } })
 
 test('a value stayed true from the last change that made it something else, and a deletion is such a change', async () => {

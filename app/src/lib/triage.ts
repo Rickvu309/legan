@@ -77,9 +77,16 @@ export function triageTeam<T extends TriageTeam>(channel: { team?: string | null
 
 export const inTriage = <I extends Pick<Issue, 'status' | 'team'>>(issues: readonly I[], teamId: string): I[] => issues.filter(i => i.status === TRIAGE && i.team === teamId)
 
-export function showsTriage(team: Pick<Team, 'id'>, { issues, channels, teams }: { issues: readonly Pick<Issue, 'status' | 'team'>[]; channels: ChannelSet | null | undefined; teams: readonly TriageTeam[] }): boolean {
-  if (inTriage(issues, team.id).length) return true
-  return Object.values(channels || {}).some(ch => ch.status === 'connected' && triageTeam(ch, teams)?.id === team.id)
+export function triageCounts({ issues, channels, teams }: { issues: readonly Pick<Issue, 'status' | 'team'>[]; channels: ChannelSet | null | undefined; teams: readonly TriageTeam[] }): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>()
+  for (const channel of Object.values(channels || {})) {
+    const team = channel.status === 'connected' && triageTeam(channel, teams)
+    if (team) counts.set(team.id, 0)
+  }
+  for (const issue of issues) {
+    if (issue.status === TRIAGE && issue.team != null) counts.set(issue.team, (counts.get(issue.team) ?? 0) + 1)
+  }
+  return counts
 }
 
 export function triageList<I extends Pick<Issue, 'status' | 'team' | 'source'>>(issues: readonly I[], teamId: string, { order = 'new', filters = [] }: { order?: string; filters?: readonly TriageFilter[] } = {}): I[] {

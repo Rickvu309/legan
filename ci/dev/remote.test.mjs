@@ -591,3 +591,12 @@ test('a run id from the start that is not a usable id is not followed: the run i
     assert.match(r.text, /Started https:\/\/github\.com\/o\/r\/actions\/runs\/77/, JSON.stringify(id))
   }
 })
+
+test('a failed artifact download keeps the status and omits the temporary URL', async () => {
+  const failed = { args: 'run download', status: 1, stderr: 'Get "https://blob.example/archive?sig=temporary": HTTP 403' }
+  const s = setup([DISPATCH(41), RUN(41, 'completed', 'success'), failed])
+  const r = await s.remote(['site'])
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.text, /could not download its files: Get "\[download URL\]": HTTP 403/)
+  assert.doesNotMatch(r.text, /blob\.example|temporary/)
+})

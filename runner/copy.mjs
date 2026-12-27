@@ -12,6 +12,7 @@ export const COPY_LIMITS = { bytes: 200 * 1024 * 1024, files: 20_000, fetchMs: 1
 const AT_ONCE = 32 * 1024 * 1024
 const WRITERS = 16
 const LOOK_MS = 10_000
+const MAX_INDEX_CHARS = 4 * 1024 * 1024
 export const EVENT_BYTES = 256 * 1024
 
 export class CopyError extends Error {
@@ -46,10 +47,11 @@ export async function newestCommit(repo, { signal, log, fetched = new Map(), lim
   return commit
 }
 
-export function filesOf(listed, most = Infinity) {
+export function filesOf(listed, most = Infinity, blobs) {
   const named = []
   for (const line of listed.split('\0')) {
     const [, type, hash, size, path] = /^(\d{6}) blob ([0-9a-f]+) +(\d+|BAD)\t([\s\S]+)$/.exec(line) ?? []
+    if (path && blobs?.size <= most) blobs.add(path)
     if ((type !== '100644' && type !== '100755') || !mayWrite(path)) continue
     if (named.length === most) return { tooMany: true }
     named.push({ path, hash, size })
@@ -112,7 +114,7 @@ export async function dropCopy(cwd) {
   await Promise.all([COPY_FOLDER, COPY_PART].map(name => removeTree(join(cwd, name))))
 }
 
-export async function copyRepository(repo, cwd, { signal, log, fetched, limits = COPY_LIMITS }) {
+export async function copyRepository(repo, cwd, { signal, log, fetched, limits = COPY_LIMITS, onIndex }) {
   const commit = await newestCommit(repo, { signal, log, fetched, limits })
   await dropCopy(cwd)
   const until = performance.now() + limits.readMs
@@ -122,7 +124,9 @@ export async function copyRepository(repo, cwd, { signal, log, fetched, limits =
     if (!ok) throw new CopyError('failed', `Git couldn't read the files of ${repo.key}.`)
     return stdout
   }
-  const { files, leftOut, absent, tooMany } = filesOf(await read(['ls-tree', '-r', '-l', '-z', '--full-tree', commit]), limits.files)
+  const listed = await read(['ls-tree', '-r', '-l', '-z', '--full-tree', commit])
+  const blobs = onIndex && listed.length <= MAX_INDEX_CHARS ? new Set() : null
+  const { files, leftOut, absent, tooMany } = filesOf(listed, limits.files, blobs)
   const tooLarge = () => new CopyError('too_large', `${repo.key} is too large to copy for a chat.`)
   if (tooMany) throw tooLarge()
   if (absent) throw new CopyError('failed', `${absent} files of ${repo.key} are not on this computer, because it has only a part of the repository.`)
@@ -137,14 +141,20 @@ export async function copyRepository(repo, cwd, { signal, log, fetched, limits =
     await dropCopy(cwd)
     throw error
   }
+  if (blobs && blobs.size <= limits.files) onIndex({ commit, path: repo.path, blobs })
   const { clashed, tooLong } = missed
   return { commit, leftOut, ...(clashed && { clashed }), ...(tooLong && { tooLong }) }
 }
 
-export async function lookUp(repo, commit, files, { signal } = {}) {
+async function listBlobs(repo, commit, signal) {
   const { ok, stdout } = await git(['ls-tree', '-r', '-z', '--full-tree', commit], { cwd: repo.path, env: { GIT_NO_LAZY_FETCH: '1' }, timeout: LOOK_MS, signal })
   if (!ok) throw new Error(`Git couldn't look up the files that were named in ${repo.key}.`)
-  const there = new Set(stdout.split('\0').flatMap(line => /^\d+ blob [0-9a-f]+\t([\s\S]+)$/.exec(line)?.[1] ?? []))
+  return new Set(stdout.split('\0').flatMap(line => /^\d+ blob [0-9a-f]+\t([\s\S]+)$/.exec(line)?.[1] ?? []))
+}
+
+export async function lookUp(repo, commit, files, { signal, index } = {}) {
+  signal?.throwIfAborted()
+  const there = index && index.commit === commit && index.path === repo.path ? index.blobs : await listBlobs(repo, commit, signal)
   return files.filter(({ path }) => typeof path === 'string').map(({ path, isNew }) => ({ path, mark: there.has(path) ? 'there' : isNew === true && mayWrite(path) ? 'new' : 'not_found' }))
 }
 
