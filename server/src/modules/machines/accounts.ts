@@ -161,7 +161,8 @@ const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, 
 
 const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
 const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
-const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual({ ...a, checkedAt: null }, { ...b, checkedAt: null })
+const saying = (shown: Shown) => ({ ...shown, checkedAt: null, ...(shown.agent === 'codex' && { address: shown.address ?? null }) })
+const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual(saying(a), saying(b))
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 

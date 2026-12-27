@@ -414,7 +414,8 @@ test('that Codex sends its requests to OpenAI is believed only from a runner tha
   const ctx = await setup(t)
   const addressAfter = async (account: DetectedAccount, version?: string) => {
     await ctx.poll([account], undefined, [], version)
-    const [row] = (await ctx.shown()).filter(a => a.agent === account.agent)
+    const { accounts } = (await (await ctx.ask('GET', '/runner/accounts', undefined, { authorization: `Bearer ${ctx.token}` })).json()) as { accounts: AgentAccount[] }
+    const row = accounts.find(a => a.agent === account.agent)
     return row && 'address' in row ? row.address : 'not known'
   }
   for (const version of [undefined, '0.2.41', oneBefore(CODEX_ADDRESS_FROM)]) assert.equal(await addressAfter(codex({ address: null }), version), 'not known', version)
@@ -422,6 +423,23 @@ test('that Codex sends its requests to OpenAI is believed only from a runner tha
   assert.deepEqual(await addressAfter(codex({ address: elsewhere }), CODEX_ADDRESS_FROM), elsewhere)
   assert.equal(await addressAfter(codex(), CODEX_ADDRESS_FROM), 'not known')
   assert.equal(await addressAfter(claude({ address: null }), oneBefore(CODEX_ADDRESS_FROM)), null, 'Claude Code was read before')
+})
+
+test('an account of Codex is saved again when its address changes, not when Legan only learns that it is OpenAI’s own', async t => {
+  const ctx = await setup(t)
+  const savedAfter = async (address?: DetectedAccount['address'], version = CODEX_ADDRESS_FROM) => {
+    await ctx.poll([codex(address === undefined ? {} : { address })], undefined, [], version)
+    return (await ctx.records())[0]?.rev
+  }
+  const first = await savedAfter(null, oneBefore(CODEX_ADDRESS_FROM))
+  assert.notEqual(first, undefined)
+  assert.deepEqual([await savedAfter(null), await savedAfter(), await savedAfter(null)], [first, first, first], 'an update and a start of the runner')
+  const moved = await savedAfter(elsewhere)
+  assert.notEqual(moved, first)
+  assert.deepEqual((await ctx.only()).address, elsewhere)
+  assert.equal(await savedAfter(elsewhere), moved)
+  assert.notEqual(await savedAfter(null), moved)
+  assert.equal((await ctx.only()).address ?? null, null)
 })
 
 test('a connected Codex account stays connected when the runner is updated and first says an address', async t => {
