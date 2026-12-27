@@ -79,6 +79,9 @@ export function quickPlan(paths, { files, packs, read = readTest }) {
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
     { name: 'packs', cwd: 'app', cmd: 'bun run --silent check:boundaries' },
   ]
+  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/install\.sh)$/.test(path))) {
+    steps.unshift({ name: 'runner version', cwd: '.', cmd: 'node runner/install/release-check.mjs' })
+  }
   const skipped = []
   const code = paths.filter(p => CODE.test(p) && files.includes(p))
   const app = code.filter(p => p.startsWith('app/'))
