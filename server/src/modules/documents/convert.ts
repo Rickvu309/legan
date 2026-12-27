@@ -22,7 +22,7 @@ export class ConvertError extends Error {
 
 const HERE = import.meta.dirname
 export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), CONVERT_HEAP_MB)
+export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, process.env['LEGAN_BUILT_CONVERTER'] === '1' ? 'convert-process.built.js' : 'convert-process.ts'), import.meta.resolve('jszip'), CONVERT_HEAP_MB)
 
 const NOTHING = new Uint8Array()
 const log = createLog()

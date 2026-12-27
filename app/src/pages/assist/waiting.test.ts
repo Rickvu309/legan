@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList, runLine, waitingForComputer } from './waiting.ts'
+import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer } from './waiting.ts'
 
 const listState = (fields: object) => fields as Parameters<typeof computerList>[0]
 
@@ -44,4 +44,17 @@ test('the line about the step going on names it in plain words, without JSON bes
   assert.deepEqual(now('Writing checks.json', '12 lines'), { text: 'Writing the points to check', detail: null, moving: true })
   assert.deepEqual(now('Ran a command', 'echo \'{ "checks": [] }\' > checks.json'), { text: 'Ran a command', detail: null, moving: true })
   assert.deepEqual(now('Writing brief.md', '12 lines'), { text: 'Writing brief.md', detail: '12 lines', moving: true })
+})
+
+test('retry labels use the assigned computer or the requested one before assignment', () => {
+  const computers = [{ id: 'a', name: 'Máy A' }, { id: 'a', name: 'Other' }, { id: 'b', name: 'Máy B' }]
+  const runs = [
+    { id: 'first', machine: 'a', requestedMachine: 'b' },
+    { id: 'next', requestedMachine: 'b' },
+    { id: 'gone', machine: 'missing', requestedMachine: 'a' },
+    { id: 'unknown' },
+  ]
+  assert.deepEqual([...runMachineNames(runs, computers)], [['first', 'Máy A'], ['next', 'Máy B']])
+  assert.deepEqual([...runMachineNames(runs, [{ id: 'b', name: 'Renamed' }])], [['next', 'Renamed']])
+  assert.equal(runMachineNames(runs, []).size, 0)
 })

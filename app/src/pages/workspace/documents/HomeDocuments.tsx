@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
 import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
@@ -7,7 +7,7 @@ import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { sortBy } from '../kit/lists.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.ts'
-import { documentRole, documentTeam } from './documentState.ts'
+import { documentRole, teamsForDocuments } from './documentState.ts'
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { useDocumentActions } from './DocumentActions.tsx'
 import './HomeDocuments.css'
@@ -150,30 +150,34 @@ export function useDocumentFields(documents: readonly Doc[]) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const initiatives = useStore(s => s.initiatives)
-  const person = (p: Person) => ({ value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span> })
-  const initiativeOf = (doc: Doc) => initiatives.find(i => i.projects?.includes(doc.project as string))?.id || 'none'
-  const fields: DocumentField<Doc>[] = [
-    { id: 'team', label: 'Team', icon: 'teams', search: true, read: doc => documentTeam(doc, projects) || 'none',
-      options: [...teams.map(t => ({ value: t.id, label: t.name, icon: t.icon })), { value: 'none', label: 'No team', icon: 'teams' }] },
-    { id: 'creator', label: 'Creator', icon: 'pencil', search: true, read: doc => doc.creator || doc.revisions?.at(-1)?.who || doc.owner,
-      options: [...people.map(person), ...(agent ? [{ value: agent.id, label: agent.name, icon: 'agent' }] : [])] },
-    { id: 'owner', label: 'Owner', icon: 'user', search: true, read: doc => doc.owner || 'none',
-      options: [...people.map(person), { value: 'none', label: 'No owner', icon: 'user' }] },
-    { id: 'visibility', label: 'Visibility', icon: 'shield',
-      read: doc => doc.visibility === 'Only you' || (doc.draft && !documentTeam(doc, projects) && !doc.access?.length) ? 'private' : 'shared',
-      options: [{ value: 'shared', label: 'Shared', icon: 'teams' }, { value: 'private', label: 'Private', icon: 'shield' }] },
-    { id: 'project', label: 'Project', icon: 'project', search: true, read: doc => doc.project || 'none',
-      options: [...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }] },
-    { id: 'initiative', label: 'Initiative', icon: 'initiatives', search: true, read: initiativeOf,
-      options: [...initiatives.map(i => ({ value: i.id, label: i.name, icon: 'initiatives' })), { value: 'none', label: 'No initiative', icon: 'initiatives' }] },
-    { id: 'date', label: 'Dates', icon: 'calendar', read: doc => ['created:' + createdGroup(doc), 'updated:' + dateGroup(doc)],
-      options: ['created', 'updated'].flatMap(kind => dates.map(day => ({
-        value: kind + ':' + day, label: (kind === 'created' ? 'Created ' : 'Updated ') + dateLabel[day], icon: 'calendar',
-      }))) },
-  ]
-  return fields.map(field => ({
-    ...field, options: documentOptions(documents, field),
-  }))
+  const today = new Date().setHours(0, 0, 0, 0)
+  return useMemo(() => {
+    const person = (p: Person) => ({ value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span> })
+    const teamOf = teamsForDocuments(documents, projects)
+    const initiativeOf = (doc: Doc) => initiatives.find(i => i.projects?.includes(doc.project as string))?.id || 'none'
+    const fields: DocumentField<Doc>[] = [
+      { id: 'team', label: 'Team', icon: 'teams', search: true, read: doc => teamOf(doc) || 'none',
+        options: [...teams.map(t => ({ value: t.id, label: t.name, icon: t.icon })), { value: 'none', label: 'No team', icon: 'teams' }] },
+      { id: 'creator', label: 'Creator', icon: 'pencil', search: true, read: doc => doc.creator || doc.revisions?.at(-1)?.who || doc.owner,
+        options: [...people.map(person), ...(agent ? [{ value: agent.id, label: agent.name, icon: 'agent' }] : [])] },
+      { id: 'owner', label: 'Owner', icon: 'user', search: true, read: doc => doc.owner || 'none',
+        options: [...people.map(person), { value: 'none', label: 'No owner', icon: 'user' }] },
+      { id: 'visibility', label: 'Visibility', icon: 'shield',
+        read: doc => doc.visibility === 'Only you' || (doc.draft && !teamOf(doc) && !doc.access?.length) ? 'private' : 'shared',
+        options: [{ value: 'shared', label: 'Shared', icon: 'teams' }, { value: 'private', label: 'Private', icon: 'shield' }] },
+      { id: 'project', label: 'Project', icon: 'project', search: true, read: doc => doc.project || 'none',
+        options: [...projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }] },
+      { id: 'initiative', label: 'Initiative', icon: 'initiatives', search: true, read: initiativeOf,
+        options: [...initiatives.map(i => ({ value: i.id, label: i.name, icon: 'initiatives' })), { value: 'none', label: 'No initiative', icon: 'initiatives' }] },
+      { id: 'date', label: 'Dates', icon: 'calendar', read: doc => ['created:' + createdGroup(doc, today), 'updated:' + dateGroup(doc, today)],
+        options: ['created', 'updated'].flatMap(kind => dates.map(day => ({
+          value: kind + ':' + day, label: (kind === 'created' ? 'Created ' : 'Updated ') + dateLabel[day], icon: 'calendar',
+        }))) },
+    ]
+    return fields.map(field => ({
+      ...field, options: documentOptions(documents, field),
+    }))
+  }, [documents, people, agent, projects, teams, initiatives, today])
 }
 
 type DocumentTableProps = Omit<ComponentProps<typeof DataTable<Row>>, 'rows'> & { team?: Team | undefined; rows: Row[] }
