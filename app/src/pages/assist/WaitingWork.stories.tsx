@@ -20,7 +20,7 @@ type Waits = Pick<AgentRun, 'queuedCause' | 'queuedReason'>
 
 const HUB: Waits = { queuedCause: 'hub_off', queuedReason: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.' }
 const LIMIT: Waits = { queuedCause: 'hub_limit', queuedReason: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.' }
-const OFFLINE: Waits = { queuedCause: 'all_offline', queuedReason: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.' }
+const OFFLINE: Waits = { queuedCause: 'all_offline', queuedReason: 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.' }
 const SIGN_IN: Waits = { queuedCause: 'sign_in', queuedReason: 'Claude Code isn’t signed in on Laptop.' }
 const NOTHING: Waits = { queuedCause: null, queuedReason: null }
 
