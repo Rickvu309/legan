@@ -69,7 +69,7 @@ export function diffHunks(oldBlocks: DraftBlock[], newBlocks: DraftBlock[]) {
 
 export function titleFromPrompt(prompt: string | null | undefined) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0]!.replace(/[.!?]+$/, '').trim()
-  const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
+  const cut = first.length > 80 ? first.slice(0, 80).toWellFormed().replace(/\s+\S*$/, '') + '…' : first
   return cut && cut[0]!.toLocaleUpperCase('vi') + cut.slice(1)
 }
 

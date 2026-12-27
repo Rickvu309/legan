@@ -1,4 +1,5 @@
 import type { Block, DecideAsk, DecideResult, FactorySuggestion, SuggestedChange } from '../../../../../../shared/index.ts'
+import { cutText } from '../../../../lib/cutText.ts'
 
 export type Decision = 'accept' | 'reject'
 
@@ -51,7 +52,7 @@ export function textOf(change: SuggestedChange): string {
 }
 
 const CUT = 80
-const short = (text: string): string => text.length > CUT ? `${text.slice(0, CUT).trimEnd()}…` : text
+const short = (text: string): string => cutText(text, CUT + 1)
 
 export function readOut(change: SuggestedChange, at: number, total: number): string {
   const verb = change.part === 'title' || (change.before && change.after) ? 'Replaces' : change.after ? 'Adds' : 'Removes'
