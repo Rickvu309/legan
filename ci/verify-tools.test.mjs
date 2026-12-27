@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -121,7 +121,9 @@ test('session check prints the alias and slug, nothing secret, and refuses a fil
   assert.equal(await main(['session', 'check', '--site', site.origin, '--cookie-file', cookieFile(dir)], c.io), 0, c.text())
   assert.match(c.lines.out[0], /as ow…@example\.test \(acct_1\), workspace verify-shop/)
   assert.ok(!c.text().includes(TOKEN))
-  writeFileSync(join(dir, 'open'), `${TOKEN}\n`, { mode: 0o644 })
+  const file = join(dir, 'open')
+  writeFileSync(file, `${TOKEN}\n`, { mode: 0o600 })
+  chmodSync(file, 0o644)
   const open = capture(dir)
   assert.equal(await main(['session', 'check', '--site', site.origin, '--cookie-file', 'open'], open.io), 2)
   assert.match(open.text(), /readable by others/)

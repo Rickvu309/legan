@@ -4,8 +4,9 @@ import { Browser } from './testing/browser.test.ts'
 import type { Kind, Page } from './testing/browser.test.ts'
 
 const DEVICE = [] as string[]
+const freshBrowser = () => new Browser(undefined, { readOnce: true })
 
-async function twoTabs(browser = new Browser()): Promise<{ browser: Browser; a: Page; b: Page }> {
+async function twoTabs(browser = freshBrowser()): Promise<{ browser: Browser; a: Page; b: Page }> {
   const [a, b] = [await browser.open(), await browser.open()]
   await browser.clock.run(3000)
   assert.ok(a.started && b.started)
@@ -48,7 +49,7 @@ test('after a logout the other tab goes to the sign-in page too, and writes neit
 test('a page closed at any moment of the logout leaves nothing once the sign-in page has opened', async () => {
   let ended = 0
   for (let ms = 0; ms <= 180; ms += 5) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const page = await browser.open()
     await browser.clock.run(3000)
     assert.equal(browser.copies.size, 2)
@@ -69,6 +70,8 @@ test('a page closed at any moment of the logout leaves nothing once the sign-in 
 test('a session that only ran out keeps the text and drops the workspace copy', async () => {
   const { browser, a, b } = await twoTabs()
   b.type('message', 'typed')
+  assert.equal(a.draft('session:typed'), undefined)
+  assert.equal(b.draft('session:typed'), 'typed')
   await browser.clock.run(1000)
   browser.over = true
   for (const page of [a, b]) {
@@ -84,7 +87,7 @@ test('a session that only ran out keeps the text and drops the workspace copy', 
 
 for (const givenUp of [true, false]) test(`document text ${givenUp ? 'given up at a logout is stored and sent by nobody' : 'nobody gave up comes back'}, however long the old page takes to clear up`, async () => {
   for (const slow of [60, 120, 220]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const saves: string[] = []
     browser.net = (path, _method, page) => {
       if (path.endsWith('/save')) {
@@ -248,7 +251,7 @@ test('a tab that wakes up after the same person signed in again keeps the text o
 
 test('with everything saved, a second tab does not slow the logout down', async () => {
   const took = async (tabs: number) => {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const pages = [await browser.open(), ...(tabs > 1 ? [await browser.open()] : [])]
     await browser.clock.run(3000)
     const began = browser.clock.now
@@ -264,7 +267,7 @@ const slowSignOut = (ms: number): Browser['net'] => path => (path === '/auth/sig
 
 test('a tab that starts while another one logs out is covered until the logout is over', async () => {
   for (const at of [0, 20, 100, 1000]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const a = await browser.open()
     await browser.clock.run(3000)
     browser.net = slowSignOut(2500)
@@ -281,7 +284,7 @@ test('a tab that starts while another one logs out is covered until the logout i
 
 test('a tab that starts at any moment around a logout never loses what is typed in it', async () => {
   for (let at = 0; at <= 260; at += 20) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const a = await browser.open()
     await browser.clock.run(3000)
     browser.net = slowSignOut(120)
@@ -303,7 +306,7 @@ test('a tab that starts at any moment around a logout never loses what is typed 
 
 test('a tab that starts beside a logout that is refused, or whose tab closes, comes up as usual', async () => {
   for (const closes of [false, true]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const a = await browser.open()
     await browser.clock.run(3000)
     browser.net = path => (path === '/auth/sign-out' ? { before: 1500, fail: 'refused' } : null)
@@ -322,7 +325,7 @@ test('a tab that starts beside a logout that is refused, or whose tab closes, co
 })
 
 test('a start without the mark asks for no lock, and one with an old mark is not covered', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   let asked = 0
   const query = browser.locks.of.bind(browser.locks)
   browser.locks.of = page => { const locks = query(page); return { ...locks, query: async () => { if (!page.started) asked++; return locks.query() } } }
@@ -337,7 +340,7 @@ test('a start without the mark asks for no lock, and one with an old mark is not
 
 test('a tab can log out within the limit although the tab that logs out first has fallen asleep', async () => {
   for (const hears of [false, true]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const a = await browser.open()
     await browser.clock.run(3000)
     browser.net = (path, _method, page) => (path === '/auth/sign-out' && page === a ? { before: 90_000 } : null)
@@ -367,7 +370,7 @@ test('a tab that is already waiting for the lead takes it over after the limit',
 test('a tab that slept through its own logout never ends the session of someone who signed in since, nor wipes their text', async () => {
   for (const [name, before] of [['before it asked', null], ['while it was asked', 90_000], ['after it was answered', 5]] as const) {
     for (const next of ['acct_1', 'acct_2']) for (const hears of [false, true]) {
-      const browser = new Browser()
+      const browser = freshBrowser()
       const a = await browser.open()
       const other = before === null ? await browser.open() : null
       await browser.clock.run(3000)
@@ -402,7 +405,7 @@ test('a tab that slept through its own logout never ends the session of someone 
 })
 
 test('a sign-out the server refuses because someone else is signed in now wipes only the own text, and leaves their session alone', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const a = await browser.open()
   await browser.clock.run(3000)
   a.type('message', 'mine')
@@ -418,7 +421,7 @@ test('a sign-out the server refuses because someone else is signed in now wipes 
 })
 
 test('a tab that starts covered never stays covered, also when another start has taken the mark away', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const a = await browser.open()
   await browser.clock.run(3000)
   browser.net = slowSignOut(60_000)
@@ -434,7 +437,7 @@ test('a tab that starts covered never stays covered, also when another start has
 })
 
 test('a question that stayed open while the tab was in the background for minutes still logs out', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const a = await browser.open()
   await browser.clock.run(3000)
   a.type('message', 'typed')
@@ -450,7 +453,7 @@ test('a question that stayed open while the tab was in the background for minute
 })
 
 test('text of a tab nobody asked stays under its own account: the next person never sees it, and its owner gets it back', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const a = await browser.open()
   const b = await browser.open()
   await browser.clock.run(3000)
@@ -497,7 +500,7 @@ test('a tab that is on its way to the sign-in page stays covered, whatever anoth
 
 test('a Task tab counts a Factory draft from before the split only while it is still there', async () => {
   for (const taken of [false, true]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     browser.tags = { 'legan-places': 'factory=https://factory.legan.test task=https://legan.test' }
     browser.storage.set('legan.drafts.acct_1', JSON.stringify({ composerDrafts: { 'factory:comment:x': 'typed before the split' } }))
     const page = await browser.open()
@@ -518,7 +521,7 @@ test('a Task tab counts a Factory draft from before the split only while it is s
 })
 
 test('a signed-in start deletes the workspace copies of everyone else, and keeps its own', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   for (const key of ['acct_2', 'acct_3']) browser.copies.set(key, { seq: 1, records: [] })
   const page = await browser.open()
   await browser.clock.run(3000)
@@ -547,7 +550,7 @@ async function typing(browser: Browser): Promise<{ page: Page; saves: Map<Page, 
 }
 
 test('a tab that opens leaves the document text of a tab still open alone, and that tab still saves it', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const { page, saves, refuse } = await typing(browser)
   assert.deepEqual(browser.left(), [`legan.drafts.documents.acct_1.${placeOf(browser, page)}`, 'workspace copy'])
   const second = await browser.open()
@@ -560,7 +563,7 @@ test('a tab that opens leaves the document text of a tab still open alone, and t
 
 test('document text of a closed or crashed tab comes back once, in one of the tabs that open next', async () => {
   for (const ran of [true, false]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const { page, saves, refuse } = await typing(browser)
     page.close(ran)
     refuse(false)
@@ -572,7 +575,7 @@ test('document text of a closed or crashed tab comes back once, in one of the ta
 })
 
 test('logging out wipes the document text of every tab, open or gone', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const { page } = await typing(browser)
   browser.storage.set('legan.drafts.documents.acct_1', '{"e":{"requestId":"r","baseRev":1,"content":{"body":["before"]}}}')
   const second = await browser.open()
@@ -586,7 +589,7 @@ test('logging out wipes the document text of every tab, open or gone', async () 
 })
 
 for (const what of ['typed just now', 'brought back after a reload'] as const) test(`document text ${what} that cannot be saved is on the device within two seconds, and a crash does not lose it`, async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   let refused = true
   browser.net = path => (path.endsWith('/save') && refused ? { fail: 'refused' } : null)
   let page = await browser.open()
@@ -608,7 +611,7 @@ for (const what of ['typed just now', 'brought back after a reload'] as const) t
 })
 
 test('an ordinary save is one request, and leaves no copy on the device and no message', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const saves: string[] = []
   browser.net = path => {
     if (path.endsWith('/save')) saves.push(path)

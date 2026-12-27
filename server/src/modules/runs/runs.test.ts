@@ -736,6 +736,23 @@ async function withNotes() {
   return { ...s, accountId, token, note, send, taken, end }
 }
 
+test('a run reads many sources in two queries and presents them in the order requested', async t => {
+  const s = await withNotes()
+  const ids = Array.from({ length: 46 }, (_, i) => `guide-${i}`)
+  await s.records.mutate<string>(s.accountId, 'browser', [
+    ...ids.map(id => ({ mutationId: id, collection: 'documents', id, op: 'put' as const, data: { title: id, body: [{ id: 'b', type: 'p', text: `Read ${id}.` }] } })),
+    { mutationId: 'venue', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Venue', description: 'The room holds 60.' } },
+    { mutationId: 'private', collection: 'issues', id: 'HIDDEN', op: 'put', data: { title: 'Salary', importedPrivate: true, project: null } },
+  ])
+  const gets = t.mock.method(s.records, 'get')
+  const lists = t.mock.method(s.records, 'list')
+  const run = await s.send({ sources: ['prices', 'MKT-9', ...ids, 'HIDDEN', 'brief'], message: 'Read these' })
+  assert.match(run.prompt, /The price is 40\.[^]*Read guide-0\.[^]*Read guide-45\.[^]*The code is AMBER\.[^]*The room holds 60\./)
+  assert.doesNotMatch(run.prompt, /HIDDEN|Salary/)
+  const reads = [...gets.mock.calls, ...lists.mock.calls].filter(({ arguments: [, collection] }) => collection === 'documents' || collection === 'issues')
+  assert.equal(reads.length, 2)
+})
+
 test('a document or work item attached to a follow-up reaches the agent, and the ones it already read are not sent twice', async () => {
   const s = await withNotes()
   await s.records.mutate<string>(s.accountId, 'browser', [{ mutationId: 'i1', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Venue', description: 'The room holds 60.' } }])

@@ -21,6 +21,8 @@ captured to a file, a local stand-in for Telegram's API and both channels on, an
 Live mode drives a deployed site with the session in --cookie-file and skips what needs the server's secrets.`
 
 const STORE_COLLECTIONS = new Set(['settings', 'storeValues', 'storeOrder'])
+const SAMPLE_DOCUMENTS = new Set(['sample-memo', 'sample-deck'])
+const isSample = r => r.data?.sample === true || (r.collection === 'documentVersions' && SAMPLE_DOCUMENTS.has(r.data?.document))
 const STARTER_COLLECTIONS = new Set([...STORE_COLLECTIONS, 'connections', 'deckTemplates', 'documentGuidelines', 'documentTemplates', 'labelMeta', 'labels', 'orgPeople', 'people', 'sessions'])
 
 export function parseCli(argv) {
@@ -424,13 +426,15 @@ async function main() {
       if (local) {
         const email = `owner-${randomBytes(4).toString('hex')}@acceptance-shop.vn`
         A = browser(site, origin)
-        ctx.did('POST /api/auth/start for a fresh address, read the 6-digit code from the captured sign-in mail, POST /api/auth/verify')
+        ctx.did('POST /api/auth/start for a fresh address, read the 6-digit code from the captured sign-in mail, POST /api/auth/verify, POST /api/auth/workspace')
         const started = await A.json('POST', '/auth/start', { email })
         ctx.check('start answers 204', started.status === 204, `answered ${started.status}`)
         const code = await until(() => mail.to(email).map(m => /\b(\d{6})\b/.exec(m.body.text ?? '')?.[1]).find(Boolean), 'the sign-in mail', 15_000)
         const verified = await A.json('POST', '/auth/verify', { email, code })
         ctx.check('verify answers 200 with the account', verified.status === 200 && verified.data?.account?.email === email, `answered ${verified.status}`)
         ctx.check('a session cookie was set', A.jar.cookie.startsWith('__Host-legan_session='))
+        const named = await A.json('POST', '/auth/workspace', { name: `Acceptance ${randomBytes(4).toString('hex')}` })
+        ctx.check('the workspace is made', named.status === 201, `answered ${named.status}`)
         S.email = email
       } else {
         A = browser(site, origin, readCookie(options.cookieFile))
@@ -445,7 +449,10 @@ async function main() {
       ctx.fact('records in the workspace at start', snap.records.length)
       S.startCounts = snap.records.length
       S.startIds = new Set(snap.records.map(r => `${r.collection}/${r.id}`))
-      if (local) ctx.check('the new workspace starts with one sample memo and one sample deck', snap.records.map(r => `${r.collection}/${r.id}/${r.data.sample}`).toSorted().join() === 'documents/sample-deck/true,documents/sample-memo/true', `${snap.records.length} records`)
+      if (local) {
+        const documents = snap.records.filter(r => r.collection === 'documents').map(r => r.id).toSorted().join()
+        ctx.check('the new workspace starts with one sample memo and one sample deck, and nothing else', documents === 'sample-deck,sample-memo' && snap.records.every(isSample), snap.records.map(r => `${r.collection}/${r.id}`).join(', ') || 'none')
+      }
     })
 
     await step('a2', 'Connect a computer', { needs: ['a1'] }, async ctx => {
@@ -1107,6 +1114,8 @@ async function main() {
         await B.json('POST', '/auth/start', { email })
         const code = await until(() => mail.to(email).map(m => /\b(\d{6})\b/.exec(m.body.text ?? '')?.[1]).find(Boolean), 'the second sign-in mail', 15_000)
         await B.json('POST', '/auth/verify', { email, code })
+        const named = await B.json('POST', '/auth/workspace', { name: `Other ${randomBytes(4).toString('hex')}` })
+        ctx.check('the second workspace is made', named.status === 201, `answered ${named.status}`)
       } else if (options.secondCookieFile) {
         B = browser(site, origin, readCookie(options.secondCookieFile))
       } else {
@@ -1117,7 +1126,7 @@ async function main() {
       const made = new Set(firstIds.filter(key => !S.startIds.has(key)))
       const all = new Set(firstIds)
       const shared = snap.records.filter(r => all.has(`${r.collection}/${r.id}`))
-      const outside = shared.filter(r => !STARTER_COLLECTIONS.has(r.collection) && !r.data?.sample)
+      const outside = shared.filter(r => !STARTER_COLLECTIONS.has(r.collection) && !isSample(r))
       ctx.fact('records of the first account', { all: all.size, madeInThisRun: made.size })
       ctx.fact('ids both accounts hold', { starter: shared.length - outside.length, other: outside.map(r => `${r.collection}/${r.id}`).slice(0, 10) })
       ctx.check('the two accounts share no id outside the starter collections and the samples', outside.length === 0)

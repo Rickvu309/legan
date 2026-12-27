@@ -9,7 +9,7 @@ Give Legan the files it should work from: a contract to review, last quarter's f
 | --- | --- |
 | **Request files** | Files you attach when you send a request. Legan gets them for that request. |
 | **Project files** | Files uploaded to a project's **Sources**. Legan gets them for every request in the project while **Used by Legan** is on. |
-| **Issue files** | Files attached to an issue's description, a comment or a reply, kept with the work for people to open. |
+| **Issue files** | Files attached to an issue. Legan gets them when you select **Build**. Files on a comment reach Legan when the comment mentions `@Legan`. |
 | **Text copy** | The text Legan reads from Word, PowerPoint, Excel and PDF files, with page, slide or row numbers. |
 
 ## What you can upload
@@ -26,7 +26,9 @@ Give Legan the files it should work from: a contract to review, last quarter's f
 | Images | `.png`, `.jpg`, `.gif`, `.webp` | No, the file is passed on as is |
 | Videos | `.mp4`, `.mov`, `.webm` | No. Attach them to an issue or a test result for people to watch |
 
-Each file can be up to **50 MB**. Legan refuses empty files and other file types, and tells you why next to the file: **This file type isn’t supported**, **Larger than 50 MB** or **This file is empty**.
+Each file can be up to **50 MB**. Legan refuses empty files and other file types, and says why next to the file.
+
+A project does not take `.gif` files or videos. Attach those to an issue.
 
 ## Attach files to a request
 
@@ -60,11 +62,11 @@ Each file shows **Reading the text…** while Legan extracts its text. When it f
 
 New project files are on for Legan. To keep a file in the project without giving it to Legan, open the file's menu and turn off **Used by Legan**.
 
-From the same menu you can also start a new document or deck in the project, or choose **Link a document** to add an existing one.
+To add a document that is already in Legan, choose **+** next to **Sources**, then **Link a document**. To start a new document or deck, choose **+** next to **Deliverables**.
 
 ## Attach files to an issue
 
-To keep a file with the work for people to open, attach it on the issue: use **Attach files** next to the description, or attach files to a comment or a reply. These attachments live on the issue. To make sure Legan works from a file, attach it to the request or upload it to the project.
+To keep a file with the work, attach it on the issue: use **Attach files** next to the description, or attach files to a comment or a reply. Legan gets the files of the issue when you select **Build**, and the files of a comment that mentions `@Legan`.
 
 ## What Legan reads
 
@@ -76,7 +78,7 @@ For Word, PowerPoint, Excel and PDF files, Legan also saves a text copy next to 
 Legan reads up to 100,000 lines or 2 million characters of text from one file. Past that, the text copy is cut short. Split very long files, or point Legan at the part that matters.
 </Callout>
 
-Scanned PDFs that hold only pictures of pages have no text to read. If Legan cannot read a file, the file is still passed on as is.
+Scanned PDFs that hold only pictures of pages have no text to read. If Legan finds no text in the first 500 pages of a PDF, or can't read part of a Word or PowerPoint file, the file says so. The file itself is still passed on as is.
 
 ## See also
 
