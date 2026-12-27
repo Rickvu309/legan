@@ -328,10 +328,11 @@ type Props = {
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
+  takesPictures?: boolean
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, controls }: Props) {
+export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -424,8 +425,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
-  const slashItems = slash ? SLASH.filter(s => s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
-  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : SLASH.length - 1), Math.max(0, slashItems.length - 1)) : 0
+  const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
+  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : slashItems.length - 1), Math.max(0, slashItems.length - 1)) : 0
   useLayoutEffect(() => {
     const list = slashList.current, item = list?.querySelector<HTMLElement>('.active')
     if (!item || !list) return
@@ -753,7 +754,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       return
     }
     const files = [...e.clipboardData.files]
-    if (files.length && !plain.trim() && !htmlToBlocks(e.clipboardData.getData('text/html')).length) {
+    if (takesPictures && files.length && !plain.trim() && !htmlToBlocks(e.clipboardData.getData('text/html')).length) {
       addPictures(files, cellAt(b.id)?.table ?? b.id)
       return
     }
@@ -793,7 +794,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       pasted = markdownToBlocks(plain)
       if (!pasted.length) return
     }
-    pasted = pasted.filter(p => p.type !== 'picture' || !isLocal(p.file) || available('localFiles'))
+    pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
     if (!pasted.length) return
     if (pasted.some(p => p.type === 'picture')) pictured.current = true
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
@@ -921,7 +922,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onDragOver={readOnly ? undefined : onDragOver} onDrop={readOnly ? undefined : onDrop}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
@@ -945,7 +946,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
             : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
-      {!readOnly && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
+      {!readOnly && takesPictures && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
       {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}
     </div>
   )
