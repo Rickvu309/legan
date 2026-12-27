@@ -37,7 +37,7 @@ export const lastEdit = (doc: Dated) => editStamp(doc) || dv(updatedDay(doc))
 export const recentlyEdited = <T extends Dated>(docs: T[]) => [...docs].sort((a, b) => lastEdit(b) - lastEdit(a))
 const groupOf = (day: string, stamp: number, now = Date.now()) => stamp ? dayGroup(stamp, now)
   : day === TODAY_SHORT ? 'Today' : day.slice(0, 3) === TODAY_SHORT.slice(0, 3) ? 'This month' : 'Earlier'
-export const dateGroup = (doc: Dated) => groupOf(updatedDay(doc), editStamp(doc))
+export const dateGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), editStamp(doc), now)
 
 const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
 export const activityStamp = (doc: Dated, real = realClock()) => Math.max(doc.viewed || 0, writtenAt(doc, real))
@@ -50,7 +50,7 @@ export function createdOn(doc: Dated) {
   return (doc.created || doc.revisions?.at(-1)?.date || updatedDay(doc)).split(',')[0] ?? ''
 }
 export const createdSort = (doc: Dated) => createStamp(doc) || dv(createdOn(doc))
-export const createdGroup = (doc: Dated) => groupOf(createdOn(doc), createStamp(doc))
+export const createdGroup = (doc: Dated, now = Date.now()) => groupOf(createdOn(doc), createStamp(doc), now)
 
 export function ago(day: string, stamp: number, now = Date.now()) {
   if (stamp) {

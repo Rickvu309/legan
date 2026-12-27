@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { shortDate } from '../kit/dates.ts'
-import { activityStamp, longDate, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
+import { dateGroup, activityStamp, longDate, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
 
 test('a label without a year gets the year it falls in', () => {
   assert.equal(longDate('Dec 5'), 'Dec 5, 2026')
@@ -42,4 +42,12 @@ test('Recent groups a document by the day of its last activity', () => {
 test('the demo calendar keeps its two usual years short', () => {
   assert.equal(updatedDay({ updatedAt: '2026-12-16T09:40:00.000Z' }), 'Dec 16')
   assert.equal(updatedDay({ updatedAt: '2023-03-03T09:40:00.000Z' }), 'Mar 3, 2023')
+})
+
+test('document filter groups advance at local midnight', () => {
+  const day = new Date(2026, 11, 17).getTime()
+  const doc = { touched: day + 1 }
+  assert.equal(dateGroup(doc, day), 'Today')
+  assert.equal(dateGroup(doc, new Date(2026, 11, 18).getTime()), 'This month')
+  assert.equal(dateGroup(doc, new Date(2027, 0, 1).getTime()), 'Earlier')
 })
