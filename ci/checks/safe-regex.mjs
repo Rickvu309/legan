@@ -1,9 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { join } from 'node:path'
-
-const { parseSync } = createRequire(new URL('../../app/package.json', import.meta.url))('oxc-parser')
+import { regexLiterals } from '../parse.mjs'
 
 export const summary = 'regular expressions contain no exponential backtracking (ReDoS) patterns'
 export const fix = 'eliminate nested unbounded quantifiers without a mandatory disjoint separator, and remove overlapping repeated alternations.'
@@ -23,19 +21,6 @@ function langOf(file) {
   if (file.endsWith('.jsx')) return 'jsx'
   if (file.endsWith('.ts') || file.endsWith('.mts') || file.endsWith('.cts')) return 'ts'
   return 'js'
-}
-
-function walk(node, fn) {
-  if (!node || typeof node !== 'object') return
-  fn(node)
-  for (const key of Object.keys(node)) {
-    const value = node[key]
-    if (Array.isArray(value)) {
-      for (const child of value) if (child && typeof child.type === 'string') walk(child, fn)
-    } else if (value && typeof value.type === 'string') {
-      walk(value, fn)
-    }
-  }
 }
 
 function readQuantifier(pattern, index) {
@@ -283,16 +268,12 @@ export function analyzeRegex(pattern, flags = '') {
 
 export function scanSource(file, source) {
   if (!CODE.test(file) || SKIP.test(file)) return []
-  const parsed = parseSync(file, source, { lang: langOf(file) })
   const problems = []
-  walk(parsed.program, node => {
-    if (node.type === 'Literal' && node.regex?.pattern) {
-      const reason = analyzeRegex(node.regex.pattern, node.regex.flags ?? '')
-      if (reason) {
-        problems.push(`${file}:${lineOf(source, node.start)}  redos-regex  /${node.regex.pattern}/${node.regex.flags} has exponential backtracking risk (${reason})`)
-      }
-    }
-  })
+  for (const { start, pattern, flags } of regexLiterals(file, source, langOf(file))) {
+    if (!pattern) continue
+    const reason = analyzeRegex(pattern, flags)
+    if (reason) problems.push(`${file}:${lineOf(source, start)}  redos-regex  /${pattern}/${flags} has exponential backtracking risk (${reason})`)
+  }
   return problems
 }
 
