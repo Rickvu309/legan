@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { executable, spawnFixture } from './gh-fixture.mjs'
-import { skipFixtureMaintenance } from '../git-fixture.mjs'
+import { repositories } from '../git-fixture.mjs'
 import { recordPass } from '../checked.mjs'
 import { checksOf, failuresOf, MAX_REFRESHES, run } from './land.mjs'
 import { overlap, specifiers, targets } from './land/overlap.mjs'
@@ -32,27 +32,16 @@ console.log('pass  static     0.1s')
 process.exit(Number(process.env.STUB_RUN_EXIT ?? 0))
 `
 
-let count = 0
-function setup({ rules = [], external = false, subject = 'feat(ci): land a pull request with one command', file = 'thing.txt', content = 'one\n' } = {}) {
-  const dir = join(scratch, String(++count))
-  const remote = join(dir, 'remote.git')
-  const work = join(dir, 'work')
-  const bin = join(dir, 'bin')
-  mkdirSync(bin, { recursive: true })
-  const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
-  execFileSync('git', ['init', '-q', '-b', 'main', work])
-  skipFixtureMaintenance(work, remote)
-  git('config', 'user.email', 'land@example.com')
-  git('config', 'user.name', 'Land Test')
-  git('remote', 'add', 'origin', remote)
+const repository = repositories(scratch, 'land', work => {
   mkdirSync(join(work, 'ci'))
   writeFileSync(join(work, 'ci/run.mjs'), STUB_RUN)
   writeFileSync(join(work, 'ci/pr-body.mjs'), STUB_BODY)
-  git('add', '-A')
-  git('commit', '-q', '-m', 'start')
-  git('push', '-q', '-u', 'origin', 'main')
-  git('switch', '-q', '-c', 'feat/land')
+})
+
+function setup({ rules = [], external = false, subject = 'feat(ci): land a pull request with one command', file = 'thing.txt', content = 'one\n' } = {}) {
+  const { dir, work, git, remote } = repository()
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
   mkdirSync(join(work, file, '..'), { recursive: true })
   writeFileSync(join(work, file), content)
   git('add', '-A')
