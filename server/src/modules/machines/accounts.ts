@@ -160,7 +160,8 @@ const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, 
 
 const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
 const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
-const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual({ ...a, checkedAt: null }, { ...b, checkedAt: null })
+const compared = (shown: Shown) => ({ ...shown, address: shown.address ?? null, checkedAt: null })
+const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual(compared(a), compared(b))
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 
@@ -192,7 +193,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     const facts = row.detected ?? row.connected
     if (!facts) return null
     return {
-      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), source: sourceKey({ id: row.id, version: row.version, agent: row.agent, mark: facts.mark }), ...(facts.address !== undefined && { address: facts.address }), state: stateOf(row),
+      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), source: sourceKey({ id: row.id, version: row.version, agent: row.agent, mark: facts.mark }), ...(facts.address && { address: facts.address }), state: stateOf(row),
       connectedAt: row.connected_at?.toISOString() ?? null, checkedAt: row.checked_at.toISOString(), expiresAt: facts.expiresAt,
     }
   }

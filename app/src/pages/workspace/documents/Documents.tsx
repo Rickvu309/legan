@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type { DeletedDocument, Doc, DocumentSort, HomeDocumentView } from '../../../../../shared/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import {
@@ -11,12 +11,12 @@ import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.tsx'
-import { documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.ts'
+import { documentLocations, documentRole, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
 import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
-import { activityStamp, ago, createStamp, createdOn, createdSort, dateGroup, dates, deletedDay, editStamp, lastEdit, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
+import { activityStamp, ago, createStamp, createdOn, createdSort, deletedDay, editStamp, lastEdit, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
@@ -24,10 +24,6 @@ import { documentMark } from '../../../lib/documentMark.ts'
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
 })
-
-type Projects = AppState['projects']
-
-type Teams = AppState['teams']
 
 type Listed = ReturnType<typeof documentsForTab>[number]
 
@@ -49,11 +45,7 @@ type Head = { label: string; icon?: string; team?: boolean; add?: { label: strin
 
 type DocsStyle = CSSProperties & { '--doc-cols': string; '--doc-cols-narrow': string }
 
-const projectOrTeam = (d: Doc, projects: Projects, teams: Teams) =>
-  (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
 const lastActivity = (d: Doc) => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityStamp(d)).replace('Today', 'today')
-const whereOf = (d: Doc, projects: Projects, teams: Teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
-const locationOf = (d: Doc, projects: Projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 const listTab = (tab: string | undefined): tab is 'recent' | 'mine' | 'shared' => tab === 'recent' || tab === 'mine' || tab === 'shared'
 
 const COLUMNS = {
@@ -71,7 +63,6 @@ const LISTS: Record<Tab, ListSpec> = {
   library: { columns: ['where', 'owner', 'edited'], end: 20, group: 'library', sort: { key: 'edited', dir: 'desc' }, toggles: ['parents'] },
 }
 const TOGGLES = { viewed: 'Show viewed documents', parents: 'Show non-matching parent documents' }
-const LIBRARY = ['Project files', 'Writing samples', 'Templates']
 const initialView = (tab: Tab): ListView => ({ sort: LISTS[tab].sort, group: LISTS[tab].group, hidden: LISTS[tab].hidden || [], closed: [], filters: [], viewed: true, parents: true })
 
 type TitleMenuProps = { allowPins: boolean }
@@ -126,7 +117,8 @@ export function Documents({ query, path }: DocumentsProps) {
   const queryTab = query['tab']
   const tab: Tab = isLibrary ? 'library' : (listTab(queryTab) ? queryTab : 'recent')
   const list = LISTS[tab]
-  const [{ sort, group, hidden, closed, filters, viewed, parents }, set] = useDocumentView('documents:' + tab, initialView(tab))
+  const initial = useMemo(() => initialView(tab), [tab])
+  const [{ sort, group, hidden, closed, filters, viewed, parents }, set] = useDocumentView('documents:' + tab, initial)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [selected, setSelected] = useState(() => new Set<string>())
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null)
@@ -138,31 +130,26 @@ export function Documents({ query, path }: DocumentsProps) {
   const filter = usePopover<HTMLButtonElement>()
   const display = usePopover<HTMLButtonElement>()
 
-  const base = documentsForTab({ documents, library, projects, me }, tab)
+  const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab), [documents, library, projects, me, tab])
   const fields = useDocumentFields(base)
-  const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
-  const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
-  const { rows, context } = filters.length && parents ? withParents(matched, inView) : { rows: matched, context: new Set() }
+  const whereOf = useMemo(() => documentLocations(projects, teams), [projects, teams])
+  const { rows, context, sections } = useMemo(() => {
+    const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
+    const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
+    const { rows, context } = filters.length && parents ? withParents(matched, inView) : { rows: matched, context: new Set() }
 
-  const getters = {
-    name: (d: Listed) => d.title.toLowerCase(),
-    where: (d: Listed) => (tab === 'library' ? d.visibility || '' : whereOf(d, projects, teams)).toLowerCase(),
-    owner: (d: Listed) => (ownerOf(d, people)?.name || '').toLowerCase(),
-    activity: (d: Listed) => activityStamp(d) || lastEdit(d),
-    updated: lastEdit,
-    edited: lastEdit,
-    created: createdSort,
-  }
-  const groupKeys: Record<string, (d: Listed) => string | null | undefined> = {
-    date: tab === 'recent' ? recentGroup : dateGroup,
-    location: d => locationOf(d, projects),
-    library: d => d.libGroup,
-  }
-  const groupKey = groupKeys[group] || (() => '')
-  const order: string[] = group === 'date' ? dates : group === 'library' ? LIBRARY
-    : group === 'location' ? ['workspace', ...teams.map(t => t.id), 'private'] : ['']
-  const sorted = sortBy(rows, sort, getters)
-  const sections = order.map(id => ({ id, items: sorted.filter(d => groupKey(d) === id) })).filter(s => s.items.length)
+    const getters = {
+      name: (d: Listed) => d.title.toLowerCase(),
+      where: (d: Listed) => (tab === 'library' ? d.visibility || '' : whereOf(d)).toLowerCase(),
+      owner: (d: Listed) => (ownerOf(d, people)?.name || '').toLowerCase(),
+      activity: (d: Listed) => activityStamp(d) || lastEdit(d),
+      updated: lastEdit,
+      edited: lastEdit,
+      created: createdSort,
+    }
+    const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams })
+    return { rows, context, sections }
+  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, whereOf, people])
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
@@ -343,7 +330,7 @@ export function Documents({ query, path }: DocumentsProps) {
     where: d => {
       const team = teams.find(t => t.id === d.team)
       const icon = d.project ? 'project' : d.team ? team?.icon || 'teamClient' : d.visibility === 'Workspace' ? 'building' : 'shield'
-      return <span role="cell" key="where" className="wx-w">{!lib && <Icon name={icon} size={d.team && !d.project ? 14 : 16} className={d.project ? 'ws-pj' : ''} />}<span>{lib ? d.visibility : whereOf(d, projects, teams)}</span></span>
+      return <span role="cell" key="where" className="wx-w">{!lib && <Icon name={icon} size={d.team && !d.project ? 14 : 16} className={d.project ? 'ws-pj' : ''} />}<span>{lib ? d.visibility : whereOf(d)}</span></span>
     },
     activity: d => <span role="cell" key="activity" className="wx-d">{lastActivity(d)}</span>,
     updated: d => <span role="cell" key="updated" className="wx-d">{ago(updatedDay(d), editStamp(d))}</span>,

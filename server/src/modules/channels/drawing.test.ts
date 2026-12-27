@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { Block } from '../../../../shared/index.ts'
 import { pagesOf } from './telegram/drawing.ts'
 import { an, history, onTelegram, settleAll } from './testing/chatting.ts'
-import { postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
+import { postUpdate, privateMessage, runner, setup, signIn, UNREADABLE } from './testing/support.ts'
 
 const ANSWER = `# Client memo
 
@@ -115,6 +115,18 @@ test('when nobody knows whether the blocks arrived, nothing is sent again, and â
   await settleAll(c.s)
   assert.deepEqual(c.s.telegramCalls.map(call => call.method), ['sendRichMessage'])
 })
+
+for (const [how, answer] of Object.entries(UNREADABLE)) {
+  test(`when Telegram takes the blocks and its answer ${how}, the plain words do not follow, and the conversation says the blocks may not have arrived`, async t => {
+    const c = await answering(t)
+    c.s.telegramAnswer.next = call => (call.method === 'sendRichMessage' ? answer : null)
+    assert.deepEqual((await c.answer(ANSWER)).map(call => call.method), ['sendRichMessage'])
+    c.s.platform.clock.advance(60_000)
+    await settleAll(c.s)
+    assert.deepEqual(c.s.telegramCalls.map(call => call.method), [])
+    assert.equal((await history(c.s, c.headers)).at(-1)?.heldBack, 'lost_contact')
+  })
+}
 
 test('a long answer is split between blocks under Telegramâ€™s limits, a wide table becomes text, and one block that is too large leaves it all plain', () => {
   const long = Array.from({ length: 1000 }, (_, i) => block(`${i} ${'word '.repeat(20)}`, i))

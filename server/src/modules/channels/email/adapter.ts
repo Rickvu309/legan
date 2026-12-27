@@ -154,7 +154,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const parsed = payload.parsed
         if (!c.taskEmailFrom || !parsed?.from) {
           log.warn('channels.email_tell_unconfigured', { key })
-          return null
+          return
         }
         const refused = await deliverMail(platform, {
           to: parsed.from.address,
@@ -165,7 +165,6 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           idempotencyKey: key,
         }, { key })
         if (refused) await conversation.holdBack(db, accountId, key, refused.definite ? 'refused' : 'lost_contact')
-        return null
       },
 
       async send(key, thread, outgoing) {

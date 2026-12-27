@@ -17,6 +17,7 @@ const READ_MS = 10_000
 const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
+const API_KEY_TURN_MS = 500
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
 const SETTINGS_AGAIN_MS = 60_000
@@ -154,15 +155,18 @@ async function readClaude(command, home, key, { build, times }) {
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
 
 async function readCodex(command, home, key, { learnLeft, times }) {
-  const ask = async (...questions) => {
-    const answers = await codexAsker(times)(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
+  const ask = async (questions, turn = times) => {
+    const answers = await codexAsker(turn)(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
     return answers && { answers, sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
   }
-  if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' }, { sentTo: learnLeft ? (await ask())?.sentTo : undefined })
+  if (process.env.CODEX_API_KEY) {
+    const asked = learnLeft ? await ask([], { ...times, turnMs: API_KEY_TURN_MS }) : null
+    return { ...signedIn(home, 'codex', { method: 'api_key' }, { sentTo: asked?.sentTo }), ...(learnLeft && !asked && { addressUnasked: true }) }
+  }
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS, times.signal)
   const said = stdout + stderr
   if (failed && !/not logged in/i.test(said)) return UNCLEAR
-  const asked = await ask(ACCOUNT_QUESTION, ...(learnLeft && !failed ? [['account/rateLimits/read']] : []))
+  const asked = await ask([ACCOUNT_QUESTION, ...(learnLeft && !failed ? [['account/rateLimits/read']] : [])])
   if (!asked) return UNASKED
   const { answers: [answer, limits], sentTo } = asked
   if (failed) return answer?.requiresOpenaiAuth === false ? signedIn(home, 'codex', { method: 'own_provider' }, { sentTo }) : OUT
@@ -170,18 +174,6 @@ async function readCodex(command, home, key, { learnLeft, times }) {
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
   return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key, sentTo }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
-}
-
-export const addressStamp = agent => (agent === 'codex' ? settingsStamp() : undefined)
-
-export async function addressNow(agent, { command, home, signal } = {}) {
-  if (agent !== 'codex' || !command) return undefined
-  try {
-    mkdirSync(home.tasks, { recursive: true })
-    return codexAddress(await codexAsker({ turnMs: LENT_TURN_MS, signal })(command, home.tasks, ...ADDRESS_QUESTIONS) ?? [])
-  } catch {
-    return undefined
-  }
 }
 
 const READERS = { claude: readClaude, codex: readCodex }
@@ -256,7 +248,8 @@ export function follow(kept, seen, marked) {
   const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
   if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { forgot: true }
   const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account?.method === seen.account.method
-  const account = known ? seenAt(kept.account, seen.account) : seen.account
+  const placed = seen.addressUnasked && kept?.account?.method === seen.account.method ? seenAt(seen.account, kept.account) : seen.account
+  const account = known ? seenAt(kept.account, seen.account) : placed
   const named = names(seen) ? marked : kept?.named
   const forgot = (kept?.cleared || kept?.forgot) && !names(seen)
   const stays = refused && !kept.cleared && sameSignIn(kept.account, account)
@@ -314,6 +307,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   if (!source && !hub) return line => keyDiffers(agent, signIn?.method, line)
   if (agent !== 'claude') return () => null
   const wrong = { reason: 'account_changed', error: `Claude Code didn’t start with the key of ${hub ? `the hub on ${hub.name}` : 'the AI address this work was sent to'}, so Legan stopped it. Nothing else was tried. Look for another key or sign-in in the Claude Code settings of this computer and remove it, then try again.` }
+  const unnamed = { error: 'Claude Code reported an error before it named the key it uses, so Legan stopped it. Nothing else was tried. Try again. If it happens again, run “claude” in a terminal on this computer to see what is wrong.' }
   let named = false
   return line => {
     if (named && !line.includes('"init"')) return null
@@ -323,7 +317,8 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
       return named ? null : wrong
     }
     if (named || !ANSWERS.has(said?.type)) return null
-    return said.type === 'result' && said.is_error === true && conversationGone(resumeSessionId, line) ? null : wrong
+    if (said.type !== 'result' || said.is_error !== true) return wrong
+    return conversationGone(resumeSessionId, line) ? null : unnamed
   }
 }
 
@@ -396,6 +391,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     settings = stamp
     const began = kept
     const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
+    if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, clock()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }

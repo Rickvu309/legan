@@ -63,16 +63,16 @@ function addressLine({ address }: AgentAccount, where?: string): string | null {
   if (!address) return null
   if (where) return address.custom
     ? `On ${where}, Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
-    : `On ${where}, this sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.`
+    : `On ${where}, this sign-in goes through another address. Whoever runs that address can read the requests and the sign-in’s token.`
   return address.custom
     ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
-    : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
+    : 'This sign-in goes through another address. Whoever runs that address can read the requests and the sign-in’s token.'
 }
 
 const nameOf = (account: AgentAccount): string =>
   account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
 
-export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null): AccountView {
+export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
@@ -86,7 +86,9 @@ export function accountView(computer: Seen, id: AgentId, account: AgentAccount |
     if (through) lines.push(through)
     if (situation === 'expired' && !PEOPLE.has(account.method)) lines.push(`Replace the key or token on ${computer.name}. Legan never asks for it here.`)
     else if (situation === 'expired' || situation === 'signed_out') {
-      lines.push(`Sign in again on ${computer.name}. Legan never asks for the password here.`)
+      lines.push(worksWith
+        ? `${AGENTS[id].label} can use ${worksWith}, and needs no sign-in for it. To use this account again, sign in on ${computer.name}.`
+        : `Sign in again on ${computer.name}. Legan never asks for the password here.`)
       help = 'sign_in'
     }
   } else if (situation === 'not_found') {
@@ -238,14 +240,15 @@ type Failure = { code?: string; network?: boolean; message?: string } | null | u
 
 const said = (error: Failure): string | null => error?.message && error.message !== error.code ? error.message : null
 
-export function connectRefusal(error: Failure, computer: string): string {
-  if (error?.network) return 'Legan can’t be reached right now. Try again.'
-  if (error?.code === 'account_moved') return `The sign-in on ${computer} changed. Check which account it is now, then connect it.`
-  if (error?.code === 'computer_offline') return `${computer} is offline. Wake it, then connect the account again.`
-  return said(error) ?? 'Legan couldn’t connect this account. Try again.'
-}
-
-export function disconnectRefusal(error: Failure): string {
-  if (error?.network) return 'Legan can’t be reached right now, so this account may still be connected. Try again.'
-  return said(error) ?? 'Legan couldn’t disconnect this account. Try again.'
+export const accountRefusal = {
+  connect(error: Failure, computer: string): string {
+    if (error?.network) return 'Legan can’t be reached right now. Try again.'
+    if (error?.code === 'account_moved') return `The sign-in on ${computer} changed. Check which account it is now, then connect it.`
+    if (error?.code === 'computer_offline') return `${computer} is offline. Wake it, then connect the account again.`
+    return said(error) ?? 'Legan couldn’t connect this account. Try again.'
+  },
+  disconnect(error: Failure): string {
+    if (error?.network) return 'Legan can’t be reached right now, so this account may still be connected. Try again.'
+    return said(error) ?? 'Legan couldn’t disconnect this account. Try again.'
+  },
 }

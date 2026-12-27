@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
 import { createClient } from './client.ts'
@@ -233,7 +233,8 @@ type Seed = { collection: string; id: string; data: Data }
 
 type MutationsBody = { mutations: SentMutation[] }
 
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const realTimeout = setTimeout
+const tick = () => new Promise(resolve => realTimeout(resolve, 0))
 async function settled(client: Client) {
   for (let i = 0; i < 5; i++) {
     await client.idle()
@@ -472,7 +473,8 @@ test('a number is used once: after a deletion the next issue gets a new number i
   assert.equal(nextNumber((await issueTab(server)).store), 'ADV-3', 'a page that opens after it')
 })
 
-test('a number is used once: the copy on the device keeps the numbers, also when the server says nothing has changed', async () => {
+test('a number is used once: the copy on the device keeps the numbers, also when the server says nothing has changed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const server = fakeServer()
   withIssues(server, 'ADV-1', 'ADV-2')
   let copy: Data | null = null
@@ -480,7 +482,7 @@ test('a number is used once: the copy on the device keeps the numbers, also when
   const first = await issueTab(server, { cache })
   deleteIssue(first.store, 'ADV-2')
   await settled(first.client)
-  await new Promise(resolve => setTimeout(resolve, 1600))
+  t.mock.timers.tick(1600)
   assert.deepEqual(copy!['numbers'], { ADV: 2 })
   first.client.stop()
   const asked: unknown[] = []
@@ -496,7 +498,7 @@ test('a number is used once: the copy on the device keeps the numbers, also when
     await settled(next.client)
     next.store.update(s => ({ issues: s.issues.map(i => ({ ...i, title })) }))
     await settled(next.client)
-    await new Promise(resolve => setTimeout(resolve, 1600))
+    t.mock.timers.tick(1600)
     assert.deepEqual([(copy!['records'] as Data[]).some(r => (r['data'] as Data | null)?.['title'] === title), copy!['numbers']], [true, { ADV: 2 }], title)
   }
   next.client.stop()
@@ -626,47 +628,47 @@ for (const [collection, replay] of [['projects', true], ['issues', true], ['issu
   })
 }
 
-for (const replay of [true, false]) test(`${replay ? 'issue replay keeps' : 'live issue changes keep'} order and untouched rows, including multiple events in the same turn`, async () => {
+for (const [collection, replay] of [['issues', true], ['issues', false], ['documents', true], ['documents', false]] as const) test(`${collection} ${replay ? 'replay keeps' : 'live changes keep'} order and untouched rows, including multiple events in the same turn`, async () => {
   const server = fakeServer()
   let orderReads = 0
   server.mutate([
-    { mutationId: 'a', op: 'put', collection: 'issues', id: 'a', data: { id: 'a', title: 'First' } },
-    { mutationId: 'b', op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second' } },
-    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { get ids() { orderReads++; return ['b', 'a'] } } },
+    { mutationId: 'a', op: 'put', collection, id: 'a', data: { id: 'a', title: 'First' } },
+    { mutationId: 'b', op: 'put', collection, id: 'b', data: { id: 'b', title: 'Second' } },
+    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: collection, data: { get ids() { orderReads++; return ['b', 'a'] } } },
   ])
   const EventSource = heldReady(server)
   EventSource.hold = replay
   const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}) })
   await client.start()
   assert.equal(client.status, replay ? 'connecting' : 'live')
-  const original = store.getState().issues
+  const original = store.getState()[collection]
   const initialReads = orderReads
-  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection: 'issues', id, data: { title } })
-  const reached = client.reached('issues', 'a', 2)
+  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection, id, data: { title } })
+  const reached = client.reached(collection, 'a', 2)
   server.mutate([patch('a', 'A')])
   await reached
   assert.equal(orderReads, initialReads)
-  const edited = store.getState().issues
+  const edited = store.getState()[collection]
   assert.equal(original[1]?.title, 'First')
   assert.equal(edited[0], original[0])
   assert.equal(edited[1]?.title, 'A')
   server.mutate([{ ...patch('a', 'A'), mutationId: 'same' }])
   await tick()
-  assert.equal(store.getState().issues, edited)
+  assert.equal(store.getState()[collection], edited)
   server.mutate([patch('b', 'B'), patch('a', 'A2')])
   await tick()
-  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['B', 'A2'])
-  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['a', 'b', 'a'] } }])
+  assert.deepEqual(store.getState()[collection].map(row => row.title), ['B', 'A2'])
+  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: collection, data: { ids: ['a', 'b', 'a'] } }])
   await tick()
   server.mutate([patch('a', 'A4')])
   await tick()
-  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['A4', 'B', 'A4'])
-  server.mutate([{ mutationId: 'missing', op: 'put', collection: 'issues', id: 'b', data: { title: 'Without id' } }])
+  assert.deepEqual(store.getState()[collection].map(row => row.title), ['A4', 'B', 'A4'])
+  server.mutate([{ mutationId: 'missing', op: 'put', collection, id: 'b', data: { title: 'Without id' } }])
   await tick()
-  assert.deepEqual(store.getState().issues[1], { id: 'b', title: 'Without id' })
-  server.mutate([{ mutationId: 'wrong', op: 'put', collection: 'issues', id: 'b', data: { id: 'other', title: 'Mismatched' } }])
+  assert.deepEqual(store.getState()[collection][1], { id: 'b', title: 'Without id' })
+  server.mutate([{ mutationId: 'wrong', op: 'put', collection, id: 'b', data: { id: 'other', title: 'Mismatched' } }])
   await tick()
-  assert.equal(store.getState().issues[1]?.id, 'other')
+  assert.equal(store.getState()[collection][1]?.id, 'other')
   assert.equal(client.cursor, 12)
   assert.equal(server.calls.mutations.length, 0)
   client.stop()
@@ -683,6 +685,9 @@ test('a live issue change preserves a pending edit and held document text', asyn
   store.update(s => ({ issues: s.issues.map(i => ({ ...i, pinned: true })), documents: [{ id: 'd', body: ['Typing'] }] }))
   server.mutate([{ mutationId: 'other', op: 'patch', collection: 'issues', id: 'a', data: { title: 'New' } }])
   await tick()
+  server.mutate([{ mutationId: 'rename', op: 'patch', collection: 'documents', id: 'd', data: { title: 'Renamed' } }])
+  await tick()
+  assert.deepEqual(store.getState().documents, [{ id: 'd', title: 'Renamed', body: ['Typing'] }])
   assert.equal(client.pendingCount(), 1)
   assert.equal(store.getState().issues[0]?.pinned, true)
   assert.equal(store.getState().issues[0]?.title, 'New')
@@ -992,13 +997,13 @@ const lineOf = (id: string, kind: string, text: string): Row => ({ id, kind, tex
 const onMine = (change: Row) => (list: Row[]) => list.map(row => (row.id === 'act-me1' ? { ...row, ...change } : row))
 const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]> = {
   'only a history line': [list => list, [{ collection: 'activity', history: true }]],
-  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
-  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
-  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
+  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'comments' }]],
+  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'comments' }]],
+  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'reactions' }]],
   'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'deletedComments' }]],
   'a saved comment deleted and a new one': [list => [...list.filter(row => row.id !== 'act-me1'), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'deletedComments' }]],
   'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
-  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
+  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
 }
 for (const [name, [change, expected]] of Object.entries(WAITS)) test(`what waits beside a changed status: ${name}`, async () => {
   const server = fakeServer()
@@ -1571,6 +1576,29 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   assert.equal(store.getState().inboxUnread, 2)
   assert.equal(server.calls.mutations.flat().some(m => m.id === 'inboxUnread'), false)
   client.stop()
+})
+
+test('unrelated local changes leave the Inbox alone and both snoozed rows still wake up', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(1000) }), notice('two', at(-200), { snoozed: at(2000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  let reads = 0
+  store.update(s => ({ inbox: s.inbox.map(row => ({ ...row, get snoozed() { reads++; return row.snoozed } })) }))
+  assert.ok(reads > 0)
+  reads = 0
+  store.update({ route: '/another' })
+  assert.equal(reads, 0)
+  assert.equal(store.getState().inboxUnread, 0)
+  t.mock.timers.tick(1050)
+  assert.equal(store.getState().inboxUnread, 1)
+  t.mock.timers.tick(1000)
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.deepEqual(server.calls.mutations, [])
 })
 
 function statusesOf(store: Store) {
@@ -5659,13 +5687,18 @@ test('landing waits for the project and work item changes a run reads, and for a
 
 type SavedCopy = { seq: number; records: { collection: string; id: string; data: Data; rev: number; deleted: boolean }[] }
 
-async function copyTab(server: FakeServer, sync = slowSync(server), copy: SavedCopy | null = null) {
+async function copyTab(t: TestContext, server: FakeServer, sync = slowSync(server), copy: SavedCopy | null = null) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const saves: SavedCopy[] = []
   const cache = { read: async () => copy, write: async (snap: unknown) => { saves.push(structuredClone(snap) as SavedCopy) }, clear: async () => {} }
   const tab = open(server, undefined, { fetch: sync.fetch, cache, ...(copy && { snapshot: null }) } as Partial<ClientOptions>)
   await tab.client.start()
   await settled(tab.client)
-  const save = async () => { await new Promise(resolve => setTimeout(resolve, 1600)); await ticks() }
+  const save = async () => {
+    await tick()
+    t.mock.timers.tick(1600)
+    await ticks()
+  }
   return { ...tab, sync, saves, save }
 }
 
@@ -5678,9 +5711,9 @@ function claims(server: FakeServer, saved: SavedCopy) {
   }).map(([k]) => k)
 }
 
-test('the device copy never claims a change it does not hold, and has it once the change is answered', async () => {
+test('the device copy never claims a change it does not hold, and has it once the change is answered', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   const hold = deferred()
   tab.sync.gate.hold = hold
   tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch' }] }))
@@ -5694,9 +5727,9 @@ test('the device copy never claims a change it does not hold, and has it once th
   tab.client.stop()
 })
 
-test('two changes answered one after the other are both in the device copy that claims them', async () => {
+test('two changes answered one after the other are both in the device copy that claims them', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   const first = deferred()
   const second = deferred()
   tab.sync.gate.slowBody = first
@@ -5715,9 +5748,9 @@ test('two changes answered one after the other are both in the device copy that 
   tab.client.stop()
 })
 
-test('a page opened from the device copy shows a change made just before it closed, and keeps it when the same list is edited', async () => {
+test('a page opened from the device copy shows a change made just before it closed, and keeps it when the same list is edited', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   tab.store.update(() => ({ settings: { theme: 'dark' } }))
   await settled(tab.client)
   const hold = deferred()
@@ -5744,10 +5777,10 @@ test('a page opened from the device copy shows a change made just before it clos
   next.client.stop()
 })
 
-test('a page still gets its own change when the server saved it but the answer never says so', async () => {
+test('a page still gets its own change when the server saved it but the answer never says so', async t => {
   const server = fakeServer()
   const sync = slowSync(server)
-  const tab = await copyTab(server, sync)
+  const tab = await copyTab(t, server, sync)
   const { calls } = server
   calls.failNext = 1
   calls.applyThenFail = true

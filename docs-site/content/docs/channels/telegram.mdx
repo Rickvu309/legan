@@ -10,7 +10,7 @@ The bot is yours alone. Only the Telegram account that pressed **Start** can use
 
 ## Connect your bot
 
-Open **Bot**, then **Bot settings**. Under **Connections**, select **Telegram**. The page walks you through three steps.
+Open **Bot**. If **Bot settings** isn't open yet, select the gear at the top. Under **Connections**, select **Telegram**. The page walks you through three steps.
 
 <Steps>
 <Step title="Make a bot">
@@ -30,7 +30,7 @@ Keep the token private. Anyone with it can control the bot.
 
 Write to your bot in plain words. Say what you want back and in what form.
 
-- **Text** becomes the request. A new issue takes its title from your first sentence.
+- **Text** becomes the request. A new issue takes its title from your first sentence. If you name the task, as in "Start a task called Plan the party", it gets that name.
 - **Files and photos** are saved on the issue, and the agent can read them. Add a caption to say what to do with them. Telegram does not let bots download files over 20 MB, so send those by email or upload them in the Legan app.
 - **An album** is one request with all its photos and files. Put your words in the caption.
 - **Voice messages, audio, videos, stickers and locations** do not work yet. The bot says so and asks you to write it as text.
@@ -100,10 +100,10 @@ When the work finishes, the bot replies to your message in the same chat.
 | --- | --- |
 | The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
 | Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
-| The work could not finish | What went wrong. Reply to try again. |
+| The work could not finish | What went wrong. Reply to try again.<When open="conversation"> A reply that ends with a question mark, such as "Why did it stop?", gets an answer instead.</When> |
 | The work was stopped | That it stopped. Reply to start it again. After `/stop`, its list says so instead. |
 
-Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan. If a file is too large to send in Telegram, the message names it, and you can download it from the issue.
+Every reply ends with a link that opens the issue in Legan. If the issue is still private, the reply doesn't name it, and the link only opens Legan. If a file is too large to send in Telegram, the message names it, and you can download it from the issue. If you deleted the issue, the message says only that, and nothing from it is sent.
 
 <When open="notices">
 
@@ -136,9 +136,15 @@ To get one overview a day at a time you pick, turn on **Daily note** in **Bot se
 
 </When>
 
-To change any of this, open **Bot** in Legan, then **Bot settings**. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
+Your notices are also in Legan, under **Bot**.<When held="conversation"> In **Bot settings**, select **Show** next to **Your notices**.</When><When open="telegramButtons"> A notice about failed work has **Try again** there too.</When>
+
+To change any of this, open **Bot settings** in Legan. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
 
 </When>
+
+## If your messages stop reaching Legan
+
+If another service uses the same bot, your messages can go there instead. The **Telegram** page then says **Messages to this bot don’t reach Legan**. Paste the bot's token under **Connect it again** and select **Connect**. The other service then stops getting the messages.
 
 ## Disconnect the bot
 

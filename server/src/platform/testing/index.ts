@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
@@ -17,10 +18,12 @@ import { memoryMail, type MemoryMail } from '../mail.ts'
 import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
+import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
 
+export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
-export { inThisOrder } from './holding.ts'
+export { inThisOrder, untilWaiting } from './holding.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
@@ -38,10 +41,11 @@ export type TestPlatform = Platform & {
   database: string
   mayBuild(accountId: string, may?: boolean): void
   mayTryWindows(accountId: string): void
+  recordLocks(order: readonly LockKind[]): () => LocksTaken
   close(): Promise<void>
 }
 
-type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
+type Server = { suite?: boolean; url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
 
 let server: Promise<Server> | null = null
 let open = 0
@@ -69,7 +73,8 @@ function sharedServer(): Server | null {
   }
   const admin = new pg.Pool({ connectionString: url('postgres'), max: 2, allowExitOnIdle: true })
   admin.on('error', () => {})
-  const shared: Server = { url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
+  const suite = !rawUrl && host?.startsWith('/') && host === process.env['LEGAN_TEST_PG_SUITE']
+  const shared: Server = { suite, url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
   process.once('beforeExit', () => void leaveNothing(shared))
   return shared
 }
@@ -77,7 +82,7 @@ function sharedServer(): Server | null {
 async function leaveNothing(s: Server): Promise<void> {
   const unclosed = [...s.made.values()].filter(users => users > 0).length
   if (unclosed) process.stderr.write(`${unclosed} test platform${unclosed === 1 ? ' was' : 's were'} not closed. Close each one with t.after(() => platform.close()).\n`)
-  const templates = await Promise.allSettled(s.templates.values())
+  const templates = s.suite ? [] : await Promise.allSettled(s.templates.values())
   const names = [...s.made.keys(), ...templates.flatMap(template => (template.status === 'fulfilled' ? [template.value] : []))]
   await Promise.all([...s.dropping, ...names.map(name => dropDatabase(s, name))])
 }
@@ -185,19 +190,53 @@ function migrationFingerprint(modules: readonly Module[]): string | null {
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
 }
 
+async function fillTemplate(s: Server, name: string, modules: readonly Module[]): Promise<void> {
+  const log = createLog({ level: 'error', write: () => {} })
+  const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
+  try {
+    await migrate(db, modules)
+  } finally {
+    await db.close()
+  }
+}
+
+async function suiteTemplate(s: Server, fingerprint: string, modules: readonly Module[]): Promise<string> {
+  const hash = createHash('sha256').update(fingerprint)
+  for (const folder of [new URL('../migrations/', import.meta.url), ...modules.map(m => m.migrations)]) {
+    for (const file of readdirSync(folder).filter(name => !name.startsWith('.')).toSorted()) {
+      hash.update(file).update('\0').update(readFileSync(join(fileURLToPath(folder), file))).update('\0')
+    }
+  }
+  const ready = 'suite_' + hash.digest('hex').slice(0, 40)
+  const client = await s.admin.connect()
+  try {
+    await client.query('select pg_advisory_lock(hashtext($1))', [ready])
+    const existing = await client.query('select 1 from pg_database where datname = $1', [ready])
+    if (existing.rowCount) return ready
+    const building = `building_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 8)}`
+    await client.query(`create database ${building}`)
+    try {
+      await fillTemplate(s, building, modules)
+      await client.query(`alter database ${building} allow_connections false`)
+      await client.query(`alter database ${building} rename to ${ready}`)
+    } catch (error) {
+      await client.query(`drop database if exists ${building} with (force)`).catch(() => {})
+      throw error
+    }
+    return ready
+  } finally {
+    client.release(true)
+  }
+}
+
 function getTemplate(s: Server, fingerprint: string, modules: readonly Module[]): Promise<string> {
   const cached = s.templates.get(fingerprint)
   if (cached) return cached
   const building = (async () => {
+    if (s.suite) return suiteTemplate(s, fingerprint, modules)
     const name = `tpl_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 6)}`
     await createDatabase(s.admin, name)
-    const log = createLog({ level: 'error', write: () => {} })
-    const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
-    try {
-      await migrate(db, modules)
-    } finally {
-      await db.close()
-    }
+    await fillTemplate(s, name, modules)
     return name
   })().catch(error => {
     s.templates.delete(fingerprint)
@@ -221,7 +260,7 @@ function release() {
 
 const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -279,6 +318,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       ...options.channels,
     },
     router: options.router ?? true,
+    runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
@@ -320,6 +360,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     mayTryWindows(accountId) {
       windowsTries.add(accountId)
     },
+    recordLocks: order => recordLocks(db, order),
     async close() {
       if (closed) return
       closed = true
@@ -375,6 +416,9 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
-export { holdBack, isOutboxClaim, outboxMessages } from './outbox.ts'
+export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'
+export { ENDS_WITH_TEST } from './ends-with-test.ts'
+export { sideBySide } from './sideBySide.ts'
+export { proxied } from './silent.ts'

@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
@@ -105,8 +105,10 @@ test('another', async t => {
   assert.deepEqual(file("const remove = () => elsewhere({})\nfunction more() {\n  elsewhere({})\n}\nit('ends it', ciOnly({}), () => {\n  remove()\n})"), [])
 })
 
-test('the installer is refused where the tests of CI are left out', () => {
-  const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp('/', [], { PATH: '' })`, { [SWITCH]: '' })
+test('the installer is refused where the tests of CI are left out', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-refused-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp(${JSON.stringify(dir)}, [], { PATH: '' })`, { [SWITCH]: '' })
   assert.equal(status, 1)
   assert.match(stderr, new RegExp(`the installer runs in CI only, with ${SWITCH}=1`))
 })
@@ -117,7 +119,7 @@ test('what a test started ends when the test is cut short, also a program that l
   const [gate, programs] = ['gate', 'programs'].map(name => join(dir, name))
   for (const folder of [gate, programs]) mkdirSync(folder)
   const deaf = "for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, () => {}); setInterval(() => {}, 1000)"
-  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(pid); ${deaf}`
+  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(String(pid)); ${deaf}`
   const cut = spawn(process.execPath, ['--input-type=module', '-e', `import ${JSON.stringify(pathToFileURL(ONE).href)}
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -126,7 +128,7 @@ const held = fakeClaude(${JSON.stringify(programs)}).replace(/\\.cmd$/, '.js')
 for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version'], { LEGAN_FAKE_PROBE_GATE: ${JSON.stringify(gate)} }]]) {
   const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } })
   child.stdout.pipe(process.stdout, { end: false })
-  console.log(child.pid)
+  console.log(String(child.pid))
 }`], { stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   cut.stdout.on('data', data => { said += data })
@@ -147,13 +149,15 @@ for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version
   assert.deepEqual([late.status, late.signal], [1, null], 'a program that starts after the end of its test')
 })
 
+const PLANTED = 'planted-outside-by-this-test-'
+
 test('a stand-in agent sees nothing that was set outside', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
   t.after(() => rmSync(dir, REMOVE))
-  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
+  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `${PLANTED}${name}`]))
   planted['ProgramFiles(x86)'] = 'a folder'
   const { file, prefix, identity } = resolveCommand(fakeSourceClaude(dir))
-  const held = lookFor(identity, ['made-up-'])
+  const held = lookFor(identity, [PLANTED])
   const record = (more = '') => {
     const { status, stderr } = started(`
 import { spawnSync } from 'node:child_process'
@@ -162,14 +166,14 @@ ${more}
 spawnSync(${JSON.stringify(file)}, ${JSON.stringify([...prefix, '--settings', '{}'])}, { input: '' })`, planted)
     assert.equal(status, 0, stderr)
     const text = readFileSync(`${identity}.calls`, 'utf8').trim().split('\n').at(-1)
-    assert.ok(!text.includes('made-up-key'))
+    assert.ok(!text.includes(`${PLANTED}key`))
     return JSON.parse(text)
   }
   const plain = record()
   held(plain)
   assert.ok(plain.names.includes('ProgramFiles(x86)'))
-  const odd = record("process.env.ODD_PLACE = 'x made-up-key x'")
-  assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ 'made-up-': ['ODD_PLACE'] }, true])
+  const odd = record(`process.env.ODD_PLACE = 'x ${PLANTED}key x'`)
+  assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ [PLANTED]: ['ODD_PLACE'] }, true])
   assert.throws(() => held(odd), assert.AssertionError)
   rmSync(`${identity}.looks-for`)
   assert.throws(() => held(record()), assert.AssertionError)
@@ -287,11 +291,13 @@ chmodSync(folder, 0o500)
     old(name)
   }
   const link = `legan-t${stopped.pid}-linked`
-  mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  const elsewhere = join(dir, 'elsewhere')
+  mkdirSync(elsewhere, { mode: 0o755 })
+  if (process.platform !== 'win32') chmodSync(elsewhere, 0o755)
   old('elsewhere')
-  symlinkSync(join(dir, 'elsewhere'), join(dir, link))
+  symlinkSync(elsewhere, join(dir, link))
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)
   assert.deepEqual(readdirSync(dir).sort(), others.sort())
-  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+  if (process.platform !== 'win32') assert.equal(statSync(elsewhere).mode & 0o777, 0o755)
 })

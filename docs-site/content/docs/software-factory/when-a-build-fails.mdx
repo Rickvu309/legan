@@ -38,6 +38,10 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | What it says | What to do |
 | --- | --- |
 | Claude Code is signed out, or its sign-in has expired | Run `~/.legan/bin/legan account login claude` on that computer, or `codex` for Codex |
+| Stopped at your plan's limit | Build again after it resets. The page says when, if Legan knows. Or choose another account |
+| The hub doesn't answer | Check that the hub's computer is awake, and run `~/.legan/bin/legan hub on` there. If it is a teammate's hub, ask them |
+| Your limit on a hub is reached | Wait until it starts again, ask the hub's owner for a higher one, or choose another account |
+| The computer doesn't use the hub now, or the hub has no account for this | Do what the page says, or choose another account. See [A hub on your own network](/your-computer/hub) |
 | A different person signed in | If that's you, select **Connect again** |
 | It isn't connected to Legan, because you disconnected it | Select **Connect account** |
 | It isn't installed, or it's too old to build | Run the command the page shows, on that computer |
@@ -64,6 +68,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | The project was deleted | Make the work order again in another project. Nothing more can be built in this one |
 | The agent finished without changing a file | Say more clearly in the work order what should change |
 | The build ran out of time | Split the work order into smaller ones |
+| A change holds a key saved on the computer | Nothing was sent back. Say in the work order that the key must not be in any file or file name, then build again |
 | The changes didn't apply | Build again. Your files are untouched |
 
 ## A check didn't pass

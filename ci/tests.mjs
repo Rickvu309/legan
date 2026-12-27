@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, relative } from 'node:path'
 
 export const GROUPS = [
-  { name: 'ci', folder: 'ci/', globs: ['ci/*.test.mjs', 'ci/nx/*.test.mjs', 'ci/dev/land.test.mjs', 'ci/dev/remote.test.mjs', 'ci/ops/*.test.mjs', 'ci/ops/release/*.test.mjs', 'ci/remote/*.test.mjs', 'ci/checks/*.test.mjs', 'ci/verify/*.test.mjs', 'ci/verify/core/*.test.mjs', 'ci/outcome/*.test.mjs'] },
+  { name: 'ci', folder: 'ci/', globs: ['ci/*.test.mjs', 'ci/nx/*.test.mjs', 'ci/dev/land.test.mjs', 'ci/dev/remote.test.mjs', 'ci/ops/*.test.mjs', 'ci/ops/release/*.test.mjs', 'ci/remote/*.test.mjs', 'ci/checks/*.test.mjs', 'ci/verify/*.test.mjs', 'ci/verify/core/*.test.mjs', 'ci/outcome/*.test.mjs', 'ci/evals/*.test.mjs'] },
   { name: 'skills', folder: '.agents/', globs: ['.agents/skills/*/bin/*.test.mjs'] },
 ]
 
@@ -10,7 +10,7 @@ export const DEV_TESTS = 'ci/dev/*.test.mjs'
 
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"](\.{1,2}\/[^'"]+)['"]/g
 const LITERAL = /['"`]([\w.@-]*[/.][\w./@-]*\.(?:mjs|js|ts|tsx|json|md|yml|steps|html|css))['"`]/g
-const FOLDER = /['"`]((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*)['"`]/g
+const FOLDER = /(['"`])((?:\.{1,2}\/)*[\w.-]+(?:\/[\w.-]+)*)\1/g
 
 function expand(root, glob) {
   const [dir, pattern] = [dirname(glob), glob.slice(dirname(glob).length + 1)]
@@ -23,21 +23,15 @@ function expand(root, glob) {
   return dirs.flatMap(d => existsSync(join(root, d)) ? readdirSync(join(root, d)).filter(name => match.test(name)).map(name => join(d, name)) : []).sort()
 }
 
-const isFolder = path => {
+const info = path => {
   try {
-    return statSync(path).isDirectory()
+    return statSync(path, { throwIfNoEntry: false })
   } catch {
-    return false
+    return undefined
   }
 }
 
-export const isFile = path => {
-  try {
-    return statSync(path).isFile()
-  } catch {
-    return false
-  }
-}
+export const isFile = path => info(path)?.isFile() ?? false
 
 const once = make => {
   const kept = new Map()
@@ -49,11 +43,20 @@ const once = make => {
 
 function treeOf(root) {
   const file = once(path => isFile(join(root, path)))
-  const folder = once(path => isFolder(join(root, path)))
+  const folder = once(path => info(join(root, path))?.isDirectory() ?? false)
   const text = once(path => readFileSync(join(root, path), 'utf8'))
   const imports = once(path => [...text(path).matchAll(IMPORT)].map(([, spec]) => normalize(join(dirname(path), spec))))
-  const folders = once(path => [...new Set([...text(path).matchAll(FOLDER)].flatMap(([, literal]) => [dirname(path), ''].map(base => normalize(join(base, literal)))))]
-    .filter(found => !found.startsWith('..') && found !== '.' && folder(found)))
+  const folders = once(path => {
+    const dir = dirname(path)
+    const literals = new Set()
+    for (const [, , literal] of text(path).matchAll(FOLDER)) literals.add(literal)
+    const paths = new Set()
+    for (const literal of literals) {
+      paths.add(join(dir, literal))
+      paths.add(normalize(literal))
+    }
+    return [...paths].filter(found => !found.startsWith('..') && found !== '.' && folder(found))
+  })
   return { file, text, imports, folders }
 }
 
@@ -73,7 +76,7 @@ function subject(test, group) {
   return dir === 'ci' ? own : [...own, `${dir}/`]
 }
 
-export function coverage(root, test, group, tree = treeOf(root)) {
+export function coverage(root, test, group, tree = treeOf(root), includeFolders = true) {
   const files = closure(root, test, new Set(), tree)
   for (const [, literal] of tree.text(test).matchAll(LITERAL)) {
     for (const base of [dirname(test), '']) {
@@ -81,6 +84,7 @@ export function coverage(root, test, group, tree = treeOf(root)) {
       if (!path.startsWith('..') && tree.file(path)) closure(root, path, files, tree)
     }
   }
+  if (!includeFolders) return { covers: [...files, ...subject(test, group)], trees: [] }
   const folders = new Set()
   const trees = new Set()
   for (const module of files) {
@@ -95,12 +99,14 @@ export function coverage(root, test, group, tree = treeOf(root)) {
 
 const covers = (entries, path) => entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
 
-export function testMap(root) {
+export function testMap(root, includeFolders = true) {
   const tree = treeOf(root)
-  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group, tree) })) }))
+  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group, tree, includeFolders) })) }))
 }
 
-export function selectTests(root, paths, reshaped = [], map = testMap(root)) {
+export function selectTests(root, paths, reshaped = [], map) {
+  if (!paths.length && !reshaped.length) return { tests: [], why: [] }
+  map ??= testMap(root, reshaped.length > 0 || paths.some(path => GROUPS.some(group => path.startsWith(group.folder))))
   const picked = new Set()
   const why = []
   for (const path of reshaped) {

@@ -414,14 +414,32 @@ test('that Codex sends its requests to OpenAI is believed only from a runner tha
   const ctx = await setup(t)
   const addressAfter = async (account: DetectedAccount, version?: string) => {
     await ctx.poll([account], undefined, [], version)
-    const [row] = (await ctx.shown()).filter(a => a.agent === account.agent)
-    return row && 'address' in row ? row.address : 'not known'
+    const { rows: [row] } = await ctx.platform.db.query<{ detected: DetectedAccount }>('select detected from machines_accounts where agent = $1', [account.agent])
+    return row && 'address' in row.detected ? row.detected.address : 'not known'
   }
   for (const version of [undefined, '0.2.41', oneBefore(CODEX_ADDRESS_FROM)]) assert.equal(await addressAfter(codex({ address: null }), version), 'not known', version)
   assert.equal(await addressAfter(codex({ address: null }), CODEX_ADDRESS_FROM), null)
   assert.deepEqual(await addressAfter(codex({ address: elsewhere }), CODEX_ADDRESS_FROM), elsewhere)
   assert.equal(await addressAfter(codex(), CODEX_ADDRESS_FROM), 'not known')
   assert.equal(await addressAfter(claude({ address: null }), oneBefore(CODEX_ADDRESS_FROM)), null, 'Claude Code was read before')
+})
+
+test('an account is written again when its requests start or stop going to another address, and not when Legan only learns or loses that they go to OpenAI', async t => {
+  const ctx = await setup(t)
+  const written = async () => (await ctx.platform.db.query<{ shown_rev: number }>('select shown_rev from machines_accounts')).rows[0]?.shown_rev
+  const after = async (address: DetectedAccount['address'], version = CODEX_ADDRESS_FROM) => {
+    await ctx.poll([codex({ address })], undefined, [], version)
+    return [await written(), (await ctx.only()).address]
+  }
+  assert.deepEqual(await after(null), [1, undefined])
+  assert.deepEqual(await after(null, oneBefore(CODEX_ADDRESS_FROM)), [1, undefined])
+  assert.deepEqual(await after(null), [1, undefined])
+  await ctx.platform.db.query(`update machines_accounts set shown = shown || '{"address": null}'`)
+  assert.deepEqual(await after(null, oneBefore(CODEX_ADDRESS_FROM)), [1, undefined], 'a record from before is left as it is')
+  assert.deepEqual(await after(elsewhere), [2, elsewhere])
+  assert.deepEqual(await after(null), [3, undefined])
+  assert.deepEqual(await after(elsewhere), [4, elsewhere])
+  assert.deepEqual(await after(undefined), [5, undefined], 'an address that is no longer known is not shown')
 })
 
 test('a connected Codex account stays connected when the runner is updated and first says an address', async t => {

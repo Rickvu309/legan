@@ -1,6 +1,7 @@
 import type { AuditEntry, ChannelMessage, Channels, IssueTemplate, LabelMeta } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
+import { available } from '../../lib/available.ts'
 
 type SettingsData = Pick<AppState, 'settings' | 'computer' | 'channels' | 'channelMessages' | 'sessions' | 'connections' | 'labelMeta' | 'templates' | 'invoices' | 'auditLog' | 'importJob'>
 
@@ -131,3 +132,5 @@ export const data = (state: AppState): SettingsData => {
     },
   }
 }
+
+export const fresh = (): Partial<AppState> => (available('localRunner') ? { computer: demoComputer() } : {})

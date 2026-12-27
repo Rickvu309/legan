@@ -68,3 +68,20 @@ export function toolSteps(items: readonly Pick<SessionActivity, 'id' | 'action'>
     return { id, tool, title: plainLabel(label), detail: plainDetail(label, detail), status: state !== 'failed' ? 'done' : failed || NOT_TRIED_AGAIN.test(tool) ? 'error' : 'tried', folded: folded && !failed ? { ...folded, failed: 0 } : folded }
   })
 }
+
+const SUGGESTS = /^mcp__legan__suggest_/
+
+export function unsavedLines(activities: readonly Pick<SessionActivity, 'runId' | 'action'>[]): ReadonlyMap<string | undefined, string> {
+  const waiting: { tool: string; runId: string | undefined }[] = []
+  for (const { runId, action } of activities) {
+    if (!action || !SUGGESTS.test(action.tool) || action.state === 'active') continue
+    const { tool, state } = action
+    if (state === 'failed') waiting.push({ tool, runId })
+    else {
+      const answered = waiting.findIndex(one => one.tool === tool)
+      if (answered >= 0) waiting.splice(answered, 1)
+    }
+  }
+  const byRun = Map.groupBy(waiting, ({ runId }) => runId)
+  return new Map([...byRun].map(([run, { length }]) => [run, length > 1 ? 'At least one suggestion wasn’t saved.' : 'A suggestion wasn’t saved.']))
+}

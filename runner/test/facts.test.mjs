@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { newTests, rulesOf, touchedBy } from '../facts.mjs'
+import { newTests, rulesOf, touchedBy, touchedIn } from '../facts.mjs'
+import { must } from '../work.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
-import { commit, run } from './git-fixture.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 const files = { 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test/old.sh': 'grep -q sum src/sum.js\n', 'package.json': '{"scripts":{"test":"sh test/old.sh"}}\n' }
 const ALL = 'for f in test/*.sh; do sh $f || exit 1; done'
@@ -165,4 +168,43 @@ test('what a file does to the tests is read from the change', async () => {
   const many = Array.from({ length: 5000 }, (_, n) => ({ path: `test/a-long-name-of-a-test-file-${n}.js`, change: 'added' }))
   const listed = await touchedBy([...many, { path: 'test/gone.js', change: 'deleted' }], rules, { before: async () => '', after: async () => '' })
   assert.ok(JSON.stringify(listed).length < 45000 && listed[0].how === 'deleted')
+})
+
+test('test evidence keeps Git blob boundaries and falls back for unusual paths, missing objects and oversized batches', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-facts-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const old = 'test/a: b.js'
+  const renamed = 'test/猫\tβ.js'
+  const newline = 'test/one\ntwo.js'
+  const big = ' '.repeat(8 * 1024 * 1024) + 'it.skip("big")'
+  const { folder, first: base } = repository(dir, 'app', { [old]: 'it("a")', 'package.json': '{}', 'test/gone.js': big })
+  run(folder, 'rm', '-q', 'test/gone.js')
+  const head = commit(folder, {
+    [renamed]: Buffer.from([0, 255, 10, ...Buffer.from('it.skip("猫")')]),
+    [newline]: 'it.skip("two")',
+    'package.json': '{"scripts":{"test":"node --test"}}',
+    'test/empty.js': '',
+    'test/big.js': big,
+  })
+  const reads = []
+  const mine = async args => {
+    reads.push(args.at(-1))
+    return must(args, { cwd: folder })
+  }
+  const check = (files, own = folder, signal) => touchedIn(files, rulesOf([]), { base, head }, { own, mine }, { signal })
+  const changed = [{ path: 'test/gone.js', change: 'deleted' }, { path: renamed, from: old, change: 'renamed' }, { path: newline, change: 'added' }, { path: 'test/empty.js', change: 'added' }, { path: 'package.json', change: 'modified' }]
+  const expected = [{ path: 'package.json', how: 'decides' }, { path: renamed, how: 'switched_off' }, { path: newline, how: 'switched_off' }, { path: 'test/gone.js', how: 'deleted' }, { path: 'test/empty.js', how: 'added' }]
+  assert.deepEqual(await check(changed), expected)
+  assert.deepEqual(reads.splice(0), [`${head}:${newline}`])
+  const added = path => ({ path, change: 'added' })
+  for (const path of ['test/absent.js', 'test/big.js']) {
+    assert.deepEqual(await check([added(path), added(renamed)]), path.endsWith('big.js')
+      ? [{ path, how: 'switched_off' }, { path: renamed, how: 'switched_off' }]
+      : [{ path: renamed, how: 'switched_off' }, { path, how: 'added' }])
+    assert.deepEqual(reads.splice(0), [`${head}:${path}`, `${head}:${renamed}`])
+  }
+  assert.deepEqual(await check(changed, join(dir, 'missing')), expected)
+  assert.equal(reads.splice(0).length, 6)
+  await assert.rejects(check(changed, folder, AbortSignal.abort()), { name: 'AbortError' })
+  assert.deepEqual(reads, [])
 })

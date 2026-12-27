@@ -16,6 +16,8 @@ export function restoreStorybook({ targets, repository, scratch, runCommand = ru
     const path = `repos/${repository}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${base}&per_page=1`
     const { workflow_runs: [ci] } = JSON.parse(runCommand('gh', ['api', path], 5000))
     if (ci?.head_sha !== base || ci.head_branch !== 'main' || ci.event !== 'push' || !Number.isSafeInteger(ci.id)) return
+    if (ci.path !== '.github/workflows/ci.yml' || ci.repository?.full_name?.toLowerCase() !== repository.toLowerCase()) return
+    if (!Number.isSafeInteger(ci.repository.id) || ci.head_repository?.id !== ci.repository.id) return
     const dir = join(scratch, base)
     runCommand('gh', ['run', 'download', String(ci.id), '--repo', repository, '--name', 'storybook', '--dir', dir], 10000)
     return dir

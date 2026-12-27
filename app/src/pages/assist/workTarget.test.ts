@@ -3,7 +3,7 @@ import test from 'node:test'
 import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { runModel } from './runModel.ts'
-import { factsOf, hubWhy, severalOf, toAnswer } from './workTarget.ts'
+import { factsOf, goesOnThroughHub, hubWhy, severalOf, toAnswer } from './workTarget.ts'
 import type { AgentAccount, AiSource, Computer, Hub, HubCaller, HubUse, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
@@ -100,6 +100,12 @@ test('a hub that Legan chose for a chat says why and what it costs, and one with
   assert.equal(why([key], { hubBecause: undefined }), null)
 })
 
+test('a chat that goes on through a hub says so before each message, also when the hub is the only account', () => {
+  const goesOn = (source: string, reason: 'continues' | 'your_setting') => goesOnThroughHub({ source, reason })
+  assert.deepEqual([goesOn('claude/hub/desk', 'continues'), goesOn('claude/hub/guest_1', 'continues')], [true, true])
+  assert.deepEqual([goesOn('claude/mark/one', 'continues'), goesOn('claude/hub/desk', 'your_setting'), goesOnThroughHub(null)], [false, false, false])
+})
+
 const use: HubUse = { id: 'mach_1', machine: 'mach_1', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
 
 test('the rule is asked again when the hub of another person changes, and it counts as one more account while it lets the computer in', () => {
@@ -107,4 +113,16 @@ test('the rule is asked again when the hub of another person changes, and it cou
   for (const more of [{ state: 'silent' }, { mark: 'guest_2' }, { name: 'An' }, { forms: [] }, { limited: { until: '2999-01-01T12:00:00.000Z' } }] as Partial<HubUse>[]) assert.notEqual(asks([{ ...use, ...more }]), asks([use]), JSON.stringify(more))
   const several = (...hubUses: HubUse[]) => severalOf({ agentAccounts: [account], hubUses }, 'claude')
   assert.deepEqual([several(), several(use), several({ ...use, state: 'refused' })], [false, true, false])
+})
+
+test('work that goes through a hub names no model unless one was chosen, whatever the computer has set', () => {
+  const setting = settings({ agent: 'claude', enabled: { claude: true, codex: true }, models: { claude: 'opus' } })
+  const model = (chosen: Parameters<typeof toAnswer>[0]) => {
+    const { target, agentIds } = workTarget(setting, [claudeOnly], toAnswer({ agent: 'claude', machine: 'mach_1', ...chosen }))
+    return [runModel({ target, agentIds }).model, modelOf(target, 'claude').label]
+  }
+  assert.deepEqual(model({ source: 'claude/hub/desk', model: null }), [null, 'Claude Code default'])
+  assert.deepEqual(model({ source: 'claude/hub/guest_1', model: null }), [null, 'Claude Code default'])
+  assert.deepEqual(model({ source: 'claude/hub/desk', model: 'haiku' }), ['haiku', 'Claude Haiku'])
+  assert.deepEqual(model({ source: 'claude/mark/one', model: null }), ['sonnet', 'Claude Sonnet'])
 })

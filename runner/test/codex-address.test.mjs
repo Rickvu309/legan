@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { addressNow, addressStamp, follow, readAccount, watchAccounts } from '../accounts.mjs'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { follow, readAccount, watchAccounts } from '../accounts.mjs'
 import { codexAddress, settingsStamp } from '../codex-address.mjs'
+import { closeCodex, codexPrints, openCodex } from '../codex-app.mjs'
 import { look, OWN_CASES } from '../install/address-check.mjs'
 import { UNIX } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -196,7 +198,7 @@ test('no key in the settings of Codex reaches a report, a file or a log', async 
   assert.deepEqual(machine().accounts.find(a => a.agent === 'codex').address, there)
   await runner.close()
   const files = readdirSync(ctx.home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => [entry.name, readFileSync(join(entry.parentPath, entry.name), 'utf8')])
-  assert.ok(files.some(([name, text]) => name === 'accounts.json' && text.includes(HOST)))
+  assert.deepEqual(JSON.parse(files.find(([name]) => name === 'accounts.json')[1]).codex.account.address, there)
   for (const [where, text] of [...files, ...machine().told.map(text => ['report', text]), ['log', lines.join('\n')], ['requests', JSON.stringify(ctx.backend.log)]]) assert.ok(!text.includes('PLANTED'), where)
 })
 
@@ -240,17 +242,33 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   assert.deepEqual([wrong.right, wrong.line.startsWith('FAIL')], [false, true])
 })
 
-test('another place can ask where Codex sends its requests now, and an answer that fails is not known', async t => {
+test('an API key is reported without waiting for a busy Codex, with the address that was known, and the address is asked for again within a minute', UNIX, async t => {
   const ctx = await setup(t)
-  const now = (over = {}) => addressNow('codex', { command: ctx.commands.codex, home: ctx.home, ...over })
-  configured(ctx, {})
-  assert.equal(await now(), null)
+  withEnv(t, { CODEX_API_KEY: 'sk-PLANTED', LEGAN_FAKE_MODEL_LIST: 'hang' })
   configured(ctx, { openai_base_url: URL_THERE })
-  assert.deepEqual(await now(), there)
-  plant(ctx, 'config', null)
-  assert.equal(await now(), undefined)
-  configured(ctx, {})
-  assert.deepEqual([await now({ command: join(ctx.dir, 'no-codex') }), await now({ command: null }), await now({ home: null }), await now({ signal: AbortSignal.abort() }), await addressNow('codex')], Array(5).fill(undefined))
+  let now = 0
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }), clock: () => now })
+  const busy = async () => {
+    const list = codexPrints(ctx.commands.codex, ['debug', 'models'], ctx.dir, { answerMs: 60_000 })
+    return async () => {
+      await closeCodex(ctx.commands.codex, 0)
+      openCodex(ctx.commands.codex)
+      await list
+    }
+  }
+  const checkedWhileBusy = () => Promise.race([accounts.check().then(() => true), sleep(20_000, false, { ref: false })])
+  const free = await busy()
+  assert.equal(await checkedWhileBusy(), true)
+  assert.deepEqual([codexOf(accounts).method, 'address' in codexOf(accounts), accounts.due()], ['api_key', false, false])
+  await free()
+  now = 60_000
+  assert.equal(accounts.due(), true)
+  await accounts.check()
+  assert.deepEqual([codexOf(accounts).address, accounts.due()], [there, false])
+  const freeAgain = await busy()
+  assert.equal(await checkedWhileBusy(), true)
+  assert.deepEqual(codexOf(accounts).address, there)
+  await freeAgain()
 })
 
 test('changed settings of Codex are a reason to ask again at once, and not more than once a minute', async t => {
@@ -285,12 +303,8 @@ test('a changed address goes out at once, without waiting for the next look at t
   ctx.start({ wakeCheckMs: 100 })
   const reported = () => ctx.backend.machines.get(ctx.config.machineId).accounts?.find(a => a.agent === 'codex')
   await ctx.backend.until(() => reported()?.address === null, 30000, 'the first address')
-  const before = addressStamp('codex')
-  assert.equal(addressStamp('codex'), before)
   configured(ctx, { openai_base_url: URL_THERE })
   writeFileSync(join(own, 'config.toml'), 'model = "made-up"')
-  assert.notEqual(addressStamp('codex'), before)
-  assert.equal(addressStamp('claude'), undefined)
   await ctx.backend.until(() => reported()?.address?.host === HOST, 30000, 'the changed address')
 })
 

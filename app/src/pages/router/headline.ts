@@ -1,5 +1,5 @@
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
-import type { Account } from '../../lib/accounts/accounts.ts'
+import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
 
@@ -52,7 +52,8 @@ export function headlineOf(computers: readonly Computer[], accounts: readonly Ag
   const open = able.filter(computer => !computer.pausedAt)
   const usable = on('ready', open)
   const programs = AGENT_IDS.filter(id => usable.some(account => account.agent === id && !open.find(computer => computer.id === account.machine)!.agents?.find(agent => agent.id === id)?.problem)).map(id => AGENTS[id].label)
-  const own = list.filter(one => one.own?.readyOn.length)
+  const works = readyWithoutSignIn(list)
+  const own = list.filter(one => works.includes(one))
   const ready = [...new Set([...programs, ...own.map(one => one.own!.name)])]
   const names = !programs.length && own[0]?.called === 'hub' ? capital(and(ready)) : and(ready)
   const count = computers.length === 1 ? `${first.name} is online.` : `${online.length} of ${computers.length} computers are online.`
@@ -60,6 +61,6 @@ export function headlineOf(computers: readonly Computer[], accounts: readonly Ag
   if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says }
   if (ready.length) return { title: 'Ready for work', text: says }
   if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: 'Open a computer’s page to let it take new work.' }
-  const { title, text } = needOf(open, usable, accounts)
+  const { title, text } = list.find(one => one.lost)?.lost ?? needOf(open, usable, accounts)
   return { title, text: `${text}${byChoice(list)}` }
 }

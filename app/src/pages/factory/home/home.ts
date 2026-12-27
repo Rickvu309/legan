@@ -1,6 +1,6 @@
 import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
-import { changesOf, waitingOn } from '../kit/change.ts'
+import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import { agentPath, type ModuleId } from '../frame/paths.ts'
@@ -75,7 +75,7 @@ function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
 }
 
 const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
-  const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  const { pull } = changeOf(order, deliveries)
   return !!pull?.lost && pull.state !== 'merged'
 }
 
@@ -305,9 +305,14 @@ export function tracks(facts: HomeFacts): Track[] {
 export type Starter = { label: string; prompt: string }
 
 export function starters(facts: HomeFacts): Starter[] {
-  const written = facts.requirements.filter(one => one.criteria.length)
-  const unplanned = written.find(one => !facts.blueprints.some(blueprint => blueprint.requirements.includes(one.id)))
-  const uncut = facts.blueprints.find(one => blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved' && !facts.orders.some(order => order.pins?.blueprint.id === one.id))
+  const planned = new Set<string>()
+  for (const blueprint of facts.blueprints) for (const id of blueprint.requirements ?? []) planned.add(id)
+  const cut = new Set<string>()
+  if (facts.blueprints.length) {
+    for (const order of facts.orders) if (order.pins?.blueprint) cut.add(order.pins.blueprint.id)
+  }
+  const unplanned = facts.requirements.find(one => one.criteria.length && !planned.has(one.id))
+  const uncut = facts.blueprints.find(one => !cut.has(one.id) && blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved')
   const bare = facts.requirements.find(one => !one.criteria.length)
   const list: (Starter | false | undefined)[] = [
     !facts.requirements.length && { label: 'Draft the first requirements', prompt: 'Draft the first requirements for this project. It should ' },

@@ -40,7 +40,7 @@ type ClaimRow = {
   after: string | null
 }
 
-export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 'replyAddress'> & { tellStuck(): Promise<void>; recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void> }
+export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 'replyAddress'> & { tellStuck(): Promise<void>; giveBack(claim: InboundClaim, waitMs: number): Promise<boolean>; recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void> }
 
 async function freeJoined(platform: Pick<Platform, 'clock' | 'outbox'>, conversation: Pick<BotHandle, 'place'>, tx: Tx): Promise<void> {
   const { rows } = await tx.query<{ id: string; accountId: AccountId; item: string | null }>(
@@ -97,8 +97,9 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
 
   const fullFor = (kind: Counted, now: Date) => [kind, new Date(now.getTime() - HOUR_MS), platform.config.channels.perHour[kind]]
 
-  const tell = (tx: Tx, rows: Stuck[], what: Tell['what']) =>
-    Promise.all(rows.map(row => platform.outbox.add(tx, TELL_TOPIC, `${row.id}:${what}`, { accountId: row.account_id, inboundId: row.id, what } satisfies Tell)))
+  async function tell(tx: Tx, rows: Stuck[], what: Tell['what']): Promise<void> {
+    for (const row of rows) await platform.outbox.add(tx, TELL_TOPIC, `${row.id}:${what}`, { accountId: row.account_id, inboundId: row.id, what } satisfies Tell)
+  }
 
   return {
     async claimNextInbound(): Promise<InboundClaim | null> {
@@ -173,6 +174,16 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
       if (finished) return true
       const done = await db.query('select 1 from channels_inbound where id = $1 and status = $2 and work_item_id is not distinct from $3', [claim.id, 'processed', workItemId])
       return done.rowCount > 0
+    },
+
+    async giveBack(claim: InboundClaim, waitMs: number): Promise<boolean> {
+      const now = clock.now()
+      const { rowCount } = await db.query(
+        `update channels_inbound set attempts = greatest(attempts - 1, 1), claim_token = null, claimed_until = $3
+         where id = $1 and status = 'accepted' and claim_token = $2 and received_at > $4`,
+        [claim.id, claim.claimToken, new Date(now.getTime() + waitMs), new Date(now.getTime() - HOUR_MS)],
+      )
+      return rowCount > 0
     },
 
     async tellStuck(): Promise<void> {

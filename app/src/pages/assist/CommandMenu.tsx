@@ -94,11 +94,11 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
     for (const team of teams.filter(t => t.joined && !t.archived)) {
       out.push({ id: 'home-' + team.id, group: 'Navigation', label: 'Go to ' + team.name + ' home', icon: team.icon, onSelect: () => navigate('/team/' + team.id) })
     }
-    return out
+    return defer(out)
   }, [issue, review, issues, people, projects, documents, teams, me, features])
 
   const items = useMemo(() => {
-    if (!found) return defer(commands)
+    if (!found) return commands
     const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
     const others = commands.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)
     const hits = findRecords(found, query)
@@ -109,10 +109,11 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
     if (hits.length > RECORDS_SHOWN) records.push({
       id: 'factory-more', group: 'Search', label: `Search the Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
     })
-    if (hits[0]?.whole) return defer([...records, ...found.commands, ...others])
-    return defer([...others, ...found.commands, ...records])
+    const matches = defer(records)
+    const factory = defer(found.commands)
+    return hits[0]?.whole ? [...matches, ...factory, ...others] : [...others, ...factory, ...matches]
   }, [commands, found, query])
 
-  return <Palette open onClose={onClose} items={items} onQueryChange={setQuery} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
+  return <Palette open onClose={onClose} items={items} onQueryChange={found ? setQuery : undefined} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
     fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
 }

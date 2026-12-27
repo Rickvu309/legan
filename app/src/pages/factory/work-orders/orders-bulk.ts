@@ -3,9 +3,9 @@ import { confirmDialog, listCount, toast, type ListNoun } from '../../../design-
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 import { recordSaved } from '../kit/useEdits.ts'
+import { bulkWords, type BulkChange } from './bulkWords.ts'
 import { editOrder, stageChanges, type StageChange } from './changes.ts'
 import type { OrderRow } from './row.ts'
-import { refusalOf } from './useOrderAction.ts'
 
 export type Plain = Partial<Pick<WorkOrder, 'priority' | 'assignee' | 'phase' | 'labels' | 'type'>>
 
@@ -38,21 +38,16 @@ export function editMany(rows: readonly OrderRow[], before: readonly OrderRow[],
 export const allowing = (rows: readonly OrderRow[], change: StageChange): OrderRow[] =>
   rows.filter(row => stageChanges(row).some(one => one.change === change && !one.missing))
 
-const DONE: Record<'ready' | 'draft' | 'cancel', string> = { ready: 'marked ready', draft: 'back to draft', cancel: 'canceled' }
-
-async function sendAll(rows: readonly OrderRow[], change: 'ready' | 'draft' | 'cancel', leftOut: number): Promise<void> {
+async function sendAll(rows: readonly OrderRow[], change: BulkChange, leftOut: number): Promise<void> {
   const results = await Promise.allSettled(rows.map(async ({ id }) => {
     if (change === 'ready') await recordSaved('workOrders', id)
     await factoryApi().changeWorkOrder(id, change, { requestId: newRequestId(change) })
   }))
-  const failed = results.filter(one => one.status === 'rejected')
-  const done = rows.length - failed.length
-  if (!done) return void toast(refusalOf(failed[0]!.reason), { tone: 'error' })
-  const left = leftOut + failed.length
-  toast(`${done} ${DONE[change]}${left ? `, ${left} left out` : ''}`, failed.length ? { tone: 'error' } : {})
+  const failed: unknown[] = results.flatMap(one => one.status === 'rejected' ? [one.reason] : [])
+  toast(bulkWords(change, rows.length - failed.length, leftOut, failed), failed.length ? { tone: 'error' } : {})
 }
 
-export function changeMany(rows: readonly OrderRow[], change: 'ready' | 'draft' | 'cancel'): void {
+export function changeMany(rows: readonly OrderRow[], change: BulkChange): void {
   const able = allowing(rows, change)
   const leftOut = rows.length - able.length
   if (!able.length) return

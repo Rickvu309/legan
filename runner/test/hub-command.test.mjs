@@ -12,7 +12,7 @@ import test, { describe } from 'node:test'
 import { Unreachable } from '../api.mjs'
 import { signalTo, startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
-import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels } from '../hub-accounts.mjs'
+import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels, readPerson } from '../hub-accounts.mjs'
 import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
 import { newKey } from '../hub-callers.mjs'
 import { newInvitation } from '../hub-invite.mjs'
@@ -152,6 +152,18 @@ test('a name, a list of models and a key are read as a person types them', () =>
   assert.equal(hiddenBy([every, some, other], some)?.label, 'every')
   assert.equal(hiddenBy([every, some, other], other), null)
   assert.equal(hiddenBy([some, every], every), null)
+})
+
+test('a name that can’t be kept is told what is wrong with it', () => {
+  for (const [name, message] of [
+    [' ', 'Type a name.'],
+    ['x'.repeat(61), 'Use at most 60 characters for the name.'],
+    ['two\nlines', 'Type the name on one line, without tabs.'],
+    ['a\tb', 'Type the name on one line, without tabs.'],
+    ['Nhà 👨\u200d👩\u200d👧', 'This name contains an invisible character, such as the one that joins some emoji or letters. Legan can’t keep it. Choose a name without it.'],
+    ['می\u200cخواهم', 'This name contains an invisible character, such as the one that joins some emoji or letters. Legan can’t keep it. Choose a name without it.'],
+  ]) for (const read of [text => readLabel(text, []), text => readPerson(text)]) assert.throws(() => read(name), { message }, JSON.stringify(name))
+  for (const name of ['Nhà của Mai 👋', 'x'.repeat(60)]) assert.deepEqual([readLabel(name, []), readPerson(name)], [name, name])
 })
 
 test('the key is asked for without showing it, and Ctrl-C leaves everything as it was', async () => {
