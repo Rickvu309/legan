@@ -397,6 +397,20 @@ test('telemetry appends one line per task to the git common dir, and never fails
   assert.doesNotThrow(() => recordTelemetry(dir, tasks))
 })
 
+test('an exited child still listed on Linux no longer holds the install lock', { skip: process.platform !== 'linux' }, t => {
+  const dir = scratch(t)
+  const child = spawn('/bin/true', [], { stdio: 'ignore' })
+  const lock = join(dir, INSTALL_LOCK)
+  write(dir, INSTALL_LOCK + '/owner', String(child.pid))
+  const state = () => readFileSync(`/proc/${child.pid}/stat`, 'utf8').split(') ').at(-1)[0]
+  const until = Date.now() + 5000
+  while (state() !== 'Z' && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  assert.equal(state(), 'Z')
+  assert.ok(process.kill(child.pid, 0))
+  assert.ok(staleLock(lock))
+  assert.equal(withInstallLock(dir, () => 'acquired', { waitMs: 100 }), 'acquired')
+})
+
 test('ensureNx installs once when four processes race in one worktree, and takes over a lock its dead owner left', { timeout: 60_000 }, async t => {
   const dir = scratch(t)
   for (const file of ['package.json', 'bun.lock']) write(dir, `ci/nx/${file}`, readFileSync(join(root, 'ci/nx', file), 'utf8'))
@@ -480,7 +494,7 @@ globalThis.Date = class extends Real {
 function demoWorkspace(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-nx-adversary-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  for (const file of ['ci/nx.mjs', 'ci/nx/plugin.cjs', 'ci/nx/task.mjs', 'ci/nx/package.json', 'ci/nx/bun.lock']) cpSync(join(root, file), join(dir, file))
+  for (const file of ['app/scripts/heavy-slot.mjs', 'ci/nx.mjs', 'ci/nx/plugin.cjs', 'ci/nx/task.mjs', 'ci/nx/package.json', 'ci/nx/bun.lock']) cpSync(join(root, file), join(dir, file))
   write(dir, 'nx.json', JSON.stringify({ ...nxJson, namedInputs: { toolchain: nxJson.namedInputs.toolchain, demoInstalled: ['{workspaceRoot}/demo/package.json', { runtime: 'node ci/nx.mjs installed demo' }] } }, null, 2))
   const target = (name, inputs) => ({ command: `node ci/nx/task.mjs demo node check.mjs ${name}`, cache: true, inputs: ['toolchain', '{workspaceRoot}/demo/**/*', ...inputs], outputs: [] })
   const unit = { command: 'node ci/nx/task.mjs demo node --test unit.test.mjs', cache: true, inputs: ['toolchain', '{workspaceRoot}/demo/**/*'], outputs: [] }
