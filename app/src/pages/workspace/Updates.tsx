@@ -63,6 +63,7 @@ function BulletEditor({ lines, onChange, autoFocus, placeholder }: { lines: Bull
   }
   const set = (id: string, text: string): void => onChange(lines.map(l => (l.id === id ? { ...l, text } : l)))
   const onKey = (e: KeyboardEvent<HTMLDivElement>, l: BulletLine, i: number): void => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     const el = e.currentTarget
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -207,9 +208,10 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const draft = useStore(s => s.drafts?.[target])
   const coll = kind === 'project' ? 'projects' : 'initiatives'
   const list = updates.filter(u => u.kind === kind && u.target === target)
-  const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: [{ id: uid('l'), text: '' }], links: [] })
+  const linesOf = (texts: readonly string[] = []): BulletLine[] => (texts.length ? texts : ['']).map(text => ({ id: uid('l'), text }))
+  const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: linesOf(), links: [] })
   const [mode, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
-  const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: draft.lines.map(t => ({ id: uid('l'), text: t })), links: draft.links } : blank()))
+  const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: linesOf(draft.lines), links: draft.links } : blank()))
   const [comment, setComment] = useState('')
   const commentRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {

@@ -39,7 +39,7 @@ import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, Proje
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
-import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { dueFields, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 
@@ -209,7 +209,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
-    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated }] }))
+    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated, ...(f.damaged && { damaged: f.damaged }) }] }))
     logActivity(id, `attached ${f.name}`)
   } })
   const removeFile = (file: IssueFile) => {
@@ -250,7 +250,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
-    insert('issues', { ...copyOf(issue), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
+    const { due, ...copied } = copyOf(issue)
+    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] }, true)
     update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)

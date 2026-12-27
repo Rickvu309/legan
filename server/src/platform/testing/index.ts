@@ -17,7 +17,9 @@ import { memoryMail, type MemoryMail } from '../mail.ts'
 import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
+import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
 
+export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
 export { inThisOrder, untilWaiting } from './holding.ts'
@@ -38,6 +40,7 @@ export type TestPlatform = Platform & {
   database: string
   mayBuild(accountId: string, may?: boolean): void
   mayTryWindows(accountId: string): void
+  recordLocks(order: readonly LockKind[]): () => LocksTaken
   close(): Promise<void>
 }
 
@@ -321,6 +324,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     mayTryWindows(accountId) {
       windowsTries.add(accountId)
     },
+    recordLocks: order => recordLocks(db, order),
     async close() {
       if (closed) return
       closed = true
@@ -380,3 +384,4 @@ export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'
 export { ENDS_WITH_TEST } from './ends-with-test.ts'
+export { sideBySide } from './sideBySide.ts'

@@ -76,6 +76,7 @@ export type MachinesHandle = {
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  holdAll(tx: Tx, accountId: AccountId): Promise<void>
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
@@ -345,6 +346,10 @@ export const machines: Module<MachinesHandle> = {
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
+      async holdAll(tx, accountId) {
+        await store.hold(tx, accountId)
+        await hubPlaces.holdAll(tx, accountId)
+      },
       async target(tx, accountId, ask) {
         if (isHubKey(ask.account)) {
           const computers = await store.hold(tx, accountId, [ask.machine, hubIn(ask.account) ?? ''])
