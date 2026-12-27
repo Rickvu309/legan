@@ -45,7 +45,6 @@ export async function lookAtQuiet(platform: Pick<Platform, 'outbox'>, tx: Tx, ac
 export function askAboutQuiet(platform: Pick<Platform, 'db' | 'outbox' | 'log'>, conversation: Pick<BotHandle, 'openAmong'>): void {
   const { db, outbox, log } = platform
   outbox.on<Look>(QUIET_TOPIC, ({ payload: { accountId } }) => db.tx(async tx => {
-    await tx.query(`set local lock_timeout = '${LOCK_WAIT_MS}ms'`)
     await tx.query('select 1 from channels_inbound where account_id = $1 and waits_for is not null order by seq for update', [accountId])
     const { rows: waiting } = await tx.query<Waiting>(
       `select id, waits_for as item, outcome - 'notes' as outcome,
@@ -76,5 +75,5 @@ export function askAboutQuiet(platform: Pick<Platform, 'db' | 'outbox' | 'log'>,
       log.info('channels.asked_late', { inboundId: id, workItemId: item, accountId })
     }
     if (next.length > asked.length) await lookAtQuiet(platform, tx, accountId)
-  }))
+  }, { work: 'quiet forwards', lockMs: LOCK_WAIT_MS }))
 }

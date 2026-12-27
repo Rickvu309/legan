@@ -2903,7 +2903,7 @@ test('samples from before are covered once by who wrote them, and a sample or a 
 
 const started: ChildProcess[] = []
 subscribe('child_process', message => started.push((message as { process: ChildProcess }).process))
-const converters = () => started.filter(each => each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converters = () => started.filter(each => each.spawnargs?.some(arg => /\/convert-process\.(?:ts|built\.js)$/.test(arg)))
 const converting = () => converters().filter(each => each.exitCode === null && each.signalCode === null)
 
 async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () => Promise<T>): Promise<T> {

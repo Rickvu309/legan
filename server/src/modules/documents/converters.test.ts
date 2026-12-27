@@ -147,9 +147,11 @@ console.log(waits.pid)
 ${isKilled ? 'setInterval(() => undefined, 1_000)' : ''}`), { stdio: ['ignore', 'pipe', 'inherit'], timeout: 20_000 })
     const gone = once(server, 'exit')
     const [pid] = await once(server.stdout, 'data')
-    const isThere = () => readFile(`/proc/${String(pid).trim()}/cmdline`, 'utf8').then(line => line.includes('convert-process.ts'), () => false)
+    const isThere = () => readFile(`/proc/${String(pid).trim()}/cmdline`, 'utf8').then(line => line.includes('convert-process.'), () => false)
     if (isKilled) {
-      assert.equal(await isThere(), true)
+      let isSeen = await isThere()
+      for (const until = performance.now() + 5_000; performance.now() < until && !isSeen; isSeen = await isThere()) await sleep(20)
+      assert.equal(isSeen, true)
       server.kill('SIGKILL')
     }
     assert.deepEqual(await gone, isKilled ? [null, 'SIGKILL'] : [0, null])

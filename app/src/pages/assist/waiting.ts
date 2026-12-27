@@ -38,6 +38,18 @@ export function computerList(s: ListState): Listed {
   return listed.list
 }
 
+export function runMachineNames(runs: readonly RunRecord[], computers: readonly Pick<ComputerRow, 'id' | 'name'>[]): ReadonlyMap<string, string> {
+  const machines = new Map<string, string>()
+  for (const { id, name } of computers) if (!machines.has(id)) machines.set(id, name)
+  const names = new Map<string, string>()
+  for (const run of runs) {
+    const id = run.machine ?? run.requestedMachine
+    const name = id == null ? null : machines.get(id)
+    if (name) names.set(run.id, name)
+  }
+  return names
+}
+
 export type Line = { text: string; detail?: string | null; moving?: boolean; state?: boolean }
 
 type LineRun = Pick<SessionRun, 'state' | 'requestId'> & { sending?: true; elsewhere?: true; unconfirmed?: true }

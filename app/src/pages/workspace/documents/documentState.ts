@@ -99,7 +99,16 @@ type TabSource = {
   place?: (doc: Doc) => Partial<Doc>
 }
 
-function teamsForDocuments(documents: readonly Located[], projects: readonly TeamProject[]) {
+export function documentLocations(projects: readonly Pick<Project, 'id' | 'name'>[], teams: readonly Pick<Team, 'id' | 'name'>[]) {
+  const projectNames = new Map<Doc['project'], string>()
+  const teamNames = new Map<Doc['team'], string>()
+  for (const { id, name } of projects) if (!projectNames.has(id)) projectNames.set(id, name)
+  for (const { id, name } of teams) if (!teamNames.has(id)) teamNames.set(id, name)
+  return (doc: Located & Pick<Doc, 'visibility'>) =>
+    (doc.project && projectNames.get(doc.project)) || teamNames.get(doc.team) || (doc.visibility === 'Workspace' ? 'Workspace' : 'Private')
+}
+
+export function teamsForDocuments(documents: readonly Located[], projects: readonly TeamProject[]) {
   if (documents.length < 2 || !projects.length) return (doc: Located) => documentTeam(doc, projects)
   const projectTeams = new Map<Doc['project'], string>()
   for (const { id, team } of projects) if (!projectTeams.has(id)) projectTeams.set(id, team)
