@@ -10,6 +10,7 @@ import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { EXTRACT_LIMITS } from './extract.ts'
 import { files, type FilesHandle } from './index.ts'
+import { PDF_LIMITS } from './pdf.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS } from './store.ts'
 
 const { platform } = await testApp([identity, files])
@@ -162,6 +163,46 @@ test('files that wait for a reader hold no bytes, and each of them is read once'
   await release()
   assert.deepEqual(await Promise.all(texts), stored.map(() => ['ok', 1_024]))
   assert.deepEqual(stored.map(({ id }) => reads(id)), stored.map(() => 1))
+})
+
+function pdfWithoutText(pages: number): string {
+  const kids = Array.from({ length: pages }, (_, at) => `${at + 3} 0 R`)
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages} /Kids [${kids.join(' ')}] /MediaBox [0 0 200 200] >>`,
+    ...kids.map(() => '<< /Type /Page /Parent 2 0 R >>'),
+  ].map((object, at) => `${at + 1} 0 obj\n${object}\nendobj\n`)
+  let end = '%PDF-1.4\n'.length
+  const starts = objects.map(object => `${String((end += object.length) - object.length).padStart(10, '0')} 00000 n \n`)
+  return `%PDF-1.4\n${objects.join('')}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${starts.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${end}\n%%EOF\n`
+}
+
+test('a small file is read when one of two PDFs of another account is done, and before the third file of that account', async () => {
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  releases.push(...gates.map(({ resolve }) => resolve))
+  const opened: string[] = []
+  const on = server({
+    open(key) {
+      const gate = gates[opened.push(accountOf(key)) - 1]
+      const stored = platform.files.open(key)
+      return Readable.from((async function* () {
+        await gate?.promise
+        yield* stored
+      })(), { objectMode: false })
+    },
+  })
+  const [many, one] = [newId('acct'), newId('acct')]
+  const pdf = pdfWithoutText(PDF_LIMITS.pages + 40)
+  const pdfs = await Promise.all([1, 2].map(n => waiting(on, many, `pages-${n}.pdf`, pdf)))
+  await until(() => opened.length === 2, 'the PDFs are not being read')
+  const third = await waiting(on, many, 'third.txt')
+  const small = await waiting(on, one, 'small.txt')
+  gates[0]?.resolve()
+  assert.deepEqual((await small.read)?.lines, [{ text: 'small.txt' }])
+  gates[1]?.resolve()
+  assert.deepEqual((await third.read)?.lines, [{ text: 'third.txt' }])
+  assert.deepEqual(await Promise.all(pdfs.map(({ read }) => read)), pdfs.map(() => ({ status: 'none', lines: [], truncated: false })))
+  assert.deepEqual(opened, [many, many, one, many])
 })
 
 test('a file that waits longer than a claim lasts is read once, whoever asks for it meanwhile', async () => {
