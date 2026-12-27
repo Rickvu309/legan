@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
+import { isRunnerTest } from './changes.mjs'
 
 const MODULES = 'server/src/modules/'
 const CODE = /\.(?:m?js|jsx|tsx?)$/
@@ -51,7 +52,7 @@ const nextTo = (files, path) => {
 }
 
 function serverSelection(paths, files, packs, skipped) {
-  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p))
+  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p) && !(isRunnerTest(p) && files.includes(p)))
   if (related.length && related.every(p => p.startsWith('server/src/') && p.endsWith('.test.ts') && files.includes(p))) {
     skipped.push('other server tests: only test files changed in the server')
     return new Set(related)
@@ -73,7 +74,8 @@ function serverSelection(paths, files, packs, skipped) {
 
 const readTest = path => readFileSync(join(import.meta.dirname, '..', path), 'utf8')
 
-export function quickPlan(paths, { files, packs, read = readTest }) {
+export function quickPlan(paths, { files, packs, read = readTest, fresh = false }) {
+  const typecheck = fresh ? 'bun run --silent typecheck' : 'bun run --silent typecheck --incremental --tsBuildInfoFile ./node_modules/.cache/legan-quick.tsbuildinfo'
   const steps = [
     { name: 'comments', cwd: '.', cmd: 'node ci/comments.mjs' },
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
@@ -89,8 +91,8 @@ export function quickPlan(paths, { files, packs, read = readTest }) {
   if (paths.some(p => p.startsWith('app/'))) steps.push({ name: 'app checks', cwd: 'app', cmd: 'bun run --silent check:tokens && bun run --silent check:icons && bun run --silent check:harness' })
   if (app.length) steps.push({ name: 'app lint', cwd: 'app', cmd: `oxlint ${app.map(p => p.slice(4)).join(' ')}` })
   if (server.length) steps.push({ name: 'server lint', cwd: '.', cmd: `server/node_modules/.bin/oxlint --deny-warnings -c server/oxlint.config.ts ${server.join(' ')}` })
-  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'bun run --silent typecheck' })
-  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'bun run --silent typecheck' })
+  if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: typecheck })
+  if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: typecheck })
 
   const serverFiles = serverSelection(paths, files, packs, skipped)
   if (serverFiles.size) {

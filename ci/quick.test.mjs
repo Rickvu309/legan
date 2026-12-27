@@ -34,6 +34,18 @@ test('edits to several server tests run just those files together, once each', (
   assert.equal(step(plan('ci/quick.test.mjs')), undefined)
 })
 
+test('editing runner tests alongside a server test keeps both focused on the edited files', () => {
+  const runner = 'runner/test/builds.test.mjs'
+  const select = (...more) => quickPlan([first, runner, ...more], { files: [...files, runner], packs, read: () => withDatabase })
+  const run = select()
+  assert.deepEqual(step(run), step(plan(first)))
+  assert.equal(run.steps.find(s => s.name === 'runner tests').cmd, 'node --test test/builds.test.mjs')
+  assert.deepEqual(step(select(direct)), shared(first, direct))
+  for (const path of ['runner/test/removed.test.mjs', 'runner/test/only-made-up.cjs', 'runner/api.mjs', 'shared/router.ts', `${base}/a.ts`, `${base}/gone.test.ts`]) {
+    assert.deepEqual(step(select(path)), shared(first, second, direct, transitive), path)
+  }
+})
+
 test('source changes and deleted tests keep the module and its dependents', () => {
   for (const paths of [[`${base}/a.ts`], [first, `${base}/a.ts`], [first, `${base}/gone.test.ts`], [first, 'server/package.json'], [first, 'shared/router.ts'], [first, 'runner/api.mjs']]) {
     const run = plan(...paths)
@@ -79,4 +91,11 @@ test('quick checks the runner version first for additions, edits and deletions, 
   for (const path of ['runner/test/git.test.mjs', 'runner/bench/run.mjs', 'server/readme.md']) {
     assert.ok(!plan(path, [path]).includes(check))
   }
+})
+
+test('quick keeps separate TypeScript build information in each package and bypasses it with --fresh', () => {
+  const checks = fresh => quickPlan(['shared/types.ts'], { files, packs, fresh }).steps.filter(s => s.name.endsWith(' tsc'))
+  assert.deepEqual(checks(false).map(s => s.cwd), ['server', 'app'])
+  for (const check of checks(false)) assert.equal(check.cmd, 'bun run --silent typecheck --incremental --tsBuildInfoFile ./node_modules/.cache/legan-quick.tsbuildinfo')
+  assert.deepEqual(checks(true).map(s => s.cmd), ['bun run --silent typecheck', 'bun run --silent typecheck'])
 })

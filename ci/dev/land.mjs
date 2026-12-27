@@ -453,7 +453,7 @@ async function follow(io, { git, gh, hub }, number, first) {
     if (gh.waits() !== waits) continue
     if (!queueNow && refreshes < MAX_REFRESHES) {
       const main = read('rev-parse', 'refs/remotes/origin/main')
-      const newer = newerOverlapping(read, { base: read('merge-base', main, head), main, head })
+      const newer = newerOverlapping(read, { base: read('merge-base', main, head), main, head, cwd: io.cwd, env: io.env })
       if (newer.length) {
         const [first] = newer
         io.out(`update  CI is green on ${head.slice(0, 7)}, and main gained ${first.sha.slice(0, 7)} ${first.subject}${newer.length > 1 ? ` and ${newer.length - 1} more` : ''}, which overlaps because ${first.reason}; updating the branch once so CI tests the merged result (${refreshes + 1}/${MAX_REFRESHES})`)
