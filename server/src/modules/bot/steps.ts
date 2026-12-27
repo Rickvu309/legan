@@ -1,14 +1,19 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Shown } from './documentIds.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { stillRecalled } from './controls.ts'
 import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
+import { readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, fit, givenIn, idsIn, safeTitle } from './words.ts'
+import { firstLine, firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
+const MOST_DOCUMENTS = 3
+const MOST_DOCUMENT_CHARS = 160_000
 const DAY_MS = 24 * 60 * 60_000
 const ENDED = new Set(['canceled', 'duplicate'])
 
@@ -53,7 +58,7 @@ type Records = Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead' | 'closedR
 
 const madeOf = (asked: Asked): string[] => [...madeThen(asked), ...idsIn(asked.text ?? '')]
 
-const isClosed = (records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, asked: readonly Asked[]): Promise<boolean> =>
+const isClosed = (records: Pick<Records, 'closedRefs'>, tx: Queryable, accountId: AccountId, asked: readonly Asked[]): Promise<boolean> =>
   isClosedNow(records, accountId, asked.map(one => ({ at: one.at, ids: madeOf(one) })), tx)
 
 async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Proposal | null> {
@@ -119,6 +124,72 @@ export async function standing(tx: Tx, accountId: AccountId, works: readonly Wor
     const own = keys.flatMap(key => steps.get(key) ?? [])
     return own.every(step => step.stands || !step.had) && (!agreed || own.some(step => step.stands))
   })
+}
+
+const LINE_MARKS = 5
+const BLOCK_MARKS = 16
+
+function charsIn(body: unknown): number {
+  let chars = 0
+  for (const block of Array.isArray(body) ? body : []) {
+    const { text, rows } = Object(block) as { text?: unknown; rows?: unknown }
+    const lines = [text ?? '', ...(Array.isArray(rows) ? rows.map(row => [row].flat().join(' | ')) : [])].join('\n').split('\n')
+    chars += lines.reduce((sum, line) => sum + line.length + LINE_MARKS, BLOCK_MARKS)
+  }
+  return chars
+}
+
+type Agreed = Asked & { text: string; opened: string[] }
+
+async function agreedProposals(q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<Agreed[]> {
+  return (await q.query<Agreed>(
+    `select q.text, q.at, ${notedIn('q')}, t.opened from bot_entries q join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id
+     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and q.id in (
+       select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
+       where s.account_id = $1 and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
+     order by q.at, q.seq`,
+    [accountId, keys],
+  )).rows
+}
+
+export async function agreedDocuments(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<string[]> {
+  return documentsIn(records, q, accountId, await agreedProposals(q, accountId, keys))
+}
+
+async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, rows: readonly Agreed[]): Promise<string[]> {
+  const unopened = rows.flatMap(({ text, opened }) => (opened.length ? [] : idsIn(text)))
+  const known = new Set(unopened.length ? (await records.list(accountId, 'documents', { ids: unopened, fields: [], tx: q })).map(({ id }) => id) : [])
+  const agreed = [...new Set(rows.flatMap(({ text, opened }) => {
+    if (opened.length && opened.length <= MOST_DOCUMENTS) return opened
+    const named = idsIn(text)
+    const chosen = opened.length ? opened.filter(id => named.includes(id)) : named.filter(id => known.has(id))
+    return chosen.length <= MOST_DOCUMENTS ? chosen : []
+  }))]
+  const chars = new Map(agreed.length ? (await records.list(accountId, 'documents', { ids: agreed, fields: ['body'], tx: q })).map(({ id, data }) => [id, charsIn(data?.['body'])]) : [])
+  let left = MOST_DOCUMENT_CHARS
+  return agreed.filter(id => {
+    const wanted = chars.get(id) ?? 0
+    if (wanted > left) return false
+    left -= wanted
+    return true
+  })
+}
+
+export type AgreedTitle = { is: 'document' | 'line'; text: string }
+
+export async function agreedTitle({ records, documents, shown }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'closedRefs'>; documents: Pick<DocumentsHandle, 'unjudged'>; shown: Shown }, q: Queryable, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null> {
+  if (!onlyAgrees(words)) return null
+  const proposals = await agreedProposals(q, accountId, [key])
+  const [proposal] = proposals
+  if (!proposal || (await isClosed(records, q, accountId, proposals))) return null
+  const ids = await documentsIn(records, q, accountId, proposals)
+  const named = (await records.list(accountId, 'documents', { ids: idsIn(proposal.text), fields: [], tx: q })).map(({ id }) => id)
+  const every = [...new Set([...ids, ...named])]
+  const found = await readableDocuments({ records, documents }, q, accountId, every, { fields: ['title', 'source', 'outside'], tx: q })
+  if (found.length < every.length || found.some(({ outside }) => outside)) return null
+  const title = ids.length === 1 ? oneLine(found.find(({ doc }) => doc.id === ids[0])?.doc.title ?? '') : ''
+  const line = title || firstLine((await shown(accountId, [proposal.text], q))(proposal.text))
+  return line ? { is: title ? 'document' : 'line', text: line } : null
 }
 
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(

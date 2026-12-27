@@ -105,6 +105,26 @@ test('when the words of an earlier answer are left out, Legan is told to ask for
   assert.doesNotMatch(promptOf(context({ recent: [{ is: 'legan', at, text: 'Cut two parts?' }] }), mark), /whose words are left out/)
 })
 
+const NEWEST = 'A yes or no that names nothing answers the message it replies to, or else your newest question. What was agreed before is settled. “That document” is the one last spoken about. For such an answer, ask what is meant only if your question itself named two things, or the person’s words point elsewhere.'
+
+test('a yes that names nothing answers the newest question, unless the words of a newer answer are left out', () => {
+  const [first, second]: Past[] = [{ is: 'legan', at, text: 'In Office rules I would cut Rule 3. Shall I?' }, { is: 'legan', at, text: 'In Price list I would cut the discount. Shall I?' }]
+  const leftOut: Past = { is: 'named', at, work: [] }
+  const yes = { answering: [own(1, 'Yes, change it.')] }
+  for (const mayRead of [true, false]) assert.ok(promptOf(context({ ...yes, mayRead, recent: [first!, own(0, 'Yes'), second!, { is: 'card', at, item: 'ABC-9', state: 'done', title: 'Office rules' }] }), mark).includes(`oldest first: ${NEWEST}`))
+  assert.ok(promptOf(context({ ...yes, recent: [leftOut, second!] }), mark).includes(NEWEST))
+  for (const recent of [[], [own(0, 'Hello')], [leftOut], [first!, leftOut]]) assert.ok(!promptOf(context({ ...yes, recent }), mark).includes(NEWEST))
+})
+
+test('the hint for a yes takes its room from the earlier messages, not from the caps', () => {
+  const long = 'Việc này rất dài và cần được cắt ngắn. '.repeat(2000)
+  const recent: Past[] = Array.from({ length: 300 }, () => ({ is: 'legan', at, text: long }))
+  const prompt = promptOf(context({ recent }), mark)
+  assert.ok(prompt.includes(NEWEST))
+  const from = prompt.indexOf('Earlier in this conversation')
+  assert.ok(tokens(prompt.slice(from, prompt.indexOf('\n\nAnswer these now'))) <= CAPS.recent + 20)
+})
+
 const ways = (past: Past): Partial<TurnContext>[] => [{ recent: [past] }, { replies: new Map([['ent_1', past]]) }]
 
 test('the sentence to write is offered only with work that is listed under the left-out answer', () => {

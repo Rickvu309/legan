@@ -27,6 +27,7 @@ export type TurnContext = {
   open: readonly Own[]
   replies: ReadonlyMap<string, RepliedTo>
   recent: readonly Past[]
+  newestLeftOut?: boolean
   now: { at: Date; needs: readonly Need[] } | null
   found: readonly Past[]
   facts: readonly string[]
@@ -77,6 +78,8 @@ const noYes = (canName: boolean): string => [
 
 const REPLIES = 'A message that is a reply is about the work that the message it replies to names, or a document of that work, unless the person says otherwise.'
 
+const NEWEST_QUESTION = 'A yes or no that names nothing answers the message it replies to, or else your newest question. What was agreed before is settled. “That document” is the one last spoken about. For such an answer, ask what is meant only if your question itself named two things, or the person’s words point elsewhere.'
+
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
 export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: string; shown: RepliedTo[] } {
@@ -124,10 +127,12 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
   }
   const answering = answered.map(said => words.get(said.id))
   const open = stillOpen.map(said => words.get(said.id))
-  const recent = newestThatFit(context.recent, past => shown(past, CAPS.recent / 4), left)
+  const canAnswerNewest = !context.newestLeftOut && context.recent.findLast(past => past.is === 'legan' || past.is === 'named')?.is === 'legan'
+  const recent = newestThatFit(context.recent, past => shown(past, CAPS.recent / 4), canAnswerNewest ? left - tokens(NEWEST_QUESTION) : left)
   const isNamed = (past: RepliedTo) => past.is === 'named'
   const visible = [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()]
   const agreed = noYes(visible.some(past => past.is === 'named' && past.work.some(card => !('gone' in card))))
+  const newest = canAnswerNewest && visible.some(past => past.is === 'legan')
   const noYesAbove = recent.length > 0 && (!context.mayRead || context.recent.some(isNamed))
   const noYesHere = !noYesAbove && (!context.mayRead || [...firstReplies.keys()].some(isNamed))
   const found = newestThatFit(context.found, past => shown(past, CAPS.found / 4), CAPS.found)
@@ -137,7 +142,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}${context.mayRead ? '' : ', only the work that began in this conversation or that the person answered here'}:\n${mark('the person’s work', now || (context.mayRead ? 'Nothing is working, and nothing waits for the person.' : 'None of it is working or waits for the person. You can’t see their other work.'))}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
-    recent.length && `Earlier in this conversation, oldest first:${noYesAbove ? ` ${agreed}` : ''}\n${recent.join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${newest ? ` ${NEWEST_QUESTION}` : ''}${noYesAbove ? ` ${agreed}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${agreed}` : ''}\n${answering.join('\n')}`,

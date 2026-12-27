@@ -22,7 +22,7 @@ const SENTENCE_START = /(?:^|\n|[.!?…][ \t])[ \t]{0,20}(?:(?:[-*•]|\d{1,3}[.
 const SENTENCE_END = /^(?:[.!?…]{1,3}(?=\s|$)|(?=[ \t]{0,20}(?:\n|$)))/
 const VIETNAMESE = /[ăâđêôơưạ-ỹ]/i
 
-const isVietnamese = (text: string): boolean => {
+export const isVietnamese = (text: string): boolean => {
   const words = text.match(/\p{L}+/gu) ?? []
   return words.filter(word => VIETNAMESE.test(word)).length * 4 > words.length
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { HttpError, migrate, type AccountId, type FileId } from '../../platform/index.ts'
@@ -447,7 +447,7 @@ test('messages that wait when this version arrives are carried over, unless a la
   const all = new URL('./migrations/', import.meta.url)
   const dir = mkdtempSync(join(tmpdir(), 'legan-channels-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  cpSync(all, dir, { recursive: true, filter: from => !from.endsWith('012_waiting_messages.sql') })
+  cpSync(all, dir, { recursive: true, filter: from => !from.endsWith('.sql') || basename(from) < '012' })
   await migrate(platform.db, [{ name: 'channels', migrations: pathToFileURL(`${dir}/`) }])
   await platform.db.query(
     `insert into channels_inbound (id, channel, source_id, account_id, status, kind, payload, received_at, work_item_id, outcome) values
