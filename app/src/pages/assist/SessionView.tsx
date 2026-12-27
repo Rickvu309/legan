@@ -30,7 +30,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, sentAgainWith, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFinal, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, sentAgainWith, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -189,7 +189,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const labelOf = (requestId: string) => {
     const reply = replies.find(r => r.requestId === requestId)
     if (!reply) return undefined
-    return needsEdit(session, reply) ? 'Edit reply' : reply.reason === 'refused' ? 'Send as new message' : 'Try again'
+    return needsEdit(session, reply) ? 'Edit reply' : isFinal(reply) ? 'Send as new message' : 'Try again'
   }
   const current = useRef(session)
   current.current = session
