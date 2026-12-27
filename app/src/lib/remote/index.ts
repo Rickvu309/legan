@@ -97,9 +97,11 @@ const leavePart = () => import('./leave.ts')
 const pageApp = (): string => Object.entries(tagged().places).find(([, origin]) => origin === location.origin)?.[0] ?? ''
 
 function openHandover(): Promise<Handover> | null {
-  const { places, others } = tagged()
+  const { places, others: all, ready } = tagged()
   const app = pageApp()
-  const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
+  const others = all.filter(origin => !ready.includes(origin))
+  const fromApps = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !all.includes(origin) ? [origin] : [])) : []
+  const late = [...all.filter(origin => ready.includes(origin)), ...fromApps]
   return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
     ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin, { asker: 'taking' }).ask })),
     ...late.map(origin => {

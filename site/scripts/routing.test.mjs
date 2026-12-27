@@ -141,12 +141,13 @@ for (const { when, next, apps } of STATES) test(`a workspace whose name begins l
   }
 })
 
-test('an old address starts the Worker for files of the site and sends people on, and gives the app files itself', async () => {
-  for (const { address, oldAddresses } of PRODUCTS.filter(product => product.open)) {
-    for (const old of oldAddresses.map(hostOf)) {
+test('an old address and one that is ready but not open start the Worker for files of the site and send people on, and give the app files themselves', async () => {
+  const { address: main } = PRODUCTS.find(product => product.pages === '*')
+  for (const { open, address, oldAddresses } of PRODUCTS) {
+    for (const old of (open ? oldAddresses : [address]).map(hostOf)) {
       for (const path of ['/', '/privacy', '/landing.lllxAfIe.js', '/canopy.207dc134ff.webp', '/favicon.svg', '/acme/issues', '/office']) {
         const { status, started, headers } = await at(old, path)
-        assert.deepEqual([old, path, status, started, new URL(headers.location).host], [old, path, 302, true, hostOf(address)])
+        assert.deepEqual([old, path, status, started, new URL(headers.location).host], [old, path, 302, true, hostOf(open ? address : main)])
       }
       const { status, started } = await at(old, '/assets/app/index-B1igFZ6z.js')
       assert.deepEqual([old, status, started], [old, 200, false])

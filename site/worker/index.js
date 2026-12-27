@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt } from './addresses.js'
 import { handleEmail } from './email.js'
 import { AN_HOUR, APP_HEADERS, IMMUTABLE, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -137,7 +137,15 @@ function moveTo(origin, url, kind, end = '') {
 const leaveLogin = (url, path) => redirect(url, path.includes('#') ? path : path + '#')
 
 function move(request, env, url, at, kind) {
-  return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, url, kind)
+  return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, pageOfProduct(url, at, kind), kind)
+}
+
+function pageOfProduct(url, at, kind) {
+  if (!at.home) return url
+  const page = new URL(url)
+  if (kind === 'login' && !page.searchParams.has('next')) page.searchParams.set('next', homeOf(at, 'app'))
+  if (['home', 'app', 'workspace'].includes(kind) && isWorkspaceRoot(url.pathname)) page.pathname = homeOf(at, url.pathname.split('/')[1] || 'app')
+  return page
 }
 
 function moveLogin(request, env, url, at, kind) {
@@ -413,7 +421,7 @@ async function choose(request, env, url, at) {
   if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
   const page = await preparedPage(env, url, 'choose')
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  const headers = appHeadersFraming([...at.others, ...notOpenYet(env)].join(' '))
+  const headers = appHeadersFraming(at.others.join(' '))
   return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n`)
 }
 
@@ -429,8 +437,8 @@ async function shell(request, env, url, at) {
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
-  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
-  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
+  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? at.others.join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
+  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.textAt && at.ready.length > 0 && `<meta name="legan-ready-address" content="${at.ready.join(' ')}">`, at.places && placesTag(at.places)]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
 
