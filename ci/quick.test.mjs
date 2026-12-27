@@ -14,7 +14,8 @@ const transitive = `${leaf}/leaf.test.ts`
 const platform = 'server/src/platform/http.test.ts'
 const root = 'server/src/main.test.ts'
 const files = [first, second, direct, transitive, `${other}/other.test.ts`, platform, root, `${base}/a.ts`, 'server/src/platform/http.ts', 'ci/quick.test.mjs']
-const plan = (...paths) => quickPlan(paths, { files, packs })
+const withDatabase = "import { testApp } from '../../platform/testing/index.ts'"
+const plan = (...paths) => quickPlan(paths, { files, packs, read: () => withDatabase })
 const step = ({ steps }) => steps.find(s => s.name === 'server tests')
 const shared = (...paths) => ({ name: 'server tests', cwd: 'server', cmd: 'node scripts/test.mjs ' + paths.map(p => p.slice(7)).join(' ') })
 
@@ -46,4 +47,24 @@ test('a platform edit keeps the test next to it together with any affected modul
   assert.deepEqual(step(run), shared(first, second, direct, transitive, platform))
   assert.ok(run.skipped.some(reason => reason.includes('every module uses the platform')))
   assert.equal(step(plan('server/src/platform/http.ts')).cmd, 'node --test src/platform/http.test.ts')
+})
+
+test('quick runs a database-free group directly and leaves mixed groups on the shared database', () => {
+  const sources = {
+    [first]: "import { test } from 'node:test'",
+    [second]: "import { prep } from './prep.ts'",
+    [direct]: "import { setup } from './testing/setup.ts'",
+    [platform]: "import { testPlatform } from './testing/index.ts'",
+  }
+  const run = (...paths) => step(quickPlan(paths, { files, packs, read: path => sources[path] }))
+  assert.equal(run(first, second).cmd, 'node --test src/modules/base/a.test.ts src/modules/base/b.test.ts')
+  assert.deepEqual(run(direct, first, direct), shared(first, direct))
+  assert.deepEqual(run(direct, first, platform), shared(first, direct, platform))
+})
+
+test('a test in the testing directory can use a database through a sibling', () => {
+  const sibling = 'server/src/platform/testing/databases.test.ts'
+  const read = path => path === sibling ? "import { testPlatform } from './index.ts'" : ''
+  const run = quickPlan([first, sibling], { files: [...files, sibling], packs, read })
+  assert.deepEqual(step(run), shared(first, sibling))
 })

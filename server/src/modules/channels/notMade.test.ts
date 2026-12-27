@@ -149,7 +149,7 @@ test('a reply whose document waits on and on goes out five minutes after the run
   assert.equal(c.mails().length, 0)
   await c.passes(15)
   const sent = c.mails()
-  assert.deepEqual(sent.map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+  assert.deepEqual(sent.map(([text, names]) => [text.includes('could not make the Word or PowerPoint file yet'), names]), [[true, ['report.md']]])
   assert.notEqual(await madeDocument(), `doc-${c.spec.id}`)
   isWaiting = false
   await c.passes(15)
@@ -164,7 +164,7 @@ test('a reply whose document failed six times goes out with what there is', asyn
   await c.passes(5, 20)
   assert.deepEqual([c.taken(), c.mails().length], [10, 0])
   await c.passes(5, 2)
-  assert.deepEqual(c.mails().map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+  assert.deepEqual(c.mails().map(([text, names]) => [text.includes('could not make the Word or PowerPoint file yet'), names]), [[true, ['report.md']]])
 })
 
 test('of two results the one that can be made comes as a file, and the line is about the other', async t => {

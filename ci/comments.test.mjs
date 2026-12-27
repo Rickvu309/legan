@@ -72,3 +72,15 @@ test('Unicode before a comment preserves its text and line in each file', () => 
   assert.equal(status, 1)
   assert.deepEqual(lines.slice(0, -1), ['a.ts:2  // first', 'b.tsx:1  /* second */'])
 })
+
+test('comment and import offsets survive subsequent reads of the parser buffer', async () => {
+  const { commentSpans, specifiers } = await import('./parse.mjs')
+  const src = "import x from './x'\n/* 🌏 */"
+  const comments = commentSpans('x.ts', src)
+  const imports = specifiers('x.ts', src)
+  assert.deepEqual(commentSpans('clean.ts', 'export const x = 1'), [])
+  assert.deepEqual(commentSpans('url.ts', "const url = 'https://site/'"), [])
+  specifiers('y.ts', "export * from './longer'")
+  assert.deepEqual(comments, [{ start: src.indexOf('/*'), end: src.length }])
+  assert.deepEqual(imports, [{ start: src.indexOf("'./x'"), value: './x' }])
+})

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { shortened } from '../../platform/index.ts'
 import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
@@ -19,7 +20,7 @@ const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable()
 const MAX_NOTE = 2000
-const shortened = (note: string): string => (note.length <= MAX_NOTE ? note : `${note.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`)
+const shortNote = z.string().transform(text => shortened(text, MAX_NOTE))
 const uploaded = z.string().max(64).nullable()
 
 const file = z.object({
@@ -37,16 +38,16 @@ const check = z.object({
   exitCode: z.number().int().nullable(),
   durationMs: z.number().min(0).nullable(),
   log: uploaded,
-  reason: z.string().transform(shortened).optional(),
+  reason: shortNote.optional(),
   before: z.enum(['failed', 'passed', 'not_run']).optional().catch(undefined),
-  beforeNote: z.string().transform(shortened).optional().catch(undefined),
+  beforeNote: shortNote.optional().catch(undefined),
   online: z.literal(true).optional().catch(undefined),
   waits: z.literal(true).optional().catch(undefined),
 }).transform(({ reason, before, beforeNote, online, waits, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }), ...(online && { online }), ...(waits && { waits }) }))
 
 const touched = z.array(z.object({ path: line(4096), how: z.enum(['added', 'changed', 'deleted', 'switched_off', 'decides']) })).max(10_000)
 
-const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), log: uploaded, note: z.string().transform(shortened).optional() })
+const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), log: uploaded, note: shortNote.optional() })
   .transform(({ note, ...rest }): WithoutChange => ({ ...rest, ...(note && { note }) }))
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
@@ -207,7 +208,7 @@ const ranCase = z.object({
   exitCode: z.number().int().nullable(),
   durationMs: z.number().min(0).nullable(),
   log: uploaded,
-  blocked: z.string().transform(shortened).nullable(),
+  blocked: shortNote.nullable(),
 })
 
 export function plannedBy(work: WorkSpec, before: RanTests | null, event: Record<string, unknown>): RanTests | null {

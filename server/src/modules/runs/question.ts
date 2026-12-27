@@ -1,3 +1,4 @@
+import { nfc } from '../../platform/whole.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 
 const EMPHASIS = '(\\*\\*|__|`)?'
@@ -18,7 +19,7 @@ function wordsOf(text: string): string {
 function asksNothing(line: string, soFar = false): boolean {
   const at = line.indexOf(QUESTION_PREFIX)
   if (at < 0 || wordsOf(line.slice(0, at))) return false
-  const said = wordsOf(line.slice(at + QUESTION_PREFIX.length).normalize('NFC').toLowerCase())
+  const said = wordsOf(nfc(line.slice(at + QUESTION_PREFIX.length)).toLowerCase())
   return NOTHING.some(none => (soFar ? none.startsWith(said) : none === said))
 }
 

@@ -1,0 +1,9 @@
+.router-side { --side-fill: 100%; --side-peek-overflow: hidden; }
+.side-peek .router-search .keys { display: none; }
+.nav-item.router-search { flex: none; }
+.router-rows { --scroll-fade-bg: var(--side-bg, var(--shell)); flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
+.router-rows .nav-item > .txt-trunc { flex: 1; }
+.router-rows .pc-state { flex: none; }
+.router-models { margin-top: var(--space-4); }
+.router-below { flex: none; padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }
+.app:not(.is-narrow) > .router-side.side-hidden ~ .panel { margin-left: var(--panel-gutter); }

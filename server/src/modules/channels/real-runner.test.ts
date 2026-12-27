@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,16 +9,15 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { fixture, sendEmail, setup, signIn } from './testing/support.ts'
-import { outboxState } from '../../platform/testing/index.ts'
+import { ENDS_WITH_TEST, outboxState } from '../../platform/testing/index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const LOOK_EVERY_MS = 50
 
-function agentScript(calls: string): string {
+function agentScript(): string {
   return `#!${process.execPath}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ pid: process.pid }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
@@ -51,27 +50,21 @@ test('a signed email through the real routes reaches the real runner and the thr
   await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-channels-real-'))
-  const calls = join(dir, 'claude.calls')
   const children: Array<ReturnType<typeof spawn>> = []
   const loop = monitorEventLoopDelay()
   loop.enable()
   t.after(() => loop.disable())
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
-    for (const line of existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []) {
-      try {
-        process.kill((JSON.parse(line) as { pid: number }).pid, 'SIGKILL')
-      } catch {}
-    }
     if ('closeAllConnections' in server) server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 
   const claude = join(dir, 'claude')
-  writeFileSync(claude, agentScript(calls))
+  writeFileSync(claude, agentScript())
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)

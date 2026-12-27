@@ -22,7 +22,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { createSteps, proposed, type Over, type TakeWork } from './steps.ts'
+import { createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -41,7 +41,7 @@ export type BotHandle = {
   card(tx: Queryable, accountId: AccountId, card: NewCard): Promise<{ id: string; version: number }>
   place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
-  holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
+  holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
@@ -59,6 +59,7 @@ export type BotHandle = {
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
+  standing: typeof standing
 }
 
 const LOOK_EVERY_MS = 250
@@ -180,6 +181,7 @@ export const bot: Module<BotHandle> = {
       begin: turns.begin,
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
+      standing,
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)
