@@ -47,6 +47,10 @@ type Named = { title: string; said: RegExp; next: RegExp; inBrackets: RegExp }
 
 export type ShowText = (text: string) => string
 
+export type Wording = { show: ShowText; titled: string[] }
+
+export type WordingOf = (accountId: AccountId, said: readonly string[], q?: Queryable) => Promise<Wording>
+
 export type Shown = (accountId: AccountId, said: readonly string[], q?: Queryable) => Promise<ShowText>
 
 function idsIn(text: string): { ids: Set<string>; end: number } {
@@ -250,14 +254,18 @@ export function beforeOpenId(text: string): string {
   return before(at - (new RegExp(`${PATH}$`).exec(text.slice(Math.max(0, at - 11), at))?.[0].length ?? 0))
 }
 
-export function createShown(db: Queryable, records: Pick<WorkspaceHandle, 'known' | 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments'>, documents: Pick<DocumentsHandle, 'unjudged'>): Shown {
+export function createWording(db: Queryable, records: Pick<WorkspaceHandle, 'known' | 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments'>, documents: Pick<DocumentsHandle, 'unjudged'>): WordingOf {
   return async (accountId, said, q = db) => {
     const maybe = [...new Set(said.flatMap(text => [...idsIn(text).ids]))]
-    if (!maybe.length) return text => text
+    if (!maybe.length) return { show: text => text, titled: [] }
     const known = await records.known(accountId, maybe, { tx: q })
     const readable = await readableDocuments({ records, documents }, q, accountId, known, { fields: ['title'], tx: q })
     const titles = new Map<string, string | null>([...maybe.filter(id => MADE_BY_LEGAN.test(id)), ...known].map(id => [id, null]))
     for (const { doc } of readable) titles.set(doc.id, safeTitle(doc.title ?? '') || null)
-    return showing(titles)
+    return { show: showing(titles), titled: [...titles].flatMap(([id, title]) => (title ? [id] : [])) }
   }
 }
+
+export const shownBy = (wordingOf: WordingOf): Shown => async (...asked) => (await wordingOf(...asked)).show
+
+export const createShown = (...from: Parameters<typeof createWording>): Shown => shownBy(createWording(...from))

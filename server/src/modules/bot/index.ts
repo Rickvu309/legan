@@ -16,9 +16,10 @@ import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
 import { isAboutStopped, isQuestion } from './asking.ts'
-import { createShown } from './documentIds.ts'
+import { createWording, shownBy } from './documentIds.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
+import { readableDocuments } from './links.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
@@ -64,7 +65,8 @@ export type BotHandle = {
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
   standing: typeof standing
-  shown(accountId: AccountId, text: string): Promise<string>
+  shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
+  areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
@@ -85,13 +87,14 @@ export const bot: Module<BotHandle> = {
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
-    const shown = createShown(db, records, written)
+    const wordingOf = createWording(db, records, written)
+    const shown = shownBy(wordingOf)
     const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await shownEntries(shown, accountId, page.entries) })
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
     const speak: Speak = async spoken => {
       const { accountId, text, answer: said, notice } = spoken
-      const show = await shown(accountId, [text, said?.markdown ?? '', notice?.subject ?? ''])
-      return parts.speak?.({ ...spoken, text: show(text), answer: said && { quoted: said.quoted.map(show), markdown: show(said.markdown) }, ...(notice && { notice: { ...notice, subject: show(notice.subject) } }) })
+      const { show, titled } = await wordingOf(accountId, [text, said?.markdown ?? '', notice?.subject ?? ''])
+      return parts.speak?.({ ...spoken, titled, text: show(text), answer: said && { quoted: said.quoted.map(show), markdown: show(said.markdown) }, ...(notice && { notice: { ...notice, subject: show(notice.subject) } }) })
     }
     const showChoice: ShowChoice = async asked => parts.showChoice?.({ ...asked, text: (await shown(asked.accountId, [asked.text]))(asked.text) })
     const buttons = createButtons(platform, records, () => (parts.showChoice ? showChoice : null))
@@ -200,7 +203,11 @@ export const bot: Module<BotHandle> = {
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       standing,
-      shown: async (accountId, text) => (await shown(accountId, [text]))(text),
+      async shown(accountId, text) {
+        const { show, titled } = await wordingOf(accountId, [text])
+        return { text: show(text), titled }
+      },
+      areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
       agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {

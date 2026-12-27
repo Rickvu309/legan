@@ -33,7 +33,11 @@ const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' |
   ...((bot.takesPresses && (await buttons?.())) || []),
 ]
 
-type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true; whole?: readonly TelegramPart[] }
+const WRITTEN_AGAIN_MS = 1000
+
+type Whole = { parts: readonly TelegramPart[]; titled: readonly string[] }
+
+type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true; whole?: Whole }
 
 const inOrder = (key: string, parts: readonly TelegramPart[], { more, whole }: Pick<TelegramPart, 'more' | 'whole'> = {}): Array<[string, TelegramPart]> =>
   parts.map((part, n) => [`${key}:${n}`, { ...part, ...((more || n < parts.length - 1) && { more: true, ...(n === 0 && whole && { whole }) }) }])
@@ -191,8 +195,10 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: cut(file.name, TELEGRAM_CAPTION_LIMIT) })),
           ]
         }
-        const parts = (before?.how === 'part' && !outgoing.closed && (await firstCut<TelegramPart>(db, thread.accountId, key))) || (await cutNow())
-        const whole = outgoing.closed ? {} : { whole: parts }
+        const stands = (before?.how === 'part' && !outgoing.closed && (await firstCut<Whole>(db, thread.accountId, key))) || { parts: await cutNow(), titled: outgoing.titled ?? [] }
+        const { parts, titled } = stands
+        const whole = outgoing.closed ? {} : { whole: stands }
+        let hasBegun = before?.how === 'part'
 
         const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
           if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, under)
@@ -201,13 +207,20 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
         }
 
-        const isOver = async (): Promise<boolean> => (over ||= !outgoing.closed && !!(await outgoing.isClosed?.()))
+        const isOver = async (): Promise<boolean> => {
+          if (over || outgoing.closed) return over
+          over = !!(await outgoing.isClosed?.())
+          if (over || (await conversation.areReadable(thread.accountId, titled))) return over
+          if (!hasBegun) throw Object.assign(new Error('A document was closed before the message that names it went out. The message is written again.'), { notDueMs: WRITTEN_AGAIN_MS })
+          return (over = true)
+        }
 
         const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
           const under = !part.more && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
           const { rows } = await db.query<{ key: string }>('select key from channels_sends where key in ($1, $2)', [partKey, `${partKey}:0`])
           if (rows.length && !rows.some(row => row.key === partKey)) return 'refused'
+          hasBegun ||= rows.length > 0
           if (over || (!rows.length && (await isOver()))) return 'cut'
           const { status } = await kit.intent(key, partKey, thread, part)
           if (status === 'new' && rows.length && (await isOver())) {
@@ -223,10 +236,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             const messageId = await post(part, under)
             if (messageId !== null) await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
             await kit.sent(partKey)
+            hasBegun = true
             return 'sent'
           } catch (error) {
             if (!(error instanceof TelegramError) || !error.definite) {
               log.warn('channels.telegram_send_unknown', { ...told, error: error instanceof Error ? error.message : String(error) })
+              hasBegun = true
               return 'unknown'
             }
             await db.query('delete from channels_sends where key = $1', [partKey])

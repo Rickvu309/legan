@@ -10,7 +10,7 @@ import { CANT_SEND, firstWords, QUESTION_DROPPED } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; titled?: readonly string[]; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type About = { subject: string; kind: StopKind | null }
 
@@ -70,7 +70,7 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
       return
     }
     const went = await speak()?.({ ...spoken, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
-    if (went === 'cut') await tell(asked, true)
+    if (went === 'cut' && !unasked) await tell(asked, true)
   }
 
   outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))

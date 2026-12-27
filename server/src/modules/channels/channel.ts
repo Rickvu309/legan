@@ -67,7 +67,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; onlyWith?: { fileId: FileId; text: string }; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
+export type Outgoing = { text: string; titled?: readonly string[]; files: Array<{ fileId: FileId; name: string }>; onlyWith?: { fileId: FileId; text: string }; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' | 'cut'
 
