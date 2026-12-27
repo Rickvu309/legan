@@ -283,3 +283,27 @@ test('a yes with a document answers the build that the issue’s chat waits on, 
   const answer = await c.s.runs.get(c.accountId, next as typeof build.id)
   assert.deepEqual([answer?.message, answer?.sources, answer?.work?.action], ['Look at my rules. Say what you would cut and ask me\n\nYes, do exactly that', [], 'build'])
 })
+
+test('a plain yes is not tied to an older question when the newest one can’t be shown any more', async t => {
+  const c = await withDocuments(t, 2)
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.propose(['doc-rules2'], 'I would cut the second rule.')
+  const promptOf = async (text: string) => {
+    await c.write(text)
+    const { run, done } = await c.turn()
+    await done('')
+    await c.settle()
+    return run.prompt
+  }
+  const newest = /answers the message it replies to, or else your newest question/
+  const open = await promptOf('Yes, change it.')
+  assert.match(open, newest)
+  assert.match(open, /I would cut the second rule/)
+  await c.propose(['doc-rules2'], 'I would cut the second rule.')
+  await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  const shut = await promptOf('Yes, change it.')
+  assert.doesNotMatch(shut, newest)
+  assert.match(shut, /your message, [^>]*>>>\nLinked\. This chat/)
+  assert.doesNotMatch(shut, /I would cut the second rule/)
+})
