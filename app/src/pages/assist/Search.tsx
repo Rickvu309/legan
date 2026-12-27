@@ -95,8 +95,8 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
     if (!item) return
     if (item.type === 'clear') { update({ recents: [] }); input.current?.focus(); return }
     if (item.type === 'recent') { setText(item.title); commit(item.title); input.current?.focus(); return }
-    remember(typed)
-    navigate(item.to!)
+    commit(typed)
+    if (settled) navigate(item.to!)
   }
   const clear = () => { setText(''); set(''); input.current?.focus() }
   const setView = (changes: Partial<SearchView>) => update(s => ({ searchView: { ...s.searchView, ...changes } }))
