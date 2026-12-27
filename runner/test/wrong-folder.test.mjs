@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { agentFolderProblem, buildArgs, probeAgents } from '../agents.mjs'
+import { agentFolderProblem, buildArgs, buildProblem, probeAgents } from '../agents.mjs'
 import { agentLines } from '../cli.mjs'
 import { startAgent } from '../proxy-agent.mjs'
 import { CODEX_ALWAYS, SYSTEM, folderProblem, toolFolders } from '../reach.mjs'
@@ -123,6 +123,22 @@ test('with Legan\'s folder in a place that Codex always reads, no work starts wi
   const { type, reason, error } = await b.last(b.order(FIX, {}, { agent: 'codex' }))
   assert.deepEqual([type, reason, error.startsWith('Legan\'s own folder')], ['failed', 'computer_folder', true])
   assert.equal((await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }))).type, 'done')
+})
+
+test('a build with Claude Code says which setting to change when Legan’s own folder is in a place for sign-ins', UNIX, async t => {
+  const b = await builder(t, { checks: ['true'] })
+  const refusal = commands => buildProblem({ agent: 'claude', version: '9.0.0', commands })
+  for (const [folder, place] of [['.claude', '~/.claude'], ['.config/legan', '~/.config'], ['.legan', null], ['.config-legan', null]]) {
+    withEnv(t, { LEGAN_HOME: join(process.env.HOME, folder) })
+    assert.equal(refusal(false), null, folder)
+    assert.equal(refusal(true)?.reason, place ? 'computer_folder' : undefined, folder)
+    assert.equal(buildProblem({ agent: 'codex', version: '9.0.0', commands: true }), null, folder)
+    if (place) assert.ok(refusal(true).error.startsWith(`Legan's own folder on this computer is in ${place}, where sign-ins are kept.`) && refusal(true).error.includes(`outside ${place}: set LEGAN_HOME to it`), refusal(true).error)
+  }
+  withEnv(t, { LEGAN_HOME: join(process.env.HOME, '.claude') })
+  const { type, reason, error } = await b.last(b.order(FIX))
+  assert.deepEqual([type, reason, error], ['failed', 'computer_folder', refusal(true).error])
+  assert.equal((await b.last(b.backend.queueRun({ folder: 'document', prompt: "done('Noted.')" }))).type, 'done')
 })
 
 test('a delivery and a check are refused around a system folder, whichever variable it is', UNIX, async t => {
