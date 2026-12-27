@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
@@ -7,6 +8,7 @@ import { createApp, migrate, type Module } from '../../platform/index.ts'
 import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
+import { changeStream } from './stream.ts'
 
 async function boot(database?: string) {
   const platform = await testPlatform(database ? { database } : {})
@@ -172,6 +174,124 @@ test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats n
   assert.deepEqual(s.changes().map(c => c.id), ['c'])
   assert.deepEqual(JSON.parse(s.events.find(e => e.event === 'ready')?.data ?? ''), { seq: seqs[2] })
   await s.cancel()
+})
+
+const patch = (collection: string, id: string, data: Record<string, unknown>) => ({ ...put(collection, id, data), op: 'patch' })
+const remove = (collection: string, id: string) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'delete' })
+const seqOf = (results: MutationResult[]) => results.map(r => (r.status === 'applied' ? r.seq : 0))
+
+function kept(changes: Change[]) {
+  const records = new Map<string, unknown>()
+  for (const c of changes) {
+    if (c.deleted) records.delete(`${c.collection}/${c.id}`)
+    else records.set(`${c.collection}/${c.id}`, { data: c.data, rev: c.rev })
+  }
+  return new Map([...records].toSorted(([x], [y]) => (x < y ? -1 : 1)))
+}
+
+async function stored(headers: Record<string, string>) {
+  const snap = (await (await app.request('/api/sync/snapshot', { headers })).json()) as { records: Array<{ collection: string; id: string; data: unknown; rev: number }> }
+  return new Map(snap.records.map(r => [`${r.collection}/${r.id}`, { data: r.data, rev: r.rev }] as const).toSorted(([x], [y]) => (x < y ? -1 : 1)))
+}
+
+test('a tab that was away gets the first and the newest missed version of each record and every delete, and ends where the snapshot is', async () => {
+  const a = await testSignIn(app, platform)
+  const before = seqOf(await send(a.headers, [put('documents', 'd-1', { body: 'v0' }), put('issues', 'i-1', { t: 0 })])).at(-1) ?? 0
+  const saves = seqOf(await send(a.headers, Array.from({ length: 6 }, (_, i) => patch('documents', 'd-1', { body: `v${i + 1}` }))))
+  const single = seqOf(await send(a.headers, [patch('issues', 'i-1', { t: 1 })]))
+  const again = seqOf(await send(a.headers, [put('issues', 'i-2', { t: 0 }), patch('issues', 'i-2', { t: 1 }), remove('issues', 'i-2'), put('issues', 'i-2', { t: 2 }), patch('issues', 'i-2', { t: 3 }), patch('issues', 'i-2', { t: 4 }), remove('issues', 'i-3'), put('issues', 'i-3', { t: 0 }), remove('issues', 'i-3')]))
+  const more = seqOf(await send(a.headers, [patch('documents', 'd-1', { title: 'T' }), patch('documents', 'd-1', { title: 'U' })]))
+  assert.ok(![before, ...saves, ...single, ...more].includes(0) && again.filter(seq => !seq).length === 1)
+
+  const s = reader((await app.request(`/api/sync/stream?after=${before}`, { headers: a.headers })).body as ReadableStream<Uint8Array>)
+  await s.until(() => s.events.some(e => e.event === 'ready'))
+  assert.deepEqual(s.changes().map(c => c.seq), [saves[0], single[0], again[0], again[2], again[5], again[7], again[8], more[1]])
+  assert.deepEqual(s.changes().filter(c => c.id === 'd-1').map(c => c.data), [{ body: 'v1' }, { body: 'v6', title: 'U' }])
+  assert.deepEqual(JSON.parse(s.events.find(e => e.event === 'ready')?.data ?? ''), { seq: more[1] })
+  assert.deepEqual(kept([...(await changesFrom(a.accountId, 0)).filter(c => c.seq <= before), ...s.changes()]), await stored(a.headers))
+  assert.deepEqual(kept(await changesFrom(a.accountId, 0)), await stored(a.headers))
+
+  const live = seqOf(await send(a.headers, [patch('documents', 'd-1', { body: 'v7' }), patch('documents', 'd-1', { body: 'v8' }), patch('documents', 'd-1', { body: 'v9' })]))
+  await s.until(() => s.changes().at(-1)?.seq === live[2])
+  assert.deepEqual(s.changes().slice(-3).map(c => c.seq), live)
+  await s.cancel()
+})
+
+async function changesFrom(accountId: Parameters<WorkspaceHandle['changesSince']>[0], cursor: number): Promise<Change[]> {
+  const page = await main.ws.changesSince(accountId, cursor)
+  assert.ok(!page.resync && !page.more)
+  return page.changes
+}
+
+test('a catch-up that was cut goes on from the last event it delivered and ends where the snapshot is', async () => {
+  const a = await testSignIn(app, platform)
+  await send(a.headers, Array.from({ length: 5 }, (_, i) => put('documents', `d-${i}`, { body: 'v0' })))
+  for (let v = 1; v <= 4; v++) await send(a.headers, Array.from({ length: 5 }, (_, i) => patch('documents', `d-${i}`, { body: `v${v}` })))
+  await send(a.headers, [remove('documents', 'd-0'), patch('documents', 'd-1', { body: 'v5' })])
+  const whole = reader((await app.request('/api/sync/stream?after=0', { headers: a.headers })).body as ReadableStream<Uint8Array>)
+  await whole.until(() => whole.events.some(e => e.event === 'ready'))
+  await whole.cancel()
+  assert.equal(whole.changes().length, 10)
+  for (let cut = 1; cut < whole.changes().length; cut++) {
+    const got = whole.changes().slice(0, cut)
+    const rest = reader((await app.request('/api/sync/stream?after=0', { headers: { ...a.headers, 'last-event-id': String(got.at(-1)?.seq) } })).body as ReadableStream<Uint8Array>)
+    await rest.until(() => rest.events.some(e => e.event === 'ready'))
+    await rest.cancel()
+    assert.ok(rest.changes().every(c => c.seq > (got.at(-1)?.seq ?? 0)))
+    assert.deepEqual(kept([...got, ...rest.changes()]), await stored(a.headers))
+  }
+})
+
+test('missed changes are read in pages bounded by rows and by stored bytes', async () => {
+  const a = await testSignIn(app, platform)
+  for (let i = 0; i < 3; i++) await main.ws.mutate(a.accountId, 'browser', Array.from({ length: 400 }, (_, j) => put('issues', `i-${i}-${j}`, { j })) as never)
+  const small = await main.ws.missedSince(a.accountId, 0)
+  assert.ok(!small.resync)
+  assert.deepEqual((await Promise.all(small.pages.map(read => read()))).map(page => page.length), [1000, 200])
+
+  const b = await testSignIn(app, platform)
+  for (let i = 0; i < 9; i++) await main.ws.mutate(b.accountId, 'browser', [put('documents', `d-${i}`, { body: randomBytes(450_000).toString('base64') })] as never)
+  const large = await main.ws.missedSince(b.accountId, 0)
+  assert.ok(!large.resync)
+  const pages = await Promise.all(large.pages.map(read => read()))
+  assert.deepEqual(pages.flat().map(c => c.id), Array.from({ length: 9 }, (_, i) => `d-${i}`))
+  assert.ok(pages.length >= 2 && pages.every(page => page.length <= 7), JSON.stringify(pages.map(page => page.length)))
+  assert.deepEqual(await main.ws.missedSince(b.accountId, large.seq + 1), { resync: true })
+  assert.deepEqual(await main.ws.missedSince(b.accountId, -1), { resync: true })
+})
+
+test('the stream reads the next page of missed changes only when most of the one before it was taken', async () => {
+  const a = await testSignIn(app, platform)
+  const read: number[] = []
+  const page = (seqs: number[]) => async () => {
+    read.push(seqs[0] ?? 0)
+    return seqs.map((seq): Change => ({ seq, collection: 'documents', id: `d-${seq}`, op: 'put', data: { body: 'x'.repeat(600_000) }, rev: 1, deleted: false, origin: 'browser', mutationId: `m-${seq}` }))
+  }
+  const ws = { changesSince: main.ws.changesSince, subscribe: async () => () => {}, missedSince: async () => ({ resync: false as const, seq: 6, pages: [page([1, 2]), page([3, 4]), page([5, 6])] }) }
+  const stream = changeStream(ws, a.accountId, 0, { shutdown: new AbortController().signal }, platform.log)
+  const r = stream.getReader()
+  const text = new TextDecoder()
+  const next = async () => text.decode((await r.read()).value).slice(0, 40)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(read, [1])
+  assert.match(await next(), /open/)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(read, [1])
+  assert.match(await next(), /^id: 1\n/)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(read, [1, 3])
+  assert.match(await next(), /^id: 2\n/)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(read, [1, 3])
+  assert.match(await next(), /^id: 3\n/)
+  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.deepEqual(read, [1, 3, 5])
+  assert.match(await next(), /^id: 4\n/)
+  assert.match(await next(), /^id: 5\n/)
+  assert.match(await next(), /^id: 6\n/)
+  assert.match(await next(), /^event: ready\ndata: {"seq":6}/)
+  assert.deepEqual(read, [1, 3, 5])
+  await r.cancel()
 })
 
 test('a cursor the server never issued gets a resync event and the stream ends', async () => {

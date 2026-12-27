@@ -4,7 +4,7 @@ import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { applyInParts } from './parts.ts'
-import { countVersions, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
+import { countVersions, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readMissed, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -77,6 +77,7 @@ export type WorkspaceHandle = {
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
+  missedSince(accountId: AccountId, after: number): ReturnType<typeof readMissed>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
   onIssuesDeleted(handler: (tx: Tx, accountId: AccountId, issues: readonly { id: string; isPrivate: boolean }[]) => Promise<void>): void
@@ -139,6 +140,7 @@ export const workspace: Module<WorkspaceHandle> = {
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
+      missedSince: (accountId, after) => readMissed(platform.db, accountId, after, { rows: LIMITS.changesPerRead, bytes: LIMITS.streamBytesAhead }),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       policy(collection, policy) {
