@@ -461,7 +461,7 @@ test('the build targets say whether an address can build, only on its own comput
     return at(desk)
   }
   assert.deepEqual(await blocked('claude'), { reason: 'source_managed', about: 'account', text: 'Company settings on Desk decide which AI Claude Code uses, so “My gateway” can’t be used there.' })
-  assert.deepEqual(await blocked('codex'), { reason: 'source_managed', about: 'account', text: 'Your company’s settings for Codex can decide which AI it uses, so “My gateway” can’t be used on “Desk”.' })
+  assert.deepEqual(await blocked('codex'), { reason: 'source_managed', about: 'account', text: 'Your company’s settings for Codex can decide which AI it uses, so “My gateway” can’t be used on Desk.' })
   await s.report(desk, [], signedOut)
   assert.equal((await targets()).accounts[id], undefined)
 })
