@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
@@ -114,4 +116,11 @@ test('a pull request that is open against the decision is named by its own numbe
   for (const state of ['closed', 'merged'] as const) assert.doesNotMatch(said(state).text, /Close it|decided/)
   assert.deepEqual((['open', 'closed', 'merged'] as const).map(state => isLate({ reason: 'opened_late', pullRequest: pull(state) })), [true, false, false])
   assert.equal(isLate({ reason: 'stopped', pullRequest: null }), false)
+})
+
+test('the Factory shows a waiting reason as the server wrote it, with the name of its own page', () => {
+  const { factoryAndTask, builds } = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../../server/src/modules/runs/testing/waitingReasons.json'), 'utf8')) as { factoryAndTask: [string, string][]; builds: string[] }
+  const reasons = [...factoryAndTask.map(([factory]) => factory), ...builds]
+  assert.ok(reasons.filter(text => text.includes('Settings, Computers')).length > 9)
+  for (const queuedReason of reasons) assert.equal(waitingWords({ state: 'queued', queuedCause: 'sign_in', queuedReason }, 'Studio Mac', 'It starts then.'), queuedReason)
 })

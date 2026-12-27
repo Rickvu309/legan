@@ -45,6 +45,7 @@ note walk step 8: a reply makes the same memo shorter, with its file and with no
 {real} telegram-reply Delivery dates for the spring order = Make the memo shorter
 {real} note Legan may start at once or ask for a yes or no first; both are right. It must not ask which memo is meant (LEG-525)
 {real} agree in telegram
+{real} note after a yes, the work is done or it asks something new. A question that repeats what was proposed is a fault: when the wait below is red at a question, read that question before anything else
 wait run settled done
 telegram-sent .docx
 server issues has once Delivery dates for the spring order

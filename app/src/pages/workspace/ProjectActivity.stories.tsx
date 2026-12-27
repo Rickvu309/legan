@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
@@ -34,6 +34,32 @@ export const ProjectUpdateHealthAtRiskDark = healthAt('At risk', 'dark')
 export const ProjectUpdateHealthOffTrackDark = healthAt('Off track', 'dark')
 
 export const ProjectActivityPage: Story = { ...page('/project/q1-launch?tab=activity'), name: 'Project activity page' }
+
+export const ProjectUpdateEmptyDraft: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: () => update(s => ({ drafts: { ...s.drafts, 'q1-launch': { health: 'At risk', by: null, author: 'me', lines: [], links: [] } } })) }),
+  name: 'Project update, a saved draft with no lines opens with one empty line',
+  play: async ({ canvasElement }) => {
+    const composer = within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+    await expect(composer.getByRole('radio', { name: 'Update' })).toBeChecked()
+    await expect(composer.getAllByRole('textbox', { name: 'Update line' })).toHaveLength(1)
+    await expect(composer.getByRole('textbox', { name: 'Update line' })).toHaveTextContent('')
+  },
+}
+
+export const ProjectUpdateComposing: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
+  name: 'Project update, Enter ends a composed word and only then starts a line',
+  play: async ({ canvasElement }) => {
+    const composer = within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+    const lines = () => composer.getAllByRole('textbox', { name: 'Update line' })
+    lines()[0]!.focus()
+    fireEvent.keyDown(lines()[0]!, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(lines()[0]!, { key: 'Enter', keyCode: 229 })
+    await expect(lines()).toHaveLength(1)
+    fireEvent.keyDown(lines()[0]!, { key: 'Enter' })
+    await waitFor(() => expect(lines()).toHaveLength(2))
+  },
+}
 
 const ACTIVITY_PAGE = 'pages--project-activity-page'
 const sideways = (doc: Document) => {

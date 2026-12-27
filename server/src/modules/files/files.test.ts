@@ -362,6 +362,24 @@ describe('files with no text say why', () => {
   })
 })
 
+const partly = () => zip([{ name: 'word/document.xml', data: Buffer.from('<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words') }])
+
+describe('a file with a part that could not be read', () => {
+  test('is kept with its mark, and gives it with its text and its details', async () => {
+    const { account, ref, text } = await putAndRead('partly.docx', partly())
+    assert.deepEqual(ref.text, { status: 'ok', lineCount: 1, truncated: false, damaged: true })
+    assert.deepEqual((await handle.meta(account, ref.id))?.text, ref.text)
+    assert.deepEqual(text, { status: 'ok', lines: [{ text: 'first' }], truncated: false, damaged: true })
+  })
+
+  test('has no mark when it was stored before the mark was known', async () => {
+    const { account, ref } = await putAndRead('partly.docx', partly())
+    await platform.db.query('update files_files set text_damaged = default where account_id = $1 and id = $2', [account, ref.id])
+    assert.deepEqual((await handle.meta(account, ref.id))?.text, { status: 'ok', lineCount: 1, truncated: false })
+    assert.deepEqual(await handle.text(account, ref.id), { status: 'ok', lines: [{ text: 'first' }], truncated: false })
+  })
+})
+
 describe('hostile files fail and stay stored', () => {
   test('a broken DOCX is failed, and the upload is kept byte for byte', async () => {
     const broken = fixture('report.docx').subarray(0, 5000)

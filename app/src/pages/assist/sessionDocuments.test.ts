@@ -126,7 +126,7 @@ test('a document with no version goes to the run whose steps name it, with what 
 })
 
 test('a failed step or a step of another session does not place a document', () => {
-  const session = { runs, activities: [act('run-2', 'Write', 'Write Q1 review', 'error'), act('run-9', 'Write', 'Write Q1 review'), act('run-1', 'Write', 'Write Q1 review')] }
+  const session = { runs, activities: [act('run-1', 'Write', 'Write Q1 review'), act('run-9', 'Write', 'Write Q1 review'), act('run-2', 'Write', 'Write Q1 review', 'failed')] }
   assert.deepEqual(did([report], session).byRun, { 'run-1': ['doc-a Created'] })
 })
 
