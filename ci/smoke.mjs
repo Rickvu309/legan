@@ -5,7 +5,7 @@ import { DailyLimit, leaveOut, withinBudget } from './ops/release/budget.mjs'
 import { answerWithin, ask } from './ops/release/platform.mjs'
 import { readList } from './products.mjs'
 
-const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--app <product key>=<address>[,<earlier address>...]]... [--next <next address of the main app>] [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
+const USAGE = 'Usage: node ci/smoke.mjs <site origin> [--app <product key>=<address>[,<earlier address>...]]... [--next <next address of the main app>] [--ready <product key>=<address>]... [--move on|split|back|never] [--backend <direct backend origin>] [--version <expected version>] [--site-version <expected site commit>] [--timeout <ms>]'
 const PROBE_ORIGIN = 'https://smoke.invalid'
 
 export async function smoke({ site, origin = site, apps: listed = [], move = null, needAt = null, backend, version, siteVersion, timeout = answerWithin.ms, looks = 5, once = new Map() }) {
@@ -101,7 +101,8 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
       for (const base of state === 'split' ? all : [site, apps[0].address]) {
         const res = await ask(base, '/kept', { timeout, once })
         const problem = used ? keptProblem(res, all.filter(one => one !== base)) : res.status === 404 ? null : `/kept answered ${answerOf(res)}, expected 404 before the move`
-        if (problem && base === apps[0].next && next.isEmpty) ahead = `${hostOf(base)}: ${problem}. Nobody was ever sent there`
+        if (problem && places.some(place => place.isReady && place.address === base)) ahead = `${hostOf(base)}: ${problem}. Nobody is sent there before it opens`
+        else if (problem && base === apps[0].next && next.isEmpty) ahead = `${hostOf(base)}: ${problem}. Nobody was ever sent there`
         else if (problem) throw new Error(`${hostOf(base)}: ${problem}`)
       }
       if (ahead) return ahead
@@ -125,7 +126,7 @@ export async function smoke({ site, origin = site, apps: listed = [], move = nul
 
 export const smokeLine = ({ name, ok, note, detail }) => `${note ? 'note' : ok ? 'pass' : 'fail'}  ${name.padEnd(16)}  ${detail}`
 
-function appsNamed(named, list, next) {
+function appsNamed(named, list, next, waiting) {
   const known = appsIn(list)
   const apps = named.map(text => {
     const [key, ...rest] = text.split('=')
@@ -133,13 +134,19 @@ function appsNamed(named, list, next) {
     const addresses = rest.join('=').split(',')
     return app && addresses.every(address => URL.canParse(address)) ? { ...app, next: app.main && next ? new URL(next).origin : undefined, address: new URL(addresses[0]).origin, old: addresses.slice(1).map(address => new URL(address).origin) } : null
   })
-  return apps.every(Boolean) && apps.filter(app => app.main).length === 1 ? apps.sort((a, b) => b.main - a.main) : null
+  const ready = waiting.map(text => {
+    const [key, ...rest] = text.split('=')
+    const product = list.products.find(one => one.key === key)
+    return product && URL.canParse(rest.join('=')) ? { key, name: product.name, home: product.home, address: new URL(rest.join('=')).origin } : null
+  })
+  if (![...apps, ...ready].every(Boolean) || apps.filter(app => app.main).length !== 1) return null
+  return apps.map(({ ready: _, ...app }) => ({ ...app, ...(app.main && ready.length && { ready }) })).sort((a, b) => b.main - a.main)
 }
 
 async function main(argv, io) {
   let parsed
   try {
-    parsed = parseArgs({ args: argv, options: { app: { type: 'string', multiple: true }, next: { type: 'string' }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
+    parsed = parseArgs({ args: argv, options: { app: { type: 'string', multiple: true }, next: { type: 'string' }, ready: { type: 'string', multiple: true }, move: { type: 'string' }, backend: { type: 'string' }, version: { type: 'string' }, 'site-version': { type: 'string' }, timeout: { type: 'string' } }, allowPositionals: true })
   } catch {
     parsed = null
   }
@@ -148,8 +155,8 @@ async function main(argv, io) {
   const timeout = values.timeout === undefined ? answerWithin.ms : Number(values.timeout)
   const move = values.move ?? null
   const list = readList(join(import.meta.dirname, '..'))
-  const apps = values.app ? appsNamed(values.app, list, values.next) : site === list.site ? appsIn(list) : []
-  if (!site || !apps || (values.next && (!values.app || !URL.canParse(values.next))) || (move && (!apps.length || !isSettled(move))) || (values.backend && !URL.canParse(values.backend)) || !(timeout > 0)) {
+  const apps = values.app ? appsNamed(values.app, list, values.next, values.ready ?? []) : site === list.site ? appsIn(list) : []
+  if (!site || !apps || (values.next && (!values.app || !URL.canParse(values.next))) || (values.ready && !values.app) || (move && (!apps.length || !isSettled(move))) || (values.backend && !URL.canParse(values.backend)) || !(timeout > 0)) {
     io.err(USAGE)
     return 2
   }

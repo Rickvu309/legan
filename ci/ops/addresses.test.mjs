@@ -6,7 +6,7 @@ import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
 import { PRODUCTS } from '../../site/products.js'
 import { readList } from '../products.mjs'
-import { appsIn, asSwitched, nextOnce, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
+import { appsIn, asSwitched, nextOnce, pageProblem, placesOf, readMove, readNext, signInProblem } from './release/address.mjs'
 import { listed, startPlatform } from './release/harness.mjs'
 
 const two = (task, factory) => [
@@ -197,9 +197,37 @@ test('every open address of the list gets one line: opens, saves, never redirect
   for (const name of names) assert.match(failures(await look())[name], /\/api answered 302.*must never redirect/)
 })
 
-test('a closed product has no line, and the published list is what is checked', () => {
+test('an address that is ready gets its own line, is allowed to be wrong until it opens, and an /api that redirects there fails', async t => {
+  const platform = await startPlatform({ site: { commit: VERSION, dirty: false }, backend: VERSION })
+  t.after(() => platform.close())
+  const { site, task, factory, room, before, state } = platform
+  Object.assign(state, { move: 'split', ready: ['room'] })
+  const apps = appsIn(JSON.parse(listed(platform, { open: ['task', 'factory'] })['server/src/platform/products.json']))
+  const look = async () => {
+    const results = await smoke({ site, apps, version: VERSION, siteVersion: VERSION })
+    return { failed: failures(results), room: results.find(r => r.name === 'Room'), kept: results.find(r => r.name === 'kept page') }
+  }
+  const fine = await look()
+  assert.deepEqual(fine.failed, {})
+  assert.match(fine.room.detail, new RegExp(`^${new URL(room).host} goes to ${new URL(task).host}, .*saves, and never redirects /api$`))
+  state.accepts = [site, task, before, factory]
+  const refused = await look()
+  assert.deepEqual([refused.failed, refused.room.note], [{}, true])
+  assert.match(refused.room.detail, /the backend refuses every change from .*Nobody is sent to .* before it opens$/)
+  assert.doesNotMatch(refused.room.detail, /_ORIGIN/)
+  Object.assign(state, { accepts: null, roomUp: false })
+  const down = await look()
+  assert.deepEqual([down.failed, down.room.note, down.kept.note], [{}, true, true])
+  Object.assign(state, { roomUp: true, ready: [] })
+  assert.match((await look()).room.detail, /expected \/ to go to .*\/app\/room/)
+  Object.assign(state, { ready: ['room'], redirects: ['/api'] })
+  assert.match((await look()).failed.Room, /must never redirect/)
+})
+
+test('a closed product is no app, its address belongs to the main app, and the published list is what is checked', () => {
   const list = readList(join(import.meta.dirname, '../..'))
   assert.deepEqual(appsIn(list).map(app => [app.address, app.old, app.next]), [[OFFICE, [TASK], undefined], [FACTORY, [], undefined]])
+  assert.deepEqual(placesOf(appsIn(list)).filter(place => place.isReady).map(({ address, name, home }) => [address, name, home]), [['https://router.legan.app', 'Router', '/router'], ['https://bot.legan.app', 'Bot', '/bot']])
   for (const product of list.products) product.open = true
   assert.deepEqual(appsIn(list).map(app => app.link.split('?')[0]), ['issues', 'factory', 'router', 'bot'].map(word => `/previous-release/${word}`))
 })

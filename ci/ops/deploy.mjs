@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STORE_HELP, keepBuild, sizeOf, storeOf } from '../../site/scripts/carry.mjs'
-import { NEXT, addressesAt, asSwitched, backendLists, hostOf, isNeeded, nextLine, placesOf, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
+import { NEXT, addressesAt, asSwitched, backendLists, hostOf, isNeeded, nextLine, placesOf, readPlace, refusedLine, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
 import { DailyLimit, leaveOut, logPastBudget, tooLittleLeft, usedLine, usedToday, withinBudget } from './release/budget.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
@@ -153,6 +153,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     if (problem) setup.push(problem)
   }
 
+  const { state: moved } = state.move
   const apps = parts.includes('site') ? asSwitched(addressesAt(root, sha), state.next) : state.apps
   const isSwitched = state.site.known && state.next.next === main?.address && state.next.state === 'on'
   const isNewMain = main && was && main.address !== was.address
@@ -172,7 +173,24 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
   if (bringsSwitch && state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)
   if (parts.includes('site') && !state.site.known && stored) io.out(`note    ${NEXT} is stored, and its value goes on applying after this deploy`)
   const storeBack = `printf back | npx --yes ${config.wrangler} secret put ${NEXT}, in site/`
-  const { state: moved } = state.move
+  const before = placesOf(state.apps)
+  const isOpen = place => !place.isOld && !place.app.main
+  const opening = parts.includes('site') && was ? placesOf(apps).filter(place => isOpen(place) && isNeeded(place, moved) && !before.some(one => one.address === place.address && isOpen(one))) : []
+  for (const { address, app } of opening) {
+    const opens = `the product list at ${sha.slice(0, 7)} opens ${hostOf(address)}, the address of ${app.name}`
+    const place = before.find(one => one.address === address)
+    if (!place) {
+      refusals.push(`${opens}, and the live site ${state.site.commit?.slice(0, 7) ?? 'of an unknown commit'} does not answer there yet: its name and certificate take minutes, and nobody could open ${app.name} until then. Deploy a commit first whose list has it as not open`)
+      continue
+    }
+    if (order[0] === 'site' && !backendLists(root, state.backend.commit, address)) {
+      refusals.push(`${opens}, and ${forgets} that address: nobody could sign in or save there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
+      continue
+    }
+    const { problems, redirects } = await readPlace({ site: siteUrl, apps: state.apps, place, state: moved, version: null, siteVersion: null })
+    const wrong = [...(order[0] === 'site' ? problems : problems.filter(problem => problem !== refusedLine(address))), redirects].filter(Boolean)
+    if (wrong.length) refusals.push(`${opens}, which does not answer as it should yet: ${wrong.join('; ')}. Nobody is sent there now. Wait until node ci/ops.mjs status calls it right, then this again`)
+  }
   const places = placesOf(apps).map(place => {
     const target = sendsTo(place, apps, moved)
     return { origin: place.address, needed: isNeeded(place, moved), until: untilOf(place), sendsTo: target, pages: target ? `${place.address}/` : `${place.address}/ and ${place.address}/login` }

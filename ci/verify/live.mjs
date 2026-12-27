@@ -165,7 +165,7 @@ export async function followLinks({ site, apps, move, both = sentOn(move) }) {
     await goes(app.address, main.address, MAIN_LINKS[0])
   }
   const places = placesOf(apps)
-  if (sentOn(move)) for (const place of places.filter(one => one.isOld)) await goes(place.address, sendsTo(place, apps, move), place.app.link)
+  if (sentOn(move)) for (const place of places.filter(one => one.isOld)) await goes(place.address, new URL(sendsTo(place, apps, move)).origin, place.app.link)
   const used = places.filter(place => (move === 'split' ? true : both && place.app.main))
   for (const origin of [site, ...used.map(place => place.address)]) for (const path of ['/install.sh', '/api/health']) {
     const res = await look(origin, path)

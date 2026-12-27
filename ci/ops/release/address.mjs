@@ -21,11 +21,13 @@ export const servedAt = (origin, res) => isPage(res) || (res.status === 302 && r
 
 const BEFORE_THE_LIST = [{ key: 'task', name: 'Task', pages: REST }, { key: 'factory', name: 'Factory', pages: ['factory'] }]
 const CONFIG = 'server/src/platform/config.ts'
+const WRANGLER = 'site/wrangler.jsonc'
 
 function appsOf(products) {
   const open = products.filter(product => product.open).map(({ key, name, pages, address, nextAddress, oldAddresses }) => ({ key, name, main: pages === REST, link: pages === REST ? MAIN_LINK : linkTo(pages[0]), address, old: [...oldAddresses], ...(nextAddress && { next: nextAddress }) }))
   const main = open.find(app => app.main)
-  return main ? [main, ...open.filter(app => app !== main)] : []
+  const ready = products.filter(product => !product.open && product.address).map(({ key, name, address, home }) => ({ key, name, address, home }))
+  return main ? [{ ...main, ...(ready.length && { ready }) }, ...open.filter(app => app !== main)] : []
 }
 
 export const appsIn = list => appsOf(list.products)
@@ -34,7 +36,7 @@ function appsPublished(list, wrangler) {
   const { vars = {}, routes = [] } = JSON.parse(wrangler)
   const products = list?.products ?? BEFORE_THE_LIST.map(product => ({ ...product, address: vars[settingOf(product.key)] && new URL(vars[settingOf(product.key)]).origin, open: true, oldAddresses: [] }))
   const isServed = address => Boolean(address) && routes.some(route => route.pattern === hostOf(address) && route.custom_domain)
-  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), nextAddress: isServed(product.nextAddress) ? product.nextAddress : null, oldAddresses: product.oldAddresses.filter(isServed) })))
+  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), address: isServed(product.address) ? product.address : null, nextAddress: isServed(product.nextAddress) ? product.nextAddress : null, oldAddresses: product.oldAddresses.filter(isServed) })))
 }
 
 const fileAt = (root, commit, path) => execFileSync('git', ['show', `${commit}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
@@ -50,18 +52,19 @@ function listAt(root, commit) {
 export function addressesAt(root, commit) {
   if (!/^[0-9a-f]{40}$/.test(commit ?? '')) return []
   try {
-    return appsPublished(listAt(root, commit), fileAt(root, commit, 'site/wrangler.jsonc'))
+    return appsPublished(listAt(root, commit), fileAt(root, commit, WRANGLER))
   } catch {
     return []
   }
 }
 
-export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true })), ...(app.next ? [{ name: `${app.name}, next`, address: app.next, app, isOld: true, isNext: true }] : [])])
+export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true })), ...(app.next ? [{ name: `${app.name}, next`, address: app.next, app, isOld: true, isNext: true }] : []), ...(app.ready ?? []).map(({ name, address, home }) => ({ name, address, app, home, isOld: true, isReady: true }))])
 export const switched = apps => apps.map(({ next, ...app }) => (next ? { ...app, address: next, old: [app.address, ...app.old] } : app))
 export const asSwitched = (apps, { state, main }) => (state === 'on' || (state === 'none' && main && apps[0]?.next === main) ? switched(apps) : apps)
-export const isNeeded = (place, state) => (place.isNext ? false : place.app.main ? isUsed(state) : isSplit(state))
-export const untilOf = place => (place.isNext ? 'the switch to the next address' : place.app.main ? 'the move' : 'the split')
+export const isNeeded = (place, state) => (place.isNext || place.isReady ? false : place.app.main ? isUsed(state) : isSplit(state))
+export const untilOf = place => (place.isReady ? 'it opens' : place.isNext ? 'the switch to the next address' : place.app.main ? 'the move' : 'the split')
 export const sendsTo = (place, apps, state) => {
+  if (place.isReady) return `${place.app.address}/app${place.home}`
   if (place.isOld) return isSplit(state) ? place.app.address : apps[0].address
   return place.app.main || isSplit(state) ? null : apps[0].address
 }
@@ -129,10 +132,21 @@ export const siteCanSwitch = (root, commit) => names(root, commit, NEXT, 'site/w
 export const siteCanSplit = (root, commit) => ['FACTORY_ORIGIN', 'products.js'].some(word => names(root, commit, word, 'site/worker/*.js'))
 
 const readsList = (root, commit) => names(root, commit, 'products.json', CONFIG)
-export const backendLists = (root, commit, address) => readsList(root, commit) && placesOf(appsIn(listAt(root, commit) ?? { products: [] })).some(place => place.address === address)
+const isAmong = (apps, address) => placesOf(apps).some(place => place.address === address)
+export const backendLists = (root, commit, address) => readsList(root, commit) && placesOf(appsIn(listAt(root, commit) ?? { products: [] })).some(place => place.address === address && (!place.isReady || isAmong(addressesAt(root, commit), address)))
+
+const addressChanges = (root, commit) => execFileSync('git', ['log', '--format=%H', commit, '--', LIST, WRANGLER], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)
+export const wasOpen = (root, commit, address) => addressChanges(root, commit).some(sha => addressesAt(root, sha).some(app => app.address === address))
+export function readyBefore(root, commit, address) {
+  const changes = addressChanges(root, commit)
+  const at = changes.findIndex(sha => placesOf(addressesAt(root, sha)).some(place => place.isReady && place.address === address))
+  if (at < 1) return changes[at] ?? null
+  return execFileSync('git', ['rev-parse', `${changes[at - 1]}^`], { cwd: root, encoding: 'utf8' }).trim()
+}
 
 export function backendReads(root, commit, place) {
   if (readsList(root, commit)) return { knows: backendLists(root, commit, place.address), setting: null }
+  if (place.isReady) return { knows: false, setting: null }
   const setting = settingOf(place.app.key)
   return { knows: !place.isOld && names(root, commit, setting, CONFIG), setting }
 }
@@ -140,7 +154,7 @@ export function backendReads(root, commit, place) {
 export async function pageProblem(origin, app, { sendsTo = null, ...options } = {}) {
   if (sendsTo) {
     const home = await ask(origin, '/', options)
-    return isRedirect(home.status) && home.location === `${sendsTo}/` ? null : { path: '/', res: home }
+    return isRedirect(home.status) && home.location === new URL(sendsTo).href ? null : { path: '/', res: home }
   }
   if (!app) {
     const page = await ask(origin, '/', options)
@@ -357,7 +371,7 @@ async function openProblem({ site, apps, place, state, timeout, once }) {
   const { app, address } = place
   const target = sendsTo(place, apps, state)
   const problem = await pageProblem(address, true, { timeout, once, sendsTo: target })
-  if (problem) return `${problem.path} answered ${answerOf(problem.res)}: expected ${target ? `/ to go to ${hostOf(target)}` : '/ to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page'}`
+  if (problem) return `${problem.path} answered ${answerOf(problem.res)}: expected ${target ? `/ to go to ${target.replace('https://', '')}` : '/ to go to its own /login, and /login to be a page or to hand over to the one sign-in with /login?here a page'}`
   if (target || state !== 'split') return null
   const end = `${site}/login?app=${nameOf(address)}`
   const lost = await signInProblem(address, end, { timeout, once })
@@ -375,7 +389,7 @@ export async function readPlace({ site, apps, place, state, version = null, site
     page,
     siteVersion && (commit !== siteVersion ? `it serves ${commit ? `${commit.slice(0, 7)}, not ${siteVersion.slice(0, 7)}` : `no commit: /version.json answered ${answerOf(stamp)}`}` : stamp.json.dirty && `it was built from ${commit.slice(0, 7)} with uncommitted changes`),
     health.status === 200 && health.json?.ok === true ? version && health.json.version !== version && `its backend is ${health.json.version}, not ${version}` : `/api/health answered ${answerOf(health)}`,
-    refused ? refusedLine(address, app) : saves.saves === 'unknown' && `whether it can save is unknown: ${saves.detail}`,
+    refused ? refusedLine(address, place.isReady ? null : app) : saves.saves === 'unknown' && `whether it can save is unknown: ${saves.detail}`,
   ].filter(Boolean)
   const target = sendsTo(place, apps, state)
   const fine = `${hostOf(address)} ${target ? `goes to ${hostOf(target)}` : 'opens'}, serves ${commit?.slice(0, 7) ?? 'an unknown commit'}, saves, and never redirects /api`

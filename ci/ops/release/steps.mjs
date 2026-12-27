@@ -59,7 +59,7 @@ export async function backendSaves({ io, root, siteUrl, at = null }) {
   let once = new Map()
   for (const { address, app, needed, until } of [
     { address: siteUrl, needed: true },
-    ...placesOf(apps).map(place => ({ address: place.address, app: place.app, needed: isNeeded(place, state), until: untilOf(place) })),
+    ...placesOf(apps).map(place => ({ address: place.address, app: place.isReady ? null : place.app, needed: isNeeded(place, state), until: untilOf(place) })),
   ]) {
     let found = await readSaves(address, { foreignAt: siteUrl, once })
     for (let tries = 1; found.saves === 'unknown' && tries < 3; tries++) {
@@ -77,7 +77,7 @@ export async function backendSaves({ io, root, siteUrl, at = null }) {
   return ok
 }
 
-export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')}${apps[0]?.next ? ` --next ${apps[0].next}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
+export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')}${apps[0]?.next ? ` --next ${apps[0].next}` : ''}${(apps[0]?.ready ?? []).map(one => ` --ready ${one.key}=${one.address}`).join('')} --backend ${backend} --version <backend commit> --site-version <site commit>`
 
 export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needAt = null, looks, once = new Map() }) {
   const live = await readLive(siteUrl, { once })

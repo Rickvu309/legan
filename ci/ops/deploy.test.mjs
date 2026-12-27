@@ -383,6 +383,32 @@ test('a whole deploy with three addresses sends under 75 requests, says how many
   assert.match(text, /^kept {4}0 files, 0\.0 MB, in .*legan-releases for the next deploy$/m)
 })
 
+test('an address opens only after the live site answers there and the backend knows it, and until it opens it is only noted', async t => {
+  const { platform, repo, deploy } = await setup(t)
+  const { host } = new URL(platform.room)
+  const two = { open: ['task', 'factory'] }
+  const before = repo.commit(listed(platform, two))
+  Object.assign(platform.state, { site: { commit: before, dirty: false }, backend: before, move: 'split', runner: '0.2.2' })
+  const early = repo.commit(listed(platform))
+  const tooEarly = await deploy('--dry-run')
+  assert.equal(tooEarly.code, 1, tooEarly.text)
+  assert.match(tooEarly.text, new RegExp(`^refuse .*${early.slice(0, 7)} opens ${host}, the address of Room, and the live site ${before.slice(0, 7)} does not answer there yet: .*Deploy a commit first whose list has it as not open$`, 'm'))
+  const ready = repo.commit(listed(platform, { ...two, ready: ['room'] }))
+  const making = await deploy('--dry-run')
+  assert.equal(making.code, 0, making.text)
+  assert.match(making.text, new RegExp(`for ${platform.room}/version\\.json, ${platform.room}/, for at most .*nobody is sent there yet, so the deploy goes on without it$`, 'm'))
+  assert.match(making.text, new RegExp(`^ {2}smoke .* --ready room=${platform.room} `, 'm'))
+  Object.assign(platform.state, { site: { commit: ready, dirty: false }, ready: ['room'] })
+  repo.commit(listed(platform))
+  const forgotten = await deploy('--site', '--dry-run')
+  assert.match(forgotten.text, new RegExp(`^refuse .*opens ${host}.*the live backend ${before.slice(0, 7)} does not know that address: .*Deploy the backend first: node ci/ops\\.mjs deploy --backend$`, 'm'))
+  platform.state.backend = ready
+  const opening = await deploy('--site', '--dry-run')
+  assert.equal(opening.code, 0, opening.text)
+  platform.state.roomUp = false
+  assert.match((await deploy('--site', '--dry-run')).text, new RegExp(`^refuse .*opens ${host}.*does not answer as it should yet: .*Wait until node ci/ops\\.mjs status calls it right`, 'm'))
+})
+
 test('LEGAN_RELEASES moves the folder with the kept files, and the help names it', async t => {
   const { platform, repo, fakes, deploy } = await setup(t)
   repo.commit({ 'app/src/App.jsx': 'export const a = 66\n' })
