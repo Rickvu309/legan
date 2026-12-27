@@ -309,6 +309,27 @@ export const PasteCodeOnce: Story = {
   },
 }
 
+export const ReplaceFinalCodeLine: Story = {
+  name: 'Document editor, replacing the last line of code keeps the preceding line break',
+  args: { initial: [{ id: 'code', type: 'code', text: 'first\nlast' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    caretAt(code, 6)
+    getSelection()!.extend(code.firstChild!, 10)
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'changed')
+    code.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    await waitFor(() => expect(shape()).toEqual([['code', 'first\nchanged']]))
+    await expect(saved).toHaveBeenCalledTimes(1)
+    await expect(caret()).toEqual(['code', 13])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(code.textContent).toBe('first\nlast')
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await expect(code.textContent).toBe('first\nchanged')
+  },
+}
+
 export const PastedCellsUndoAfterAnArrow: Story = {
   name: 'Document editor, pasted cells still undo after the cursor moves, and stop after the next change',
   args: { initial: SHOPS },

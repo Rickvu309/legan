@@ -169,6 +169,13 @@ function pasteCode(el: HTMLElement | null | undefined, plain: string) {
   const hasLastLine = el.lastChild?.nodeType === Node.TEXT_NODE && el.textContent.endsWith('\n')
   const keepsLastLine = !gecko && hasLastLine
   const throughSelection = range.toString()
+  if (gecko && !selection.isCollapsed && !el.textContent.endsWith('\n') && throughSelection.length === el.textContent.length) {
+    const prefix = throughSelection.slice(0, -selection.toString().length)
+    if (prefix.endsWith('\n')) {
+      selection.selectAllChildren(el)
+      plain = prefix + plain
+    }
+  }
   const replacesLastLine = gecko && hasLastLine && !selection.isCollapsed && throughSelection.length + 1 === el.textContent.length
     && !throughSelection.endsWith('\n', throughSelection.length - selection.toString().length)
   const needsLastLine = plain.endsWith('\n') && !keepsLastLine && (replacesLastLine || throughSelection.length === el.textContent.length)
