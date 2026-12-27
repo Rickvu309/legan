@@ -143,11 +143,13 @@ console.log(first, await write('b'))`), { timeout: 20_000 })
 test('a converter that waits ends with the server, and does not keep it from ending', { skip: process.platform !== 'linux' }, async () => {
   for (const isKilled of [false, true]) {
     const server = spawn(process.execPath, serverThat(`await write('a')
-console.log(waits.pid)
+console.log(String(waits.pid))
 ${isKilled ? 'setInterval(() => undefined, 1_000)' : ''}`), { stdio: ['ignore', 'pipe', 'inherit'], timeout: 20_000 })
     const gone = once(server, 'exit')
-    const [pid] = await once(server.stdout, 'data')
-    const isThere = () => readFile(`/proc/${String(pid).trim()}/cmdline`, 'utf8').then(line => line.includes('convert-process.'), () => false)
+    const [data] = await once(server.stdout, 'data')
+    const pid = String(data).trim()
+    assert.match(pid, /^\d+$/)
+    const isThere = () => readFile(`/proc/${pid}/cmdline`, 'utf8').then(line => line.includes('convert-process.'), () => false)
     if (isKilled) {
       let isSeen = await isThere()
       for (const until = performance.now() + 5_000; performance.now() < until && !isSeen; isSeen = await isThere()) await sleep(20)
