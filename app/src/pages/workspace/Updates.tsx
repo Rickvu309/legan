@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
-import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, toast, usePopover } from '../../design-system/index.ts'
+import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
@@ -113,13 +113,14 @@ function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void 
     onRemove?.()
   }
   const label = link.type === 'issue' ? link.id : gone ? 'Document not found' : doc?.title
+  const [labelRef, cut] = useCut<HTMLSpanElement>()
   return (
     <span className={'ws-lchip' + (gone ? ' wx-gone' : '')}>
       {gone
         ? <span className="ws-lchip-body"><Icon name="docChip" />{label}</span>
-        : <a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
-          <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} />{label}
-        </a>}
+        : <Tooltip label={cut && label ? label : ''}><a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
+          <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} /><span ref={labelRef} className="ws-pill-text">{label}</span>
+        </a></Tooltip>}
       {onRemove && <IconButton size="xs" icon="close" aria-label={'Remove ' + label} onClick={removeAndFocus} />}
     </span>
   )

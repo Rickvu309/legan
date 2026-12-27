@@ -10,7 +10,9 @@ import { leganHere } from './command.mjs'
 import { signalTo, startOfLiving } from './family.mjs'
 import { alive } from './home.mjs'
 import { openEnv } from './reach.mjs'
-import { hubStore, removeFiles } from './hub-store.mjs'
+import { hubLogFiles } from './hub-log.mjs'
+import { hubStore } from './hub-store.mjs'
+import { removeFiles } from './own-files.mjs'
 import { UPDATE_EXIT, installed } from './update.mjs'
 
 const LABEL = 'app.legan.hub'
@@ -317,7 +319,8 @@ export async function removeHub(home, { signal, ...options } = {}) {
   const had = store.exists()
   await hubServiceOf(home, store, options).remove()
   signal?.throwIfAborted()
-  removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
+  removeFiles(home.home, hubLogFiles)
+  removeFiles(home.home, /^hub-use\.json(?:\.\d+\.tmp)?$/)
   store.remove()
   return had
 }

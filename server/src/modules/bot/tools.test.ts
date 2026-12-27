@@ -129,6 +129,24 @@ test('only this person’s work that still exists can be read, a file only throu
   assert.equal((await turn.reply('Read.')).origin, 'outside', 'a file is always from outside')
 })
 
+test('a project shows the line of each file and the excerpts, and stays marked with a file that has none', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'lease.pdf', body: Buffer.from('Clause 4'), source: 'upload' })
+  const uploaded = { id: file.id, fileId: file.id, name: 'lease.pdf', text: 'ok' }
+  await c.put('projects', 'p-1', { name: 'Uploaded', status: 'active', files: [uploaded] })
+  await c.put('projects', 'p-2', { name: 'Read', status: 'active', files: [{ ...uploaded, excerpt: ['Sixty days', 'of notice'] }] })
+  await c.put('projects', 'p-3', { name: 'Empty', status: 'active', files: [{ ...uploaded, excerpt: [] }] })
+  for (const [id, excerpt] of [['p-1', ''], ['p-2', 'From lease.pdf:\nSixty days\nof notice'], ['p-3', '']] as const) {
+    const turn = await c.turn(`About ${id}`)
+    const read = await turn.use('read_work', { id })
+    assert.ok(read.includes(`File ${file.id} | lease.pdf`), id)
+    assert.ok(read.includes(excerpt), id)
+    assert.equal(read.includes('From lease.pdf:'), excerpt !== '', id)
+    assert.doesNotMatch(read, /^ok$/m, id)
+    assert.equal((await turn.reply('Read.')).origin, 'outside', id)
+  }
+})
+
 test('the tools are closed when the turn ends, however it ends, and to a browser', async t => {
   const c = await reading(t)
   const call = { method: 'tools/call', params: { name: 'find_work', arguments: { words: '' } } }
@@ -244,6 +262,23 @@ test('a file that waits to be read says that it is tried again, any other file w
     const read = await reader.read(account, 'p-1', { file: 'file-1', from: 0 })
     assert.equal(read?.text.replace(/mark:[0-9a-f]{16}/g, 'mark'), `<<<MATERIAL mark p-1 file-1>>>\n${sentence}\n<<<END mark>>>`, name)
     assert.equal(read?.outside, true, name)
+  }
+})
+
+test('a file with a part that could not be read says so before its text, and its pieces count from the text of the file', async () => {
+  const account = 'acct_1' as AccountId
+  const project = { id: 'p-1', data: { name: 'Bakery', status: 'active', files: [{ fileId: 'file-1', name: 'lease.docx' }] } }
+  const words = Array.from({ length: 4_000 }, (_, i) => String(i).padStart(5, '0')).join('')
+  const readerOf = (more: object) => createReader({
+    records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
+    documents: { markdown: async () => '', unjudged: async () => [] },
+    files: { text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
+  } as unknown as ReaderDeps)
+  const NOTE = '[A part of this file could not be read, so this text is not complete.]\n'
+  for (const from of [0, 12_000]) {
+    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read(account, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
+    assert.equal(damaged, NOTE + plain)
+    assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
   }
 })
 

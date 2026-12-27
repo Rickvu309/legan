@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { Computer } from '../../../../../shared/index.ts'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { update, type AppState } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
 
 const meta = { title: 'Pages/Factory frame, worst case', id: 'pages-factory-frame-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -77,3 +78,72 @@ export const ProjectsThatDifferAtTheEnd: Story = {
     }
   },
 }
+
+const COMPUTER: Computer = {
+  id: 'mach_long', name: 'Máy tính của Nguyễn Thị Hồng Nhung ở phòng Kỹ thuật tầng 12, Bartholomew-Fitzgeralds-MacBook-Pro-16.local', os: 'macOS 16.2', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], repos: [],
+}
+
+const AGENT = 'button[aria-label="Agent"]'
+
+const CREATE = 'button[aria-label="New requirement"]'
+
+const inHead = (root: ParentNode, button: string) => root.querySelector<HTMLElement>(`.fac-module > .panel-head ${button}`)
+
+const nameOf = (root: ParentNode) => root.querySelector<HTMLElement>('.fac-module > .panel-head .crumb-label[aria-current]')
+
+async function isSquare(root: ParentNode, button: string) {
+  const { width, height } = inHead(root, button)!.getBoundingClientRect()
+  await expect(height, 'the button is drawn').toBeGreaterThan(20)
+  await expect(Math.abs(width - height), `${width} by ${height} is the full square`).toBeLessThan(1)
+}
+
+export const AgentBesideALongName: Story = {
+  ...page('/factory/invoices/settings/computers/mach_long', { setup: () => {
+    smallProject()
+    update({ computers: [COMPUTER], agentAccounts: [] })
+  } }),
+  name: 'The agent button keeps its full square beside a very long computer name',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(nameOf(canvasElement)).toHaveTextContent(COMPUTER.name))
+    await isSquare(canvasElement, AGENT)
+  },
+}
+
+const agentAt = (width: number): Story => ({
+  ...inFrame('pages-factory-frame-worst-case--agent-beside-a-long-name', width, `A computer with a very long name at ${width} px`),
+  name: `The same agent button at ${width} px`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-frame-worst-case--agent-beside-a-long-name', found => nameOf(found)?.textContent === COMPUTER.name)
+    const { scrollWidth, clientWidth } = nameOf(doc)!
+    await expect(scrollWidth, 'the name wants more room than there is').toBeGreaterThan(clientWidth)
+    await isSquare(doc, AGENT)
+  },
+})
+
+export const AgentBesideALongNameAt390 = agentAt(390)
+export const AgentBesideALongNameAt320 = agentAt(320)
+
+export const CreateInALongProject: Story = {
+  ...page('/factory/invoices/requirements', { setup: () => {
+    smallProject()
+    update(({ projects }) => ({ requirements: [], projects: projects.map(one => one.id === 'invoices' ? { ...one, name: PROJECTS[0] } : one) }))
+  } }),
+  name: 'Create stands beside the agent button in a project with a very long name',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(inHead(canvasElement, CREATE)).toBeVisible())
+    await isSquare(canvasElement, AGENT)
+  },
+}
+
+const createAt = (width: number): Story => ({
+  ...inFrame('pages-factory-frame-worst-case--create-in-a-long-project', width, `Requirements at ${width} px`),
+  name: `Create and the agent button keep their full square at ${width} px`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-frame-worst-case--create-in-a-long-project', found => inHead(found, CREATE))
+    await isSquare(doc, CREATE)
+    await isSquare(doc, AGENT)
+  },
+})
+
+export const CreateInALongProjectAt390 = createAt(390)
+export const CreateInALongProjectAt320 = createAt(320)

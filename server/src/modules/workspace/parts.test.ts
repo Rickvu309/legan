@@ -21,7 +21,7 @@ const probe: Module = {
         return { ...next, places: (await past(['place'])).map(one => one['place']) }
       },
     })
-    handle.policy('partKept', { owner: 'probe', undeletedFields: ['title'], undeleted: async (_tx, _accountId, _id, last) => last })
+    handle.policy('partKept', { owner: 'probe', undeletedFields: ['description'], undeleted: async (_tx, _accountId, _id, last) => last })
     handle.policy('partFilled', { owner: 'probe', rewrite: async ({ next }) => ({ ...next, added: 'x'.repeat(15_000) }) })
     return {}
   },
@@ -40,7 +40,7 @@ async function person(collection = 'issues', bytes = LIMITS.recordBytes) {
     assert.equal(res.status, 200)
     return ((await res.json()) as { results: MutationResult[] }).results
   }
-  const [first] = await send([{ mutationId: 'first', collection, id: 'LEG-1', op: 'put', data: { title: 'x'.repeat(bytes - 5_000) } }])
+  const [first] = await send([{ mutationId: 'first', collection, id: 'LEG-1', op: 'put', data: { description: 'x'.repeat(bytes - 5_000) } }])
   assert.equal(first?.status, 'applied')
   const stored = async () => (await platform.db.query<{ n: number; unit: string }>(`select (data ->> 'n')::int as n, xmin::text as unit from workspace_changes where account_id = $1 and op = 'patch' order by seq`, [accountId])).rows
   return { accountId, post, send, stored }
@@ -123,7 +123,7 @@ test('up to 100 changes are always answered in full, and more are all saved even
 })
 
 type Change = Partial<Mutation>
-const LARGE = { title: 'x'.repeat(15_000) }
+const LARGE = { description: 'x'.repeat(15_000) }
 
 async function answersTo(t: TestContext, changes: readonly Change[], collection = 'issues'): Promise<{ statuses: number[]; units: number; largest: number }> {
   smaller(t)
@@ -141,7 +141,7 @@ const AFTER: Record<string, Change[]> = {
   'a delete that is refused': [{ op: 'delete', baseRev: 9 }, ...numbers(150)],
   'a put that is refused': [{ op: 'put', baseRev: 9, data: {} }, ...numbers(150)],
   'a delete with the id of the change before it': [{ op: 'patch', mutationId: 'k', data: { n: 0 } }, { op: 'delete', mutationId: 'k' }, ...numbers(149)],
-  'a patch that is refused and names the longest field': [{ op: 'put', id: 'LEG-2', data: LARGE }, { op: 'patch', id: 'LEG-2', baseRev: 9, data: { title: '' } }, ...numbers(150, { id: 'LEG-2' })],
+  'a patch that is refused and names the longest field': [{ op: 'put', id: 'LEG-2', data: LARGE }, { op: 'patch', id: 'LEG-2', baseRev: 9, data: { description: '' } }, ...numbers(150, { id: 'LEG-2' })],
 }
 
 for (const [first, changes] of Object.entries(AFTER)) {

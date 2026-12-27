@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName, sandboxSteps } from './computerFacts.ts'
+import { computerLine, checkWords, computerMark, givenName, problemsFirst, notTakenWords, repositoryName } from './computerFacts.ts'
+import { sandboxSteps } from '../../lib/agent/fixes.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -136,13 +137,29 @@ test('a problem Legan doesn’t know, or a word every object answers to, is said
   }
 })
 
+test('a computer that doesn’t take a newer version names both and why, and any other computer says nothing about it', () => {
+  const words = (why: 'went_back' | 'not_started') => Object.values(notTakenWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } })!)
+  assert.deepEqual(words('went_back'), ['Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.'])
+  assert.deepEqual(words('not_started'), ['The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.'])
+  for (const computer of [{}, { runnerVersion: '0.2.170' }, { runnerVersion: null, notTaken: { version: '0.2.171', why: 'went_back' as const } }]) assert.equal(notTakenWords(computer), null)
+})
+
 test('the steps for the safety sandbox fit the system: Ubuntu gets both commands, Debian the first, any other only the names', () => {
-  const steps = (os: string | null) => sandboxSteps(os).map(({ title, command }) => [title, command?.split('\n')[0]])
+  const steps = (os: string | null) => sandboxSteps({ os }).map(({ title, command }) => [title, command?.split('\n')[0]])
   const INSTALL = ['Install bubblewrap and socat', 'sudo apt install bubblewrap socat']
-  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', "sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'"]])
+  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', 'if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then']])
   assert.deepEqual(steps('Debian GNU/Linux 12 (bookworm)'), [INSTALL])
   for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Arch Linux', 'Linux', '', null]) {
     assert.deepEqual(steps(os), [['Install bubblewrap and socat', undefined]], String(os))
-    assert.match(sandboxSteps(os)[0]!.text, /with your system’s package manager\.$/)
+    assert.match(sandboxSteps({ os })[0]!.text, /with your system’s package manager\.$/)
   }
+})
+
+test('a computer that another person’s hub lets in is online without the green mark, as work goes there only by choice', () => {
+  const here = { ...mac, agents: [{ ...claude, problem: 'signed_out' }] }
+  const mark = (state: 'answers' | 'silent' | 'refused') => {
+    const { tone, label } = computerMark(here, accountsOf({ computers: [here], hubUses: [{ id: here.id, machine: here.id, mark: 'guest_1', name: 'Mira', state, limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }))
+    return `${tone} ${label}`
+  }
+  assert.deepEqual([mark('answers'), mark('silent'), mark('refused')], ['neutral Online', 'pending Not ready', 'pending Not ready'])
 })

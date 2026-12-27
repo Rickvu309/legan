@@ -367,7 +367,7 @@ function Invoke-LeganSetup {
       $null = Exec $node @($cli, 'forget') -Environment @{ LEGAN_HOME = $LeganHome }
     }
     foreach ($name in @('node', 'runner\current')) { RemovePath (Join-Path $LeganHome $name) }
-    foreach ($name in @('runtime', 'runner', 'runner-runs', 'sources', 'runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 'accounts.key', 'accounts.shared-key', 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'hub', 'hub.log', 'hub.log.1', 'hub-use.json', 'hub-sessions', 'proxy.json', 'proxy-live.json', 'proxy-check', 'proxy-sessions')) {
+    foreach ($name in @('runtime', 'runner', 'runner-runs', 'sources', 'runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 'accounts.key', 'accounts.shared-key', 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'hub', 'hub.log', 'hub.log.1', 'hub.log.lock', 'hub.log.next', 'hub.log.1.next', 'hub-use.json', 'hub-sessions', 'proxy.json', 'proxy-live.json', 'proxy-check', 'proxy-sessions')) {
       RemovePath (Join-Path $LeganHome $name)
     }
     Get-ChildItem -LiteralPath $LeganHome -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.setup.*' -or $_.Name -like 'runner*.tmp' -or $_.Name -cmatch '^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$' } | ForEach-Object { RemovePath $_.FullName }

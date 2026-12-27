@@ -26,6 +26,8 @@ export function orderStep(orders: readonly Order[]): { open: string | null; word
   }
 }
 
+export const leftStep = (left: readonly unknown[] | null): string | null => (left?.length ? `${waits(left.length, 'criterion is', 'criteria are')} in no work order` : null)
+
 export function blueprintStep(blueprints: readonly Spec[]): Step | null {
   const [first] = blueprints.toSorted((a, b) => RANK[a.state] - RANK[b.state] || b.createdAt.localeCompare(a.createdAt))
   if (!first) return null

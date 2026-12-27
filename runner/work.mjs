@@ -376,7 +376,7 @@ function stillRuns(left, place, { log }) {
 
 export async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
-  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept })
+  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
   stillRuns(left, place, context)
   return ended
 }

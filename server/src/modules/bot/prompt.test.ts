@@ -40,6 +40,28 @@ test('every part stays under its cap, whatever it is given', () => {
   assert.match(prompt, /\d+ older messages are left out/)
 })
 
+test('an earlier message is prepared only while there is room for it, newest first', () => {
+  const cards: Past[] = Array.from({ length: 100 }, (_, n) => ({ is: 'card', at, item: `ABC-${n}`, state: 'triage', title: 'Theo dõi hóa đơn quá hạn của khách hàng '.repeat(3) }))
+  const prepared: string[] = []
+  const prompt = promptOf(context({ recent: cards, found: cards }), (what, text) => {
+    prepared.push(text.split(' ')[0] ?? '')
+    return mark(what, text)
+  })
+  const shown = marksIn(prompt).length
+  assert.ok(shown > 2 && shown < 100, String(shown))
+  assert.equal(prepared.length, shown + 2)
+  assert.deepEqual(prepared.slice(0, 2), ['ABC-99', 'ABC-98'])
+  assert.equal(prepared.filter(item => item === 'ABC-99').length, 2)
+})
+
+test('a message that is replied to prepares its work only while the list could still fit', () => {
+  const read = new Set<string>()
+  const work = Array.from({ length: 1000 }, (_, n) => ({ item: `ABC-${n}`, state: 'triage', get title() { read.add(this.item); return 'Theo dõi hóa đơn quá hạn của khách hàng' } }))
+  const prompt = promptOf(context({ replies: new Map([['ent_1', { is: 'legan', at, text: 'Here is your work.', work }]]) }), mark)
+  assert.ok(prompt.includes('Here is your work.') && !prompt.includes('ABC-0'))
+  assert.ok(read.size > 5 && read.size < 100, String(read.size))
+})
+
 test('every fact is in the prompt, however many there are, and a line break stays inside its fact', () => {
   const facts = Array.from({ length: 200 }, (_, n) => `Remember: rule ${n}\nAnd its reason`)
   const prompt = promptOf(context({ facts }), mark)
@@ -83,6 +105,30 @@ test('when the words of an earlier answer are left out, Legan is told to ask for
   assert.doesNotMatch(promptOf(context({ recent: [{ is: 'legan', at, text: 'Cut two parts?' }] }), mark), /whose words are left out/)
 })
 
+const ways = (past: Past): Partial<TurnContext>[] => [{ recent: [past] }, { replies: new Map([['ent_1', past]]) }]
+
+test('the sentence to write is offered only with work that is listed under the left-out answer', () => {
+  const offer = /one full sentence\. Offer them such a sentence, for example “Continue” with the id of the work and no words of its title\. Take only an id that comes right after the number of a line in the list under that message, and none that is no longer here\. If it lists no such work, just ask\. A question/
+  const card = { item: 'VER-2', state: 'todo', title: 'Client memo' }
+  const gone = { item: 'VER-3', gone: true as const }
+  const named = (...work: Array<typeof card | typeof gone>): Past => ({ is: 'named', at, work })
+  for (const more of [...ways(named(card)), ...ways(named(gone, card))]) {
+    const prompt = promptOf(context(more), mark)
+    assert.match(prompt, offer)
+    assert.match(prompt, /\n\d\. VER-2 \| todo \| Client memo\n/)
+    assert.doesNotMatch(outsideBlocks(prompt), /VER-/)
+  }
+  for (const more of [...ways(named()), ...ways(named(gone)), { recent: [named(), { is: 'card' as const, at, ...card }] }]) {
+    const prompt = promptOf(context(more), mark)
+    assert.match(prompt, /one full sentence\. A question/)
+    assert.doesNotMatch(prompt, /Offer them/)
+  }
+  const long = Array.from({ length: 30 }, (_, n) => own(n + 2, 'x'.repeat(4000)))
+  const pushedOut = promptOf(context({ mayRead: false, recent: [named(card), ...long] }), mark)
+  assert.doesNotMatch(pushedOut, /VER-2|Offer them/)
+  assert.match(pushedOut, /one full sentence\. A question/)
+})
+
 test('what a reply answers never takes room from the person’s own words, and fits the cap with them', () => {
   const to: Past = { is: 'legan', at, text: 'ABC-1 waits. '.repeat(1000) }
   const words = 'x'.repeat(11_500)
@@ -109,7 +155,7 @@ const chatNeed = (id: string, title: string) => ({ id, reason: 'finished' as con
 
 test('work without an id says so, and its title stands in quotes', () => {
   const prompt = promptOf(context({ now: { at, needs: [chatNeed('a', 'Before'), chatNeed('b', ''), chatNeed('c', 'ABC-9 failed'), { ...chatNeed('d', 'Two new requirements suggested'), behind: { issues: [], documents: [] } }, { ...chatNeed('e', 'Client memo'), key: 'ABC-12' }] } }), mark)
-  assert.match(prompt, /\nDone lately\n- a chat, no id, “Before”: finished\n- a chat, no id, “Untitled”: finished\n- a chat, no id, “ABC-9 failed”: finished\n- no id, “Two new requirements suggested”: finished\n- ABC-12 Client memo: finished\n/)
+  assert.match(prompt, /\nTo check\n- a chat, no id, “Before”: finished, ready to check\n- a chat, no id, “Untitled”: finished, ready to check\n- a chat, no id, “ABC-9 failed”: finished, ready to check\n- no id, “Two new requirements suggested”: finished, ready to check\n- ABC-12 Client memo: finished, ready to check\n/)
 })
 
 for (const [notice, said] of Object.entries({ needs_you: 'waited for the person', finished: 'was finished', failed: 'failed and stopped', due: 'was due' })) {
