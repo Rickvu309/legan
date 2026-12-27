@@ -228,6 +228,22 @@ test('a waiting message is deleted at the moment the running answer is lost, and
   assert.deepEqual(await c.texts(), ['What is waiting?'])
 })
 
+test('a message that lands while its day is being deleted keeps the whole day', async t => {
+  const c = await days(t)
+  c.to('2026-12-20T10:00:00Z')
+  await c.write('Lunch at noon')
+  const looked = (await c.call('GET', '2026-12-20')).body
+  let landed = false
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async () => {
+    if (landed) return
+    landed = true
+    await c.db.query("insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at) values ('ent_late', $1, 'late', 'message', 'person', 'own', 'telegram', 'Came in late', '{\"files\":[]}', $2, $2)", [c.accountId, new Date('2026-12-20T09:00:00Z')])
+  } } })
+  const refused = await c.call('DELETE', '2026-12-20', seen(looked))
+  assert.deepEqual([landed, refused.status, refused.code], [true, 409, 'day_changed'])
+  assert.deepEqual(await c.texts(), ['Came in late', 'Lunch at noon'])
+})
+
 test('an answer that is running over two days does not count as a change of the day', async t => {
   const c = await days(t)
   c.to('2026-12-20T16:00:00Z')

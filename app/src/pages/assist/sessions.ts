@@ -1,4 +1,4 @@
-import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, LocalAgentCheck, NotificationSettings, SourcePick, ThisComputer } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, NotificationSettings, SourcePick } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -189,21 +189,7 @@ function delegate(issue: Issue, sessionId: string): void {
 
 export const COMPUTER_LINK = '/router'
 
-async function computerNow(): Promise<ThisComputer | null> {
-  if (!available('localRunner')) return null
-  const info = await transport.probe()
-  const c = getState().computer ?? {}
-  if (!info.available) return c.status === 'online' ? c : null
-  const checked: Partial<Record<string, LocalAgentCheck>> | undefined = c.agents
-  const agents = Object.fromEntries(info.agents.map(a => [a.id, { ...checked?.[a.id], version: a.version, state: a.available ? a.problem ?? 'ready' : 'missing' }]))
-  return { ...c, agents }
-}
-
-const CONNECT = {
-  link: { label: 'Connect this computer', to: COMPUTER_LINK },
-  body: 'Connect this computer to let Legan work. Legan runs Claude Code or Codex on your computer, and your files stay there.',
-}
-const ENABLE = {
+const NO_AGENT = {
   link: { label: 'Open Router', to: COMPUTER_LINK },
   body: 'No agent on this computer can run this yet. Turn on Claude Code or Codex in Router, or fix the one that has a problem.',
 }
@@ -211,17 +197,15 @@ const ENABLE = {
 async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Promise<string | null | undefined | void> {
   const asked = sessionById(getState(), id)
   if (asked) flushOpenEdits([asked.document, ...(asked.sources ?? [])])
-  const computer = await computerNow()
   let session = sessionById(getState(), id)
   if (!session) return null
-  const choice = computer && agentChoice(computer, agent ?? session.agent, session.model)
+  const choice = agentChoice(getState().computer, agent ?? session.agent, session.model)
   if (choice) return runner.start(id, { ask, attach, agent: choice.agent, model: choice.model })
   const at = now()
   if (ask) session = addActivity(session, promptActivity(uid('act'), at, ask, attach))
-  const question = computer ? ENABLE : CONNECT
   const last = session.activities.at(-1)
-  if (last?.type === 'elicitation' && last.body === question.body) return change(id, () => session!)
-  session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...question })
+  if (last?.type === 'elicitation' && last.body === NO_AGENT.body) return change(id, () => session!)
+  session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...NO_AGENT })
   change(id, () => session!)
   notify(session, 'awaitingInput')
   return null
