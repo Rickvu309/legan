@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzipSync, inflateRawSync } from 'node:zlib'
+import { gzipSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
 import { PRODUCTS, STEPS } from '../products.js'
@@ -29,7 +29,7 @@ const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), '
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const APP_READY = `!!document.querySelector('#root .rail-ws') && !location.hash`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
-const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
+const types = { '.pdf': 'application/pdf', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
 let missing = () => false
 let unreachable = () => false
@@ -235,70 +235,46 @@ async function expect(where, what, expression) {
 
 async function checkHomeSwitches(where, width, motion = 'no-preference') {
   await cdp.open(openOrigin + '/', { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: motion }])
-
-  await cdp.press('#telegram')
-  await expect(where, 'Telegram does not open', `${shown('messages')} && !${shown('mail-thread')}`)
+  await cdp.press('.tab[data-show="1"]')
+  await expect(where, 'the second product does not open', "document.querySelector('.hero').dataset.i === '1'")
   await cdp.key('ArrowLeft')
-  await expect(where, 'the left arrow does not lead back to Email', `${shown('mail-thread')} && ${hasFocus('#email')}`)
+  await expect(where, 'the left arrow does not select the first product', `document.querySelector('.hero').dataset.i === '0' && ${hasFocus('.tab')}`)
   await cdp.key('ArrowRight')
-  await expect(where, 'the right arrow does not lead to Telegram', `${shown('messages')} && ${hasFocus('#telegram')}`)
-
-  await cdp.press('#v1')
-  await expect(where, 'the first version does not open', `${shown('original')} && document.querySelector('.highlight').disabled`)
-  await cdp.press('#v3')
-  await expect(where, 'the last version does not open', `${shown('summary')} && !document.querySelector('.highlight').disabled`)
+  await expect(where, 'the right arrow does not select the second product', `document.querySelector('.hero').dataset.i === '1' && ${hasFocus('.tab[data-show="1"]')}`)
+  await cdp.press('[data-explore]')
+  await expect(where, 'opens the wrong product details', shown('product-1'))
+  await cdp.key('Escape')
+  await cdp.press('.actions [data-tour]')
+  await expect(where, 'the tour does not reach the selected product', "document.querySelector('#s1').getAttribute('aria-expanded') === 'true'")
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
 async function checkHomeDemos(width) {
-  const where = `the demos of the new home page at ${width}px`
+  const where = `the product tour and drafts at ${width}px`
   await checkHomeSwitches(where, width)
-
-  await cdp.press('.highlight')
-  await expect(where, 'the highlights cannot be hidden', "document.querySelector('.highlight').getAttribute('aria-pressed') === 'false'")
-
-  const typed = 'Typed by a visitor. '
-  await cdp.evaluate("(() => { const make = URL.createObjectURL; URL.createObjectURL = blob => { window.saved = blob; return make.call(URL, blob) } })()")
-  await cdp.press('.edit')
-  await expect(where, 'the draft cannot be edited', "document.getElementById('summary').isContentEditable && document.activeElement.id === 'summary'")
-  await cdp.type(typed)
-  await expect(where, 'an edit does not show', `document.getElementById('summary').innerText.includes(${JSON.stringify(typed.trim())}) && document.querySelector('.history [role="status"]').textContent === 'Edited by you'`)
-  await cdp.press('.edit')
-  await cdp.press('.export')
-  if (await until(where, "document.querySelector('.toolbar > [role=\"status\"]').textContent === 'Downloaded'", 10000)) {
-    if (!await cdp.evaluate(hasFocus('.export'))) fail(where, 'the download takes the focus away from its button')
-    const bytes = await cdp.evaluate("window.saved.arrayBuffer().then(b => { let text = ''; for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte); return btoa(text) })")
-    if (!textInZip(Buffer.from(bytes, 'base64'), 'word/document.xml').includes(typed.trim())) fail(where, 'the Word file does not hold the edited text')
+  await cdp.evaluate('new Promise(ok => setTimeout(ok, 1200))')
+  for (const index of [2, 3, 0]) {
+    await cdp.press('#s' + index)
+    await expect(where, 'the tour does not show product ' + index, `document.querySelector('.model').dataset.active === '${index}' && ${shown('e' + index)}`)
+    await cdp.evaluate('new Promise(ok => setTimeout(ok, 650))')
   }
-
-  await cdp.press('.blueprint')
-  await expect(where, 'the blueprint does not open with its picture', "document.querySelector('dialog').open && document.querySelector('dialog img').naturalWidth > 0")
-  await cdp.key('Escape')
-  await expect(where, 'Escape does not close the blueprint and give the focus back', `!document.querySelector('dialog').open && ${hasFocus('.blueprint')}`)
-
-  if (width < 740) {
+  for (const doc of ['Meeting brief', 'Client memo', 'Project proposal']) {
+    await cdp.press('.sample-foot button')
+    await expect(where, 'cannot read ' + doc, `${shown('reader')} && document.querySelector('#reader-title').textContent === '${doc}' && [...document.querySelectorAll('.reader-pages img')].filter(img => img.naturalWidth > 0).length === 2`)
+    const url = await cdp.evaluate("document.querySelector('#save-doc').href")
+    const response = await fetch(url)
+    if (!response.ok || Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString() !== '%PDF-') fail(where, doc + ' has no PDF')
+    await cdp.key('Escape')
+    await expect(where, 'Escape does not return to the gallery', hasFocus('.sample-foot button'))
+    await cdp.press('[aria-label="Next document"]')
+  }
+  if (width <= 900) {
     await cdp.press('.menu')
-    await expect(where, 'the menu does not open on its first link', `${shown('navigation')} && ${hasFocus('#navigation a')}`)
+    await expect(where, 'the menu does not open', shown('navigation'))
     await cdp.key('Escape')
     await expect(where, 'Escape does not close the menu and give the focus back', `!${shown('navigation')} && ${hasFocus('.menu')}`)
   }
   for (const error of cdp.takeErrors()) fail(where, error)
-}
-
-function textInZip(bytes, name) {
-  const end = bytes.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
-  let at = bytes.readUInt32LE(end + 16)
-  for (let left = bytes.readUInt16LE(end + 10); left > 0; left--) {
-    const length = bytes.readUInt16LE(at + 28)
-    if (bytes.toString('utf8', at + 46, at + 46 + length) === name) {
-      const from = bytes.readUInt32LE(at + 42)
-      const start = from + 30 + bytes.readUInt16LE(from + 26) + bytes.readUInt16LE(from + 28)
-      const data = bytes.subarray(start, start + bytes.readUInt32LE(at + 20))
-      return (bytes.readUInt16LE(at + 10) ? inflateRawSync(data) : data).toString('utf8')
-    }
-    at += 46 + length + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32)
-  }
-  throw new Error(`The file holds no ${name}`)
 }
 
 async function checkHomeContrast(width) {
@@ -309,7 +285,7 @@ async function checkHomeContrast(width) {
     window.texts = []
     while (walker.nextNode()) {
       const parent = walker.currentNode.parentElement
-      if (!walker.currentNode.data.trim() || !parent.closest('.field') || parent.closest('.button') || !parent.checkVisibility()) continue
+      if (!walker.currentNode.data.trim() || !parent.closest('.field') || parent.closest('.btn') || !parent.checkVisibility()) continue
       const range = document.createRange()
       range.selectNodeContents(walker.currentNode)
       const style = getComputedStyle(parent)
@@ -322,7 +298,7 @@ async function checkHomeContrast(width) {
       })
     }
     const hide = document.createElement('style')
-    hide.textContent = '.field :not(.button, .button *) { color: transparent !important; }'
+    hide.textContent = '.field :not(.btn, .btn *) { color: transparent !important; }'
     document.head.append(hide)
     return document.documentElement.scrollHeight
   })`)
@@ -429,15 +405,19 @@ async function checkHome(width) {
     const text = node => node.innerText.replace(/\\s+/g, ' ').trim()
     return {
       title: text(document.querySelector('h1')),
-      products: [...document.querySelectorAll('.chapter h2, .product h3')].map(text),
-      shown: [...document.querySelectorAll('.window, figure')].filter(node => node.checkVisibility() && !/\\bSample\\b/.test(node.innerText)).length,
+      products: [...document.querySelectorAll('.tabs strong')].map(text),
+      controls: [...document.querySelectorAll('.switch')].map(text),
+      sheets: document.querySelectorAll('.sheet[data-pdf]').length,
     }
   })()`)
   if (seen.title.split(' ').length > 8) fail(where, `its h1 is longer than eight words: ${seen.title}`)
-  const listed = PRODUCTS.map(({ name, stage }, i) => `${i < 2 ? 'Legan ' : ''}${name} ${stage}`)
-  if (seen.products.join() !== listed.join()) fail(where, `names ${seen.products.join(', ')}, and the product list says ${listed.join(', ')}`)
-  if (seen.shown) fail(where, `${seen.shown} pictures of the product do not say Sample`)
+  const listed = ['task', 'bot', 'factory', 'router'].map(key => PRODUCTS.find(product => product.key === key).name)
+  if (seen.products.join() !== listed.join() || seen.controls.join() !== listed.join()) fail(where, `the hero and tour must both list ${listed.join(', ')}`)
+  if (seen.sheets !== 3) fail(where, 'does not show all three drafts')
+  await cdp.press('[data-dialog="guide"]')
   await checkSteps(where, width)
+  await cdp.key('Escape')
+  await cdp.evaluate('scrollTo(0, 0)')
   if (width === 1440) {
     await checkLinks(where, openOrigin)
     await checkHomeWeight()
@@ -459,9 +439,9 @@ async function checkSteps(where, width) {
   if (heard.length !== listed.length || listed.some((start, i) => !heard[i].startsWith(start))) fail(where, `a screen reader reads the steps as ${heard.join(' | ')}, and the product list says ${listed.join('| ')}`)
   const wrong = await cdp.evaluate(`(() => {
     const steps = [...document.querySelectorAll('.flow li')].map(step => step.getBoundingClientRect())
-    return steps.slice(1).some((step, i) => ${width > 980} ? step.top !== steps[i].top || step.left < steps[i].right - 1 : step.left !== steps[i].left || step.top < steps[i].bottom - 1)
+    return steps.slice(1).some((step, i) => step.left !== steps[i].left || step.top < steps[i].bottom - 1)
   })()`)
-  if (wrong) fail(where, `the five steps are not ${width > 980 ? 'side by side' : 'one below the other'} in their order`)
+  if (wrong) fail(where, `the five steps are not one below the other in their order`)
 }
 
 async function checkHomeWeight() {
