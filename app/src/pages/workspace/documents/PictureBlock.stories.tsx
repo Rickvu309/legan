@@ -154,6 +154,27 @@ export const AddedByKeyboard: Story = {
   },
 }
 
+export const NotInDescriptions: Story = {
+  name: 'Document picture, not offered where the text takes no pictures',
+  args: { initial: [p('a', '')], takesPictures: false },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
+    await expect(canvas.queryByLabelText('Pictures')).toBeNull()
+    line.focus()
+    await userEvent.keyboard('/')
+    await expect(await canvas.findByRole('option', { name: /Table/ })).toBeVisible()
+    await expect(canvas.queryByRole('option', { name: /Picture/ })).toBeNull()
+    await userEvent.keyboard('{Escape}{Backspace}')
+    const pasted = new DataTransfer()
+    pasted.setData('text/html', `<p>Before</p><img src="${drawn(20, 20)}" alt="A chart"><p>After</p>`)
+    pasted.setData('text/plain', 'Before\nAfter')
+    await fireEvent(line, new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasted }))
+    await waitFor(() => expect(types()).toContain('p'))
+    await expect(types()).not.toContain('picture')
+  },
+}
+
 export const PastedAndDropped: Story = {
   name: 'Document picture, pasted and dropped files land where they were put',
   args: { initial: [p('a', 'First'), p('b', 'Second')] },
