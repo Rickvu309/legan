@@ -23,7 +23,7 @@ import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
-import { fitSession, SESSION_BYTES } from './fit.ts'
+import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
@@ -1478,10 +1478,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const runs = known ? current.runs.map(r => (r.id === row.id ? summary : r)) : [...current.runs, summary]
     const plan = folded.plan === undefined ? current.plan : folded.plan
     const agentSessionId = row.agent_session_id ?? current.agent_session_id
+    const { stored: encoded, shown } = sessionForWrite(activities)
     await tx.query(
       `insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, $3, $4, $5, $6)
        on conflict (account_id, session_id) do update set activities = excluded.activities, runs = excluded.runs, plan = excluded.plan, agent_session_id = excluded.agent_session_id`,
-      [row.account_id, row.session_id, JSON.stringify(activities), JSON.stringify(runs), JSON.stringify(plan), agentSessionId],
+      [row.account_id, row.session_id, encoded, JSON.stringify(runs), JSON.stringify(plan), agentSessionId],
     )
     const write = async (mutationId: string, data: Pick<AgentSession, 'activities' | 'runs' | 'plan'>) => {
       const [result] = await records.mutate(row.account_id, ORIGIN, [
@@ -1491,7 +1492,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       logFor(row).warn('runs.session_record_refused', { sessionId: row.session_id, reason: result.reason })
       return result.reason
     }
-    const refused = await write(`runs:${row.id}:s${rev}`, { activities: fitSession(activities), runs, plan })
+    const refused = await write(`runs:${row.id}:s${rev}`, { activities: shown, runs, plan })
     if (refused === 'too_large') await write(`runs:${row.id}:s${rev}:short`, inShort(activities, runs))
   }
 
