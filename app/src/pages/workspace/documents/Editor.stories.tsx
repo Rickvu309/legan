@@ -106,6 +106,28 @@ export const ShortcutsUndoAndSlash: Story = {
   },
 }
 
+export const IndentSelectedCode: Story = {
+  name: 'Document editor, Tab shifts selected code without deleting it',
+  args: { initial: [{ id: 'code', type: 'code', text: 'one\ntwo\n\nthree\nfour' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    caretAt(code, 5)
+    getSelection()!.extend(code.firstChild!, 15)
+    await userEvent.keyboard('{Tab}')
+    const shifted = 'one\n  two\n\n  three\nfour'
+    await expect(shape()).toEqual([['code', shifted]])
+    await expect(getSelection()!.toString()).toBe('wo\n\n  three\n')
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+    await expect(shape()).toEqual([['code', 'one\ntwo\n\nthree\nfour']])
+    await expect(saved).toHaveBeenCalledTimes(2)
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(code.textContent).toBe(shifted)
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await expect(code.textContent).toBe('one\ntwo\n\nthree\nfour')
+  },
+}
+
 export const TableCodeAndChecklist: Story = {
   name: 'Document editor, a table, a code block and a checklist keep every edit',
   args: { initial: [

@@ -106,6 +106,18 @@ function selectionIn(el: HTMLElement | null | undefined): Sel | null {
   const start = offsetIn(el, r.startContainer, r.startOffset), end = offsetIn(el, r.endContainer, r.endOffset)
   return { start, end, collapsed: start === end }
 }
+function indentCode(text: string, start: number, end: number, outdent: boolean) {
+  let from = start, to = end
+  const next = text.replace(/^[^\n]+/gm, (line, at: number) => {
+    if (at >= end || at + line.length < start || !line.trim()) return line
+    const changed = outdent ? line.replace(/^(?:\t| {1,2})/, '') : '  ' + line
+    const delta = changed.length - line.length
+    if (at < start) from = Math.max(at, start + delta)
+    to += Math.max(at - end, delta)
+    return changed
+  })
+  return { text: next, start: from, end: to }
+}
 function pointAt(el: HTMLElement, offset: number): [Node, number] {
   const nodes = textNodes(el)
   let left = offset
@@ -341,7 +353,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
 
   const [history] = useState(() => createEditHistory<EdBlock>())
   const show = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
-  const commit = (next: EdBlock[]) => { if (controls) history.note(blocks, next); show(next) }
+  const commit = (next: EdBlock[], separate = false) => { if (controls) history.note(blocks, next, separate); show(next) }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
   const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
   const shownFields = (): Field[] => {
@@ -625,7 +637,30 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (to) { e.preventDefault(); convert(b, to); return }
     if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
 
-    if (e.key === 'Tab' && code && !mod) { e.preventDefault(); document.execCommand('insertText', false, '  '); return }
+    if (e.key === 'Tab' && code && !mod) {
+      e.preventDefault()
+      const selection = getSelection()
+      if (!selection || selection.isCollapsed) { document.execCommand('insertText', false, '  '); return }
+      if (!el.contains(selection.anchorNode) || !el.contains(selection.focusNode)) return
+      const range = selection.getRangeAt(0).cloneRange()
+      const size = range.toString().length
+      range.setStart(el, 0)
+      const end = range.toString().length
+      const next = indentCode(b.text || '', end - size, end, e.shiftKey)
+      if (next.text === b.text) return
+      const from = visible(next.text.slice(0, next.start)), to = visible(next.text.slice(0, next.end))
+      if (controls) {
+        commit(withField(b.id, { ...b, text: next.text }), true)
+        focus(b.id, from, { end: to })
+      } else {
+        const pre = document.createElement('pre')
+        pre.textContent = '\n' + codeDom(next.text)
+        selection.selectAllChildren(el)
+        document.execCommand('insertHTML', false, pre.outerHTML)
+        select(el, from, to)
+      }
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       if (code) {

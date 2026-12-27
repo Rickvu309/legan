@@ -42,3 +42,17 @@ test('a change of kind is its own step, and typing after an undo forgets the red
   assert.equal(history.canRedo, false)
   assert.equal(history.undo(again)!.blocks, typedOnce)
 })
+
+test('an indentation command stays separate from typing on both sides', () => {
+  const history = createEditHistory<B>(() => 0)
+  const start = [p('a', 'x', 'code')]
+  const first = typed(history, start, 'xy')
+  const indented = [p('a', '  xy', 'code')]
+  history.note(first, indented, true)
+  const last = typed(history, indented, '  xyz')
+  assert.equal(history.undo(last)!.blocks, indented)
+  assert.equal(history.undo(indented)!.blocks, first)
+  assert.equal(history.undo(first)!.blocks, start)
+  assert.equal(history.redo(start)!.blocks, first)
+  assert.equal(history.redo(first)!.blocks, indented)
+})

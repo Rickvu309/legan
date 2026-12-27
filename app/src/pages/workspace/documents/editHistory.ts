@@ -39,10 +39,10 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
       past = []
       future = []
     },
-    note(before: B[], after: B[]) {
+    note(before: B[], after: B[], separate = false) {
       const id = onlyChange(before, after)
       const was = before.find(b => b.id === id), is = after.find(b => b.id === id)
-      const typing = !!was && !!is && was.text !== is.text && shapeOf(was) === shapeOf(is)
+      const typing = !separate && !!was && !!is && was.text !== is.text && shapeOf(was) === shapeOf(is)
       const at = now()
       const last = past.at(-1)
       future = []
