@@ -20,7 +20,7 @@ export const LIMITS = {
 
 export const PICTURE_LIMITS = { count: 50, bytes: 25_000_000 } as const
 
-export const DECODED_PIXELS = { each: 40_000_000, all: 260_000_000 } as const
+export const DECODED_PIXELS = { each: 40_000_000, all: 260_000_000, checked: 1_000_000_000 } as const
 
 export const PDF_PICTURE_BYTES = 38_000_000
 
