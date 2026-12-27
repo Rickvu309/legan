@@ -23,7 +23,7 @@ export function WorkFiles({ files, onRemove, children }: { files: ReturnType<typ
           <ResourceLink key={f.key} title={f.name} onRemove={() => onRemove(f.key)}
             icon={f.state === 'uploading' ? <ProgressRing size="sm" value={f.progress} label="" /> : 'file'}
             tone={f.state === 'failed' ? 'error' : 'neutral'}
-            subtitle={f.state === 'uploading' ? uploading(f.progress) : f.state === 'failed' ? f.error : TEXT[f.text ?? '']} />
+            subtitle={f.state === 'uploading' ? uploading(f.progress) : f.state === 'failed' ? f.error : f.reading ? 'Reading the text…' : TEXT[f.text ?? '']} />
         ))}
       </div>
     </div>

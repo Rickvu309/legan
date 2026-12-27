@@ -145,7 +145,7 @@ test('Privacy says what is stored about “Read your workspace” once the conve
   assert.doesNotMatch(held, /Read your workspace|read your workspace/)
   for (const fact of [
     /turn “Read your workspace” off, we store when, until you turn it on again\./,
-    /For each answer we store whether Legan could read your workspace for it\. That stays until your account is deleted, also if you delete the answer\./,
+    /For each answer we store whether Legan could read your workspace for it, and which documents it opened\. That stays until your account is deleted, also if you delete the answer\./,
   ]) assert.match(open, fact)
 })
 
