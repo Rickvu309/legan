@@ -204,9 +204,9 @@ test('the folder of Legan is never opened to a build, wherever it is and however
 })
 
 test('a name that belongs to a password, a key, a token or a database address is refused, and an ordinary one is not', () => {
-  for (const name of ['STRIPE_KEY', 'SIGNING_KEY', 'SSH_KEY', 'KEY', 'stripeKey', 'DEPLOY_KEYS', 'KEY2', 'GITHUB_PAT', 'NPM_AUTH', 'DB_PASS', 'PASSPHRASE', 'GPG_PASSPHRASE', 'MYSQL_PWD', 'SENTRY_DSN']) assert.match(nameProblem(name) ?? '', /a password, a key or a token/, name)
-  for (const name of ['DATABASE_URL', 'DATABASE_PRIVATE_URL', 'TEST_DATABASE_URL', 'DB_URI', 'POSTGRES_URL', 'MONGODB_URI', 'REDIS_URL', 'DATABASE_CONNECTION_STRING']) assert.match(nameProblem(name) ?? '', /often holds a password/, name)
-  for (const name of ['PATH', 'AUTHOR', 'GIT_AUTHOR_NAME', 'MONKEY_MODE', 'COMPASS_DIR', 'KEYBOARD', 'PWD', 'PATTERN', 'BYPASS_CACHE', 'SITE_URL', 'DATABASE_NAME', 'SHOP_HOST']) assert.equal(nameProblem(name), null, name)
+  for (const name of ['STRIPE_KEY', 'SIGNING_KEY', 'SSH_KEY', 'KEY', 'stripeKey', 'DEPLOY_KEYS', 'KEY2', 'GITHUB_PAT', 'NPM_AUTH', 'DB_PASS', 'PASSPHRASE', 'GPG_PASSPHRASE', 'MYSQL_PWD', 'SENTRY_DSN', 'BEARER', 'PRIVATE_PEM', 'COOKIE', 'SESSION_COOKIE', 'sessionCookie', 'COOKIE_VALUE', 'PGPASS']) assert.match(nameProblem(name) ?? '', /a password, a key or a token/, name)
+  for (const name of ['DATABASE_URL', 'DATABASE_PRIVATE_URL', 'TEST_DATABASE_URL', 'DB_URI', 'POSTGRES_URL', 'MONGODB_URI', 'REDIS_URL', 'DATABASE_CONNECTION_STRING', 'JDBC_URL', 'SPRING_DATASOURCE_URL', 'CELERY_BROKER_URL', 'CELERY_RESULT_BACKEND', 'SLACK_WEBHOOK', 'DATABASE_URL_UNPOOLED', 'DATABASE_URL_2', 'DB2_URL', 'SQLCONNSTR_SHOP']) assert.match(nameProblem(name) ?? '', /often holds a password/, name)
+  for (const name of ['PATH', 'AUTHOR', 'GIT_AUTHOR_NAME', 'MONKEY_MODE', 'COMPASS_DIR', 'KEYBOARD', 'PWD', 'PATTERN', 'BYPASS_CACHE', 'SITE_URL', 'DATABASE_NAME', 'SHOP_HOST', 'COOKIE_DOMAIN', 'SESSION_COOKIE_NAME', 'WEBHOOK_PORT', 'BROKER_HOST', 'SMTP_PORT', 'DATASOURCE_NAME', 'PIP_INDEX_URL', 'GOPROXY', 'NPM_CONFIG_REGISTRY', 'HTTPS_PROXY']) assert.equal(nameProblem(name), null, name)
 })
 
 test('a run may read the folder of a Codex that lives under its own home, and nothing beside or above it', UNIX, t => {
