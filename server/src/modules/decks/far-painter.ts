@@ -1,14 +1,16 @@
 import childProcess from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { deserialize, serialize } from 'node:v8'
+import { hear, send } from './channel.ts'
 import type { FromPainter, ToPainter } from './painter.ts'
 
 const painters = new Map<number, EventEmitter>()
 let count = 0
 
-const tell = (message: ToPainter): boolean => process.send?.(message) ?? false
+const tell = (message: ToPainter): boolean => send(message)
 
-const hear = (message: FromPainter | object) => {
+const heard = (given: unknown) => {
+  const message = given as FromPainter | object
   if (!('painter' in message)) return
   const painter = painters.get(message.painter)
   if ('bytes' in message) return void painter?.emit('message', deserialize(message.bytes))
@@ -18,7 +20,7 @@ const hear = (message: FromPainter | object) => {
 
 function start(): EventEmitter {
   const id = ++count
-  if (id === 1) process.on('message', hear)
+  if (id === 1) hear(heard)
   const painter = Object.assign(new EventEmitter(), {
     unref: () => {},
     send: (message: unknown) => tell({ painter: id, bytes: serialize(message) }),

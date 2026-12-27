@@ -41,6 +41,15 @@ test('an upload that ends after its list was cleared brings nothing back', () =>
   assert.equal(saved('issue:eng'), '')
 })
 
+test('files kept until they are sent leave the list, and a file the person had there or added since stays', () => {
+  putBackFiles('issue:eng', [file('stock.csv')])
+  const sent = putBackFiles('issue:eng', [file('stock.csv'), file('prices.txt')])
+  putBackFiles('issue:eng', [file('notes.md')])
+  assert.deepEqual(listed('issue:eng').map(([name]) => name), ['notes.md', 'prices.txt', 'stock.csv'])
+  sent()
+  assert.deepEqual(listed('issue:eng').map(([name]) => name), ['notes.md', 'stock.csv'])
+})
+
 test('a file deleted since is named and no longer sent, and the others stay', async () => {
   putBackFiles('comment:ENG-1', [file('stock.csv'), file('prices.txt')])
   scriptFiles(async id => id === 'file-prices.txt')

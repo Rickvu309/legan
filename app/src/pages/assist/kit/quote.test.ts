@@ -71,3 +71,8 @@ test('a quote titled by its own text is drawn once, whole', () => {
 test('a title is cut between characters, never inside an emoji', () => {
   assert.equal(promptTitle('Please turn these notes into a memo for the board meeting 🙏🙏 thanks a lot'), 'Please turn these notes into a memo for the board meeting…')
 })
+
+test('every line of a quote gets its mark, whichever way the lines end', () => {
+  const block = '> **Sales**\n> Revenue grew.\n>\n> **Costs** fell.\n\nShorter'
+  for (const end of ['\n', '\r\n', '\r']) assert.equal(withQuote({ label: 'Sales', text: ['Revenue grew.', '', '**Costs** fell.'].join(end) }, 'Shorter'), block)
+})
