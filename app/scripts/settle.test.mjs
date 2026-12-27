@@ -6,7 +6,15 @@ let animations, observers
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
 const element = (...classes) => ({ nodeType: 1, tagName: 'DIV', id: '', classList: classes })
 
-beforeEach(() => {
+beforeEach(t => {
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout', 'setInterval'] })
+  const advance = () => {
+    clock.tick(1)
+    if (Date.now() < 5000) next = setImmediate(advance)
+  }
+  let next = setImmediate(advance)
+  t.after(() => clearImmediate(next))
   animations = []
   observers = new Set()
   globalThis.document = {
@@ -74,7 +82,7 @@ test('a finite animation past the ceiling fails with its name and target', async
   animate({ ms: Infinity, endTime: 60000, name: 'crawl', target: element('wsess-item-sub', 'fresh') })
   const start = Date.now()
   const problem = await settleVisuals(200)
-  assert.ok(Date.now() - start < 400)
+  assert.equal(Date.now() - start, 200)
   assert.match(problem, /crawl on div\.wsess-item-sub\.fresh/)
   assert.match(problem, /200ms/)
 })
@@ -98,9 +106,9 @@ test('a browser that stops drawing is named as that, not as a page that changes 
   assert.doesNotMatch(problem, /Still/)
 })
 
-test('a page frozen past the ceiling is a browser that drew nothing, for as long as it was frozen', async () => {
-  setTimeout(() => { const until = Date.now() + 400; while (Date.now() < until); }, 10)
-  assert.match(await settleVisuals(200), /drew no frame for (0\.[4-9]|[1-9]\d*\.\d) s/)
+test('a page frozen past the ceiling is a browser that drew nothing, for as long as it was frozen', async t => {
+  setTimeout(() => t.mock.timers.setTime(Date.now() + 400), 10)
+  assert.match(await settleVisuals(200), /drew no frame for 0\.4 s/)
 })
 
 test('a slow frame now and then does not hide a page that keeps changing', async () => {

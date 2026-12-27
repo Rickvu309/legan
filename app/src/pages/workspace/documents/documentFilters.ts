@@ -2,6 +2,11 @@ import type { DocumentFilter } from '../../../../../shared/index.ts'
 
 type FilterField<D> = { id: string; read: (doc: D) => unknown }
 
+export function documentOptions<D, O extends { value: string }>(documents: readonly D[], field: FilterField<D> & { options: readonly O[] }) {
+  const values = new Set(documents.flatMap(doc => field.read(doc)))
+  return field.options.filter(option => values.has(option.value))
+}
+
 export function filterDocuments<D extends { title: string }>(documents: readonly D[], filters: readonly DocumentFilter[], fields: readonly FilterField<D>[]): D[] {
   return documents.filter(doc => filters.every(({ id, values, exclude }) => {
     if (id === 'title') return doc.title.toLowerCase().includes(values[0]!.trim().toLowerCase())

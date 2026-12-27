@@ -8,8 +8,8 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { namesApart } from '../../lib/accounts/accounts.ts'
-import { accountView, connectRefusal, disconnectRefusal, noAccountView } from '../../lib/accounts/accountStates.ts'
+import { namesApart, readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { accountRefusal, accountView, noAccountView } from '../../lib/accounts/accountStates.ts'
 import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
@@ -42,7 +42,7 @@ export function useAccountChoice() {
       if (stored) answer(stored, now)
       toast(`${AGENTS[agent].label} account connected`)
     } catch (error) {
-      toast(connectRefusal(error as ApiError, computer.name), { tone: 'error' })
+      toast(accountRefusal.connect(error as ApiError, computer.name), { tone: 'error' })
     }
     setBusy(false)
     setActed(n => n + 1)
@@ -58,7 +58,7 @@ export function useAccountChoice() {
         try {
           await api().machines.disconnectAccount(computer.id, account.id)
         } catch (error) {
-          if ((error as ApiError).status !== 404) throw new Error(disconnectRefusal(error as ApiError), { cause: error })
+          if ((error as ApiError).status !== 404) throw new Error(accountRefusal.disconnect(error as ApiError), { cause: error })
         }
         if (stored) answer(stored, { ...account, state: 'disconnected' })
         toast(`${label} account disconnected`)
@@ -74,7 +74,8 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
   const { current, connect, disconnect, busy, control } = useAccountChoice()
   const { label } = AGENTS[agent]
   const account = stored && current(stored)
-  const view = accountView(computer, agent, account)
+  const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id, agent })
+  const view = accountView(computer, agent, account, through?.own?.name)
 
   return (
     <SettingsRow className="pc-row pc-account" data-part={`account:${agent}`} icon={<ModelLogo agent={agent} />} label={view.plan ? `${label} ${view.plan}` : label}
@@ -95,8 +96,17 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
   )
 }
 
+function NoSignInNeeded({ computer, through }: { computer: Computer; through: Account }) {
+  return (
+    <SettingsRow className="pc-row pc-account" data-part="account" icon={<ModelLogo agent={through.agent} />} label="No sign-in needed"
+      description={<span className="pc-line">{`${AGENTS[through.agent].label} can use ${through.own!.name}. An account you sign in to on ${computer.name} shows here too.`}</span>} />
+  )
+}
+
 function NoAccount({ computer }: { computer: Computer }) {
+  const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id })
   const { line, agents } = noAccountView(computer, AGENT_IDS)
+  if (through) return <NoSignInNeeded computer={computer} through={through} />
   return (
     <SettingsRow className="pc-row pc-account" data-part="account" icon={<Icon name="bot" size={16} />} label="No account found"
       description={(

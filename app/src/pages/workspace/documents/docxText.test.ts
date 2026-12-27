@@ -7,7 +7,7 @@ import type { Block } from '../../../../../shared/index.ts'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
 test('Layout and the Word export read page text with one set of rules', () => {
-  assert.equal(read('./docxText.ts'), read('../../../../../server/src/modules/documents/docxText.ts'), 'copy server/src/modules/documents/docxText.ts over app/src/pages/workspace/documents/docxText.ts')
+  for (const file of ['docxText.ts', 'documentLanguage.ts']) assert.equal(read(`./${file}`), read(`../../../../../server/src/modules/documents/${file}`), `copy server/src/modules/documents/${file} over app/src/pages/workspace/documents/${file}`)
 })
 
 const state = { workspace: { name: 'W' }, issues: [], documents: [] }

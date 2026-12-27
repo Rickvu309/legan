@@ -15,6 +15,12 @@ test('a block says that its mark is a mark, and only its own first line gives th
   assert.equal(block.match(/<<</g)?.length, 2)
 })
 
+test('a mark counts only at the start of a line, after a plain line break', () => {
+  const first = `<<<MATERIAL mark:${A} a file>>>`
+  assert.deepEqual(marksIn(`${first}\n${first.replaceAll(A, B)}`), [A, B])
+  for (const before of [' ', '  ', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f']) assert.deepEqual(marksIn(`Said:\n  words${before}${first}`), [], JSON.stringify(before))
+})
+
 for (const [said, left] of [
   [`Which work do you mean, ABC-12 or ${A}?`, 'Which work do you mean, ABC-12 or other work?'],
   [`There are two: ABC-12 (Client memo) and **${A}** (recently done).`, 'There are two: ABC-12 (Client memo) and other work (recently done).'],

@@ -6,13 +6,14 @@ import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { EXTRACT_LIMITS, READER_ARGS, READER_HOME, extract } from './extract.ts'
+import { EXTRACT_LIMITS, READER_ARGS, READER_HOME, extract, inTurn } from './extract.ts'
 
 const readers: ChildProcess[] = []
 subscribe('child_process', message => readers.push((message as { process: ChildProcess }).process))
-const read = async (text: string, ms?: number) => extract('txt', Buffer.from(text), ms)
+const read = async (text: string, ms?: number) => inTurn(keepPlace => extract('txt', Buffer.from(text), ms, keepPlace), { line: 'files', account: 'a' })
+const readSoon = async (text: string, ms?: number) => inTurn(keepPlace => extract('txt', Buffer.from(text), ms, keepPlace), { line: 'files', account: 'a', until: performance.now() + 10_000 })
 const ended = (reader: ChildProcess) => reader.exitCode !== null || reader.signalCode !== null
 
 const endAll = async () => {
@@ -70,6 +71,7 @@ test('the system holds a reader to its limits, under which it reads', { skip: pr
 test('a reader that needs too long is ended, that file has failed, and the next one is read', async () => {
   const answer = await withReaders('for (;;);', async () => {
     const reading = read('a', 500)
+    await setImmediate()
     const reader = readers.at(-1)
     assert.ok(reader)
     const [[, signal], result] = await Promise.all([once(reader, 'exit', { signal: AbortSignal.timeout(10_000) }), reading])
@@ -125,6 +127,24 @@ test('a reader that uses up its processor time ends by itself and says so', { sk
   assert.deepEqual(answer, { status: 'failed', lines: [], truncated: false, reason: 'exit_SIGXCPU' })
 })
 
+const seen = ({ status, lines, truncated }: Awaited<ReturnType<typeof read>>) => ({ status, lines, truncated })
+
+test('a file whose reader meets the system limit gives a person the same as one whose reader meets the memory limit', { skip: process.platform !== 'linux' }, async () => {
+  const before = { ...EXTRACT_LIMITS }
+  const swell = 'const held = Array.from({ length: 40 }, () => Buffer.alloc(10_000_000, 1)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000); held.length = 0'
+  EXTRACT_LIMITS.memoryMb = 200
+  const watched = await withReaders(swell, () => read('a')).finally(() => Object.assign(EXTRACT_LIMITS, before))
+  const large = `const decode = TextDecoder.prototype.decode; TextDecoder.prototype.decode = function (...given) { const text = decode.apply(this, given); if (text === 'large') Buffer.alloc(${EXTRACT_LIMITS.memoryMb} * 1024 * 1024); return text }`
+  EXTRACT_LIMITS.dataMb = 1_400
+  await withReaders(large, async () => {
+    const refused = await read('large')
+    assert.equal(watched.reason, 'memory')
+    assert.match(refused.reason ?? '', /allocation/i)
+    assert.deepEqual(seen(refused), seen(watched))
+    assert.equal((await read('b')).status, 'ok')
+  }).finally(() => Object.assign(EXTRACT_LIMITS, before))
+})
+
 test('an answer over the limit is not taken in, and the next file is read', async () => {
   const long = `const make = JSON.stringify; JSON.stringify = answer => make({ ...answer, lines: [{ text: 'x'.repeat(${EXTRACT_LIMITS.replyBytes}) }] })`
   assert.deepEqual(await withReaders(long, () => read('a')), { status: 'failed', lines: [], truncated: false, reason: 'too_long' })
@@ -146,6 +166,13 @@ test('a reader that does not start costs that file only', async () => {
     assert.deepEqual((await Promise.all(['a', 'b', 'c'].map(text => read(text)))).map(({ status }) => status), ['ok', 'ok', 'ok'])
     await endAll()
   }
+})
+
+test('more readers that are ended than there are places leave every place free for the next files', async () => {
+  const tooLong = await withReaders('for (;;);', () => Promise.all(['a', 'b', 'c', 'd'].map(text => readSoon(text, 500))))
+  assert.deepEqual(tooLong.map(({ status, reason }) => [status, reason]), Array.from({ length: 4 }, () => ['failed', 'timeout']))
+  const { mostAtOnce, answers } = await countingReaders(() => Promise.all(['e', 'f', 'g'].map(text => readSoon(text))))
+  assert.deepEqual([mostAtOnce, answers.map(({ status }) => status)], [EXTRACT_LIMITS.concurrent, ['ok', 'ok', 'ok']])
 })
 
 test('a server without free file handles goes on, and reads files again later', { skip: process.platform === 'win32' }, async () => {

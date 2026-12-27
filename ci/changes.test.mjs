@@ -16,8 +16,8 @@ const everything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'c
 const appEverything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
 const appAffected = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
 const app = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
-const server = { lanes: ['server', 'runner', 'image', 'journeys'], stories: null }
 const serverTests = { lanes: ['server', 'runner'], stories: null }
+const server = { lanes: ['server', 'runner', 'image', 'journeys'], stories: null }
 const runnerTests = { lanes: ['static', 'runner', 'install', 'windows'], stories: null }
 const journeySteps = { lanes: ['static', 'journeys'], stories: null }
 const factory = { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null }
@@ -83,6 +83,31 @@ test('each row selects its lanes', () => {
   ]) assertSelects([path], want)
 })
 
+test('test files keep their own lanes and other changed files keep all of theirs', () => {
+  const appTest = 'app/src/design-system/Tag.test.ts'
+  const serverTest = 'server/src/modules/factory/attempts.test.ts'
+  const ciTest = 'ci/stories.test.mjs'
+  assertSelects([appTest], staticOnly)
+  assertSelects([ciTest], staticOnly)
+  assertSelects([serverTest, 'server/src/ownership.test.ts'], serverTests)
+  assertSelects([appTest, serverTest, ciTest], { lanes: ['static', 'server', 'runner'], stories: null })
+  assertSelects([appTest, 'app/src/design-system/Tag.tsx'], withDocs(appAffected))
+  assertSelects([serverTest, 'server/src/modules/factory/stage.ts'], buildCode)
+  assertSelects([serverTest, 'server/src/modules/factory/testing/builds.ts'], factory)
+  assertSelects([serverTest, 'server/src/main.ts'], server)
+  assertSelects([ciTest, 'ci/run.mjs'], everything)
+  assertSelects(['ci/verify/core/drive.ui-test.mjs'], everything)
+  assert.deepEqual(landedLanes([appTest, serverTest, ciTest]), everything.lanes)
+})
+
+test('the site stack runs the developer command tests alongside the static checks', () => {
+  const commands = { lanes: ['static', 'site'], stories: null }
+  for (const path of ['ci/dev.mjs', 'ci/dev/core/vite.mjs', 'ci/dev/land.test.mjs', 'ci/dev/find/answer.mjs']) {
+    assertSelects([path], commands)
+    assertSelects([path, 'server/src/main.ts'], { lanes: ['static', 'server', 'runner', 'site', 'image', 'journeys'], stories: null })
+  }
+})
+
 test('the runner lane runs whenever the server lane does, and without it only for the page of the app that a runner test reads', () => {
   const page = 'app/src/pages/factory/review/OnlineChecks.tsx'
   for (const path of execFileSync('git', ['ls-files'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 }).trim().split('\n')) {
@@ -91,34 +116,25 @@ test('the runner lane runs whenever the server lane does, and without it only fo
   }
 })
 
-test('a test file alone starts only the lanes that run it', () => {
-  for (const path of ['server/src/main.test.ts', 'server/src/platform/config.test.ts', 'server/src/modules/runs/states.test.ts', 'server/src/modules/factory/attempts.test.ts', 'server/src/modules/channels/email/large.test.ts']) assertSelects([path], serverTests)
+test('a runner test file and a journey steps file start only the lanes that read them', () => {
   for (const path of ['runner/test/poll.test.mjs', 'runner/test/builds.test.mjs']) assertSelects([path], runnerTests)
-  for (const path of ['ci/changes.test.mjs', 'ci/nx/plugin.test.mjs', 'ci/dev/land.test.mjs', 'ci/ops/release/lock.test.mjs', 'ci/verify/core/steps.test.mjs', 'ci/checks/lanes.test.mjs']) assertSelects([path], staticOnly)
   for (const path of ['ci/verify/journeys/sign-in.steps', 'ci/verify/journeys/move-split.steps']) assertSelects([path], journeySteps)
-  assertSelects(['ci/smoke.test.mjs'], smoke)
-  assertSelects(['server/src/modules/runs/states.test.ts', 'runner/test/poll.test.mjs', 'ci/title.test.mjs'], { lanes: ['static', 'server', 'runner', 'install', 'windows'], stories: null })
+  assertSelects(['runner/test/poll.test.mjs', 'server/src/ownership.test.ts'], { lanes: ['static', 'server', 'runner', 'install', 'windows'], stories: null })
+  assertSelects(['runner/test/poll.test.mjs', 'runner/cli.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
+  assertSelects(['ci/verify/journeys/sign-in.steps', 'ci/verify/core/steps.mjs'], everything)
+  assertSelects(['runner/test/fake-agents.mjs'], runner)
+  assertSelects(['ci/verify/live/check.steps'], everything)
 })
 
-test('what a test file needs beside it still starts the lanes of its folder', () => {
-  for (const path of ['server/src/modules/factory/testing/builds.ts', 'server/src/modules/runs/states.ts']) assert.ok(changes([path]).lanes.includes('journeys'), path)
-  assertSelects(['server/src/modules/machines/store.test.ts', 'server/src/modules/machines/store.ts'], factory)
-  for (const path of ['runner/test/whole-report.mjs', 'runner/test/helpers.mjs', 'runner/install/check.test.mjs', 'runner/cli.mjs']) assert.ok(changes([path]).lanes.includes('journeys'), path)
-  for (const path of ['ci/verify/journeys/sign-in.mjs', 'ci/verify/core/steps.mjs', 'ci/verify/live/check.steps', 'ci/changes.mjs']) assert.equal(assertSelects([path], everything), `${path} matches the ci row`)
-  assert.match(changes(['ci/changes.test.mjs', 'ci/changes.mjs']).reason, /ci\/changes\.mjs matches the ci row/)
-})
-
-test('no file that a wider lane runs names a test file, and the server image leaves its tests out', () => {
+test('no lane that a runner test file or a journey steps file leaves out names one', () => {
   const ROOT = join(import.meta.dirname, '..')
-  const named = /['"`][\w./-]*[\w-]+\.test\.(?:ts|mjs)['"`]/
-  const lanes = ['ci/changes.mjs', 'ci/tests.mjs', 'ci/static-lane.mjs', 'ci/run.mjs', 'ci/runner-tests.mjs', 'ci/quick.mjs']
-  const files = globSync(['server/src/**/*.ts', 'server/scripts/*.mjs', 'site/scripts/*.mjs', 'site/src/**/*.{js,ts}', 'ci/**/*.mjs', 'app/scripts/*.mjs'], { cwd: ROOT, exclude: path => path.includes('node_modules') })
-    .filter(file => !/\.test\.(ts|mjs)$/.test(file) && !lanes.includes(file))
+  const files = globSync(['server/src/**/*.ts', 'server/scripts/*.mjs', 'site/**/*.{js,mjs,ts}', 'ci/acceptance/**/*.mjs', 'ci/verify/**/*.mjs', 'app/scripts/*.mjs'], { cwd: ROOT, exclude: path => path.includes('node_modules') || path.includes('dist') })
+  assert.ok(files.length > 500)
   for (const file of files) {
-    const found = readFileSync(join(ROOT, file), 'utf8').split('\n').find(line => named.test(line))
-    assert.equal(found, undefined, `${file} names a test file: ${found}`)
+    const text = readFileSync(join(ROOT, file), 'utf8')
+    assert.doesNotMatch(text, /runner\/test\/[\w-]+\.test\.mjs/, file)
+    if (file.endsWith('.ui-test.mjs')) assert.doesNotMatch(text, /journeysDir|journeys\/[\w-]+\.steps/, file)
   }
-  assert.match(readFileSync(join(ROOT, 'server/.dockerignore'), 'utf8'), /^src\/\*\*\/\*\.test\.ts$/m)
 })
 
 test('the workspace address rule the Worker shares with identity also runs the site lane', () => {
@@ -164,7 +180,7 @@ test('the example rows that Home and the server agree on also run the static lan
 })
 
 test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
-  for (const path of ['chartValues.json', 'docxText.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
+  for (const path of ['chartValues.json', 'docxText.ts', 'documentLanguage.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' })
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)
@@ -336,7 +352,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))

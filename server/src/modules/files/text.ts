@@ -4,16 +4,18 @@ export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' |
 type ReadStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 export type TextStatus = ReadStatus | 'waiting' | 'unread'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
-export type Extracted = { status: ReadStatus; lines: TextLine[]; truncated: boolean; reason?: string }
+export type Extracted = { status: ReadStatus; lines: TextLine[]; truncated: boolean; damaged?: true; reason?: string }
 
 export const READER_HEAP_MB = 512
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
-export type ReadLine = TextLine | Cut
+export type Damage = { damaged: true }
+export type ReadLine = TextLine | Cut | Damage
 export const CUT: Cut = { cut: 'too_long' }
 export const LATE: Cut = { cut: 'timeout' }
 export const LAST_PAGE: Cut = { cut: null }
+export const DAMAGED: Damage = { damaged: true }
 
 const LINE_FEED = 10
 const RETURN = 13
@@ -130,6 +132,7 @@ export function isExtracted(message: unknown): message is Extracted {
     && 'lines' in message && Array.isArray(message.lines) && message.lines.length <= TEXT_LIMITS.lines
     && message.lines.every((line: unknown) => typeof line === 'object' && line !== null && 'text' in line && typeof line.text === 'string')
     && 'truncated' in message && typeof message.truncated === 'boolean'
+    && (!('damaged' in message) || message.damaged === true)
 }
 
 export function* linesOf(text: string, returns = true): Generator<string> {
@@ -147,13 +150,19 @@ export function* linesOf(text: string, returns = true): Generator<string> {
 export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable<Iterable<ReadLine>>): Promise<Extracted> {
   const lines: TextLine[] = []
   let chars = 0
+  let damaged = false
+  const kept = (truncated: boolean): Extracted => ({ status: 'ok', lines, truncated, ...(damaged && { damaged }) })
   const cutShort = (reason: string | null): Extracted => {
-    if (lines.length) return { status: 'ok', lines, truncated: true }
-    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: false }
+    if (lines.length) return kept(true)
+    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: true }
   }
   for await (const part of parts) {
     for (const line of part) {
       if ('cut' in line) return cutShort(line.cut)
+      if ('damaged' in line) {
+        damaged = true
+        continue
+      }
       if (!/\S/.test(line.text)) continue
       const tooLong = line.text.length > HELD_CHARS
       const text = cleanText(tooLong ? line.text.slice(0, HELD_CHARS) : line.text)
@@ -164,5 +173,6 @@ export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable
       chars += text.length
     }
   }
-  return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
+  if (lines.length) return kept(false)
+  return damaged ? { status: 'failed', lines, truncated: false, reason: 'damaged' } : { status: 'none', lines, truncated: false }
 }

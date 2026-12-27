@@ -33,7 +33,7 @@ async function ready() {
   const order = async () => (await saved('workOrders', id)) as unknown as WorkOrder
   const edit = (who: TestSignIn, collection: string, key: string, data: Record<string, unknown>, m: string) => t.sync(who, { mutationId: m, collection, id: key, op: 'patch', data })
   const revOf = async () => (await t.record(an, 'workOrders', id))?.rev
-  return { ...t, ...made, an, id, start, record, revOf, saved, order, edit }
+  return { ...t, newRequirement: t.requirement, ...made, an, id, start, record, revOf, saved, order, edit }
 }
 
 test('a work order is marked ready only with text, a repository and criteria, and goes back to draft until it is built', async () => {
@@ -103,6 +103,38 @@ test('criteria removed after ready are missed when the attempt starts', async ()
   await t.act(t.an, t.id, 'ready')
   await t.edit(t.an, 'workOrders', t.id, { criteria: [] }, 'm1')
   await assert.rejects(t.start(), { code: 'criteria_required' })
+})
+
+test('one query reads the pinned blueprint and its requirements in order, even after a later approval', async context => {
+  const t = await ready()
+  const extra = await t.newRequirement(t.an, { requestId: 'r2', title: 'Send a receipt' })
+  await t.edit(t.an, 'blueprints', t.blueprint.id, { requirements: [extra.id, t.requirement.id] }, 'm1')
+  await t.approve(t.an, t.blueprint.id, 'a2')
+  await t.act(t.an, t.id, 'pins', { revision: 2 })
+  await t.act(t.an, t.id, 'ready')
+  await t.edit(t.an, 'requirements', extra.id, { title: 'New text' }, 'm2')
+  await t.approve(t.an, t.blueprint.id, 'a3')
+
+  await t.inTx(async tx => {
+    const query = context.mock.method(tx, 'query')
+    const { blueprint, requirements } = await t.orders.startAttempt(tx, t.an.accountId, t.id)
+    assert.equal(blueprint.n, 2)
+    assert.deepEqual(requirements.map(r => [r.of, r.n, r.title]), [[extra.id, 1, 'Send a receipt'], [t.requirement.id, 1, 'Remind clients']])
+    assert.equal(query.mock.calls.filter(({ arguments: [sql] }) => sql.includes('factory_revisions')).length, 1)
+  })
+})
+
+test('the first missing pin stops a build even when another account has the revision', async () => {
+  const t = await ready()
+  await t.act(t.an, t.id, 'ready')
+  const other = await t.person('binh@example.com')
+  const startWithout = (ids: string[]) => t.inTx(async tx => {
+    await tx.query('update factory_revisions set account_id = $1 where account_id = $2 and object_id = any($3)', [other.accountId, t.an.accountId, ids])
+    return t.orders.startAttempt(tx, t.an.accountId, t.id)
+  })
+  await assert.rejects(startWithout([t.requirement.id, t.blueprint.id]), { message: `The pinned revision ${t.blueprint.id}:1 is missing.` })
+  await assert.rejects(startWithout([t.requirement.id]), { message: `The pinned revision ${t.requirement.id}:1 is missing.` })
+  assert.equal((await t.start()).n, 1)
 })
 
 test('an attempt keeps the text, criteria and revisions it started with, whatever is edited or approved later', async () => {

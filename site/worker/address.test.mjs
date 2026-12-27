@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import * as server from '../../server/src/modules/identity/testing/address.ts'
+import { PAGES } from '../scripts/product-pages.mjs'
 import { SLUG_MAX, SLUG_MIN, safeNext, slugFromName, slugShaped } from '../../app/src/lib/address.ts'
 
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -52,7 +53,7 @@ test('every top-level path the Worker answers itself is reserved', () => {
 })
 
 test('every top-level file and folder the built site serves is reserved or cannot be a slug', () => {
-  const names = ['index', '404', 'favicon', 'fonts', 'assets', 'install', 'runner']
+  const names = ['index', '404', 'favicon', 'fonts', 'assets', 'install', 'runner', ...Object.values(PAGES).map(({ path }) => path.slice(1))]
   if (existsSync(join(site, 'dist'))) names.push(...readdirSync(join(site, 'dist')).map(name => name.replace(/\.html$/, '')))
   assert.deepEqual(unreserved(names), [], 'add these to reserved in server/src/modules/identity/address.json with a release migration')
 })

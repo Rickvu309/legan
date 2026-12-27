@@ -46,6 +46,14 @@ test('a run moves from waiting to running to done, as actions, thoughts and a re
   assert.equal(responseOf(session, 'r1')!.body, 'Đã lưu memo.md.')
 })
 
+test('what is said about a result does not change how its run ended', () => {
+  const why: SessionActivity = { id: 'r1-document', runId: 'r1', at: NOW, type: 'response', about: 'result', body: 'Not applied.' }
+  for (const [event, state] of [[{ type: 'done', text: 'Xong.' }, 'complete'], [{ type: 'stopped' }, 'stopped'], [{ type: 'failed', error: 'No disk space.' }, 'error']] as [AgentEvent, string][]) {
+    const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, event])
+    assert.deepEqual([sessionState(session), sessionState(addActivity(session, why))], [state, state])
+  }
+})
+
 test('a run its computer has not confirmed still reads as starting, in the thread state and the Work row, until it is confirmed', () => {
   const claimed = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
   const unconfirmed = { ...claimed, runs: claimed.runs.map(r => ({ ...r, unconfirmed: true as const })) }
@@ -74,6 +82,29 @@ test('a reply grows as it is typed and the file being written shows its text and
     { type: 'done', text: 'Xong.' },
   ])
   assert.deepEqual(session.activities.map(a => [a.id, a.type, a.body, a.action?.label]), [['r1:text-1', 'thought', 'Tôi sẽ soạn memo.md.', undefined], ['r1:w1', 'action', undefined, 'Wrote memo.md'], ['r1:text-2', 'response', 'Xong.', undefined]])
+})
+
+test('live line counts ignore trailing whitespace until more text arrives, even after restoring a snapshot', () => {
+  const start = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing memo.md' },
+  ])
+  const write = (session: AgentSession, text: string) => applyEvent(session, 'r1', { type: 'writeDelta', id: 'w1', text }, NOW)
+  let session = start
+  let body = ''
+  for (const piece of ['', ' ', '\r', '\n', 'Một', '\n\n', '  ', '\u00a0', 'Hai\r\n', 'Ba\n\nBốn', '\n']) {
+    const restored = structuredClone(session)
+    session = write(session, piece)
+    assert.deepEqual(session, write(restored, piece))
+    body += piece
+    const count = body.trimEnd() ? body.trimEnd().split('\n').length : 0
+    assert.equal(session.activities[0]!.body, body)
+    assert.equal(session.activities[0]!.action?.detail, count === 1 ? '1 line' : `${count} lines`)
+  }
+  const one = write(start, 'one')
+  assert.equal(write(one, '\n\ntwo').activities[0]!.action?.detail, '3 lines')
+  assert.equal(write(one, ' again').activities[0]!.action?.detail, '1 line')
+  assert.equal(one.activities[0]!.body, 'one')
 })
 
 test('a write cut off by a stop drops its streamed text with the open step', () => {
@@ -140,6 +171,32 @@ test('a follow-up is the person\'s prompt for a new run, and the thread keeps ac
   ])
   const quiet = addRun(memo(), 'r1', { now: NOW })
   assert.deepEqual(thread(quiet).map(s => [s.run!.id, s.activities.length]), [['r1', 0]])
+})
+
+test('the thread groups only adjacent activities and keeps unmatched ones together', () => {
+  const run = addRun(memo(), 'r1', { now: NOW }).runs[0]!
+  const ask: SessionActivity = { id: 'ask', runId: 'r1', at: NOW, type: 'prompt' }
+  const step: SessionActivity = { id: 'step', runId: 'r1', at: NOW, type: 'thought' }
+  const loose: SessionActivity = { id: 'loose', at: NOW, type: 'elicitation' }
+  const unknown = { ...loose, id: 'unknown', runId: 'missing' }
+  const reply: SessionActivity = { id: 'reply', runId: 'r1', at: NOW, type: 'response' }
+  assert.deepEqual(thread({ runs: [run], activities: [ask, step, loose, unknown, reply] }), [
+    { run, activities: [ask, step] },
+    { run: null, activities: [loose, unknown] },
+    { run, activities: [reply] },
+  ])
+})
+
+test('the thread uses the first run with a matching id and appends each quiet run once in order', () => {
+  const session = addRun(memo(), 'r1', { ask: 'Start', now: NOW })
+  const first = session.runs[0]!
+  const quiet = { ...first, id: 'r2' }
+  const duplicate = { ...first }
+  const segments = thread({ runs: [quiet, first, duplicate, quiet, first], activities: session.activities })
+  assert.deepEqual(segments.map(s => s.activities), [session.activities, [], []])
+  assert.equal(segments[0]!.run, first)
+  assert.equal(segments[1]!.run, quiet)
+  assert.equal(segments[2]!.run, duplicate)
 })
 
 test('resume sends only the new message; without a session Legan gets the request again', () => {
@@ -305,6 +362,13 @@ test('the status line follows the live step, then says how the session ended', (
   const asked = addActivity(session, { id: 'q', at: NOW, type: 'elicitation', body: 'Keep Jan 15?\nOr move it.' })
   assert.equal(statusLine(asked), 'Keep Jan 15?')
   assert.equal(firstLine('\n- [Brief](doc:1) has `3` notes'), 'Brief has 3 notes')
+})
+
+test('previews skip empty lines and stop after the first nonblank line, even when markup removes it', () => {
+  assert.equal(firstLine(' \t\r\n\u00a0\n   ## **Viết** memo  \r\nmore\n'.repeat(100)), 'Viết memo')
+  assert.equal(firstLine('\n  >  \r\nsecond'), '')
+  assert.equal(firstLine('\u00a0\t\r\n '), '')
+  assert.equal(firstLine('  single line   '), 'single line')
 })
 
 test('a session is unread when Legan said something after the person last looked', () => {

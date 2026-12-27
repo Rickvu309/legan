@@ -59,6 +59,7 @@ export const labPage = ({ entries, date }) => buildPage('lab.html', {
   values: {
     home: `${SITE}/`,
     login: `${SITE}/login`,
+    signup: `${SITE}/signup`,
     nav: '',
     legal: legalLinks(PUBLISHED, SITE),
     address: `${LAB}/`,

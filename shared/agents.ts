@@ -1,14 +1,16 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
-import type { ActivityLink } from './work.ts'
+import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'hub_limit' | 'computer_full'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
+
+export type PdfPagesRead = 500
 
 export type RunFile = {
   fileId: string
@@ -106,6 +108,8 @@ export type SessionActivity = {
   computer?: string
   reason?: string
   files?: string[]
+  about?: 'result'
+  attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink
   choices?: string[]
@@ -141,9 +145,12 @@ export type SessionRun = {
   interrupted?: true
   saving?: true
   notKept?: true
+  noDocument?: true
   unchecked?: true
   continued?: true
   startedFrom?: string
+  startedAgain?: 'mail'
+  startedIn?: string
   read?: RunRead
   tokens?: unknown
 }
@@ -251,7 +258,6 @@ export type ThisComputer = {
   agents: Partial<Record<AgentId, LocalAgentCheck>>
   enabled: Partial<Record<AgentId, boolean>>
   models: Partial<Record<AgentId, string>>
-  local?: boolean
   machine?: string
   routes?: SourceRoutes
 }
@@ -290,6 +296,7 @@ export type Computer = {
   github?: MachineGitHub | null
   runnerVersion: string | null
   updateAvailable: boolean
+  notTaken?: { version: string; why: 'went_back' | 'not_started' }
 }
 
 export type Automation = {

@@ -2,6 +2,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { BotFound, BotHit } from '../../../../shared/index.ts'
 import { HttpError, takesUpTo, type AccountId, type Env, type Queryable } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { cursorOf, PAGE, placeOf, UNKNOWN_PLACE, type Place } from './entries.ts'
 import { SAID_NOW } from './facts.ts'
@@ -17,7 +18,7 @@ export const wantedIn = (asked: string): string[] => [...new Set(folded(asked).s
 
 export function partAround(text: string, words: readonly string[]): string {
   const wanted = words.slice(0, MOST_WEIGHED)
-  const letters = [...text.normalize('NFC')]
+  const letters = [...nfc(text)]
   const plain = letters.map(letter => folded(letter).slice(0, 1) || ' ').join('')
   const score = (place: number) => wanted.filter(word => plain.slice(Math.max(0, place - AROUND.before), place + AROUND.after).includes(word)).length
   let at = 0

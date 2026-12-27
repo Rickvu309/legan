@@ -8,7 +8,9 @@ import { api } from '../../../lib/remote/index.ts'
 import type { createApi } from '../../../lib/remote/index.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
-import { scriptRuns } from '../replies.ts'
+import { keepExtras } from '../keptExtras.ts'
+import { withQuote } from '../kit/quote.ts'
+import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { icons } from '../../../design-system/index.ts'
 
 type WithRequestId = Parameters<ReturnType<typeof createApi>['runs']['start']>[0]
@@ -34,7 +36,9 @@ const DOC = 'doc-run-1'
 const ASK = 'Check the send date against the plan.'
 const UPLOADED = 'file_story_upload'
 
-const followSession = ({ waiting = false } = {}) => () => {
+const CHOICES = ['Keep Jan 15', 'Move it to Jan 19']
+
+const followSession = ({ waiting = false, choices = false } = {}) => () => {
   addServerDocuments()
   update(s => ({
     computer: { ...demoComputer(), ...s.computer, status: 'online' },
@@ -45,7 +49,7 @@ const followSession = ({ waiting = false } = {}) => () => {
       activities: [
         { id: ID + '-ask', runId: ID + '-r1', at: ago(40), type: 'prompt', body: 'When should the alert email go out?' },
         waiting
-          ? { id: ID + '-q', runId: ID + '-r1', at: ago(30), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19?' }
+          ? { id: ID + '-q', runId: ID + '-r1', at: ago(30), type: 'elicitation', body: 'Keep the send on Jan 15, or move it to Jan 19?', ...(choices && { choices: CHOICES }) }
           : { id: ID + '-end', runId: ID + '-r1', at: ago(30), type: 'response', body: 'Send it on Jan 15 at 9:00.' },
       ],
     }, ...s.agentSessions],
@@ -90,6 +94,12 @@ const sentWithBoth = async () => {
   await expect(input!.files).toEqual([{ fileId: UPLOADED }])
 }
 
+const answeredWithBoth = async (text: string, more: { quote?: { run: string } } = {}) => {
+  await waitFor(() => expect(server!.answers).toHaveLength(1))
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text, ...more, sources: [DOC], files: [{ fileId: UPLOADED }] })
+  await expect(server!.starts).toHaveLength(0)
+}
+
 export const FollowUpSourcesWork = followStory('Follow-up sources, Work thread', '/workbench', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
@@ -116,12 +126,74 @@ export const FollowUpSourcesPanel = followStory('Follow-up sources, agent panel'
 export const FollowUpSourcesQuestion = followStory('Follow-up sources, a question waits for its answer', '/workbench', async ({ canvasElement }) => {
   const c = within(canvasElement)
   const box = await c.findByRole('textbox', { name: 'Reply' })
-  await expect(c.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await addBoth(pill)
   await userEvent.type(box, 'Keep Jan 15.{Enter}')
-  await waitFor(() => expect(server!.answers).toHaveLength(1))
-  await expect(server!.starts).toHaveLength(0)
-  await expect(getState().agentSessions.find(s => s.id === ID)).toBeTruthy()
+  await answeredWithBoth('Keep Jan 15.')
+  await waitFor(() => expect(c.getByText('Send dates.csv', { selector: '.as-bubble *' })).toBeVisible())
+  await expect(pill.queryByRole('button', { name: 'Remove Send dates.csv' })).toBeNull()
+  await expect(pill.queryByRole('button', { name: 'Remove Land rights memo' })).toBeNull()
 }, () => { followSession({ waiting: true })(); return '/workbench/' + ID })
+
+const QUOTED = { label: 'Alert timing', text: 'Send it on Jan 15 at 9:00.', runId: ID + '-r0' }
+
+export const FollowUpSourcesQuoted = followStory('Follow-up sources, an answer with quoted words and a file names the run that wrote the words', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  await addBoth(within(box.closest('.as-session') ?? canvasElement))
+  await userEvent.type(box, 'Keep this.{Enter}')
+  await answeredWithBoth(withQuote(QUOTED, 'Keep this.'), { quote: { run: QUOTED.runId } })
+}, () => { followSession({ waiting: true })(); keepExtras(replyDraftKey(ID), { quote: QUOTED }); return '/workbench/' + ID })
+
+const questionInPanel = (choices = false) => () => {
+  followSession({ waiting: true, choices })()
+  update({ agentPanel: { key: 'panel-follow', path: '/projects', session: ID } })
+  return '/projects'
+}
+
+export const FollowUpSourcesQuestionPanel = followStory('Follow-up sources, a question in the agent panel is answered with a file', '/workbench', async () => {
+  const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  const box = await root.findByRole('textbox', { name: /Reply to Legan/ })
+  await addBoth(root)
+  await userEvent.type(box, 'Keep Jan 15.{Enter}')
+  await answeredWithBoth('Keep Jan 15.')
+}, questionInPanel())
+
+export const FollowUpSourcesChoice = followStory('Follow-up sources, a choice sends the choice and leaves the files in the box', '/workbench', async () => {
+  const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  await root.findByRole('textbox', { name: /Reply to Legan/ })
+  await addBoth(root)
+  await userEvent.click(root.getByRole('button', { name: CHOICES[0]! }))
+  await waitFor(() => expect(server!.answers).toHaveLength(1))
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text: CHOICES[0] })
+  await waitFor(() => expect(root.getByRole('button', { name: 'Remove Send dates.csv' })).toBeVisible())
+  await waitFor(() => expect(root.getByRole('button', { name: 'Remove Land rights memo' })).toBeVisible())
+}, questionInPanel(true))
+
+const inFactory = (build: boolean) => () => {
+  followSession({ waiting: true })()
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, project: 'invoices' } : x)),
+    agentRuns: [{ id: ID + '-r1', session: ID, state: 'waiting_input', ...(build && { work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1 } }) } as unknown as NonNullable<typeof s.agentRuns>[number], ...(s.agentRuns ?? [])],
+    agentPanel: { key: 'panel-follow', path: '/requirement/REQ-1', session: ID, project: 'invoices' },
+  }))
+  return '/requirement/REQ-1'
+}
+
+const answersInFactory = async (sources?: string[]) => {
+  const root = within(await screen.findByRole('complementary', { name: 'Agent' }))
+  await userEvent.type(await root.findByRole('textbox'), 'As REQ-1 says.{Enter}')
+  await waitFor(() => expect(server!.answers).toHaveLength(1))
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text: 'As REQ-1 says.', ...(sources && { sources }) })
+}
+
+export const FollowUpSourcesFactoryAnswer = followStory('Follow-up sources, a record named in an answer in a Factory chat goes with it', '/requirement/REQ-1',
+  () => answersInFactory([getState().requirements!.find(one => one.key === 'REQ-1')!.id]), inFactory(false))
+
+export const FollowUpSourcesFactoryBuild = followStory('Follow-up sources, an answer to a build is the words alone', '/requirement/REQ-1', () => answersInFactory(), inFactory(true))
+
+export const FollowUpSourcesQuestionStill = followStory('Follow-up sources, a question with a file added, still', '/workbench', undefined,
+  () => { followSession({ waiting: true })(); return '/workbench/' + ID }, [Story => <AddedStill scope=".as-session"><Story /></AddedStill>])
 
 export const FollowUpSourcesUploading = followStory('Follow-up sources, Enter waits for an upload', '/workbench', async ({ canvasElement }) => {
   const c = within(canvasElement)

@@ -2,6 +2,7 @@ import type { AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComput
 import { AGENTS, AGENT_IDS, chosenComputer, isWindows } from '../../lib/agent/computer.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
+import { isHubSource } from '../../lib/hubs/hubs.ts'
 import type { AppState } from '../../lib/store.ts'
 import { choicesFor, isAddress, type Account } from '../../lib/accounts/accounts.ts'
 
@@ -30,6 +31,8 @@ export function routeOf(row: WorkRow, routes: SourceRoutes | undefined): SourceS
   const route = routes?.[row.kind]
   return route && AGENT_IDS.includes(route.agent) && (!row.only || route.agent === row.only) ? route : null
 }
+
+export const inUse = (route: SourceSetting | null, accounts: readonly Account[]): SourceSetting | null => route && isHubSource(route.source, 'guest') && !accountOf(route, accounts) ? null : route
 
 export const accountOf = (route: SourceSetting | null, accounts: readonly Account[]): Account | null => accounts.find(one => one.source === route?.source) ?? null
 
