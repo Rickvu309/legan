@@ -126,6 +126,25 @@ export const MyIssuesByArchivedTeam: Story = {
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
   },
 }
+export const CommandMenuIssueKey: Story = {
+  ...page('/issues'),
+  name: 'Command menu opens a matching issue key directly',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const query = await screen.findByRole('combobox', { name: /Type a command/ })
+    await userEvent.type(query, 'ADV-999999')
+    await expect(await screen.findByRole('option', { name: /Go to Search/ })).toBeVisible()
+    await userEvent.clear(query)
+    await userEvent.type(query, 'adv1')
+    const title = getState().issues.find(i => i.id === 'ADV-1')!.title
+    const result = await screen.findByRole('option', { name: /ADV-1/ })
+    await expect(result).toHaveTextContent(title)
+    await expect(result).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveValue(title)
+  },
+}
 export const CommandMenuToSearch: Story = {
   ...page('/issues'),
   name: 'Command menu, no match goes to Search',

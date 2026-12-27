@@ -115,5 +115,11 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
   }, [commands, found, query])
 
   return <Palette open onClose={onClose} items={items} onQueryChange={found ? setQuery : undefined} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
-    fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
+    fallback={hiddenPath('/search') ? undefined : q => {
+      const key = /^([A-Z]+)(?:-|\s*)(\d+)$/.exec(q.toUpperCase())
+      const id = key && `${key[1]}-${key[2]}`
+      const match = id && issues.find(i => i.id === id)
+      if (match) return { label: match.id, hint: match.title, icon: 'issues', onSelect: () => setTimeout(() => navigate('/issue/' + match.id), 0) }
+      return { label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) }
+    }} />
 }
