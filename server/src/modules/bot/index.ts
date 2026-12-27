@@ -12,7 +12,7 @@ import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { isAboutStopped, isQuestion } from './asking.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
@@ -42,6 +42,7 @@ export type BotHandle = {
   place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void>
+  arrived(tx: Queryable, accountId: AccountId, key: string): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
@@ -137,6 +138,7 @@ export const bot: Module<BotHandle> = {
       place,
       sent: (tx, accountId, key, ref) => sent(tx, accountId, key, ref, clock.now()),
       holdBack,
+      arrived,
       hold,
       withoutFiles: (tx, accountId, key, but) => withoutFiles(tx, accountId, key, clock.now(), but),
       answer,

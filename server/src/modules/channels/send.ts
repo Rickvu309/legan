@@ -4,7 +4,7 @@ import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
-import { partOf, recordOnce, wasClosed } from './store.ts'
+import { howItWent, partOf, recordOnce, wasClosed } from './store.ts'
 import { namesOf } from './text.ts'
 
 export type Sender = {
@@ -95,7 +95,12 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
 export function createSender({ db, clock }: Platform, conversation: BotHandle, channels: Channels): Sender {
   async function sendRecorded(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult> {
     const result = await channels.of(thread.channel).adapter.send(key, thread, whole(outgoing))
-    if (result !== 'sent' && result !== 'deleted' && result !== 'cut') await conversation.holdBack(db, thread.accountId, key, NOT_SENT[result])
+    const { accountId } = thread
+    if (result !== 'sent' && result !== 'deleted' && result !== 'cut') await conversation.holdBack(db, accountId, key, NOT_SENT[result])
+    if (result === 'sent' || result === 'unknown') {
+      const { how, isUnsure } = await howItWent(db, accountId, key)
+      if (!isUnsure && (result === 'sent' || how === 'whole')) await conversation.arrived(db, accountId, key)
+    }
     return result
   }
 
