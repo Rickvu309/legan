@@ -61,6 +61,13 @@ async function bench(count = 1, { paired = true } = {}) {
   const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }, pair: (key: string, other: string) => object = () => ({ answer: 'yes' })) =>
     s.desk.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit, with: others }) => ({ key, attempt, commit, fits, ...(others && { others: others.map(other => ({ key: other, ...pair(key, other) })) }) })) } }])
   const fail = ({ spec }: NonNullable<Awaited<ReturnType<typeof handed>>>, reason = 'timed_out') => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'It took too long.', reason }])
+  const moveOn = async (id: string) => {
+    assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+    await s.post(`/factory/attempts/${id}:1/deliver`)
+    const [run] = await s.desk.claim()
+    assert.ok(run?.work?.action === 'deliver')
+    await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, head: 'f'.repeat(40), seenAt: clock.now().toISOString() }) }])
+  }
   const merge = async () => s.see(await s.open(), 'merged')
   const mergeAlso = async (id: string) => {
     assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
@@ -81,7 +88,7 @@ async function bench(count = 1, { paired = true } = {}) {
     assert.equal(await answer(out, unknown('not_fetched')), 200)
     made.length = 0
   }
-  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, press, buildAgain, made, runsMade, row, minutesLeft }
+  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, moveOn, merge, mergeAlso, press, buildAgain, made, runsMade, row, minutesLeft }
 }
 
 test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
@@ -266,15 +273,28 @@ test('nothing is asked while the Factory is off or builds are closed, and it goe
 test('a result whose pull request got newer commits is not compared, and says so', async () => {
   const s = await bench()
   const [other] = await s.review(1)
-  assert.equal((await s.decide(s.first, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
-  await s.post(`/factory/attempts/${s.first}:1/deliver`)
-  const [run] = await s.desk.claim()
-  assert.ok(run?.work?.action === 'deliver')
-  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, head: 'f'.repeat(40), seenAt: s.clock.now().toISOString() }) }])
+  await s.moveOn(s.first)
   await s.merge()
   const out = await s.round()
   assert.deepEqual(out?.work.results.map(one => one.order), [other])
   assert.equal((await s.fitsOf())?.old?.why, 'branch_moved')
+})
+
+test('a result with newer commits says so also when nothing is left to compare', async () => {
+  const s = await bench()
+  await s.moveOn(s.first)
+  await s.merge()
+  assert.equal(await s.round(), null)
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why, await s.minutesLeft()], [0, 'branch_moved', null])
+})
+
+test('on a computer with an older Legan each result says its own reason', async () => {
+  const s = await bench()
+  const [other = ''] = await s.review(1)
+  await s.moveOn(s.first)
+  await s.merge()
+  assert.equal(await s.round(oneBefore(COMPARES_FROM)), null)
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why, (await s.fitsOf(other))?.old?.why, await s.minutesLeft()], [0, 'branch_moved', 'runner_outdated', 5])
 })
 
 test('only the 20 newest results of a computer are compared, and the others say so', async () => {
