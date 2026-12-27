@@ -106,14 +106,21 @@ const storyLine = s => {
   return `${s.file} (${s.title}, ${plural(s.exports.length, 'story', 'stories')}): ${ids.join(', ')}${s.exports.length > 3 ? ', ...' : ''}`
 }
 
+async function references(r, name, within) {
+  const word = ['-w', '-F', name]
+  if (within.length) return Promise.all([r.grep(word, CODE, within), r.grep(word, STEPS)])
+  const hits = await r.grep(word, [...CODE, ...STEPS])
+  return [hits.filter(h => !isSteps(h.file)), hits.filter(h => isSteps(h.file))]
+}
+
 async function card(r, def, { show, within, words }) {
   const name = def.name
-  const word = ['-w', '-F', name]
-  const [refs, steps, index] = await Promise.all([
-    r.grep(word, [...CODE], within),
-    Promise.all([r.grep(['-w', '-F', name], STEPS), words ? r.grep(['-i', '-F', words], STEPS) : []]).then(([a, b]) => [...b, ...a]),
+  const [[refs, named], drawn, index] = await Promise.all([
+    references(r, name, within),
+    words ? r.grep(['-i', '-F', words], STEPS) : [],
     storyIndex(r, []),
   ])
+  const steps = [...drawn, ...named]
   const dir = posix.dirname(def.file)
   const touches = new RegExp(`<${escapeRe(name)}\\b|\\bimport\\b.*\\b${escapeRe(name)}\\b|component:\\s*${escapeRe(name)}\\b|\\b${escapeRe(name)}\\(|^\\s+${escapeRe(name)},?$`)
   const real = refs.filter(h => touches.test(h.text))
@@ -267,13 +274,15 @@ const parityLine = role => `${role.selector} ${role.check}: Linear ${role.linear
 async function answerClass(r, query, opts) {
   const name = query.replace(/^\./, '')
   const pattern = `(^|[^[:alnum:]_-])${escapeRe(name)}($|[^[:alnum:]_-])`
+  const styles = r.grep(['-E', `\\.${escapeRe(name)}($|[^[:alnum:]_-])`], STYLE, opts.within)
+  if (!query.startsWith('.') && !(await styles).length) return null
   const [rules, refs] = await Promise.all([
-    r.grep(['-E', `\\.${escapeRe(name)}($|[^[:alnum:]_-])`], STYLE, opts.within),
+    styles,
     r.grep(prefiltered([name], pattern), CODE.filter(c => c !== '*.html'), opts.within),
   ])
   const markup = refs.filter(h => /class(Name)?|cls|cx\(|['"`]/.test(h.text))
   const roles = r.parity().filter(role => new RegExp(`\\.${escapeRe(name)}($|[^\\w-])`).test(role.selector))
-  if (!rules.length && (!query.startsWith('.') || (!markup.length && !roles.length))) return null
+  if (!rules.length && !markup.length && !roles.length) return null
   const first = rules[0] ?? markup[0]
   const out = [`.${name}  CSS class, ${plural(rules.length, 'rule')} in ${plural(byFile(rules).length, 'file')}${first ? `; first at ${at(first)}` : ''}`]
   if (first) out.push(ownerLine(r, first.file))
@@ -414,21 +423,21 @@ function distance(a, b) {
 
 async function guesses(r, query) {
   const [defs, classes, files] = await Promise.all([
-    r.grep(['-o', '-E', '(function|class|const)[[:space:]]+[A-Za-z_$][[:alnum:]_$]*'], CODE.filter(c => c !== '*.html'), ['app/src', 'server/src', 'site', 'runner', 'ci']),
-    r.grep(['-o', '-E', '^\\.[a-z][[:alnum:]_-]*'], STYLE),
+    r.matches('(function|class|const)[[:space:]]+[A-Za-z_$][[:alnum:]_$]*', CODE.filter(c => c !== '*.html'), ['app/src', 'server/src', 'site', 'runner', 'ci']),
+    r.matches('^\\.[a-z][[:alnum:]_-]*', STYLE),
     r.files(),
   ])
   const words = new Set()
-  for (const h of defs) words.add(h.text.split(/\s+/).pop())
-  for (const h of classes) words.add(h.text)
+  for (const name of defs) words.add(name.split(/\s+/).pop())
+  for (const name of classes) words.add(name)
   for (const t of r.tokens()) words.add(t.name)
   for (const f of files) if (/\.(jsx?|mjs|tsx?|css)$/.test(f)) words.add(posix.basename(f))
   const parts = query.split(/\s+/).filter(Boolean)
   const phrases = []
   if (parts.length > 1) {
     const shorter = unique(parts.map((_, i) => parts.filter((__, j) => j !== i).join(' ')))
-    const counts = await Promise.all(shorter.map(p => r.grep(['-i', '-F', p], [...CODE, ...STYLE]).then(h => h.length, () => 0)))
-    shorter.forEach((p, i) => { if (counts[i]) phrases.push(p) })
+    const present = await Promise.all(shorter.map(p => r.contains(p, [...CODE, ...STYLE])))
+    shorter.forEach((p, i) => { if (present[i]) phrases.push(p) })
   }
   const target = parts.length > 1 ? parts.reduce((a, b) => b.length > a.length ? b : a) : query
   const lower = target.toLowerCase().replace(/^[.]/, '')

@@ -24,26 +24,34 @@ export function repo(root, run = execFile) {
   }
 
   let tryPcre = true
-  const grep = (args, paths = SOURCE, within = []) => new Promise(resolve => {
+  const search = (args, paths, within, output) => new Promise(resolve => {
     const scope = within.length ? within.flatMap(w => paths.map(p => `:(glob)${w.replace(/\/$/, '')}/**/${p}`)) : paths
     const engine = args.indexOf('-E')
     const fast = tryPcre && engine >= 0 && !args.includes('-F')
     const flags = fast ? args.with(engine, '-P') : args
-    run('git', ['grep', '-n', '-I', '--untracked', '--no-color', ...flags, '--', ...scope, ...SKIP], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+    run('git', ['grep', output, '-I', '--untracked', '--no-color', ...flags, '--', ...scope, ...SKIP], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
       if (fast && error && error.code !== 1) {
         tryPcre = false
-        return resolve(grep(args, paths, within))
+        return resolve(search(args, paths, within, output))
       }
-      if (error && error.code !== 1) return resolve([])
-      resolve(stdout.split('\n').filter(Boolean).map(row => {
-        const a = row.indexOf(':')
-        const b = row.indexOf(':', a + 1)
-        return { file: row.slice(0, a), line: Number(row.slice(a + 1, b)), text: row.slice(b + 1) }
-      }).filter(hit => hit.line > 0))
+      if (output === '-q') return resolve(!error)
+      resolve(error && error.code !== 1 ? [] : stdout.split('\n').filter(Boolean))
     })
   })
 
-  const listed = new Promise(resolve => {
+  const grep = async (args, paths = SOURCE, within = []) => {
+    const rows = await search(args, paths, within, '-n')
+    return rows.map(row => {
+      const a = row.indexOf(':')
+      const b = row.indexOf(':', a + 1)
+      return { file: row.slice(0, a), line: Number(row.slice(a + 1, b)), text: row.slice(b + 1) }
+    }).filter(hit => hit.line > 0)
+  }
+  const matches = (pattern, paths, within = []) => search(['--no-line-number', '--no-column', '-o', '-E', pattern], paths, within, '-h')
+  const contains = (text, paths) => search(['-i', '-F', '-e', text], paths, [], '-q')
+
+  let listed
+  const listFiles = () => listed ??= new Promise(resolve => {
     run('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? [] : stdout.split('\n').filter(Boolean)))
   })
 
@@ -90,7 +98,7 @@ export function repo(root, run = execFile) {
     }
   }
 
-  return { root, grep, lines, owner, tokens, parity, files: () => listed, TOKENS }
+  return { root, grep, matches, contains, lines, owner, tokens, parity, files: listFiles, TOKENS }
 }
 
 export const rootOf = start => {

@@ -41,3 +41,44 @@ test('a miss is final, and a literal -E stays a search term', async () => {
   await r.grep(['-o', '-E', 'missing'])
   assert.deepEqual(calls, [['-i', '-P', 'missing'], ['-F', '-e', '-E'], ['-o', '-P', 'missing']])
 })
+
+test('a name lookup combines references and journeys only when both cover the whole tree', async t => {
+  const files = fixture({
+    'app/src/Orbit.tsx': 'export function Orbit() { return null }',
+    'app/flow.steps': 'go Orbit',
+  })
+  t.after(files.cleanup)
+  files.write('site/src/Menu.tsx', 'const Menu = () => <Orbit />')
+  const calls = []
+  const tree = repo(files.root, (command, args, options, done) => {
+    calls.push(args)
+    return execFile(command, args, options, done)
+  })
+  const all = await find('Orbit', { repo: tree })
+  assert.match(all.text, /journeys app\/flow.steps:1 go Orbit/)
+  assert.match(all.text, /used     1 time in 1 file: site\/src\/Menu.tsx/)
+  assert.equal(calls.filter(args => args.includes('-w')).length, 1)
+  const scoped = await find('Orbit', { repo: tree, within: ['app/src'] })
+  assert.match(scoped.text, /journeys app\/flow.steps:1 go Orbit/)
+  assert.match(scoped.text, /used     nowhere outside/)
+  assert.ok(!calls.some(args => args[0] === 'ls-files'))
+  const path = await find('Menu.tsx', { repo: tree })
+  assert.match(path.text, /^site\/src\/Menu.tsx/)
+  await tree.files()
+  assert.equal(calls.filter(args => args[0] === 'ls-files').length, 1)
+})
+
+test('a miss keeps suggestions and shorter phrases without collecting their locations', async t => {
+  const files = fixture({
+    'app/src/View.tsx': 'export const Horizon = () => <p>Find workspace</p>',
+    'app/src/View.css': '.horizon-bar { display: block }',
+  })
+  t.after(files.cleanup)
+  const tree = repo(files.root, (command, args, options, done) => {
+    if (args.includes('-o')) assert.ok(args.includes('-h'))
+    return execFile(command, ['-c', 'grep.lineNumber=true', ...args], options, done)
+  })
+  assert.match((await find('Horzon', { repo: tree })).text, /nearest  node ci\/dev.mjs find Horizon/)
+  assert.match((await find('.horzon-bar', { repo: tree })).text, /nearest  node ci\/dev.mjs find .horizon-bar/)
+  assert.match((await find('find new workspace', { repo: tree })).text, /nearest  node ci\/dev.mjs find "find workspace"/)
+})
