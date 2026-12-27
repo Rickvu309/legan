@@ -559,7 +559,21 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }, blocks)
 
   const onInput = (b: EdBlock, el: HTMLElement, native: InputEvent) => {
-    if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
+    if (b.type === 'code') {
+      const text = codeText(el)
+      if (native.inputType === 'historyRedo' && text.endsWith('\n')) {
+        const sel = getSelection()
+        if (sel?.isCollapsed && sel.rangeCount && el.contains(sel.anchorNode)) {
+          const range = sel.getRangeAt(0).cloneRange()
+          range.setStart(el, 0)
+          const last = textNodes(el).at(-1)
+          if (last?.data.endsWith('\n') && range.toString().length > text.length) sel.collapse(last, last.length - 1)
+        }
+      }
+      setSlash(null)
+      replace(b.id, { ...b, text })
+      return
+    }
     dropPlaceholder(el)
     const sel = selectionIn(el)
     if (!tidy(el)) {
