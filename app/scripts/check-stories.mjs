@@ -4,67 +4,28 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
-import { parseArgs } from 'node:util'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
-import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
-import { leftOutOfA11y, readsA11y } from './a11y-width.mjs'
-import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
+import { planStories } from './story-plan.mjs'
+import { checkInTabs, keepBuilt, openStory } from './story-tabs.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
-const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
-  options: {
-    a11y: { type: 'boolean' }, 'with-a11y': { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
-    capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
-    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: storyTabs },
-  },
-  allowPositionals: true,
-})
-if (a11y && withA11y) throw new Error('Use --a11y for the a11y checks alone or --with-a11y to add them to the stories checks, not both')
-if (capture && withA11y) throw new Error('--capture takes no --with-a11y')
-if (!['light', 'dark'].includes(theme)) throw new Error('Expected --theme light or --theme dark')
-const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
-if (shardArg !== undefined && !(shard && shard[0] >= 1 && shard[0] <= shard[1])) throw new Error('Expected --shard k/n with 1 <= k <= n, got ' + shardArg)
-if (!/^[1-9]\d*$/.test(concurrencyArg)) throw new Error('Expected --concurrency N with N >= 1, got ' + concurrencyArg)
-const concurrency = capture ? 1 : Number(concurrencyArg)
-const filter = only && new RegExp(only, 'i')
-const root = resolve(positionals[0] || 'storybook-static')
-const { viewport, measured: { typography } } = JSON.parse(await readFile(new URL('./linear-spec.json', import.meta.url), 'utf8'))
-const scale = capture ? typography.reference.scale : 1
-const index = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'))
-const selection = readSelection()
-const inA11ySet = entry => {
-  if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
-  if (process.env.LEGAN_A11Y_CHECKS && entry.id.startsWith('checks-')) return true
-  return readsA11y({ id: entry.id, title: entry.title, playground: entry.id.endsWith('--playground') })
-}
-const candidates = Object.values(index.entries).filter(entry => filter ? filter.test(entry.id) && !(a11y && leftOutOfA11y(entry.id)) : !a11y || inA11ySet(entry))
-const axeOn = entry => a11y || (withA11y && inA11ySet(entry))
-if (!candidates.length) throw new Error('No matching entries in ' + root)
-const selected = narrowTo(candidates, selection)
-const entries = shard
-  ? selected.sort((a, b) => a.id < b.id ? -1 : 1).filter((_, i) => i % shard[1] === shard[0] - 1)
-  : selected
-if (!list && !capture) {
-  report({ lane: a11y ? 'a11y' : 'stories', shard: shardArg, ran: entries.length, picked: selected.length, total: candidates.length, selection })
-  if (withA11y) report({ lane: 'a11y', shard: shardArg, ran: entries.filter(inA11ySet).length, picked: selected.filter(inA11ySet).length, total: candidates.filter(inA11ySet).length, selection })
-}
-if (!entries.length) {
-  const empty = shard ? `Shard ${shardArg} is empty: ${selected.length} selected for ${shard[1]} shards` : 'No entry is selected, so nothing to check'
-  await new Promise(ok => process.stderr.write(empty + '\n', ok))
+const plan = await planStories(process.argv.slice(2))
+if (plan.empty) {
+  await new Promise(ok => process.stderr.write(plan.empty + '\n', ok))
   process.exit(0)
 }
-const stories = entries.filter(e => e.type === 'story')
-const docs = entries.filter(e => e.type === 'docs')
-if (list) {
-  await new Promise(ok => process.stdout.write([...stories, ...docs].map(e => e.id + (withA11y && inA11ySet(e) ? ' a11y' : '') + '\n').join(''), ok))
+if (plan.listing) {
+  await new Promise(ok => process.stdout.write(plan.listing.map(line => line + '\n').join(''), ok))
   process.exit(0)
 }
-if (capture && (entries.length !== 1 || !capture.endsWith('.png'))) {
-  throw new Error('Use --only to select one story or docs page and --capture to specify a .png path')
-}
+const {
+  root, index, viewport, typography, scale, theme, capture, narrow, browse, concurrency,
+  stories, docs, entries, a11y, withA11y, axeOn, inA11ySet,
+} = plan
+
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
@@ -653,7 +614,7 @@ if (a11y || withA11y) {
 }
 if (!a11y && !capture) {
   console.log(`Scaled text: ${scaledChecked} text elements checked`)
-  if (!shard && !filter && selected.length === candidates.length) for (const line of unusedAllowed(SCALED_ALLOWED, scaledAllowed)) console.log(line)
+  if (plan.complete) for (const line of unusedAllowed(SCALED_ALLOWED, scaledAllowed)) console.log(line)
 }
 const brief = text => {
   const lines = String(text).split(/\n\s*(?:Ignored nodes:|<html|<body)/)[0].trimEnd().split('\n')
