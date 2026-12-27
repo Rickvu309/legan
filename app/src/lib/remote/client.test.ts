@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
 import { createClient } from './client.ts'
@@ -233,7 +233,8 @@ type Seed = { collection: string; id: string; data: Data }
 
 type MutationsBody = { mutations: SentMutation[] }
 
-const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+const realTimeout = setTimeout
+const tick = () => new Promise(resolve => realTimeout(resolve, 0))
 async function settled(client: Client) {
   for (let i = 0; i < 5; i++) {
     await client.idle()
@@ -472,7 +473,8 @@ test('a number is used once: after a deletion the next issue gets a new number i
   assert.equal(nextNumber((await issueTab(server)).store), 'ADV-3', 'a page that opens after it')
 })
 
-test('a number is used once: the copy on the device keeps the numbers, also when the server says nothing has changed', async () => {
+test('a number is used once: the copy on the device keeps the numbers, also when the server says nothing has changed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const server = fakeServer()
   withIssues(server, 'ADV-1', 'ADV-2')
   let copy: Data | null = null
@@ -480,7 +482,7 @@ test('a number is used once: the copy on the device keeps the numbers, also when
   const first = await issueTab(server, { cache })
   deleteIssue(first.store, 'ADV-2')
   await settled(first.client)
-  await new Promise(resolve => setTimeout(resolve, 1600))
+  t.mock.timers.tick(1600)
   assert.deepEqual(copy!['numbers'], { ADV: 2 })
   first.client.stop()
   const asked: unknown[] = []
@@ -496,7 +498,7 @@ test('a number is used once: the copy on the device keeps the numbers, also when
     await settled(next.client)
     next.store.update(s => ({ issues: s.issues.map(i => ({ ...i, title })) }))
     await settled(next.client)
-    await new Promise(resolve => setTimeout(resolve, 1600))
+    t.mock.timers.tick(1600)
     assert.deepEqual([(copy!['records'] as Data[]).some(r => (r['data'] as Data | null)?.['title'] === title), copy!['numbers']], [true, { ADV: 2 }], title)
   }
   next.client.stop()
@@ -1571,6 +1573,29 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   assert.equal(store.getState().inboxUnread, 2)
   assert.equal(server.calls.mutations.flat().some(m => m.id === 'inboxUnread'), false)
   client.stop()
+})
+
+test('unrelated local changes leave the Inbox alone and both snoozed rows still wake up', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(1000) }), notice('two', at(-200), { snoozed: at(2000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  let reads = 0
+  store.update(s => ({ inbox: s.inbox.map(row => ({ ...row, get snoozed() { reads++; return row.snoozed } })) }))
+  assert.ok(reads > 0)
+  reads = 0
+  store.update({ route: '/another' })
+  assert.equal(reads, 0)
+  assert.equal(store.getState().inboxUnread, 0)
+  t.mock.timers.tick(1050)
+  assert.equal(store.getState().inboxUnread, 1)
+  t.mock.timers.tick(1000)
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.deepEqual(server.calls.mutations, [])
 })
 
 function statusesOf(store: Store) {
@@ -5659,13 +5684,18 @@ test('landing waits for the project and work item changes a run reads, and for a
 
 type SavedCopy = { seq: number; records: { collection: string; id: string; data: Data; rev: number; deleted: boolean }[] }
 
-async function copyTab(server: FakeServer, sync = slowSync(server), copy: SavedCopy | null = null) {
+async function copyTab(t: TestContext, server: FakeServer, sync = slowSync(server), copy: SavedCopy | null = null) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const saves: SavedCopy[] = []
   const cache = { read: async () => copy, write: async (snap: unknown) => { saves.push(structuredClone(snap) as SavedCopy) }, clear: async () => {} }
   const tab = open(server, undefined, { fetch: sync.fetch, cache, ...(copy && { snapshot: null }) } as Partial<ClientOptions>)
   await tab.client.start()
   await settled(tab.client)
-  const save = async () => { await new Promise(resolve => setTimeout(resolve, 1600)); await ticks() }
+  const save = async () => {
+    await tick()
+    t.mock.timers.tick(1600)
+    await ticks()
+  }
   return { ...tab, sync, saves, save }
 }
 
@@ -5678,9 +5708,9 @@ function claims(server: FakeServer, saved: SavedCopy) {
   }).map(([k]) => k)
 }
 
-test('the device copy never claims a change it does not hold, and has it once the change is answered', async () => {
+test('the device copy never claims a change it does not hold, and has it once the change is answered', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   const hold = deferred()
   tab.sync.gate.hold = hold
   tab.store.update(() => ({ projects: [{ id: 'p', name: 'Launch' }] }))
@@ -5694,9 +5724,9 @@ test('the device copy never claims a change it does not hold, and has it once th
   tab.client.stop()
 })
 
-test('two changes answered one after the other are both in the device copy that claims them', async () => {
+test('two changes answered one after the other are both in the device copy that claims them', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   const first = deferred()
   const second = deferred()
   tab.sync.gate.slowBody = first
@@ -5715,9 +5745,9 @@ test('two changes answered one after the other are both in the device copy that 
   tab.client.stop()
 })
 
-test('a page opened from the device copy shows a change made just before it closed, and keeps it when the same list is edited', async () => {
+test('a page opened from the device copy shows a change made just before it closed, and keeps it when the same list is edited', async t => {
   const server = fakeServer()
-  const tab = await copyTab(server)
+  const tab = await copyTab(t, server)
   tab.store.update(() => ({ settings: { theme: 'dark' } }))
   await settled(tab.client)
   const hold = deferred()
@@ -5744,10 +5774,10 @@ test('a page opened from the device copy shows a change made just before it clos
   next.client.stop()
 })
 
-test('a page still gets its own change when the server saved it but the answer never says so', async () => {
+test('a page still gets its own change when the server saved it but the answer never says so', async t => {
   const server = fakeServer()
   const sync = slowSync(server)
-  const tab = await copyTab(server, sync)
+  const tab = await copyTab(t, server, sync)
   const { calls } = server
   calls.failNext = 1
   calls.applyThenFail = true

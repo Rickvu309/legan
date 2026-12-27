@@ -18,18 +18,6 @@ export type Engine = {
   readFile(taskId: string, name: string): Promise<string>
 }
 
-export type WorkerAgent = { id: string; name?: string; available: boolean; version?: string; model?: string | null; problem?: string }
-
-export type WorkerComputer = { name: string; os: string }
-
-export type Probe =
-  | { available: true; agents: WorkerAgent[]; defaultAgent: AgentId; computer: WorkerComputer; worker: string }
-  | { available: false }
-
-export type EngineInfo =
-  | { kind: 'checking' | 'preview'; agents: WorkerAgent[]; defaultAgent: AgentId }
-  | { kind: 'local'; agents: WorkerAgent[]; defaultAgent: AgentId; computer: WorkerComputer; worker: string }
-
 type FolderEntry = { name: string; text: string; modified: string }
 type Folder = Map<string, FolderEntry>
 type PreviewRun = { events: AgentEvent[]; listeners: Set<() => void>; timers: ReturnType<typeof setTimeout>[]; ended: boolean; began: number }

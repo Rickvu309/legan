@@ -66,3 +66,7 @@ export type BotNoticesChange = {
 }
 
 export type BotFact = { id: string; text: string; savedAt: string }
+
+export type BotClosedFact = BotFact & { closedAt: string; replacedBy: string | null }
+
+export type BotFacts = { facts: BotFact[]; closed: BotClosedFact[]; pausedSince: string | null }

@@ -95,7 +95,7 @@ export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | unde
   return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
 }))
 
-type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean }
+type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean; hubPicks?: AgentId | null }
 
 const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun): ThisComputer => ({
   ...computer,
@@ -108,11 +108,15 @@ const atAddress = (agents: ThisComputer['agents'], { agent, model = null, addres
   return address && check ? { ...agents, [agent]: { ...check, only: model, state: check.state === 'signed_out' ? 'ready' : check.state } } : agents
 }
 
+const pickedByHub = (computer: ComputerView, { hubPicks }: WillRun): ComputerView => (hubPicks
+  ? { ...computer, models: Object.fromEntries(Object.entries(computer.models ?? {}).filter(([id]) => id !== hubPicks)), agents: { ...computer.agents, [hubPicks]: { ...agentOf(computer, hubPicks), model: null } } }
+  : computer)
+
 export function workTarget(setting: ThisComputer, listed: Computer[] | undefined, answer: WillRun = {}): { synced: boolean; list: ComputerEntry[]; chosen: ComputerEntry | null; target: ComputerView; agentIds: AgentId[] } {
   const computer = withAnswer(setting, answer)
   const { synced, list } = computersOf({ computers: listed, computer })
   const chosen = chosenComputer(computer, list)
-  const target: ComputerView = synced ? { ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) } : computer
+  const target: ComputerView = synced ? pickedByHub({ ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) }, answer) : computer
   const agentIds = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
   return { synced, list, chosen, target, agentIds }
 }
@@ -121,7 +125,7 @@ export const setComputer = (changes: Partial<ThisComputer>): void => update(s =>
 export const computerOf = (): ThisComputer => getState().computer
 
 const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
-const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled, local: c.local })
+const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
 
 export const isEnabled = (c: Partial<Pick<ThisComputer, 'enabled'>>, id: AgentId): boolean => c.enabled?.[id] !== false
 export const setEnabled = (id: AgentId, on: boolean): void => {

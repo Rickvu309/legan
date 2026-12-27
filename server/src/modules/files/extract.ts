@@ -13,7 +13,7 @@ const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
 
 const HERE = import.meta.dirname
 export const READER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const READER_ARGS: readonly string[] = confined(join(HERE, 'extract-process.ts'), import.meta.resolve('unpdf'), [`--max-old-space-size=${READER_HEAP_MB}`])
+export const READER_ARGS: readonly string[] = confined(join(HERE, 'extract-process.ts'), import.meta.resolve('unpdf'), READER_HEAP_MB)
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
@@ -29,7 +29,7 @@ function replyIn(body: Buffer): Extracted | null {
 }
 
 const log = createLog()
-const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn, once: true, stays: () => log.warn('files.reader_stays') })
+const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn, stays: () => log.warn('files.reader_stays') })
 
 export const inTurn = createTurns(() => ({ atOnce: EXTRACT_LIMITS.concurrent, lines: { files: {}, retries: { othersFirst: 4 } } }))
 type KeepPlace = Parameters<Parameters<typeof inTurn>[0]>[0]

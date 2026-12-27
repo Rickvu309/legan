@@ -667,6 +667,23 @@ export const SessionWithoutTheCode: Story = {
   },
 }
 
+const startedWith = (first: object, second: object) => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r, i) => ({ ...r, ...(i ? second : first) })) } : x) }))
+  return session
+}
+
+export const SessionStartedElsewhere: Story = {
+  ...page('/workbench', { setup: () => startedWith({ startedIn: 'telegram' }, { startedAgain: 'mail' }) }),
+  name: 'Session started from Telegram and again from a link in an email',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    await within(root).findByText('Started from Telegram.')
+    await expect(within(root).getByText('Started again from the link in an email.')).toBeInTheDocument()
+    await expect(within(root).queryByText(/^Sent by email/)).toBeNull()
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {
@@ -1479,7 +1496,7 @@ const HUB_ENDS: [string, string, RegExp, string][] = [
   ['hub_off', 'Lost contact with the hub on Desktop', /^Check that its computer is awake/, 'The hub on Desktop can’t be reached.'],
   ['hub_refused', 'The hub on Desktop refused Bàn làm việc', /^Open the hub in Router/, 'The hub on Desktop turned this computer away.'],
   ['hub_left', 'Bàn làm việc stopped using the hub on Desktop', /^Connect it again in Router/, 'This computer no longer uses the hub on Desktop.'],
-  ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another model/, 'No account on the hub on Desktop answers this kind of request or this model.'],
+  ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another account in Router and start a new chat\.$/, 'No account on the hub on Desktop answers this kind of request or this model.'],
   ['hub_account_refused', 'The provider refused the account on the hub on Desktop', /^Check the key on the hub’s computer/, 'The provider refused the account that the hub on Desktop used.'],
   ['plan_limit', 'Every account on the hub on Desktop is at its limit', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
 ]
