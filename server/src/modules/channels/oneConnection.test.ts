@@ -357,18 +357,18 @@ async function whileItWaits(c: Awaited<ReturnType<typeof chatting>>, act: (tx: T
 }
 
 const WAITING = "account_id = $1 and claim_token is not null"
-for (const [what, sql, made] of [
-  ['is erased', `delete from channels_inbound where ${WAITING}`, []],
-  ['is read by another server', `update channels_inbound set claim_token = 'other' where ${WAITING}`, []],
-  ['is deleted, but not the one that came with it,', `update channels_inbound set claim_token = null, status = 'processed', text_deleted_at = received_at where ${WAITING}`, ['ISS-1']],
+for (const [what, sql, failures] of [
+  ['is erased', `delete from channels_inbound where ${WAITING}`, 1],
+  ['is read by another server', `update channels_inbound set claim_token = 'other' where ${WAITING}`, 1],
+  ['is deleted', `update channels_inbound set claim_token = null, status = 'processed', text_deleted_at = received_at where ${WAITING}`, 0],
 ] as const) {
-  test(`a message that ${what} while it waits for its chat ${made.length ? 'is still made into work' : 'writes nothing'}`, async t => {
+  test(`a message that ${what} while it waits for its chat writes nothing`, async t => {
     const c = await chatting(t)
     await c.post({ text: 'Write a memo' })
     await whileItWaits(c, tx => tx.query(sql, [c.accountId]))
-    assert.deepEqual(await c.issues(), made)
-    assert.equal((await c.rows('select 1 from channels_threads where account_id = $1')).length, made.length)
-    assert.equal(c.failed().length, made.length ? 0 : 1)
+    assert.deepEqual(await c.issues(), [])
+    assert.equal((await c.rows('select 1 from channels_threads where account_id = $1')).length, 0)
+    assert.equal(c.failed().length, failures)
   })
 }
 

@@ -204,6 +204,18 @@ export async function readPast(q: Queryable, accountId: AccountId, collection: s
   return rows.map(({ data }) => data)
 }
 
+export async function readChangedByOthers(q: Queryable, accountId: AccountId, origin: string, collection: string, id: string, fields: readonly string[]): Promise<ReadonlySet<string>> {
+  const { rows } = await q.query<{ key: string }>(
+    `select distinct key from (
+       select c.origin, field.key, field.value, lag(field.value) over (partition by field.key order by c.seq) as before
+       from workspace_changes c cross join lateral jsonb_each(c.data) field
+       where c.account_id = $1 and c.collection = $2 and c.id = $3 and c.data is not null and field.key = any($4)) written
+     where origin <> $5 and before <> value`,
+    [accountId, collection, id, fields, origin],
+  )
+  return new Set(rows.map(row => row.key))
+}
+
 const PAGE = 200
 
 export async function readTrueSince(q: Queryable, accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null): Promise<{ rev: number; now: boolean; from: number } | null> {

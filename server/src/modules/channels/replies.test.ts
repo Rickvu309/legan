@@ -303,13 +303,13 @@ test('an item typed in the app is marked as holding a stranger’s text before a
   await computer.finish(first, 'Reviewed.')
   await drain(s)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'typed', collection: 'issues', id: 'ISS-7', op: 'put', data: { title: 'Typed here', status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [] } }])
-  const marked = async () => (await s.records.get(accountId, 'issues', 'ISS-7'))?.data?.['outside'] === true
+  const marked = async (options?: Parameters<typeof s.records.get>[3]) => (await s.records.get(accountId, 'issues', 'ISS-7', options))?.data?.['outside'] === true
   assert.equal(await marked(), false)
   const seen: Array<[string, boolean]> = []
   const saves = s.records.addActivity
   const starts = s.runs.start
   t.mock.method(s.records, 'addActivity', async (...args: Parameters<typeof saves>) => {
-    if (args[2].entry.issue === 'ISS-7') seen.push(['saved', await marked()])
+    if (args[2].entry.issue === 'ISS-7') seen.push(['saved', await marked(args[3])])
     return saves(...args)
   })
   t.mock.method(s.runs, 'start', async (...args: Parameters<typeof starts>) => {
