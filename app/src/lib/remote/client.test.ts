@@ -1563,19 +1563,42 @@ test('putting back a record that was deleted before this page loaded brings it b
   tab.client.stop()
 })
 
-test('a snoozed Inbox row leaves the unread count until its wake time, then counts again with no server change', async () => {
+test('a snoozed Inbox row leaves the unread count until its wake time, then counts again with no server change', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
   const server = fakeServer()
-  const soon = new Date(Date.now() + 150).toISOString()
+  const soon = new Date(now + 150).toISOString()
   seedRecords(server, [notice('ses-sleep', '2026-12-18T08:00:00.000Z', { snoozed: soon }), notice('ses-old', '2026-12-18T07:00:00.000Z', { snoozed: 'Tomorrow' })])
   const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  t.after(() => client.stop())
   await client.start()
   await settled(client)
+  t.mock.timers.tick(149)
   assert.equal(store.getState().inboxUnread, 1, 'an old label snoozes nothing, a future time does')
-  const deadline = Date.now() + 5000
-  while (store.getState().inboxUnread !== 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
+  t.mock.timers.tick(51)
   assert.equal(store.getState().inboxUnread, 2)
   assert.equal(server.calls.mutations.flat().some(m => m.id === 'inboxUnread'), false)
-  client.stop()
+})
+
+test('returning to a tab before its overdue timer runs counts expired snoozes and keeps the next wake', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const clock = fakeClock()
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(60_000) }), notice('two', at(-200), { snoozed: at(660_000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { ...clock, defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  assert.equal(store.getState().inboxUnread, 0)
+  clock.sleep(600_000)
+  t.mock.timers.setTime(now + 600_000)
+  clock.wake()
+  assert.equal(store.getState().inboxUnread, 1)
+  t.mock.timers.tick(60_050)
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.deepEqual(server.calls.mutations, [])
 })
 
 test('unrelated local changes leave the Inbox alone and both snoozed rows still wake up', async t => {

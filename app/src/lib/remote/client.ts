@@ -466,16 +466,17 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (at != null && (soonest === null || at < soonest)) soonest = at
     }
     if (soonest === derivedAt) return
+    const overdue = derivedAt !== null && derivedAt <= Date.now()
     clearTimeout(derivedTimer)
     derivedAt = soonest
-    if (soonest === null) return
-    derivedTimer = setTimeout(() => {
+    if (soonest !== null) derivedTimer = setTimeout(() => {
       derivedAt = null
       derivedInputs.clear()
       if (stopped) return
       refreshDerived()
       scheduleDerived()
     }, Math.min(MAX_TIMER, Math.max(0, soonest - Date.now()) + 50))
+    if (overdue) refreshDerived()
   }
 
   function revOf(collection: string, id: string): number {
