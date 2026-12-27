@@ -3,7 +3,7 @@ import { LANES, OPT_IN_LANES } from './changes.mjs'
 import { gh, noteFor } from './not-yours.mjs'
 import { RUN_FILE, SHAKY_DIR, changedFiles, judgeRun, readList, readShaky, runRecord, shakyAnnotation, shakyReport } from './shaky.mjs'
 
-export const JOBS = ['changes', 'comments', 'title', 'pr-body', 'storybook', ...LANES, ...OPT_IN_LANES]
+export const JOBS = ['changes', 'comments', 'title', 'pr-body', 'storybook', 'verify-site', ...LANES, ...OPT_IN_LANES]
 export const envName = job => `RESULT_${job.toUpperCase().replaceAll('-', '_')}`
 const laneList = text => {
   try {

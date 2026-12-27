@@ -11,7 +11,7 @@ inputs:
     required: false
     default: ''
   cache-scope:
-    description: Package set to install and cache (app, app-server, app-server-site or none to skip Bun)
+    description: Package set to install and cache (app, server, app-server, app-server-site or none to skip Bun)
     required: false
     default: app
 
@@ -34,6 +34,14 @@ runs:
         key: ${{ runner.os }}-bun-app-${{ hashFiles('app/bun.lock') }}
         restore-keys: |
           ${{ runner.os }}-bun-app-
+    - id: bun-server
+      if: inputs.cache-scope == 'server'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ~/.bun/install/cache
+        key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-bun-server-
     - id: bun-app-server
       if: inputs.cache-scope == 'app-server'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -56,13 +64,13 @@ runs:
     - if: inputs.cache-scope == 'app' || inputs.cache-scope == 'app-server' || inputs.cache-scope == 'app-server-site'
       run: bun install --frozen-lockfile --cwd app
       shell: bash
-    - if: inputs.cache-scope == 'app-server' || inputs.cache-scope == 'app-server-site'
+    - if: inputs.cache-scope == 'server' || inputs.cache-scope == 'app-server' || inputs.cache-scope == 'app-server-site'
       run: bun install --frozen-lockfile --cwd server
       shell: bash
     - if: inputs.cache-scope == 'app-server-site'
       run: if [ -f site/bun.lock ]; then bun install --frozen-lockfile --cwd site; fi
       shell: bash
-    - if: inputs.cache-scope != 'none' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.bun-app.outputs.cache-hit || steps.bun-app-server.outputs.cache-hit || steps.bun-app-server-site.outputs.cache-hit) != 'true'
+    - if: inputs.cache-scope != 'none' && inputs.cache-scope != 'server' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (steps.bun-app.outputs.cache-hit || steps.bun-app-server.outputs.cache-hit || steps.bun-app-server-site.outputs.cache-hit) != 'true'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: ~/.bun/install/cache

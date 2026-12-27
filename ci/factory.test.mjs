@@ -38,3 +38,17 @@ test('a stack that does not come up is a setup problem, and an unknown group is 
   assert.equal(await runFactory({ io, up: async () => { throw new Error('no Postgres') } }), 2)
   assert.match(lines.join('\n'), /no group nope[^]*no Postgres/)
 })
+
+test('factory builds by default and can use the site from this run', async () => {
+  for (const options of [{}, { build: false }]) {
+    const requested = []
+    const code = await runFactory({
+      ...options, io: capture().io, groups: ['stop'],
+      up: async ({ build }) => { requested.push(build); return { run: 'v-fake01' } },
+      down: async () => {},
+      attempt: async () => 0,
+    })
+    assert.equal(code, 0)
+    assert.deepEqual(requested, [options.build ?? true])
+  }
+})

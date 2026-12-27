@@ -126,3 +126,22 @@ test('the ui lane runs its one slow test in a job of its own, and every other te
   assert.ok(run.includes("--test-name-pattern='${UI_SLOW}' ${UI_TEST_FILES}"))
   assert.ok(run.includes("--test-skip-pattern='${UI_SLOW}' ${UI_TEST_FILES}"))
 })
+
+test('journeys and factory require a single site artifact from their own run', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const job = name => workflow.split('\n  ' + name + ':\n')[1].split('\n\n  ')[0]
+  const builder = job('verify-site')
+  assert.match(builder, /'journeys'\) \|\| contains\(.+'factory'\)/)
+  assert.ok(builder.includes('run: node scripts/build.mjs\n        working-directory: site'))
+  assert.match(builder, /uses: actions\/upload-artifact@[^]*name: verify-site\n          path: site\/dist/)
+  for (const name of ['journeys', 'factory']) {
+    const consumer = job(name)
+    assert.ok(consumer.includes('needs: [changes, verify-site]'))
+    assert.ok(consumer.includes('cache-scope: server'))
+    assert.match(consumer, /uses: actions\/download-artifact@[^]*name: verify-site\n          path: site\/dist/)
+    assert.ok(consumer.includes(`node ci/run.mjs ${name} --only "$GROUP" --no-build`))
+    const failed = env({ changes: 'success', 'verify-site': 'failure' }, [name])
+    assert.match(verdict(failed).error, /^Failed: verify-site\./)
+    assert.match(verdict(env({ changes: 'success' }, [name])).error, /ended as skipped/)
+  }
+})

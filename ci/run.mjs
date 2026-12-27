@@ -283,9 +283,17 @@ if (order.includes('static') && only !== 'checks') {
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasDocs = existsSync(join(root, 'docs-site/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
+const builtSite = noBuild && (mode === 'journeys' || mode === 'factory')
+if (builtSite) {
+  const version = JSON.parse(readFileSync(join(root, 'site/dist/version.json'), 'utf8'))
+  if (version.dirty !== false || version.commit !== git('rev-parse', 'HEAD').trim()) {
+    console.error('The site build is from a different or dirty checkout. Run without --no-build.')
+    process.exit(1)
+  }
+}
 const nodeOnly = (mode === 'static' && (only === 'dev-tests' || only === 'move-tests')) || (mode === 'parity' && noBuild)
 ensureInstalled([
-  !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
+  !nodeOnly && !builtSite && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
@@ -393,8 +401,8 @@ const STEPS = {
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
   ],
-  journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
-  factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
+  journeys: [atRoot('journeys', `node ci/journeys.mjs${only ? ' "$LEGAN_ONLY"' : ''}${builtSite ? ' --no-build' : ''}`)],
+  factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}${builtSite ? ' --no-build' : ''}`)],
   install: [
     ...(!only?.startsWith('tests') ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
     ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].filter(name => !only || (only === 'tests-builds') === (name === 'builds')).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),

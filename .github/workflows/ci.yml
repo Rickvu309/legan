@@ -443,9 +443,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  verify-site:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys') || contains(fromJSON(needs.changes.outputs.lanes).lanes, 'factory')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+      - run: node scripts/build.mjs
+        working-directory: site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verify-site
+          path: site/dist
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: error
+
   journeys:
     name: journeys (${{ matrix.group }})
-    needs: changes
+    needs: [changes, verify-site]
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'journeys')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -461,8 +479,12 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-          cache-scope: app-server
-      - run: exec node ci/run.mjs journeys --only "$GROUP"
+          cache-scope: server
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verify-site
+          path: site/dist
+      - run: exec node ci/run.mjs journeys --only "$GROUP" --no-build
         env:
           GROUP: ${{ matrix.group }}
       - if: failure()
@@ -477,7 +499,7 @@ jobs:
 
   factory:
     name: factory (${{ matrix.group }})
-    needs: changes
+    needs: [changes, verify-site]
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'factory')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -489,8 +511,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
         with:
-          cache-scope: app-server
-      - run: exec node ci/run.mjs factory --only "$GROUP"
+          cache-scope: server
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verify-site
+          path: site/dist
+      - run: exec node ci/run.mjs factory --only "$GROUP" --no-build
         env:
           GROUP: ${{ matrix.group }}
 
@@ -667,7 +693,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, parity, cli-unit, cli, server, runner, site, docs, image, journeys, factory, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, parity, cli-unit, cli, server, runner, site, docs, image, verify-site, journeys, factory, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -707,6 +733,7 @@ jobs:
           RESULT_SITE: ${{ needs.site.result }}
           RESULT_DOCS: ${{ needs.docs.result }}
           RESULT_IMAGE: ${{ needs.image.result }}
+          RESULT_VERIFY_SITE: ${{ needs.verify-site.result }}
           RESULT_JOURNEYS: ${{ needs.journeys.result }}
           RESULT_FACTORY: ${{ needs.factory.result }}
           RESULT_INSTALL: ${{ needs.install.result }}
