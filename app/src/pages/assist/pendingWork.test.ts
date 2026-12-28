@@ -50,4 +50,11 @@ test('an issue picked for waiting work can get a new number while a picked docum
   const after = pendingOf(moved, 'ses')?.input
   assert.ok(after && typeof after === 'object' && 'sources' in after)
   assert.deepEqual(after.sources, ['outline', 'ADV-20', 'plan'])
+  assert.deepEqual(after, input('ADV-1', { sources: ['outline', 'ADV-20', 'plan'], addedByHand: ['ADV-20', 'plan'] }))
+})
+
+test('a discarded issue leaves the waiting sources and the last pick goes with it', () => {
+  const saved = savedStart(input('ADV-1', { sources: ['outline', 'ADV-12'], addedByHand: ['ADV-12'] }))
+  const moved = movedStarts(new Map([['ADV-12', null]]))(saved)
+  assert.deepEqual(pendingOf(moved, 'ses')?.input, input('ADV-1', { sources: ['outline'] }))
 })
