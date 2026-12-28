@@ -16,7 +16,7 @@ import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.ts'
 import { useServerVersions, useVersionContent } from './serverVersions.ts'
-import { contentOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus } from './versionHistory.ts'
+import { contentOf, headerState, localDocumentHeader, newestApplied, numberedSave, refusalText, savedText, saveStatus } from './versionHistory.ts'
 import './DeckDoc.css'
 import { available } from '../../../lib/available.ts'
 import { getState, patch } from '../../../lib/store.ts'
@@ -462,8 +462,12 @@ function ServerSave({ doc, readOnly, onOpenHistory }: ServerSaveProps) {
     try {
       const result = await saveDocument(doc.id, { newVersion: true })
       if (!result) return
-      if (result.status === 'conflict') toast(savedText(result as Parameters<typeof savedText>[0], kindOf(doc)), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
-      else setSavedAs({ n: result.version!.n, content: currentOf(doc) })
+      if (!numberedSave(result)) {
+        toast(refusalText(null, 'save'), { tone: 'error' })
+        return
+      }
+      if (result.status === 'conflict') toast(savedText(result, kindOf(doc)), { tone: 'error', action: 'Open history', onAction: onOpenHistory })
+      else setSavedAs({ n: result.version.n, content: currentOf(doc) })
     } catch (error) {
       toast(refusalText(error, 'save'), { tone: 'error' })
     } finally {
