@@ -2398,6 +2398,10 @@ export const DeckPresentNotesLines: Story = {
     await expect(notes.querySelector('p')!.innerText).toBe(LONG_NOTES)
     notes.scrollTop = notes.scrollHeight
     await expect(notes.scrollTop, 'the notes are longer than their panel').toBeGreaterThan(0)
+    notes.focus()
+    await expect(notes).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect((await speakerNotes()).querySelector('p')!.innerText, 'Down in long notes keeps the slide').toBe(LONG_NOTES)
     await userEvent.keyboard('{ArrowRight}')
     await waitFor(async () => expect((await speakerNotes()).querySelector('p')!.innerText).toBe(NEXT_NOTES))
     await expect((await speakerNotes()).scrollTop, 'the next notes start at their first line').toBe(0)

@@ -565,7 +565,9 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
   const go = (to: number) => { root.current!.focus(); setAt(Math.min(slides.length, Math.max(0, to))) }
   const next = () => { if (end) onClose(); else go(at + 1) }
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === ' ' && (e.target as Element).closest('button')) return
+    const from = e.target as Element
+    if (e.key === ' ' && from.closest('button')) return
+    if (['ArrowUp', 'ArrowDown'].includes(e.key) && from.matches('.dk-present-notes') && from.scrollHeight > from.clientHeight) return
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); next() }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(at - 1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
@@ -588,7 +590,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         )}
       </div>
       {notes && !end && (
-        <aside key={slide!.id} className="dk-present-notes" aria-label="Speaker notes">
+        <aside key={slide!.id} className="dk-present-notes" tabIndex={0} aria-label="Speaker notes">
           {slide!.notes ? <p>{slide!.notes}</p> : <p className="dk-present-notes-empty">No notes for this slide.</p>}
         </aside>
       )}

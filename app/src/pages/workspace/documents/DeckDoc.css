@@ -87,6 +87,7 @@
 .dk-present-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; cursor: pointer; }
 .dk-present-slide { width: min(100cqw, calc(100cqh * 16 / 9)); }
 .dk-present-notes { flex: none; height: 152px; overflow-y: auto; padding: var(--space-3) var(--space-8) var(--space-4); color: var(--on-fill); font-size: var(--text-lg); line-height: 1.5; border-top: 1px solid color-mix(in srgb, var(--on-fill) 14%, transparent); }
+[data-focus=key] .dk-present-notes:focus-visible { outline-offset: var(--focus-offset, -1px); }
 .dk-present-notes p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .dk-present-notes .dk-present-notes-empty { opacity: .6; }
 .dk-present-end { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); color: var(--on-fill); text-align: center; padding: var(--space-6); }
