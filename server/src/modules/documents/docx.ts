@@ -1,6 +1,6 @@
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
-  Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
+  ImageRun, Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
 } from 'docx'
 import JSZip from 'jszip'
 import { blockRuns, isWebHref, type Run } from './inline.ts'
@@ -9,6 +9,7 @@ import { createTables, MONO, type TableColors, type Tables } from './docxTable.t
 import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
 import { LANGUAGE_MARK, fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDocument = { title: string; project?: string | null; body: DocumentBody; template?: DocxTemplate | null; language?: DocumentLanguage | undefined }
@@ -54,9 +55,56 @@ function childrenOf(runs: Run[]): Child[] {
 
 const inline = (b: { text: string; html?: string | undefined }) => childrenOf(blockRuns(b))
 
-type BodyOptions = { column: number; firstLine: number; colors: Colors }
+const TWIPS_PER_PIXEL = 15
+const PICTURE_PAGE = 0.8
+const LEAST_HEIGHT = 1440
 
-function body(blocks: DocumentBody, options: BodyOptions, tables: Tables): (Paragraph | Table)[] {
+const LEFT_OUT = {
+  missing: 'Picture missing. Its file is no longer in Legan.',
+  damaged: 'Picture can’t be shown. Its file is damaged.',
+  limit: 'Picture left out: this file can’t carry all pictures of the document. Open the document in Legan to see it.',
+} as const
+
+function createPictures() {
+  const marks = new Map<Uint8Array, string>()
+  return {
+    markOf(bytes: Uint8Array): string {
+      const mark = marks.get(bytes) ?? `picture ${marks.size + 1}`
+      marks.set(bytes, mark)
+      return mark
+    },
+    async putInto(zip: JSZip): Promise<void> {
+      const files = new Map([...marks].map(([bytes, mark]) => [mark, bytes]))
+      for (const file of zip.file(/^word\/media\//)) {
+        const bytes = files.get(await file.async('string'))
+        if (!bytes) throw new Error('The pictures of the document did not find their places.')
+        zip.file(file.name, bytes, { createFolders: false })
+      }
+    },
+  }
+}
+
+type Parts = { tables: Tables; pictures: ReturnType<typeof createPictures> }
+
+function picture({ alt, width, height, image, left }: DrawnPicture, options: BodyOptions, { markOf }: Parts['pictures']): Paragraph[] {
+  const says = clean(alt).trim()
+  const caption = (text: string, more: { italics?: boolean } = {}) => new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text, color: options.colors.caption, ...more })] })
+  if (!image) return [caption([LEFT_OUT[left ?? 'missing'], says && `It shows: ${says}`].filter(Boolean).join(' '), { italics: true })]
+  const scale = Math.min(1, options.column / TWIPS_PER_PIXEL / width, (Math.max(options.height, LEAST_HEIGHT) * PICTURE_PAGE) / TWIPS_PER_PIXEL / height)
+  const drawing = new ImageRun({
+    type: image.type, data: Buffer.from(markOf(image.bytes)),
+    transformation: { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) },
+    altText: { name: 'Picture', description: says },
+  })
+  return [
+    new Paragraph({ alignment: AlignmentType.LEFT, spacing: { line: 240, lineRule: LineRuleType.AUTO }, ...(says ? { keepNext: true } : {}), children: [drawing] }),
+    ...(says ? [caption(says)] : []),
+  ]
+}
+
+type BodyOptions = { column: number; height: number; firstLine: number; colors: Colors }
+
+function body(blocks: DocumentBody, options: BodyOptions, parts: Parts): (Paragraph | Table)[] {
   let list = 0
   return blocks.flatMap((b, i) => {
     const spacing = LIST_TYPES.has(blocks[i + 1]?.type ?? '') ? { after: 60 } : {}
@@ -72,7 +120,8 @@ function body(blocks: DocumentBody, options: BodyOptions, tables: Tables): (Para
       case 'quote': return [new Paragraph({ style: 'Quote', children: inline(b) })]
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
       case 'code': return [new Paragraph({ style: 'Code', children: textRuns(b.text, { code: 1 }) })]
-      case 'table': return [tables.table(b, options.column, options.colors), new Paragraph({})]
+      case 'table': return [parts.tables.table(b, options.column, options.colors), new Paragraph({})]
+      case 'picture': return picture(b, options, parts.pictures)
       case 'issue': return [new Paragraph({ children: textRuns(`Issue ${b.ref}`) })]
       case 'doc': return [new Paragraph({ children: textRuns(`Document ${b.ref}`) })]
       case 'p': return [new Paragraph({ ...(leadsInto(b, blocks[i + 1]) ? { keepNext: true } : {}), ...(options.firstLine ? { indent: { firstLine: options.firstLine } } : {}), children: inline(b) })]
@@ -110,7 +159,7 @@ const HOUSE: Look = {
     height: mmToTwips(HOUSE_LOOK.height),
     margin: Object.fromEntries(Object.entries(HOUSE_LOOK.margins).map(([k, v]) => [k, mmToTwips(v)])) as Look['page']['margin'],
   },
-  body: { column: mmToTwips(HOUSE_LOOK.width - HOUSE_LOOK.margins.left - HOUSE_LOOK.margins.right), firstLine: 0, colors: HOUSE_COLORS },
+  body: { column: mmToTwips(HOUSE_LOOK.width - HOUSE_LOOK.margins.left - HOUSE_LOOK.margins.right), height: mmToTwips(HOUSE_LOOK.height - HOUSE_LOOK.margins.top - HOUSE_LOOK.margins.bottom), firstLine: 0, colors: HOUSE_COLORS },
   bullet: '•',
   pageNumber: { size: half(HOUSE_LOOK.pageNumber.size), color: HOUSE_LOOK.pageNumber.color, alignment: AlignmentType.RIGHT },
 }
@@ -131,7 +180,7 @@ function lookOf(template: DocxTemplate, layout: Layout): Look {
       height: mmToTwips(f.height),
       margin: { top: mmToTwips(f.margins.top), bottom: mmToTwips(f.margins.bottom), left: mmToTwips(f.margins.left), right: mmToTwips(f.margins.right), header: mmToTwips(10), footer: mmToTwips(10) },
     },
-    body: { column: textWidth(f), firstLine: mmToTwips(f.indent), colors: TEMPLATE_COLORS },
+    body: { column: textWidth(f), height: mmToTwips(f.height - f.margins.top - f.margins.bottom), firstLine: mmToTwips(f.indent), colors: TEMPLATE_COLORS },
     bullet: header ? '-' : '•',
     pageNumber: { size: header ? size : size - 2, color: '000000', alignment: AlignmentType.CENTER },
   }
@@ -154,7 +203,7 @@ function openingOfPage(look: Look, title: string, facts: DocumentBody, project: 
   ]
 }
 
-function sections(document: ExportableDocument, look: Look, layout: Layout | null, tables: Tables): ISectionOptions[] {
+function sections(document: ExportableDocument, look: Look, layout: Layout | null, parts: Parts): ISectionOptions[] {
   const title = clean(document.title)
   const blocks = withoutTitle(document.body, title)
   const page = { size: { width: look.page.width, height: look.page.height }, margin: look.page.margin }
@@ -165,24 +214,24 @@ function sections(document: ExportableDocument, look: Look, layout: Layout | nul
       ...(layout.numbering.place === 'header'
         ? { headers: { default: new Header({ children: [pageNumber(look)] }), first: new Header({ children: [] }) } }
         : { footers: { default: footer() } }),
-      children: [...layout.before, ...body(blocks, look.body, tables), ...layout.after],
+      children: [...layout.before, ...body(blocks, look.body, parts), ...layout.after],
     }]
   }
-  if (!title) return [{ properties: { page }, footers: { default: footer() }, children: body(blocks, look.body, tables) }]
+  if (!title) return [{ properties: { page }, footers: { default: footer() }, children: body(blocks, look.body, parts) }]
   const { opening, rest } = openingOf(blocks)
   const project = clean(document.project ?? '').trim()
   return [{
     properties: { page, titlePage: true },
     headers: { default: new Header({ children: [runningHeader(look, title)] }), first: new Header({ children: [] }) },
     footers: { default: footer(), first: footer() },
-    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project), ...body(rest, look.body, tables)],
+    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project), ...body(rest, look.body, parts)],
   }]
 }
 
 export const languageOf = (document: ExportableDocument): DocumentLanguage =>
   document.language ?? documentLanguage({ ...document.template, title: document.title, body: document.body })
 
-function build(document: ExportableDocument, tables: Tables): Document {
+function build(document: ExportableDocument, parts: Parts): Document {
   const language = languageOf(document)
   const title = clean(document.title)
   const template = document.template ?? null
@@ -244,14 +293,15 @@ function build(document: ExportableDocument, tables: Tables): Document {
         },
       ],
     },
-    sections: sections(document, look, layout, tables),
+    sections: sections(document, look, layout, parts),
   })
 }
 
 export async function exportDocx(document: ExportableDocument, options: ExportOptions = {}): Promise<ExportedFile> {
-  const tables = createTables()
-  const zip = await JSZip.loadAsync(await Packer.toBuffer(build(document, tables)))
-  await tables.putInto(zip)
+  const parts: Parts = { tables: createTables(), pictures: createPictures() }
+  const zip = await JSZip.loadAsync(await Packer.toBuffer(build(document, parts)))
+  await parts.tables.putInto(zip)
+  await parts.pictures.putInto(zip)
   if (options.at) await setDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: DOCX_TYPE })
   return { fileName: fileNameFor(document.title, 'Untitled', 'docx'), contentType: DOCX_TYPE, bytes }

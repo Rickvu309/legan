@@ -24,10 +24,12 @@ const Table = z.strictObject({
   text: z.literal('').optional(),
   by,
 })
+export const pixels = z.unknown().transform(size => (typeof size === 'number' && size >= 1 ? Math.min(Math.round(size), LIMITS.pictureSide) : 1))
+const Picture = z.strictObject({ type: z.literal('picture'), id, file: id, alt: z.string().max(LIMITS.pictureAlt), width: pixels, height: pixels, by })
 const IssueLink = z.strictObject({ type: z.literal('issue'), id, ref: id, by })
 const DocLink = z.strictObject({ type: z.literal('doc'), id, ref: id, by })
 
-const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, IssueLink, DocLink])
+const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, Picture, IssueLink, DocLink])
 
 const documentBody = z.array(BlockSchema).max(LIMITS.blocks).superRefine((blocks, ctx) => {
   const seen = new Map<string, number>()

@@ -7,7 +7,7 @@ import { brokenRule, hashOf, newKey } from './hub-callers.mjs'
 import { isStill } from './hub-service.mjs'
 import { leaveHub } from './hub-guest.mjs'
 import { SOON, cancelUnused } from './hub-invite.mjs'
-import { isLimit } from './hub-limits.mjs'
+import { isHeard, isLimit, moment } from './hub-limits.mjs'
 import { byCommand, hubStore } from './hub-store.mjs'
 import { usedOf } from './hub-usage.mjs'
 import { removeFiles } from './own-files.mjs'
@@ -16,6 +16,7 @@ import { secretsOf } from './source.mjs'
 import { plainAddress, splitAddress, withPort } from './tailscale.mjs'
 
 const USED_STEP_MS = 15 * 60_000
+const HEARD_STEP_MS = 5 * 60_000
 const SILENT_MS = 2 * 60_000
 const RETRY_MS = [2000, 5000, 10_000, 30_000]
 const STATES = ['asked', 'offered', 'joined', 'refused']
@@ -85,6 +86,9 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   const silent = new Map()
   const stepped = new Map()
   let rev = null
+  let done = null
+  let heardAt = null
+  let unsaved = null
   let state = null
   let known = null
   let ended = false
@@ -189,6 +193,24 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     store.cancel(invites, SOON)
   }
 
+  function hear(at) {
+    if (!heardAt || at.up >= heardAt.up) heardAt = at
+    keepHeard()
+  }
+
+  function keepHeard() {
+    if (ended || !isHeard(heardAt) || !lists.shared() || performance.now() < unsaved) return
+    const saved = lists.heardAt()
+    if (isHeard(saved) && heardAt.up - saved.up < HEARD_STEP_MS) return
+    try {
+      store.saveHeard(heardAt, SOON)
+      unsaved = null
+    } catch (error) {
+      if (unsaved === null) log(`hub: couldn’t save when Legan was last heard: ${error.message}`)
+      unsaved = performance.now() + retryMs.at(-1)
+    }
+  }
+
   const teammates = () => lists.callers().filter(({ guest }) => guest)
 
   function setLimits(wanted) {
@@ -252,9 +274,11 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   }
 
   async function round() {
+    const at = moment()
     const wanted = readWanted(await api.hub.wanted())
     going()
     rev = wanted.rev
+    done = null
     onChange()
     const problems = []
     const step = async work => {
@@ -265,7 +289,11 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         problems.push(error)
       }
     }
-    await step(() => endGuests(wanted.removed))
+    await step(() => {
+      endGuests(wanted.removed)
+      done = wanted.rev
+      hear(at)
+    })
     await step(() => setLimits(wanted.limits))
     await step(() => letNoneBut(wanted.callers))
     for (const caller of wanted.callers) await step(() => lists.forgotten().includes(caller.join) ? forget(caller.join) : letIn(caller))
@@ -330,6 +358,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   async function look() {
     const next = await report().catch(() => state)
     if (ended) return
+    keepHeard()
     if (!isDeepStrictEqual(next, state)) {
       state = next
       onChange()
@@ -356,11 +385,15 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       await look()
     },
     facts: () => ({ rev, state }),
-    heard(next) {
-      if (!isText(next) || next === rev) return
-      rev = next
-      attempt = 0
-      start()
+    asking: report => ({ rev: report.hub?.rev ?? null, at: moment() }),
+    heard(next, asked = null) {
+      if (isText(next) && next !== rev) {
+        rev = next
+        done = null
+        attempt = 0
+        return start()
+      }
+      if (asked && done !== null && (next ?? asked.rev) === done) hear(asked.at)
     },
     removed() {
       close()

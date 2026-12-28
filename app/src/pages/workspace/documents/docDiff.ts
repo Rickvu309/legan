@@ -15,8 +15,9 @@ type Counted = { kind: string }
 const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout']
 
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
-  : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.text || ''
-const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '')
+  : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
+const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'picture' ? '\u0000' + b.file : '')
+const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
 function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
   const n = a.length, m = b.length
@@ -84,6 +85,7 @@ function rewrites(removed: readonly Block[], added: readonly Block[]): [number, 
   if (removed.length * added.length > 40_000) return []
   const old = removed.map(block => ({ block, words: wordsOf(block) })), next = added.map(block => ({ block, words: wordsOf(block) }))
   return common(old, next, (p, q) => {
+    if (samePicture(p.block, q.block)) return true
     if (p.block.type !== q.block.type || !TEXTUAL.includes(q.block.type)) return false
     const shared = [...p.words].filter(word => q.words.has(word)).length
     return shared > 0 && 4 * shared >= p.words.size + q.words.size
@@ -116,7 +118,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
   const pair = (removed: readonly Block[], added: readonly Block[]) => {
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
       const old = removed[k], next = added[k]
-      if (old && next && old.type === next.type && TEXTUAL.includes(next.type)) {
+      if (old && next && (samePicture(old, next) || (old.type === next.type && TEXTUAL.includes(next.type)))) {
         out.push({ kind: 'changed', block: next, parts: diffWords(blockText(old), blockText(next)) })
         continue
       }

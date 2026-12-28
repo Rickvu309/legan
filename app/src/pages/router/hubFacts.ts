@@ -162,6 +162,8 @@ export const STOPPING = `Its key ${KEY_ENDS}`
 
 export const REMOVING = `Their key ${KEY_ENDS} To let them in again, send a new code.`
 
+export const UNNAMING = 'The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.'
+
 export function removalText(id: string, hubs: readonly Hub[], uses: readonly HubUse[] = []): string | null {
   const guest = uses.find(({ machine, state }) => machine === id && state !== 'refused')
   const own = hubs.find(hub => hub.machine === id)

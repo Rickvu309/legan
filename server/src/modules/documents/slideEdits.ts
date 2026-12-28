@@ -45,7 +45,7 @@ export function createSlideEdits(db: Queryable, store: Store, decks: DecksHandle
         const now = await store.read(accountId, documentId, { tx })
         if (!now) throw notFound()
         if (now.rev !== doc.rev) return null
-        const done = await store.commit(tx, accountId, now, { design: outcome.deck }, { origin: 'browser', by: accountId, reason: 'saved' })
+        const done = await store.commit(tx, accountId, now, { design: outcome.deck }, { seen: doc, origin: 'browser', by: accountId, reason: 'saved' })
         if (done.status === 'conflict') return null
         await store.remember(tx, accountId, key, { rev: done.rev })
         return { ...doc, rev: done.rev, content: { design: outcome.deck } }

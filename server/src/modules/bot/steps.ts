@@ -4,12 +4,13 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Shown } from './documentIds.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
+import { titleOfProposal, type AgreedTitle } from './agreed.ts'
 import { stillRecalled } from './controls.ts'
 import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
 import { readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstLine, firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
+import { firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
@@ -181,21 +182,28 @@ async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable,
   })
 }
 
-export type AgreedTitle = { is: 'document' | 'line'; text: string }
+async function isRecalled(q: Queryable, accountId: AccountId, key: string): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `select 1 from bot_entries q where q.account_id = $1 and not ${stillRecalled('q')} and q.id in (
+       select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
+       where s.account_id = $1 and m.account_id = $1 and m.key = $2)`,
+    [accountId, key],
+  )
+  return !rowCount
+}
 
 export async function agreedTitle({ records, documents, shown }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'closedRefs'>; documents: Pick<DocumentsHandle, 'unjudged'>; shown: Shown }, q: Queryable, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null> {
   if (!onlyAgrees(words)) return null
   const proposals = await agreedProposals(q, accountId, [key])
   const [proposal] = proposals
-  if (!proposal || (await isClosed(records, q, accountId, proposals))) return null
+  if (!proposal || !(await isRecalled(q, accountId, key)) || (await isClosed(records, q, accountId, proposals))) return null
   const ids = await documentsIn(records, q, accountId, proposals)
   const named = (await records.list(accountId, 'documents', { ids: idsIn(proposal.text), fields: [], tx: q })).map(({ id }) => id)
   const every = [...new Set([...ids, ...named])]
   const found = await readableDocuments({ records, documents }, q, accountId, every, { fields: ['title', 'source', 'outside'], tx: q })
   if (found.length < every.length || found.some(({ outside }) => outside)) return null
   const title = ids.length === 1 ? oneLine(found.find(({ doc }) => doc.id === ids[0])?.doc.title ?? '') : ''
-  const line = title || firstLine((await shown(accountId, [proposal.text], q))(proposal.text))
-  return line ? { is: title ? 'document' : 'line', text: line } : null
+  return titleOfProposal(proposal.text, title, await shown(accountId, [proposal.text], q))
 }
 
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(

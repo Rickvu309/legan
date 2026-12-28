@@ -109,6 +109,14 @@ for (const [what, asked, before] of [
   assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
 })
 
+test('a plain yes is new work: an opened document that is too long to go along still counts', async t => {
+  const c = await finished(t)
+  await c.document('doc-long1', 'Long rules', 'x'.repeat(160_000))
+  await c.ask({ open: [SHOP, 'doc-long1'], question: 'Should I cut the second rule?' })
+  assert.match((await c.answer())[0] ?? '', MOVED)
+  assert.deepEqual(await c.placed(), [['ISS-2', [SHOP]]])
+})
+
 test('a plain yes goes on in an item that waits for the person when the question is about no known work', async t => {
   const c = await withShopWork(t)
   const [run] = c.first

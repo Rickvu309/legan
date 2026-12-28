@@ -139,6 +139,21 @@ test('the hint for a yes takes its room from the earlier messages, not from the 
   assert.ok(tokens(prompt.slice(from, prompt.indexOf('\n\nAnswer these now'))) <= CAPS.recent + 20)
 })
 
+test('when older lines are left out Legan is told so once, with a search only where it may read, and the words take their room from the earlier messages', () => {
+  const recent: Past[] = Array.from({ length: 400 }, (_, n) => own(n + 2, 'A short line about the memo.'))
+  for (const [mayRead, words, other] of [
+    [true, 'If the person says which one they mean, look for it with find_messages. If they only point at it, don’t guess and don’t search: ask.', 'ask what they mean.'],
+    [false, 'If the person means one of them, don’t guess: ask what they mean.', 'find_messages'],
+  ] as const) {
+    const note = `Older lines are left out here, because their words may come from someone else. ${words}`
+    const [whole, shortened] = [false, true].map(isShortened => promptOf(context({ mayRead, recent, isShortened }), mark)) as [string, string]
+    assert.deepEqual([times(whole, 'Older lines are left out'), times(shortened, `\n\n${note}\n\n`), times(shortened, other)], [0, 1, 0])
+    const [all, fewer] = [whole, shortened].map(prompt => times(prompt, 'A short line about the memo.')) as [number, number]
+    assert.ok(fewer < all, `${fewer} of ${all}`)
+    assert.ok(tokens(shortened.slice(shortened.indexOf(note), shortened.indexOf('\n\nAnswer these now'))) <= CAPS.recent + 20)
+  }
+})
+
 const ways = (past: Past): Partial<TurnContext>[] => [{ recent: [past] }, { replies: new Map([['ent_1', past]]) }]
 
 test('the sentence to write is offered only with work that is listed under the left-out answer', () => {

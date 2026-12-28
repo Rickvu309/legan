@@ -67,7 +67,7 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
       to: recordPath(kind, one.key),
       icon: module.icon,
       words: () => wordsOf(one, state, stageWords),
-      lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
+      lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => block.type === 'picture' ? [block.alt] : 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
       when: () => dayText(one.updatedAt ?? one.createdAt),
       project: one.project,
       place: places.get(one.project)!,

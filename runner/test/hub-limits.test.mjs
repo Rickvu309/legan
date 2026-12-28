@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import { newKey } from '../hub-callers.mjs'
 import { hubCommand } from '../hub-command.mjs'
 import { newInvitation, readCode } from '../hub-invite.mjs'
 import { createHubJoin } from '../hub-join.mjs'
-import { readLimit, windowOf } from '../hub-limits.mjs'
+import { moment, readLimit, windowOf } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
@@ -46,6 +46,7 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   const [an, bo, own, tool] = [newKey(), newKey(), newKey(), newKey()]
   const person = (id, name, key, device, user) => ({ id, name, computer: device.toLowerCase(), hash: key.hash, device: { id: device, user }, invite: `invite_${id}`, addedAt: WEDNESDAY.toISOString() })
   store.saveGuests([person('guest_an', 'An', an, 'nAN', '8'), person('guest_bo', 'Bo', bo, 'nBO', '9')])
+  store.saveHeard(moment())
   store.saveCallers([{ id: 'c1', name: 'nown', hash: own.hash, device: { id: 'nOWN', user: '7' } }])
   store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', also: ['chat', 'responses'], address: provider.address, key: 'made-up-provider-key', models: null, on: true }])
   const folder = join(store.folder, 'usage', 'records')
@@ -96,6 +97,7 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   async function enter(name, from) {
     const { code, invitation } = newInvitation({ name, address: `${HUB}:${port}` })
     store.saveInvitations([invitation])
+    store.saveHeard(moment())
     const key = newKey()
     const answer = await call(null, from, { path: '/hub/join', body: JSON.stringify({ secret: readCode(code).secret, hash: key.hash }) })
     assert.equal(answer.status, 200, answer.text)
@@ -674,6 +676,25 @@ function another(t, w, script, ...args) {
   t.after(() => child.kill('SIGKILL'))
   return { child, ended: new Promise(ok => child.once('exit', ok)) }
 }
+
+for (const [platform, answer, times] of [['win32', '', []], ['darwin', '', [0, 60_000, 120_000]], ['darwin', 'made-up-start', [0]]]) test(`on ${platform} ${answer ? 'a start that is known is asked for once' : times.length ? 'a start that can’t be read is asked for once a minute at most' : 'no program is started to learn when the computer started'}`, () => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', `import programs from 'node:child_process'
+    import os from 'node:os'
+    import { syncBuiltinESMExports } from 'node:module'
+    let now = 0
+    const asked = []
+    Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} })
+    performance.now = () => now
+    programs.spawnSync = () => { asked.push(now); return { stdout: ${JSON.stringify(answer)} } }
+    os.uptime = () => { throw new Error('not allowed') }
+    syncBuiltinESMExports()
+    const { isHeard, isMoment, moment } = await import(${JSON.stringify(new URL('../hub-limits.mjs', import.meta.url).href)})
+    let at
+    for (now of [0, 1, 59_999, 60_000, 60_001, 119_999, 120_000]) at = moment()
+    console.log(JSON.stringify({ asked, up: at.up, boot: at.boot, heard: [isMoment(at), isHeard(at), isHeard({ ...at, up: 0, boot: 'made-up-start' })] }))`], { encoding: 'utf8' })
+  assert.equal(status, 0, stderr)
+  assert.deepEqual(JSON.parse(stdout), { asked: times, up: null, boot: answer || null, heard: [false, false, false] })
+})
 
 test('limits that several processes save at the same moment are all kept', LINUX, async t => {
   const w = await world(t)

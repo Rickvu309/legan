@@ -51,8 +51,14 @@ function atLeast(version: string | null, least: readonly number[]): boolean {
   return at < 0 || (have[at] as number) > (least[at] as number)
 }
 
+const TOO_LARGE = 'That change was too large for the slide tools, so it was not made. The deck is as it was before it. Make the change in smaller steps, with fewer slides or screenshots at a time.'
+
 const FAILED: Readonly<Record<string, string>> = {
   no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
+  over_message: TOO_LARGE,
+  over_text: TOO_LARGE,
+  over_waiting: TOO_LARGE,
+  over_from_painter: TOO_LARGE,
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
   limit: 'That change asked for something the slide tools may not do, so it was not made. The deck is as it was before it. Make the change in another way.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',

@@ -120,7 +120,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
       places.push(place)
       for (const item of items) if (!all.has(keyOf(item))) all.set(keyOf(item), item)
     }
-    return { left: [...all.values()].map(item => labelled(item, app, here)), places }
+    return { left: [...all.values()].map(item => labelled(item.collection === 'started' ? { ...item, at: origin } : item, app, here)), places }
   }
 
   return {

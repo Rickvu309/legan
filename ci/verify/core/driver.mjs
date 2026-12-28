@@ -427,6 +427,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         })
         return refusedAt(at, held)
       }
+      case 'asks-first': {
+        const note = `legan.askFirst.${new URL(address(step.at)).host}`
+        return waitFor(() => page.js(`localStorage.getItem(${JSON.stringify(note)}) !== null`), `the app to note that its next start asks ${step.at} first`)
+      }
       case 'unsent':
       case 'workspace-copy': {
         const at = address(step.at)

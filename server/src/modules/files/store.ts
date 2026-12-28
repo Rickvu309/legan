@@ -54,7 +54,7 @@ type FileRow = {
 const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_claimed_at, text_line_count, text_truncated, text_damaged, created_at'
 
 const GONE = new Set<unknown>(['ENOENT', 'NoSuchKey'])
-const isGone = (error: unknown) => error instanceof Error && 'code' in error && GONE.has(error.code)
+export const isGone = (error: unknown): boolean => error instanceof Error && 'code' in error && GONE.has(error.code)
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message.slice(0, 200) : 'unknown')
 const failed = (error: unknown): Extracted => ({ status: 'failed', lines: [], truncated: false, reason: reasonOf(error) })
 

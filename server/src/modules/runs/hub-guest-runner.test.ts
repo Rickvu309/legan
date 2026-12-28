@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { Hub, HubLimit, HubUse } from '../../../../shared/index.ts'
+import type { Hub, HubLimit, HubUsageWeek, HubUse } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
@@ -22,6 +22,7 @@ const CLI = RUNNER.pathname
 const PROVIDER_KEY = 'made-up-provider-key'
 const TOKENS = 12
 const LOOK_EVERY_MS = 50
+const DAY_MS = 24 * 60 * 60_000
 const PEOPLE = { '127.0.0.1': 8, '127.0.0.2': 7 }
 
 const CLAUDE = `const fs = require('node:fs')
@@ -59,7 +60,7 @@ async function joinWith(home: string, code: string) {
   assert.equal((await once(child, 'close'))[0], 0, said)
 }
 
-test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, and goes on when the limit ends', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
+test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, goes on when the limit ends, and joins again before the owner removes the name', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
   let opened: { runs: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -202,9 +203,33 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   assert.equal((await ended(waiting)).state, 'done', output)
   assert.equal(asked.length, 3)
 
+  const ofHub = async (method: string, path: string) => {
+    const res = await app.request(`/api/machines/${desktop.machineId}/hub/${path}`, { method, headers: desktop.browser.headers })
+    return { status: res.status, body: (await res.json().catch(() => null)) as unknown }
+  }
+  const from = new Date(Date.now() - 3 * DAY_MS).toISOString().slice(0, 10)
+  const counted = async () => ((await ofHub('GET', `usage?from=${from}`)).body as HubUsageWeek).callers.map(({ id, name, former }) => [id, name, !!former])
+  await desktop.again()
+  await until(async () => (await counted()).length, 'the hub’s counts with the name')
+  assert.deepEqual(await counted(), [[mark, 'Lan', false]])
+  const [secondCode] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', 'Lan again']).said()) ?? []
+  assert.ok(secondCode, output)
+  await joinWith(laptop.home, secondCode)
+  const { key: secondKey, join: secondMark } = JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string }
+  assert.notEqual(secondMark, mark)
+  await until(async () => (await guest())?.id === secondMark, 'the owner to see the new access')
+  assert.deepEqual(await ofHub('GET', 'former'), { status: 200, body: { guests: [] } }, 'the hub’s report says which earlier mark is still a teammate’s')
+  assert.equal((await ofHub('DELETE', `former/${mark}/name`)).status, 409)
+  assert.equal((await ofHub('DELETE', `guests/${secondMark}`)).status, 204)
+  await until(async () => (await hub())?.guests?.length === 0, 'the hub to end the access')
+  assert.deepEqual(await ofHub('GET', 'former'), { status: 200, body: { guests: [{ id: mark, name: 'Lan' }] } })
+  assert.equal((await ofHub('DELETE', `former/${mark}/name`)).status, 204)
+  assert.deepEqual(await ofHub('GET', 'former'), { status: 200, body: { guests: [] } })
+  assert.deepEqual(await counted(), [[mark, null, true]])
+
   const { rows: tables } = await platform.db.query<{ name: string }>("select tablename as name from pg_tables where schemaname = 'public'")
   const stored = await Promise.all(tables.map(async ({ name }) => JSON.stringify((await platform.db.query(`select to_jsonb(r) as row from ${name} r`)).rows)))
   assert.ok(stored.some(text => text.includes(mark)))
-  for (const secret of [key, PROVIDER_KEY, code]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
-  assert.ok(!output.includes(key) && !output.includes(PROVIDER_KEY))
+  for (const secret of [key, secondKey, PROVIDER_KEY, code, secondCode]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
+  assert.ok(!output.includes(key) && !output.includes(secondKey) && !output.includes(PROVIDER_KEY))
 })

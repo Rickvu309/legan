@@ -538,6 +538,23 @@ export const LogOutNamesTheRecords: Story = {
   },
 }
 
+export const LogOutNamesStartedRecords: Story = {
+  args: { env: env({ leaving: async ({ show }) => leaver({ press: async () => {
+    show({ state: 'asking', reachable: true, left: [
+      ...['https://office.example.com', 'https://old.example.com'].map(at => ({ collection: 'started', id: 'eng', stuck: true, app: 'task', where: 'Office', at })),
+      { collection: 'started', id: 'factory:new:requirement:p', stuck: true, title: 'Export every row', app: 'factory', where: 'the Factory', at: 'https://factory.example.com' },
+    ] })
+    return false
+  } }) }) },
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement)
+    await logOut(canvasElement)
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog', { name: '3 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A new issue in Office at office.example.com', 'A new issue in Office at old.example.com', 'New requirement “Export every row” in the Factory'])
+  },
+}
+
 export const LastAppTurnedOff: Story = {
   args: { env: env({ factory: async () => answer({ enabled: false }) }) },
   beforeEach: () => keepLastApp(account.id, { app: 'factory', slug: workspace.slug }),

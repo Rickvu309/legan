@@ -5,6 +5,7 @@ import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts
 import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, DECK_OVER_LIMIT, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
+import { LEFT, PicturesNotRead, type Pictures } from './pictures.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
@@ -97,21 +98,26 @@ function savedAt(value: unknown, now: Date): string {
 }
 
 const NO_PLACE = new Set(['no_slot', 'stopped'])
-const TOO_LARGE = new Set(['memory', 'too_large'])
+const TOO_LARGE = new Set(['memory', 'over_message', 'over_text'])
 
 function deckNotMade(error: unknown): ConvertError {
   const why = error instanceof DeckEngineError ? error.reason : 'other'
   return new ConvertError(NO_PLACE.has(why) ? BUSY : TOO_LARGE.has(why) ? DECK_OVER_LIMIT : LOST, `deck engine: ${why}`)
 }
 
-export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
+function picturesNotRead(error: unknown): unknown {
+  if (!(error instanceof PicturesNotRead)) return error
+  return error.cause === LEFT ? new ConvertError(BUSY, LEFT) : new ConvertError(LOST, `file store: ${String(error.cause).slice(0, 300)}`)
+}
+
+export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
       const doc = await store.read(accountId, documentId)
       if (!doc) return null
       const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
-      const outside = doc.outside || (version !== null && (await store.versions.origin(db, accountId, documentId, version))?.outside !== false)
       const content = 'design' in doc.content ? null : kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
+      const outside = doc.outside || (version !== null && ((await store.versions.origin(db, accountId, documentId, version))?.outside !== false || (content !== null && (await store.outside(accountId, content)))))
       return { doc, kept, content, outside, title: kept?.title ?? doc.title, design: kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined }
     }
     type Opened = NonNullable<Awaited<ReturnType<typeof open>>>
@@ -129,7 +135,8 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       const titled = await withTitles(accountId, records, content.body, sharedOnly)
       const template = await exportTemplate(records, accountId, doc)
       const language = documentLanguage({ title, body: content.body, layout: template?.layout, fields: template?.fields })
-      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template }
+      const body = await pictures.draw(accountId, titled.body, turn?.signal).catch((error: unknown) => { throw picturesNotRead(error) })
+      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
       return { ...file, outside: outside || titled.outside }
     }
