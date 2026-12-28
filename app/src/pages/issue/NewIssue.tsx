@@ -18,7 +18,7 @@ import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './O
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
-import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
+import { asked, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { ActivityItem, Doc, IssueTemplate, Team } from '../../../../shared/index.ts'
 
@@ -71,15 +71,15 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const uploads = useKeptUploads(`issue:${slot}`)
   const { moveTo } = uploads
   const created = useRef(false)
-  const unsent = hasContent(d) || uploads.files.length > 0
+  const uploaded = uploads.files.length
   useLayoutEffect(() => {
     if (created.current) return
-    const kept = keptForm(getState().issueDrafts, slot, unsent ? d : null)
-    update({ issueDrafts: kept.drafts })
-    if (kept.slot === slot) return
-    moveTo(`issue:${kept.slot}`)
-    setSlot(kept.slot)
-  }, [slot, d, unsent, moveTo])
+    const now = keptForm(getState().issueDrafts, slot, worthKeeping(d, uploaded))
+    update({ issueDrafts: now.drafts })
+    if (now.slot === slot) return
+    moveTo(`issue:${now.slot}`)
+    setSlot(now.slot)
+  }, [slot, d, uploaded, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const localFiles = available('localFiles')

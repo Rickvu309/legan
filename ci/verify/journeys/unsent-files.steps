@@ -112,7 +112,7 @@ press Escape
 find-no dialog New issue
 click button ~Workspace menu
 click menuitem ~Log out
-find alertdialog 2 drafts aren’t sent yet
+find alertdialog 2 drafts aren’t finished yet
 see A new issue
 see An unfinished reply to a comment
 shot log-out-names-the-files
