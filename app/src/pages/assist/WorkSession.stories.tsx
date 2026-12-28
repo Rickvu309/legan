@@ -3937,3 +3937,11 @@ export const SessionSecondResult: Story = {
     await expect(threadStatus(canvasElement)).toHaveTextContent(/saved$/)
   },
 }
+
+export const SessionSentWithoutTextStill = sentWithStory('Session sent with, files without their text, open, still', {
+  [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: [
+    { fileId: 'file_story_1', path: 'inputs/Board notes.docx', text: 'unread' },
+    { fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' },
+    { fileId: 'file_story_0', path: 'inputs/Q4 revenue.xlsx', text: 'ok' },
+  ] },
+}, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
