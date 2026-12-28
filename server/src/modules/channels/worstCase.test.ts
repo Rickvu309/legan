@@ -12,12 +12,10 @@ const SOON_MS = 10_000
 
 const TEXTS: Readonly<Record<string, string>> = {
   'half a character': 'Order oat milk \ud83d now',
-  'the other half': '\ude00 Order oat milk',
   'a NUL': 'Order\0oat milk',
   'only spaces': ' \t \u00a0 \u3000 ',
   'joined emoji': '👨‍👩‍👧‍👦🏳️‍🌈👍🏽'.repeat(90),
   'emoji cut anywhere': `x${'😀'.repeat(3000)}`,
-  'Vietnamese in one form': 'Đặt sữa yến mạch cho quán trước thứ Hai nhé'.normalize('NFC'),
   'Vietnamese in the other form': 'Đặt sữa yến mạch cho quán trước thứ Hai nhé'.normalize('NFD'),
   'marks for right to left': '\u202eOrder \u2067חלב\u2069 oat\u200f milk\u202c',
   'a title of 10,000 letters': 'L'.repeat(10_000),

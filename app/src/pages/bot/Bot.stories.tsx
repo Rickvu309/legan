@@ -587,12 +587,12 @@ export const DailyNote: Story = {
     await userEvent.click(pane.getByRole('switch', { name: 'Daily note' }))
     const time = await pane.findByLabelText('Daily note time')
     await expect(time).toHaveValue('08:00')
-    await expect(await pane.findByRole('button', { name: 'Due: In the daily note' })).toBeVisible()
+    await waitFor(() => expect(pane.getByRole('button', { name: 'Due: In the daily note' })).toBeVisible())
     await expect(pane.getByText('Notices wait for the daily note.')).toBeInTheDocument()
     time.focus()
     fireEvent.change(time, { target: { value: '17:00' } })
     pane.getByRole('switch', { name: 'Daily note' }).focus()
-    await expect(await pane.findByRole('button', { name: 'Due: In the morning' })).toBeVisible()
+    await waitFor(() => expect(pane.getByRole('button', { name: 'Due: In the morning' })).toBeVisible())
     await expect(pane.getByLabelText('Daily note time')).toHaveValue('17:00')
   },
 }
