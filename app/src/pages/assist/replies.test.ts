@@ -4,7 +4,7 @@ import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { quotedFrom } from './followUpInput.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { extrasOf, keepExtras, pickedSources } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
 import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
@@ -693,4 +693,18 @@ test('editing a reply with only page sources leaves them as page sources', async
   reload()
   editReply(ID, 'req_p4')
   assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], quote: null })
+})
+
+test('the picker marks only new choices and a page source counts once removed and picked again', () => {
+  reset('')
+  keepExtras(KEY, { sources: ['outline', 'voice'] })
+  const choose = (next: string[]) => keepExtras(KEY, pickedSources(extrasOf(KEY), next))
+  choose(['outline', 'voice', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline'], quote: null })
+  choose(['outline', 'voice'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice'], addedByHand: ['voice'], quote: null })
 })
