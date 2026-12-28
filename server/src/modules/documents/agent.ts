@@ -16,6 +16,7 @@ import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
+import { writeReportChart } from './reportChart.ts'
 import { documentScope } from './visibility.ts'
 import { readProposals } from './proposals.ts'
 import type { MadeFile, PageCheck } from './pages.ts'
@@ -61,10 +62,19 @@ const EXTENSION: Readonly<Record<DocumentKind, string>> = { document: '.md', dec
 
 const otherKind = (kind: DocumentKind): DocumentKind => (kind === 'deck' ? 'document' : 'deck')
 
+const CHART_FORMAT = [
+  '- A chart, only when at least three numbers belong together, over time or by group, and the text says something about them. Write it as a block of its own between paragraphs, not inside a list, a quote or a table, in exactly this form:',
+  writeReportChart({ kind: 'column', categories: ['Q1', 'Q2', 'Q3'], series: [{ name: 'Revenue (bn VND)', values: [12, 15.5, 14] }] }),
+  '- Use exactly these keys and valid JSON. In a chart, "kind" is "column", "bar" or "line": a line for a change over time, bars for long names, columns for the rest. Each series has one value for each category: a plain number without quotes, units or thousands separators, or null where the value is missing. Each category and series name is one line of plain text. The unit stands in the name of the series, and one chart holds one unit.',
+  '- Every number in a chart comes from the files or from the person, or is worked out from them. Never make one up. Put one line with the source under each chart, in the language of the document. Use at most three charts, with at most four series in a chart, and do not repeat the numbers of a chart in a table: Legan shows them with it.',
+  '- The person sees a chart with numbers they can edit. In your reply, call it the chart, and never mention the block or its name. In Word and PDF, the chart is a table with its numbers, so never promise a picture of it there.',
+]
+
 const REPORT_FORMAT = [
   '- Headings with #, ## and ### only. Paragraphs separated by a blank line.',
   '- Lists with - or 1. on one level only. Tasks with - [ ] and - [x]. Quotes with >. A callout is a quote that starts with [!NOTE] on its own line.',
   '- Tables in GitHub form, with a header row. Code in ``` fences.',
+  ...CHART_FORMAT,
   '- **bold**, *italic*, ~~struck~~, <u>underlined</u>, `code` and [links](https://example.com). Use <br> for a line break inside a paragraph.',
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
