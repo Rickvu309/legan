@@ -10,7 +10,7 @@ test('document roles follow ownership, the list and the shared place', () => {
   const person = parseId('acct', 'acct_00000000000000000000000002')
   assert.ok(person)
   const workspace = newId('acct')
-  const teams = new Map([['open', { access: 'open', members: [] }], ['private', { access: 'invite', members: [] }], ['joined', { access: 'private', members: [person] }]])
+  const teams = new Map([['listed', { access: 'open', members: [person] }], ['open', { access: 'open', members: [] }], ['private', { access: 'invite', members: [] }], ['joined', { access: 'private', members: [person] }]])
   const projects = new Map([['mine', { team: 'private', members: [person] }], ['shared', { team: 'open', members: [] }], ['closed', { team: 'private', members: [] }], ['solo', { team: null, members: [person] }]])
   for (const [name, doc, role, expected] of cases) {
     assert.equal(roleOf(doc, { workspace, person }, { role, teams, projects }), expected, name)

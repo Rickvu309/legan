@@ -1,8 +1,11 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
-import type { AccountId, Db, Queryable } from '../../platform/index.ts'
+import type { AccountId, Db, Queryable, Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import { personCollections, personSql } from './policy.ts'
+import { soleOwner } from './reading.ts'
+import { visibleIn } from './visible.ts'
 import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
-import type { Change, Origin, Snapshot, WorkspaceRecord } from './index.ts'
+import type { Change, Origin, Reader, Snapshot, WorkspaceRecord } from './index.ts'
 
 export type ChangesSince = { resync: false; seq: number; visibleSeq?: number; changes: Change[]; more: boolean } | { resync: true }
 
@@ -121,6 +124,90 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
     params,
   )
   return rows.map(row => toRecord<C>(row))
+}
+
+type Selection = NonNullable<Parameters<typeof readList>[3]> & { tx?: Queryable }
+
+function isTransaction(q: Queryable): q is Tx {
+  return 'afterCommit' in q && typeof q.afterCommit === 'function'
+}
+
+type Membership = Pick<IdentityHandle, 'membershipIn'>
+type Filter = (rows: WorkspaceRecord[]) => Promise<WorkspaceRecord[]>
+
+async function readAs<T>(db: Db, identity: Membership, reader: Reader, tx: Queryable | undefined, load: (current: Tx, filter?: Filter) => Promise<T[]>): Promise<T[]> {
+  const read = async (current: Tx) => {
+    const membership = await identity.membershipIn(current, reader)
+    if (!membership) return []
+    if (soleOwner(membership)) return load(current)
+    if (tx) {
+      const { rows } = await current.query<{ transaction_isolation: string }>('show transaction_isolation')
+      const isolation = rows[0]?.transaction_isolation
+      if (isolation !== 'repeatable read' && isolation !== 'serializable') throw new Error('Shared workspace reads require repeatable read or serializable isolation.')
+    }
+    return load(current, rows => visibleIn(current, reader, async () => membership, rows))
+  }
+  if (tx) {
+    if (!isTransaction(tx)) throw new Error('Reader queries require a transaction.')
+    return read(tx)
+  }
+  return db.tx(async current => {
+    await current.query('set transaction isolation level repeatable read, read only')
+    return read(current)
+  })
+}
+
+function selectFields(rows: WorkspaceRecord[], fields: readonly string[]) {
+  const selected = new Set(fields)
+  return rows.map(row => ({
+    ...row,
+    data: Object.fromEntries(Object.entries(row.data ?? {}).filter(([name]) => selected.has(name))),
+  }))
+}
+
+export function readFor<C extends string>(db: Db, identity: Membership, reader: Reader, collection: C, { tx, fields, ...selection }: Selection): Promise<WorkspaceRecord<C>[]> {
+  return readAs(db, identity, reader, tx, async (current, filter) => {
+    if (!filter) return readList(current, reader.workspace, collection, { ...selection, fields })
+    const records = await readList<string>(current, reader.workspace, collection, selection)
+    const visible = await filter(records)
+    return (fields ? selectFields(visible, fields) : visible) as WorkspaceRecord<C>[]
+  })
+}
+
+export function idsFor(db: Db, identity: Membership, reader: Reader, tx: Queryable | undefined, target: string | readonly string[]): Promise<string[]> {
+  return readAs(db, identity, reader, tx, async (current, filter) => {
+    if (!filter) return typeof target === 'string'
+      ? readIds(current, reader.workspace, target)
+      : readKnown(current, reader.workspace, target)
+    const every = typeof target === 'string'
+    if (!every && !target.length) return []
+    const { rows } = await current.query<Omit<RecordRow, 'data'>>(
+      `select collection, id, rev from workspace_records where account_id = $1 and not deleted
+       and ${every ? 'collection = $2' : "collection in ($2, 'documents') and id = any($3::text[])"}`,
+      every ? [reader.workspace, target] : [reader.workspace, ISSUES_COLLECTION, target],
+    )
+    const visible = await filter(rows.map(row => toRecord({ ...row, data: {} })))
+    const ids = new Set(visible.map(row => row.id))
+    if (!every && target.includes(UNKNOWN_ORIGIN)) ids.add(UNKNOWN_ORIGIN)
+    return [...ids]
+  })
+}
+
+export function pastFor(db: Db, identity: Membership, reader: Reader, collection: string, id: string, fields: readonly string[], options: { tx?: Tx; upTo?: number | null; lastOnly?: boolean }) {
+  return readAs(db, identity, reader, options.tx, async (current, filter) => {
+    if (!filter || collection === 'documents') {
+      if (filter && !(await filter([{ collection, id, rev: 0, data: null, deleted: false }])).length) return []
+      return readPast(current, reader.workspace, collection, id, fields, options)
+    }
+    const { rows } = await current.query<RecordRow>(
+      `select collection, id, rev, data from workspace_changes
+       where account_id = $1 and collection = $2 and id = $3 and data is not null
+       and ($4::bigint is null or rev <= $4) order by seq${options.lastOnly ? ' desc limit 1' : ''}`,
+      [reader.workspace, collection, id, options.upTo ?? null],
+    )
+    const visible = await filter(rows.map(row => toRecord(row)))
+    return selectFields(visible, fields).map(row => row.data)
+  })
 }
 
 export async function readLastData(q: Queryable, accountId: AccountId, collection: string, ids: readonly string[]): Promise<ReadonlyMap<string, Record<string, unknown>>> {

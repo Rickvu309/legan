@@ -5,13 +5,15 @@ type DocumentPlace = Partial<Pick<Doc, 'owner' | 'access' | 'visibility' | 'draf
 type Places = {
   role: PersonRole | 'Owner'
   teams: ReadonlyMap<string, { access: string; members: readonly string[] }>
-  projects: ReadonlyMap<string, { team: string | null; members: readonly string[] }>
+  projects: ReadonlyMap<string, { team: string | null | undefined; members: readonly string[] }>
 }
 
 function placeRole(doc: DocumentPlace, person: string, places: Places): DocAccessRole | null {
-  if (doc.draft || doc.visibility === 'Only you' || doc.visibility === 'Restricted') return null
+  const visibility = doc.visibility?.trim()
+  if (doc.draft || !visibility || visibility === 'Only you' || visibility === 'Restricted') return null
   const project = doc.project ? places.projects.get(doc.project) : undefined
   if (doc.project && !project) return null
+  if (project && project.team === undefined && visibility === 'Workspace') return null
   if (project?.members.includes(person)) return 'Can edit'
   const teamId = project ? project.team : doc.team
   if (teamId) {
