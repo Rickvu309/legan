@@ -203,3 +203,13 @@ test('the package carries its licences and none of the marks its notice excludes
     assert.ok(chunk === undefined || readFileSync(join(PACKAGE, chunk)).byteLength < 600, `${pack} icons are in the package`)
   }
 })
+
+test('the studio guides say how many figures fit in a deck', () => {
+  const folder = join(PACKAGE, 'files')
+  const guides = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('SKILL.md'))
+  assert.ok(guides.includes('procedures/studio/SKILL.md'))
+  for (const file of guides) {
+    const guide = readFileSync(join(folder, file), 'utf8')
+    if (/\bstudio\b/i.test(guide)) assert.ok(guide.includes('Use at most one 3D figure with studio light in each deck, also where this guide asks for more. A second one makes the deck too large to save. Show the others as plans.'), file)
+  }
+})
