@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ActivityNote, HealthLabel, Initiative, Person, ProjectCounts, Update } from '../../../../shared/index.ts'
-import { copyWithToast, HealthBadge, Avatar, Button, Crumbs, EmptyState, Icon, IconButton, Panel, PropertyList, Tabs, toast, useHotkey } from '../../design-system/index.ts'
+import { confirmDialog, copyWithToast, HealthBadge, Avatar, Button, Crumbs, EmptyState, Icon, IconButton, Panel, PropertyList, Tabs, toast, useHotkey } from '../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { patch, update, useStore } from '../../lib/store.ts'
@@ -96,7 +96,12 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const set = (changes: Partial<Initiative>, note?: string): void => { patch('initiatives', ini.id, changes); if (note) addActivity('initiatives', ini.id, note) }
   const st = INITIATIVE_STATUS.find(s => s.id === ini.status) || INITIATIVE_STATUS[1]
   const go = (t: string, write?: string): void => navigate('/initiative/' + ini.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
-  const del = () => {
+  const del = () => confirmDialog({
+    title: `Delete “${ini.name}”?`, confirm: 'Delete initiative', danger: true,
+    body: 'Its updates are deleted too. Its projects stay, without an initiative. This can’t be undone.',
+    onConfirm: remove,
+  })
+  const remove = () => {
     update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }))
     toast('Initiative deleted')
     navigate('/initiatives')

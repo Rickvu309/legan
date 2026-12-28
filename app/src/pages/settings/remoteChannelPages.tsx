@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Channels } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { useStore } from '../../lib/store.ts'
@@ -165,7 +165,16 @@ async function removeSender(address: string) {
     if (statusOf(error) !== 404) return refused(error)
   }
   change(state => withoutSender(state, address))
-  toast(`${address} removed`)
+  toast('Sender removed')
+}
+
+export async function askRemoveSender(address: string, remove: () => void | Promise<void>, focusAfter: () => HTMLElement | null) {
+  const removed = await confirmDialog({
+    title: `Remove ${address}?`, danger: true, confirm: 'Remove sender',
+    body: 'Mail from this address no longer becomes work. Issues already in Triage stay where they are. You can add it again.',
+    onConfirm: remove,
+  })
+  if (removed) requestAnimationFrame(() => { if (document.activeElement === document.body) focusAfter()?.focus({ preventScroll: true }) })
 }
 
 async function renewSender(address: string) {
@@ -178,10 +187,10 @@ async function renewSender(address: string) {
 
 export const ConfirmSentence = ({ head, address, tail }: ReturnType<typeof confirmParts>) => <>{head}<strong>{address}</strong>{tail}</>
 
-function Sender({ row }: { row: SenderRow }) {
+function Sender({ row, focusAfter }: { row: SenderRow; focusAfter: () => HTMLElement | null }) {
   const d = useDates()
   const menu = <RowMenu label={`Actions for ${row.address}`} items={[
-    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void removeSender(row.address) },
+    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void askRemoveSender(row.address, () => removeSender(row.address), focusAfter) },
   ]} />
   if (row.status === 'allowed') return <SettingsRow label={breakable(row.address)}><span className="ch-actions"><Val>Allowed</Val>{menu}</span></SettingsRow>
   if (row.verifyAddress) return (
@@ -204,6 +213,7 @@ function Sender({ row }: { row: SenderRow }) {
 export function RemoteEmail() {
   const current = useChannels()
   const team = useTriageTeam()
+  const add = useRef<HTMLButtonElement>(null)
   const view = emailView(current.state)
   const sub = !current.state ? null : view.available ? status(true, 'Ready') : status(false, 'Not available')
   return (
@@ -219,10 +229,10 @@ export function RemoteEmail() {
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Allowed senders" description="Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it."
-            actions={<Button size="sm" icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add</Button>}>
+            actions={<Button ref={add} size="sm" icon="plus" onClick={() => openDialog(close => <AddSenderDialog close={close} />)}>Add</Button>}>
             {view.senders.length > 0 && (
               <SettingsCard flush>
-                {senderRows(view.senders, current.learned).map(row => <Sender key={row.address} row={row} />)}
+                {senderRows(view.senders, current.learned).map(row => <Sender key={row.address} row={row} focusAfter={() => add.current} />)}
               </SettingsCard>
             )}
           </SettingsSection>
