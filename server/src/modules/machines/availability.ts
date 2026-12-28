@@ -1,16 +1,13 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { SignInNow } from './accounts.ts'
-import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_CODEX_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
 
 export const LEGAN = '~/.legan/bin/legan'
-
-const OLDEST_BUILDER = '2.1.341'
-
-const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 const onComputer = (reason: WorkFailure, text: string, detail?: string): WorkBlock => ({ reason, about: 'computer', text, ...(detail && { detail }) })
 const onAccount = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about: 'account', text })
@@ -43,7 +40,11 @@ export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVers
   ? holdsBuild(computer, work.repository)
   : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
-export const tooOldToLend = (agent: AgentId, version: string | null): boolean => agent === 'codex' && isBehind(version, LENDS_CODEX_FROM)
+export function tooOldToLend(agent: AgentId, version: string | null): boolean {
+  if (!can(agent, 'lending')) return true
+  const from = LENDS_FROM[agent]
+  return from !== null && isBehind(version, from)
+}
 
 const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean => status === 'online' && tooOldToLend(agent, runnerVersion ?? null)
 
@@ -62,7 +63,7 @@ export const buildBlock = (computer: Computer, repository: string | null): WorkB
   ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)
 
 function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
-  const label = AGENT_NAMES[agent]
+  const label = nameOf(agent)
   switch (state) {
     case 'ready': return method === OWN_PROVIDER ? onAccount('account_signed_out', `${label} on ${computer.name} uses a provider of its own, and Legan uses that for documents only. To build with it, run ${LEGAN} account login ${agent} there.`) : null
     case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)
@@ -74,15 +75,17 @@ function accountStateBlock({ agent, state, method }: AgentAccount, computer: Com
 }
 
 export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
-  const label = AGENT_NAMES[id]
+  const label = nameOf(id)
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
-  const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
+  if (!can(id, 'builds')) return onAccount('sandbox_unavailable', `Legan can’t build with ${label} yet. Choose another account.`)
+  const oldest = listed(id)?.oldestBuilder ?? null
+  const tooOld = oldest !== null && !agent.problem && isBehind(agent.version, oldest)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
   if (agent.problem === 'codex_folder') return onAccount('computer_folder', `Legan’s own folder on ${computer.name} is in a system folder that Codex can always read, so Legan starts no work with Codex there. Use Claude Code, or give Legan another folder. Settings, Computers says how.`)
-  if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
+  if (agent.problem || (computer.commands === false && !can(id, 'buildsWithoutCommands'))) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
 
@@ -106,7 +109,7 @@ export function workAvailability({ computer, repository, account, accountCompute
   const elsewhere = accountComputer.id !== computer.id
   const there = (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)
-  if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there.`))
+  if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its ${nameOf(account.agent)} account to a build. It updates itself when it is idle, or you can update it there.`))
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   if (elsewhere && account.agent === 'claude' && computer.commands !== false) {
     const edits = `With the account on ${accountComputer.name}, Claude Code can edit files but can’t run commands.`
