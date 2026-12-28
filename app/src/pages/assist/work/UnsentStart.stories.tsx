@@ -209,6 +209,50 @@ const QUOTE = { label: 'Prices', text: 'Rice costs more.' }
 const busyWithIt = () => Promise.reject(Object.assign(new Error('Legan is still working on this. Stop it or wait for it to finish, then try again.'), { code: 'session_busy', status: 409 }))
 const upload = (name: string) => ({ fileId: 'file-' + name, name, size: 4, text: 'ok', lineCount: 1, truncated: false })
 
+const waiting = 'Legan already has your first message. This chat shows it in a moment, and your reply goes back in the box.'
+async function waitForFirst(canvasElement: HTMLElement) {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  const edited = Promise.withResolvers<never>()
+  server.answer = () => edited.promise
+  await userEvent.type(box(canvasElement), REPLY + '{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await expect(server.calls[1]!.insteadOf).toEqual([server.calls[0]!.requestId])
+  edited.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
+  await c.findByText(waiting)
+  await expect(c.queryByText('Legan couldn’t start')).toBeNull()
+  await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+}
+
+export const UnsentStartWaitsForFirst = unsentStory('An edited start keeps the reply while waiting for the first message', undefined, ({ canvasElement }) => waitForFirst(canvasElement))
+
+export const UnsentStartWaitUndone = unsentStory('Undo restores the reply and keeps waiting for the first message', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitForFirst(canvasElement)
+  await userEvent.click(c.getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await c.findByText(waiting)
+  await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
+  running(server.calls[0]!.requestId, ASK)
+  await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY))
+  await expect(server.calls).toHaveLength(2)
+})
+
+export const UnsentStartFirstArrived = unsentStory('An edited start waits for the original run and puts the reply above newer typing', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitForFirst(canvasElement)
+  await userEvent.type(box(canvasElement), 'And the totals.')
+  running(server.calls[0]!.requestId, ASK)
+  await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+  await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY + '\n\nAnd the totals.'))
+  await expect(c.queryByText(waiting)).toBeNull()
+  await expect(server.calls).toHaveLength(2)
+})
+
 export const UnsentStartReplyPutBack = unsentStory('Unsent start that Legan already runs puts the later reply back in the box, above what is typed there', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
   await c.findByText('Sending…', { selector: '.ses-status *' })
