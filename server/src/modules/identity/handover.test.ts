@@ -1631,3 +1631,26 @@ for (const next of ['ada@example.com', 'ben@example.com']) {
     assert.notEqual((await session(TASK)).signIn, first.signIn)
   })
 }
+
+test('after a logout every address refuses the session cookie the browser still holds', async t => {
+  const stage = await setup(t)
+  const { browser, state } = stage
+  const person = browser()
+  const apps = [...APPS, ['office', OFFICE, '/acme/inbox']] as const
+  const everywhere = [...ALL, OFFICE]
+  await person.signIn(HUB, 'ada@example.com')
+  for (const [, origin, next] of apps) await person.follow(begin(origin, next))
+  const held = everywhere.map(origin => person.jar(origin).get(SESSION))
+  assert.ok(held.every(Boolean))
+  const opened = (await (await person.send(TASK + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn: string }
+  assert.equal((await person.post(TASK, '/api/auth/sign-out', {}, { 'x-legan-account': opened.account.id, 'x-legan-page-session': opened.signIn })).status, 204)
+  assert.deepEqual(everywhere.map(origin => person.jar(origin).get(SESSION)), held)
+  for (const [, origin, next] of apps) assert.equal((await person.follow(begin(origin, next))).end.split('?')[0], `${HUB}/login`)
+  for (const said of [state.said, 'anywhere']) {
+    state.said = said
+    for (const origin of everywhere) {
+      for (const path of ['/api/auth/session', '/api/auth/sessions']) assert.equal((await person.ask(origin + path)).status, 401, origin + path)
+      assert.equal((await person.ask(origin + '/api/auth/workspace', { method: 'PATCH', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New name' }) })).status, 401, origin)
+    }
+  }
+})
