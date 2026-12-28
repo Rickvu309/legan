@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { png } from './pictures.testkit.ts'
+import { BODY, outsideSetup, p, REPORT, SLIDES, TAB_A, TAB_B } from './testing/documents.ts'
+
+const documentId = 'doc-1'
+const address = `/api/documents/${documentId}/web`
+
+async function setup() {
+  const s = await outsideSetup()
+  const read = async (id = documentId) => (await s.records.get<string>(s.accountId, 'documents', id))?.data ?? undefined
+  const webOf = async (id = documentId) => (await read(id))?.['web'] ?? null
+  const change = async (op: 'patch' | 'put' | 'delete', data?: object, id = documentId) => {
+    const [answer] = await s.sync(s.browser, [{ mutationId: randomUUID(), collection: 'documents', id, op, ...(data && { data }) }])
+    return answer?.status
+  }
+  const newest = async () => (await s.versions(s.browser, documentId))[0]?.n ?? 0
+  const answer = async (allowed: boolean, { requestId = randomUUID(), seen }: { requestId?: string; seen?: number } = {}) =>
+    (await s.call(s.browser, 'POST', address, { requestId, allowed, seen: seen ?? await newest() })).status
+  const allow = async (requestId: string = randomUUID()) => assert.equal(await answer(true, { requestId }), 200)
+  const marked = (more: Record<string, unknown> = {}) => s.newDocument(s.browser, documentId, { title: 'Brief', body: BODY, outside: true, ...more })
+  const keep = async (body: unknown, more: Record<string, unknown> = {}) => {
+    const saved = await s.save(s.browser, documentId, { requestId: randomUUID(), baseRev: (await s.doc(s.accountId, documentId)).rev, body, ...more })
+    assert.equal(saved.status, 'saved')
+    return saved.version.n
+  }
+  const restore = (n: number) => s.ok(s.browser, 'POST', `/api/documents/${documentId}/versions/${n}/restore`, { requestId: randomUUID() })
+  const reach = async (more: Parameters<typeof s.work>[0] = {}) => {
+    const { spec } = await s.work({ documentId, ...more }, {})
+    return [spec.mode, spec.web]
+  }
+  const web = { by: s.accountId, at: s.platform.clock.now().toISOString() }
+  return { ...s, read, webOf, change, newest, answer, allow, marked, keep, restore, reach, web }
+}
+
+test('work on a marked document without an issue uses the web after the person allowed it, and not before', async () => {
+  const s = await setup()
+  await s.marked()
+  assert.deepEqual(await s.reach(), ['outside', false])
+  await s.allow()
+  assert.deepEqual(await s.webOf(), s.web)
+  assert.deepEqual(await s.reach(), ['outside', true])
+  assert.equal(await s.answer(false), 200)
+  assert.equal(await s.webOf(), null)
+  assert.deepEqual(await s.reach(), ['outside', false])
+})
+
+test('a deck takes the same answer as a document', async () => {
+  const s = await setup()
+  await s.marked({ kind: 'deck', body: [], slides: SLIDES })
+  assert.deepEqual(await s.reach(), ['outside', false])
+  await s.allow()
+  assert.deepEqual(await s.reach(), ['outside', true])
+})
+
+test('work already queued about a document keeps its own decision', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.ask(s.browser, documentId)
+  await s.allow()
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  await s.runner.finish(spec, {})
+  assert.deepEqual(await s.reach(), ['outside', true])
+})
+
+test('only a marked document without an issue takes an answer', async () => {
+  const s = await setup()
+  assert.equal(await s.answer(true, { seen: 0 }), 404)
+  await s.newDocument(s.browser, documentId, { title: 'Mine', body: BODY })
+  assert.equal(await s.answer(true), 409)
+  assert.equal(await s.webOf(), null)
+  await s.issue('MKT-1')
+  assert.equal(await s.change('patch', { outside: true, issue: 'MKT-1' }), 'applied')
+  assert.equal(await s.answer(true), 409)
+  assert.equal(await s.webOf(), null)
+})
+
+test('allowing the web for a document requires a signed-in person', async () => {
+  const s = await setup()
+  await s.marked()
+  const headers = new Headers(s.browser.headers)
+  headers.delete('cookie')
+  const response = await s.app.request(address, { method: 'POST', headers, body: JSON.stringify({ requestId: 'allow', allowed: true, seen: 0 }) })
+  assert.equal(response.status, 401)
+  assert.equal(await s.webOf(), null)
+})
+
+test('only the person’s answer writes the web decision of a document', async () => {
+  const s = await setup()
+  await s.marked()
+  assert.equal(await s.change('patch', { web: s.web }), 'refused')
+  assert.equal(await s.change('put', { ...await s.read(), web: s.web }), 'refused')
+  assert.equal(await s.webOf(), null)
+})
+
+test('an import holds no web decision', async () => {
+  const s = await setup()
+  assert.equal(await s.change('put', { title: 'Imported', body: BODY, outside: true, web: s.web }), 'refused')
+  assert.equal(await s.read(), undefined)
+})
+
+test('a request and its work leave the web decision of their document as it was', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.ask(s.browser, documentId, { web: true, mode: 'work', allowed: true })
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  await s.runner.finish(spec, REPORT)
+  assert.equal((await s.versions(s.browser, documentId))[0]?.reason, 'agent')
+  assert.equal(await s.webOf(), null)
+  assert.deepEqual(await s.reach(), ['outside', false])
+})
+
+test('a copy of a document keeps the mark and has its own web decision', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const original = await s.read()
+  assert.deepEqual(original?.['web'], s.web)
+  assert.equal(await s.change('put', original, 'doc-copy'), 'refused')
+  await s.newDocument(s.browser, 'doc-copy', { title: 'Brief copy', body: original?.['body'], outside: true })
+  assert.equal(await s.webOf('doc-copy'), null)
+  assert.deepEqual(await s.reach({ documentId: 'doc-copy' }), ['outside', false])
+  assert.deepEqual(await s.webOf(), s.web)
+})
+
+test('a restored version leaves the web decision off', async () => {
+  const s = await setup()
+  await s.marked()
+  const first = await s.keep(TAB_A)
+  await s.allow()
+  assert.equal(await s.answer(false), 200)
+  await s.restore(first)
+  assert.equal(await s.webOf(), null)
+  assert.deepEqual(await s.reach(), ['outside', false])
+})
+
+test('undoing deletion brings a document back with the answer it had', async () => {
+  const s = await setup()
+  await s.marked()
+  for (const allowed of [false, true]) {
+    if (allowed) await s.allow()
+    const original = await s.read()
+    assert.deepEqual(original?.['web'] ?? null, allowed ? s.web : null)
+    assert.equal(await s.change('delete'), 'applied')
+    if (!allowed) assert.equal(await s.change('put', { ...original, web: s.web }), 'refused')
+    assert.equal(await s.change('put', original), 'applied')
+    assert.deepEqual(await s.webOf(), allowed ? s.web : null)
+  }
+})
+
+test('what an older page writes keeps the person’s answer about the web', async () => {
+  const s = await setup()
+  await s.marked()
+  assert.equal((await s.call(s.browser, 'POST', address, { requestId: 'old', allowed: true })).status, 400)
+  assert.equal(await s.webOf(), null)
+  await s.allow()
+  const { web: _web, ...older } = await s.read() ?? {}
+  assert.equal(await s.change('put', { ...older, starred: true }), 'applied')
+  assert.deepEqual(await s.webOf(), s.web)
+})
+
+test('the person’s own saves keep the permission, pasted words and a picture included', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const { id: file } = await s.files.put(s.accountId, { name: 'plan.png', body: png(20, 20), source: 'channel' })
+  const saves: Record<string, { body: unknown[]; more?: Record<string, unknown> }> = {
+    typed: { body: TAB_A },
+    pasted: { body: [...BODY, p('b9', 'Pasted notes from a mail.')] },
+    renamed: { body: TAB_B, more: { title: 'Renamed' } },
+    kept: { body: TAB_A, more: { newVersion: true } },
+    picture: { body: [...BODY, { type: 'picture', id: 'pic', file, alt: 'Plan', width: 20, height: 20 }] },
+  }
+  for (const [name, { body, more }] of Object.entries(saves)) {
+    await s.keep(body, more)
+    assert.deepEqual(await s.webOf(), s.web, name)
+  }
+  assert.deepEqual(await s.reach(), ['outside', true])
+})
+
+test('a second text from someone else ends the permission until the person allows it again', async () => {
+  const s = await setup()
+  await s.marked()
+  const request = randomUUID()
+  await s.allow(request)
+  await s.issue('MKT-1', { outside: true })
+  await s.work({ issueId: 'MKT-1', documentId })
+  assert.equal((await s.versions(s.browser, documentId))[0]?.reason, 'agent')
+  assert.equal(await s.webOf(), null)
+  await s.answer(true, { requestId: request })
+  assert.equal(await s.webOf(), null)
+  assert.deepEqual(await s.reach(), ['outside', false])
+  await s.allow()
+  assert.deepEqual(await s.reach(), ['outside', true])
+})
+
+test('a version written from a file that came through a channel ends the permission', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const file = await s.files.put(s.accountId, { name: 'brief.txt', body: new TextEncoder().encode('Their words'), source: 'channel' })
+  await s.work({ documentId, inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] })
+  assert.equal(await s.webOf(), null)
+  assert.deepEqual(await s.reach(), ['outside', false])
+})
+
+test('a version Legan writes from the marked document itself ends the permission too', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const { spec } = await s.work({ documentId })
+  assert.equal(spec.web, true)
+  assert.equal(await s.webOf(), null)
+})
+
+test('a marked version put back ends the permission, and an unmarked one keeps it', async () => {
+  const s = await setup()
+  await s.newDocument(s.browser, documentId, { title: 'Mine', body: BODY })
+  const own = await s.keep(TAB_A)
+  assert.equal(await s.change('patch', { outside: true }), 'applied')
+  const theirs = await s.keep(TAB_B, { newVersion: true })
+  assert.notEqual(own, theirs)
+  await s.allow()
+  await s.restore(own)
+  assert.deepEqual(await s.webOf(), s.web)
+  await s.restore(theirs)
+  assert.equal(await s.webOf(), null)
+})
+
+test('a yes counts for the text the person saw: newer text from someone else asks again, their own does not', async () => {
+  const s = await setup()
+  await s.marked()
+  const before = await s.keep(TAB_A)
+  await s.keep(TAB_B, { newVersion: true })
+  assert.equal(await s.answer(true, { seen: before }), 200)
+  assert.equal(await s.answer(false), 200)
+  const seen = await s.newest()
+  await s.issue('MKT-1', { outside: true })
+  await s.work({ issueId: 'MKT-1', documentId })
+  assert.equal(await s.answer(true, { seen }), 409)
+  assert.equal(await s.webOf(), null)
+  assert.equal(await s.answer(false, { seen }), 200)
+  await s.allow()
+  assert.deepEqual(await s.webOf(), s.web)
+})
+
+test('a document that lost its mark starts without permission when it is marked again', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.platform.db.tx(tx => s.records.unmarkInPlace(tx, s.accountId, 'documents', async () => [documentId]))
+  const { id: file } = await s.files.put(s.accountId, { name: 'plan.png', body: png(20, 20), source: 'channel' })
+  await s.keep([...BODY, { type: 'picture', id: 'pic', file, alt: 'Plan', width: 20, height: 20 }])
+  assert.equal(await s.markOf(documentId), true)
+  assert.equal(await s.webOf(), null)
+})
+
+test('work on an issue follows the issue’s answer and never the document’s', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.issue('MKT-1', { document: documentId })
+  assert.deepEqual(await s.reach({ issueId: 'MKT-1' }), ['outside', false])
+  assert.ok(!(await s.records.get(s.accountId, 'issues', 'MKT-1'))?.data?.web)
+  await s.records.allowWeb(s.accountId, 'MKT-1', { requestId: 'issue', allowed: true })
+  assert.equal(await s.answer(false), 200)
+  assert.deepEqual(await s.reach({ issueId: 'MKT-1' }), ['outside', true])
+  assert.equal(await s.webOf(), null)
+})
+
+test('a document whose issue is private or deleted works without the web, whatever was allowed before', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.issue('SHUT-1', { importedPrivate: true })
+  assert.equal(await s.change('patch', { issue: 'SHUT-1' }), 'applied')
+  const { run } = await s.ask(s.browser, documentId)
+  assert.deepEqual([run.issueId, run.mode, run.web], [null, 'outside', false])
+  await s.runner.finish(await s.runner.claim(), {})
+  assert.equal(await s.answer(true), 409)
+  const [gone] = await s.sync(s.browser, [{ mutationId: 'gone', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
+  assert.equal(gone?.status, 'applied')
+  assert.deepEqual(await s.reach(), ['outside', false])
+})
