@@ -179,3 +179,25 @@ test('the button goes with the answer and undo can still stop the remaining mess
   assert.deepEqual(await c.finish(), [])
   assert.deepEqual(await c.words(), [A])
 })
+
+for (const gone of [A, B]) test(`the ${gone === A ? 'second' : 'first'} message waits for new words after its issue is shared again`, async t => {
+  const c = await waiting(t)
+  const privacy = async (importedPrivate: boolean) => {
+    const [result] = await c.records.mutate(c.accountId, 'browser', [{ mutationId: `private-${importedPrivate}`, collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate } }])
+    assert.equal(result?.status, 'applied')
+  }
+  await privacy(true)
+  assert.deepEqual(await c.finish(), [])
+  await c.remove(gone)
+  await privacy(false)
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  await c.asked(C, 'ISS-1')
+  await c.settle()
+  const runs = await c.work()
+  assert.equal(runs.length, 1)
+  const request = [gone === A ? B : A, C].join('\n\n')
+  assert.equal((await c.runs.get(c.accountId, runs[0]!.id))?.message, request)
+  assert.ok(runs[0]!.prompt.includes(request))
+  assert.deepEqual(await c.words(), [A, B, C])
+})
