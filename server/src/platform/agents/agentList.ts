@@ -1,6 +1,8 @@
 import type { AgentAbility, AgentId, ListedAgent } from '../../../../shared/index.ts'
 
-export const AGENTS: Readonly<Record<AgentId, ListedAgent>> = {
+export const AGENT_IDS = ['claude', 'codex'] as const satisfies readonly AgentId[]
+
+export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
   claude: {
     name: 'Claude Code',
     command: 'claude',
@@ -58,8 +60,6 @@ export const AGENTS: Readonly<Record<AgentId, ListedAgent>> = {
     readBeforeStop: false,
   },
 }
-
-export const AGENT_IDS = Object.keys(AGENTS) as readonly AgentId[]
 
 export const isAgent = (value: unknown): value is AgentId => typeof value === 'string' && Object.hasOwn(AGENTS, value)
 
