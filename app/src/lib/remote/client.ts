@@ -59,6 +59,7 @@ export type ClientOptions = {
   before?: (() => Promise<unknown>) | null
   now?: () => number
   every?: (fn: () => void, ms: number) => () => void
+  online?: (fn: () => void) => () => void
   visible?: (fn: () => void) => () => void
   later?: (fn: () => void, ms: number) => () => void
 }
@@ -153,7 +154,34 @@ function onVisible(fn: () => void): () => void {
   return () => page.removeEventListener('visibilitychange', check)
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, before = null, now = Date.now, every = everyInterval, visible = onVisible, later = laterTimer }: ClientOptions) {
+function onOnline(fn: () => void) {
+  const page = globalThis.window
+  page?.addEventListener?.('online', fn)
+  return () => page?.removeEventListener?.('online', fn)
+}
+
+export function retryWait(online = onOnline) {
+  const listeners = new Set<() => void>()
+  return {
+    stop() {
+      for (const off of listeners) off()
+      listeners.clear()
+    },
+    async until(timer: Timer) {
+      let off!: () => void
+      const connected = new Promise<void>(resolve => { off = online(resolve) })
+      listeners.add(off)
+      try {
+        await Promise.race([timer.promise, connected])
+      } finally {
+        if (listeners.delete(off)) off()
+        timer.cancel()
+      }
+    },
+  }
+}
+
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -214,6 +242,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const derivedInputs = new Map<Derived['from'], unknown>()
   let derivedChecked = 0
 
+  const retry = retryWait(online)
   const wait = sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)))
   const pause = (ms: number): Timer => {
     let cancel: (() => void) | null = null
@@ -1138,8 +1167,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         reached(false)
       }
       setStatus('offline')
+      if (stopped || signedOut) break
       resting = batch
-      await wait(backoff(attempt))
+      const ms = backoff(attempt)
+      await retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
       resting = null
       if (!batch.length) {
         sending = false
@@ -1582,6 +1613,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return made
     },
     stop() {
+      retry.stop()
       keeper?.stop()
       stopped = true
       for (const end of [...asking]) end(STOPPED)
