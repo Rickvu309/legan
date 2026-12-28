@@ -118,7 +118,7 @@ click button Account: Choose account
 click menuitemradio ~On Second computer
 find button ~on Second computer
 click button Build
-see Building on Verify computer.
+agents-ran 0 here, 1 there
 stop-computer
 wait run settled lost
 see Lost contact with Verify computer
@@ -131,6 +131,7 @@ click button Build again
 wait run settled done
 see Ready for review
 find button Show attempt 1
+agents-ran 0 here, 2 there
 shot d-recovered
 note 3.8: another person sees none of it
 sign-in
