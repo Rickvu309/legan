@@ -936,7 +936,7 @@ export const DrillInterruptedAt390: Story = {
     await duringSlide(pop, () => userEvent.click(screen.getByRole('menuitem', { name: 'Sales' })))
     await expect(args.onSelect).toHaveBeenCalledTimes(1)
     await expect(args.onSelect).toHaveBeenCalledWith('Sales')
-    await expect([...document.querySelectorAll('.menu-leaving')], 'the closing menu does not show the old level again').toEqual([])
+    await expect(screen.queryByText('Copy'), 'the closing menu does not show the old level again').toBeNull()
     await expect(within(canvasElement).getByRole('button', { name: 'Actions' })).toHaveFocus()
   }),
 }
