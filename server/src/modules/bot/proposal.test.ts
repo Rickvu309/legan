@@ -57,11 +57,63 @@ type Before = (c: Setup) => Promise<((one: Awaited<ReturnType<Setup['turn']>>) =
 
 const CLEAN: Record<string, Before> = {
   'nothing else': async () => {},
+  'work in “Now” that nobody can name': async c => {
+    c.work.needs = [need(null)]
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Client letter/)
+      assert.match(one.run.prompt, /no id, name left out: Finish it/)
+    }
+  },
+  'a chat in the Factory in “Now”': async c => {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
+    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
+    assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
+    await c.runs.stop(c.accountId, id)
+    const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
+    c.work.needs = await readNeeds({ zone: async () => null, list: async () => [listed] }, c.records, c.runs).list(c.accountId)
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Client letter/)
+      assert.match(one.run.prompt, /no id, name left out: finished, ready to check/)
+    }
+  },
   'own work in “Now”, on a card and in a receipt': async c => {
     await c.item('ISS-1', false)
     c.work.needs = [need('ISS-1')]
     await c.say('receipt', { itemId: 'ISS-1' })
     await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
+  },
+  'an own chat beside two unnamed entries': async c => {
+    const session = 'ses-own'
+    const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
+    await c.runs.stop(c.accountId, id)
+    c.work.needs = [
+      { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
+      { ...need(null), id: 'building', reason: 'working', key: 'WO-4', step: 'Building on Lilac Mac' },
+      { ...need(null), id: 'idea', reason: 'waiting', step: 'Accept or reject', place: 'Lilac Workshop' },
+    ]
+    return async one => {
+      assert.match(one.run.prompt, /Shopping list/)
+      assert.doesNotMatch(one.run.prompt, /Client letter|Lilac/)
+      assert.match(one.run.prompt, /WO-4, name left out: working/)
+      assert.match(one.run.prompt, /no id, name left out: Accept or reject/)
+      assert.equal(one.run.prompt.match(/name left out/g)?.length, 2)
+      assert.equal(one.run.prompt.match(/Legan was not given the names left out here\. The person sees them in Legan\./g)?.length, 1)
+    }
+  },
+  'two chats whose names are both left out when one has a source from someone else': async c => {
+    await c.item('ISS-1', false)
+    for (const session of ['ses-one', 'ses-two']) {
+      const title = session === 'ses-one' ? 'Orange tree' : 'Lemon tree'
+      const sources = session === 'ses-one' ? ['ISS-1'] : []
+      const { id } = await c.runs.start(c.accountId, { sessionId: session, title, agent: 'claude', message: 'Go', sources })
+      await c.runs.stop(c.accountId, id)
+      c.work.needs.push({ ...need(null), id, title, behind: { issues: sources, documents: [], runs: [id], chat: { session, project: null } } })
+    }
+    await c.mark('ISS-1')
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Orange tree|Lemon tree/)
+      assert.equal(one.run.prompt.match(/no id, name left out/g)?.length, 2)
+    }
   },
   'an own item that it read, and a fact': async c => {
     await c.item('ISS-1', false)
@@ -89,7 +141,14 @@ const TOUCHED: Record<string, Before> = {
     await c.item('ISS-1', true)
     c.work.needs = [need('ISS-1')]
   },
-  'work in “Now” that nobody can name': async c => void (c.work.needs = [need(null)]),
+  'an unnamed entry beside other work in “Now”': async c => {
+    await c.item('ISS-1', true)
+    c.work.needs = [need(null), need('ISS-1')]
+    return async one => {
+      assert.match(one.run.prompt, /no id, name left out/)
+      assert.match(one.run.prompt, /ISS-1 Client letter/)
+    }
+  },
   'a receipt for other work': async c => {
     await c.item('ISS-1', true)
     await c.say('receipt', { itemId: 'ISS-1' })
@@ -169,15 +228,6 @@ const TOUCHED: Record<string, Before> = {
     const one = await c.turn('And this one?', { repliesTo: id })
     assert.match(one.run.prompt, /ISS-1 waits for you\.[\s\S]*Client letter/)
     await one.reply('It waits.')
-  },
-  'a chat in the Factory in “Now”': async c => {
-    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
-    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
-    assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
-    await c.runs.stop(c.accountId, id)
-    const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
-    c.work.needs = await readNeeds({ zone: async () => null, list: async () => [listed] }, c.records, c.runs).list(c.accountId)
-    return async one => assert.match(one.run.prompt, /Client letter/)
   },
   'a receipt that it found, for work that was marked after it': async c => {
     await c.item('ISS-1', false)
@@ -570,14 +620,15 @@ test('a daily message counts as someone else’s when one of the work it names i
   assert.deepEqual([await clean('monday', ['ISS-1']), await clean('tuesday', ['ISS-1', 'ISS-2'])], [true, false])
 })
 
-for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you proposed goes with it\./], ['is in', [{ ...need(null), title: 'Reminder job' }], /^Noted, but/]] as const) test(`after a Factory notice whose title ${where} the prompt, a short “yes” ${needs.length ? 'does not take' : 'takes'} the proposal`, async t => {
+for (const listed of [false, true]) test(listed ? 'a short “yes” takes the proposal when “Now” shows the step without the Factory notice’s title' : 'after a Factory notice whose title stays out of the prompt, a short “yes” takes the proposal', async t => {
   const c = await proposing(t)
   await c.say('notice', { origin: 'outside', text: 'WO-1 Reminder job is finished.' })
-  c.work.needs = [...needs]
+  if (listed) c.work.needs = [{ ...need(null), title: 'Reminder job' }]
   const one = await c.turn('Cut the memo. Ask me first.')
-  assert.equal(one.run.prompt.includes('Reminder job'), needs.length > 0)
+  assert.doesNotMatch(one.run.prompt, /Reminder job|WO-1/)
+  if (listed) assert.match(one.run.prompt, /no id, name left out: Finish it/)
   await one.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
-  assert.match(await (await c.turn('Yes, do that')).start(), answer)
+  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, and what you proposed goes with it\./)
 })
 
 for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', ...(words === 'No' ? [] : ['the open proposal' as const])] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
