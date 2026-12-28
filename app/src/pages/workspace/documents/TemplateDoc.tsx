@@ -88,8 +88,11 @@ export async function exportTemplated(docId: string, { onFill, format, force = f
   const run = async () => {
     try {
       if (available('localDocuments')) {
-        const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
-        return await saveWord(documentContent(getState().documents.find(d => d.id === docId)!, getState()))
+        const { saveWord } = await import('./documentWord.ts')
+        const current = getState()
+        const latest = current.documents.find(d => d.id === docId)
+        if (latest) return await saveWord({ doc: latest, state: current, template: templateOf(latest, current) })
+        return
       }
       await flushDocument(docId)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
