@@ -29,7 +29,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting, waitsForUnknown } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForUnknown } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -413,7 +413,7 @@ const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver
 const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? 'lend its Codex account to a build' : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
 function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting | null) {
-  const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row), label: row.source_label })
+  const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), label: row.source_label })
   const computer = known.computers.find(c => c.id === row.machine_id)
   const held = computer?.state === 'ready' ? known.held(computer.id, row.work) : null
   const behind = held === null ? null : tooOldFor(row.work, held)
@@ -530,6 +530,8 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (!online.length) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   const outdated = online.find(old)
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
+  const others = online.flatMap(c => c.agents.flatMap(({ id, problem }) => (isAgent(id) && !problem ? [{ agent: id, computer: c.name }] : [])))
+  if (!online.some(ready) && others[0] && others.every(one => listedAgent(one.agent)?.byChoice && can(one.agent, only ? 'outsideText' : 'documents'))) return saysChoose(others[0])
   if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${nameOf(agent)} ready. ${only ? `Only ${nameOf(agent)} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c, page))
   return refused.includes(null) ? null : refused[0] ?? null

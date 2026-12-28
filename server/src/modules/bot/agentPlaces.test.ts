@@ -17,3 +17,9 @@ test('a person whose only agent works on documents and nothing else hears the sa
   Object.assign(AGENTS.codex.can, Object.fromEntries(Object.keys(abilities).map(ability => [ability, ability === 'documents'])))
   assert.equal(is('codex'), 'other_only')
 })
+
+test('the Bot does not take an agent that a person has to choose for its conversation', t => {
+  t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
+  Object.assign(AGENTS.claude, { byChoice: true })
+  assert.equal(is('claude'), 'other_only')
+})

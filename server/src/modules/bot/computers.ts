@@ -1,6 +1,6 @@
 import { hashOf } from './pages.ts'
 import type { SourceState } from '../../../../shared/index.ts'
-import { can, isAgent } from '../../platform/agents/agentList.ts'
+import { isAgent, mayPick } from '../../platform/agents/agentList.ts'
 import type { Computer } from '../machines/index.ts'
 
 export type Readiness = { is: 'ready' } | { is: 'other_only' } | { is: 'off'; until: string; since: Date | null }
@@ -8,8 +8,8 @@ export type Readiness = { is: 'ready' } | { is: 'other_only' } | { is: 'off'; un
 type Seen = Pick<Computer, 'name' | 'os' | 'status' | 'lastSeenAt' | 'pausedAt' | 'agents'>
 
 const seenAt = (computer: Seen): number => (computer.lastSeenAt ? new Date(computer.lastSeenAt).getTime() : 0)
-const claudeOf = (computer: Seen) => computer.agents.find(agent => can(agent.id, 'botConversation'))
-const onlyWorks = (id: string): boolean => isAgent(id) && !can(id, 'botConversation')
+const claudeOf = (computer: Seen) => computer.agents.find(agent => mayPick(agent.id, 'botConversation'))
+const onlyWorks = (id: string): boolean => isAgent(id) && !mayPick(id, 'botConversation')
 
 const NO_WINDOWS = 'Claude Code is ready on a Mac or a Linux computer. Legan can’t yet keep work inside its own folder on Windows'
 

@@ -8,6 +8,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     command: 'claude',
     maker: 'Anthropic',
     protocol: 'anthropic-messages',
+    byChoice: false,
     can: {
       documents: true,
       chat: true,
@@ -40,6 +41,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     command: 'codex',
     maker: 'OpenAI',
     protocol: 'openai-responses',
+    byChoice: false,
     can: {
       documents: true,
       chat: true,
@@ -77,8 +79,10 @@ export const can = (agent: string | null | undefined, ability: AgentAbility): bo
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
 
+export const mayPick = (agent: string | null | undefined, ability: AgentAbility): boolean => can(agent, ability) && listed(agent)?.byChoice === false
+
 export function firstAble(ability: AgentAbility): AgentId {
-  const agent = AGENT_IDS.find(id => can(id, ability))
-  if (!agent) throw new Error(`No agent on the list can do ${ability}.`)
+  const agent = AGENT_IDS.find(id => mayPick(id, ability))
+  if (!agent) throw new Error(`Legan may pick no agent on the list for ${ability}.`)
   return agent
 }

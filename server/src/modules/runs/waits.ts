@@ -5,7 +5,8 @@ import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined }
+export type ToChoose = { agent: AgentId; computer: string }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; toChoose?: ToChoose | null }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -15,6 +16,8 @@ export const AGENT_UNKNOWN = {
 
 export const waitsForUnknown = (agent: string): Said | null =>
   isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
+
+export const saysChoose = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent to use it for this work.` })
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 
@@ -58,7 +61,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -85,6 +88,7 @@ export function saysWaiting({ state, computer, version = null, hub, guest, name,
   if (source !== null) return { cause: 'source_gone', text: `The ${nameOf(agent)} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
+  if (toChoose) return saysChoose(toChoose)
   if (NEEDS[kind]) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
   return { cause: 'agent_not_ready', text: `None of your computers has ${nameOf(agent)} ready. Install it on one and sign in, and the work begins.` }
 }

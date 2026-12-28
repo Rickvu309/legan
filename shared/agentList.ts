@@ -22,6 +22,7 @@ export type ListedAgent = {
   command: string
   maker: string
   protocol: AgentProtocol
+  byChoice: boolean
   can: Record<AgentAbility, boolean>
   oldest: string
   oldestOnMac: string

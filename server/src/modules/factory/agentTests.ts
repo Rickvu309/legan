@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { can, firstAble, nameOf } from '../../platform/agents/agentList.ts'
+import { can, firstAble, mayPick, nameOf } from '../../platform/agents/agentList.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { AgentId, TestAgentRun, TestCase, TestedText, TestResult, TestRun, WorkAttempt, WorkOrderStage, WorkSpec, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
@@ -79,10 +79,10 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     const current = await machines.followed(tx, accountId, person, target)
     const machine = await machines.ownComputer(tx, accountId, person, current.machine)
     if (!machine) throw new HttpError(409, machines.removed.reason, BUILD_REMOVED)
-    const [signIn] = (await machines.signIns(tx, accountId, machine)).filter(one => can(one.agent, 'agentTests') && one.machine === machine)
+    const [signIn] = (await machines.signIns(tx, accountId, machine)).filter(one => mayPick(one.agent, 'agentTests') && one.machine === machine)
     if (!signIn) throw new HttpError(409, 'account_missing', `The agent needs a Claude Code account on ${target.machineName}. Sign in to Claude Code there and connect it.`)
     const usual = (await runs.resolve(accountId, { kind: 'test', repository, machine, pick: null }, { tx, person })).chosen
-    const model = usual && can(usual.agent, 'agentTests') ? usual.model : null
+    const model = usual?.agent === signIn.agent ? usual.model : null
     const answer = await machines.target(tx, accountId, person, { machine, account: signIn.id, repository, model })
     if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.reason === machines.removed.reason ? BUILD_REMOVED : answer.block.text)
     const builds = (await runs.resolve(accountId, { kind: 'build', repository, pick: null }, { tx, person })).chosen
