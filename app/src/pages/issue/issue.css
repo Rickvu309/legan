@@ -73,7 +73,6 @@
 .ni-file .icon-btn .ico { transform: scale(.7); }
 .ni-file.failed { color: var(--error-text); }
 .ni-file-error { font-weight: var(--weight-regular); }
-.ni-team-menu { min-width: 175px; }
 .ni-team-key { margin-left: var(--space-1); color: var(--caption); }
 .popover.add-menu { padding: 4px; }
 .add-menu .menu-item { margin: 0; width: 100%; padding: 0 9px; gap: 9px; font-weight: var(--weight-medium); }

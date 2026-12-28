@@ -315,7 +315,7 @@ function IssueMenus({ f }: { f: Form }) {
   return (
     <>
       {pop?.kind === 'team' && (
-        <Menu anchor={pop.el} onClose={shut} width={'fit-content' as unknown as number} className="ni-team-menu"
+        <Menu anchor={pop.el} onClose={shut} width={200}
           items={teamList.map(t => ({ id: t.id, label: <>{t.name} <span className="ni-team-key">{t.key}</span></>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}

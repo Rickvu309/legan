@@ -96,8 +96,6 @@ export function logOut() {
   navigate('/login')
 }
 
-const MENU_WIDTH = 'max-content' as unknown as number
-
 function WorkspaceMenu({ popover }: { popover: Popover }) {
   const label = useNavigationLabel()
   const workspaces = useStore(s => s.workspaces)
@@ -127,6 +125,6 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
     }] : []),
     { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
   ]
-  return <Menu anchor={popover.anchor} onClose={popover.close} width={MENU_WIDTH} className="ws-menu" items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} />
+  return <Menu anchor={popover.anchor} onClose={popover.close} width={200} className="ws-menu" items={items.map(item => item.label ? { ...item, label: label(item.label) } : item)} />
 }
 export const workspaceMenu = (popover: Popover) => <WorkspaceMenu popover={popover} />
