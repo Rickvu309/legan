@@ -17,7 +17,7 @@ export function startDemo({ base, added }: DemoRows): void {
 }
 
 export const signOutFailed = (status?: number) => status === 412
-  ? toast('You logged in again after this page opened, so you’re still logged in. Reload the page, then log out.', { tone: 'error', duration: Infinity, action: 'Reload', onAction: () => location.reload() })
+  ? toast('You’re still logged in.', { tone: 'error', duration: Infinity, action: 'Reload', onAction: () => location.reload() })
   : toast('Couldn’t sign out. Check your connection, then try again.', { tone: 'error' })
 
 const storageFull = () => toast('Storage is full. New text isn’t kept.', { tone: 'error' })
