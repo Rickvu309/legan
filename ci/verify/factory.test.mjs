@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { probeAgents, questionOf } from '../../runner/agents.mjs'
+import { watchChild } from '../testing/child.mjs'
 import { CHECKS, changeRemote, checkoutState, git, makeBench, pullRequests } from './factory/bench.mjs'
 import { FORMS, HARMLESS, actsOn } from './factory/github-reads.mjs'
 import { setMode, toolCalls } from './factory/state.mjs'
@@ -96,40 +97,17 @@ test('stall stays silent until it is stopped', async t => {
   const b = bench(t)
   const { path } = worktree(b)
   const child = spawn(b.computers.build.env.LEGAN_CLAUDE, ['-p'], { cwd: path, env: envOf(b.computers.build), stdio: ['pipe', 'pipe', 'ignore'] })
-  let bytes = 0
-  let failure
-  child.stdout.on('data', chunk => { bytes += chunk.length })
-  const failed = error => { failure = error }
-  child.once('error', failed)
-  child.stdin.once('error', failed)
-  child.stdout.once('error', failed)
-  child.stdout.once('end', () => {
-    if (!bytes) failed(new Error('Output ended before the first byte'))
-  })
-  const stopped = () => child.exitCode !== null || child.signalCode !== null
   const notes = () => existsSync(join(path, 'NOTES.md'))
-  const wait = async (what, ready) => {
-    const deadline = performance.now() + 30_000
-    for (;;) {
-      if (!failure && ready()) return
-      if (failure || stopped() || performance.now() >= deadline) {
-        const why = failure ? 'Stand-in failed' : stopped() ? 'Process exited' : 'Timed out'
-        const seen = { bytes, notes: notes(), code: child.exitCode, signal: child.signalCode }
-        throw new Error(`${why} waiting for ${what}. Saw: ${JSON.stringify(seen)}`, { cause: failure })
-      }
-      await new Promise(resolve => setTimeout(resolve, 20))
-    }
-  }
+  const run = watchChild(child, 'the stalled stand-in', () => ({ notes: notes() }))
   try {
     child.stdin.end(work('stall'))
-    await wait('the first output from the stalled stand-in', () => bytes > 0)
-    await wait('the stalled stand-in to write NOTES.md', notes)
-    assert.ok(!stopped(), 'the stand-in must stay alive until SIGINT')
+    await run.wait('write its first output', text => text.length > 0, text => !text && child.stdout.readableEnded)
+    await run.wait('write NOTES.md', notes)
     assert.ok(child.kill('SIGINT'))
-    await wait('the stalled stand-in to exit after SIGINT', stopped)
-    assert.deepEqual([child.exitCode, child.signalCode], [null, 'SIGINT'])
+    const { code, signal } = await run.ended
+    assert.deepEqual([code, signal], [null, 'SIGINT'])
   } finally {
-    if (!stopped()) child.kill('SIGKILL')
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }
 })
 

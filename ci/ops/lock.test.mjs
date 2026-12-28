@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
+import { watchChild } from '../testing/child.mjs'
 import { MOVED, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
 const OPS = join(import.meta.dirname, '../ops.mjs')
@@ -31,26 +32,7 @@ async function setup(t) {
   })
   const watch = (child, command) => {
     children.push(child)
-    let text = ''
-    let result
-    let failure
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
-    child.once('error', error => { failure = error })
-    child.once('close', (code, signal) => { result = { code, signal, text } })
-    const wait = async (what, ready) => {
-      const deadline = performance.now() + 30_000
-      for (;;) {
-        const early = ready && (child.exitCode !== null || child.signalCode !== null)
-        if (!failure && !early && (ready ? ready() : result)) return result
-        if (failure || early || performance.now() >= deadline) {
-          const why = failure ? 'Command failed' : early ? 'Process exited' : 'Timed out'
-          const seen = { code: child.exitCode, signal: child.signalCode, controls: platform.state.controls, text }
-          throw new Error(`${why} waiting for ${command} to ${what}. Saw: ${JSON.stringify(seen)}`, { cause: failure })
-        }
-        await new Promise(resolve => setTimeout(resolve, 20))
-      }
-    }
-    return { child, wait, get ended() { return wait('close') } }
+    return watchChild(child, command, () => ({ controls: platform.state.controls }))
   }
   const start = (args, cwd = repo.work, limit = 'unlimited') => {
     const child = spawn('/bin/sh', ['-c', `ulimit -f ${limit}; exec "$@"`, 'sh', process.execPath, OPS, ...args, '--site-url', platform.site], { cwd, env: { ...fakes.env, HOME: home } })
