@@ -1,7 +1,7 @@
 (() => {
   const APP = '/assets/app/'
   const KEY = 'legan-recovery'
-  const GAPS_MS = [1000, 2000, 3000, 4000, 5000, 6000, 9000]
+  const GAPS_MS = [1000, 500, 3000, 4000, 5000, 6000, 9000]
   const EPISODE_MS = 60000
   const GIVE_UP_MS = 600000
   const PROBE_MS = 5000
