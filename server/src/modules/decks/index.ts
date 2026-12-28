@@ -130,6 +130,7 @@ export const decks: Module<DecksHandle> = {
         } catch (error) {
           read.delete(key)
           log.warn('decks.stays_old', error instanceof DeckEngineError ? error.kind : { reason: 'other' })
+          throw error
         }
         return null
       }

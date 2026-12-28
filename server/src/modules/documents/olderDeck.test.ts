@@ -89,7 +89,8 @@ for (const [title, reason, slides, limits] of [
     assert.equal((await at.get(`/api/documents/${id}/versions/1/slides`)).status, 404)
     assert.equal(((await (await at.get(`/api/documents/${id}/versions/1`)).json()) as { version: { slides: object[] } }).version.slides.length, slides.length)
     assert.equal((await wordsOf((await at.documents.exportFor(at.browser.accountId, id, 1))!.bytes)).slides, slides.length)
-    assert.equal(await at.documents.exportFor(at.browser.accountId, id, 1, undefined, 'pdf'), null)
+    const pdf = at.documents.exportFor(at.browser.accountId, id, 1, undefined, 'pdf')
+    await (reason === 'timeout' ? assert.rejects(pdf, { status: 503, code: 'file_not_made' }) : pdf.then(file => assert.equal(file, null)))
     assert.ok(at.platform.logs.some(log => log['event'] === 'decks.stays_old' && log['reason'] === reason))
   } finally {
     if (at !== s) await at.close()
@@ -126,6 +127,8 @@ test('a deck that is still old keeps its slides, its editing and its old downloa
   assert.equal((await wordsOf(new Uint8Array(await (await s.get('/api/documents/old-still/export')).arrayBuffer()))).slides, 2)
 })
 
+const noPlace = () => Promise.reject(new DeckEngineError('no_slot'))
+
 test('the PDF of an old version can be asked for again, and its PowerPoint is always there', async () => {
   const design = { format: 'airdesign-1', fold: null }
   const kept = { document: 'old-busy', n: 1, at: '2027-01-01T00:00:00.000Z', title: 'Cũ', kind: 'deck', slides: SLIDES }
@@ -134,10 +137,11 @@ test('the PDF of an old version can be asked for again, and its PowerPoint is al
     outside: async () => false,
     versions: { one: async () => kept, origin: async () => ({ run: null, outside: false, rev: 1 }) },
   }
-  const busy = { fromSlides: async () => design, file: () => Promise.reject(new DeckEngineError('no_slot')) } as unknown as DecksHandle
-  const exportFor = createExporter(store as never, {} as never, {} as never, busy, s.platform.clock, s.platform.db, { warn: () => {} })
-  await assert.rejects(exportFor(accountId, 'old-busy', { version: 1, format: 'pdf' }), { status: 503, code: 'files_busy' })
-  assert.equal((await wordsOf((await exportFor(accountId, 'old-busy', { version: 1 }))!.bytes)).slides, SLIDES.length)
+  for (const busy of [{ fromSlides: async () => design, file: noPlace }, { fromSlides: noPlace }]) {
+    const exportFor = createExporter(store as never, {} as never, {} as never, busy as unknown as DecksHandle, s.platform.clock, s.platform.db, { warn: () => {} })
+    await assert.rejects(exportFor(accountId, 'old-busy', { version: 1, format: 'pdf' }), { status: 503, code: 'files_busy' })
+    assert.equal((await wordsOf((await exportFor(accountId, 'old-busy', { version: 1 }))!.bytes)).slides, SLIDES.length)
+  }
 })
 
 const titles = async (id: string) => (await slidesOf(id)).slides.map(({ title }) => title)

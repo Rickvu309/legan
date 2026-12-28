@@ -121,8 +121,10 @@ export async function printed(accountId: AccountId, records: WorkspaceHandle, pi
   return { document: { title: doc.title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }, outside: titled.outside }
 }
 
-export const designOf = async (decks: DecksHandle, accountId: AccountId, version: DocumentVersion): Promise<DeckFile | null> =>
+export const readDesign = async (decks: DecksHandle, accountId: AccountId, version: DocumentVersion): Promise<DeckFile | null> =>
   version.design ?? (version.slides ? decks.fromSlides(accountId, `version:${accountId}:${version.document}:${version.n}:${version.at}`, { name: version.title, slides: version.slides }) : null)
+
+export const designOf: typeof readDesign = (...of) => readDesign(...of).catch(() => null)
 
 export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
@@ -143,12 +145,15 @@ export function createExporter(store: Store, pictures: Pictures, records: Worksp
     }
 
     const older = async (now: Opened) => {
-      const design = 'design' in now.doc.content && now.kept?.slides ? await designOf(decks, accountId, now.kept) : null
-      return design && deck(now, design).catch((error: unknown) => {
+      if (!('design' in now.doc.content) || !now.kept?.slides) return null
+      try {
+        const design = await readDesign(decks, accountId, now.kept).catch((error: unknown) => { throw deckNotMade(error) })
+        return design && (await deck(now, design))
+      } catch (error) {
         if (format) throw error
         log.warn('documents.older_deck_file', { accountId, documentId, reason: error instanceof ConvertError ? error.reason : 'other' })
         return null
-      })
+      }
     }
 
     const converted = async ({ doc, kept, content, outside, title }: Opened, keepPlace: Parameters<typeof exportFile>[1]) => {
