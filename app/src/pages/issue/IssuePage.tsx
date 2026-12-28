@@ -470,7 +470,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <a href={hrefTo('/issue/' + c.id)} className="iss-sub-title">{c.title}</a>
+                      <SubIssueTitle id={c.id} title={c.title} />
                       {c.assignee && <Avatar id={c.assignee} size={18} />}
                     </div>
                   ))}
@@ -726,6 +726,11 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
           : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
+}
+
+function SubIssueTitle({ id, title }: { id: string; title: string }) {
+  const [ref, cut] = useCut<HTMLAnchorElement>()
+  return <Tooltip label={cut ? title : ''}><a ref={ref} href={hrefTo('/issue/' + id)} className="iss-sub-title">{title}</a></Tooltip>
 }
 
 function SessionEntry({ a }: { a: FeedItem }) {

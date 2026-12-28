@@ -1628,7 +1628,7 @@ export const IssueLongSubIssue: Story = { ...page('/issue/ADV-1', { setup: withL
 const subSpacing = (doc: Document) => {
   const row = [...doc.querySelectorAll('.iss-sub')].find(el => el.textContent.includes(LONG_SUB.slice(0, 20)))!
   const title = row.querySelector('.iss-sub-title')!
-  const avatar = title.nextElementSibling!
+  const avatar = row.lastElementChild!
   return { status: Math.round(box(title).left - box(row.querySelector('.iss-sub-st')!).right), avatar: box(avatar).left - box(title).right, cut: title.scrollWidth > title.clientWidth }
 }
 
