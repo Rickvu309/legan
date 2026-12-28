@@ -131,13 +131,13 @@ export function grokProxyProblem(address, { here, env = process.env }) {
   return 'This computer is set to reach this AI address through a proxy. Legan lets Grok Build connect only to the AI address itself, so nothing was started. If this computer can reach that address without the proxy, add its host to NO_PROXY where the Legan runner starts, then try again.'
 }
 
-export function grokAddressEnv({ address, key }, { own, signIn }) {
+export function grokAddressEnv({ address, key }, { own, signIn, past = [] }) {
   const host = bareHost(address)
   const only = host.includes(':') ? `[${host}],${host}` : host
   return {
     ...Object.fromEntries(Object.entries(own).filter(([name]) => !OWN_NAMES.test(name) && !isProxy(name))),
     GROK_MODELS_BASE_URL: address, GROK_XAI_API_BASE_URL: address, XAI_API_KEY: key, GROK_AUTH_PATH: signIn,
-    ...Object.fromEntries(PROXIES.map(name => [name, /^no_/i.test(name) ? only : CLOSED])),
+    ...Object.fromEntries(PROXIES.map(name => [name, /^no_/i.test(name) ? [only, ...past].join(',') : CLOSED])),
   }
 }
 
