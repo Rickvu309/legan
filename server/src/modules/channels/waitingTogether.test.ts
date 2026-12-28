@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { HttpError } from '../../platform/index.ts'
+import { untilWaiting } from './testing/holding.ts'
 import { talking } from './testing/talking.ts'
 import { createUndo } from './undo.ts'
 
@@ -234,4 +236,77 @@ for (const gone of [A, B]) test(`the ${gone === A ? 'second' : 'first'} message 
   assert.equal((await c.runs.get(c.accountId, runs[0]!.id))?.message, request)
   assert.ok(runs[0]!.prompt.includes(request))
   assert.deepEqual(await c.words(), [A, B, C])
+})
+
+for (const gone of [A, B]) test(`the ${gone === A ? 'second' : 'first'} message goes with the next request after a busy start`, async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let removed = false
+  c.runs.start = async () => {
+    c.runs.start = start
+    await c.remove(gone)
+    removed = true
+    throw new HttpError(409, 'session_busy', 'Busy.')
+  }
+  assert.deepEqual(await c.finish(), [])
+  assert.ok(removed)
+  await c.asked(C, 'ISS-1')
+  await c.settle()
+  const runs = await c.work()
+  assert.equal(runs.length, 1)
+  const request = [gone === A ? B : A, C].join('\n\n')
+  assert.equal((await c.runs.get(c.accountId, runs[0]!.id))?.message, request)
+  assert.ok(runs[0]!.prompt.includes(request))
+  assert.deepEqual(await c.words(), [A, B, C])
+})
+
+test('a private start waits for deletion and leaves the remaining message for the next request', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  const { setActivityWords } = c.records
+  const splitting = Promise.withResolvers<void>()
+  let deletion: Promise<void> | undefined
+  let waited = false
+  c.records.setActivityWords = async (...args) => {
+    c.records.setActivityWords = setActivityWords
+    splitting.resolve()
+    await untilWaiting(c.platform, 1)
+    waited = true
+    return setActivityWords(...args)
+  }
+  c.runs.start = async () => {
+    c.runs.start = start
+    deletion = c.remove(A)
+    await Promise.race([splitting.promise, deletion])
+    throw new HttpError(409, 'issue_private', 'Private.')
+  }
+  assert.deepEqual(await c.finish(), [])
+  await deletion
+  assert.ok(waited)
+  const { rows } = await c.platform.db.query("select step, wordless from channels_inbound where waits_for = 'ISS-1'")
+  assert.deepEqual(rows, [{ step: null, wordless: true }])
+  await c.asked(C, 'ISS-1')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  assert.equal((await c.runs.get(c.accountId, run.id))?.message, [B, C].join('\n\n'))
+})
+
+test('a successful start links the remaining message once when the first is deleted during the start', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  c.runs.start = async (...args) => {
+    c.runs.start = start
+    const run = await start(...args)
+    await c.remove(A)
+    return run
+  }
+  const { run } = await c.started([A, B].join('\n\n'))
+  const comment = (await c.comments()).find(row => row.data?.['text'] === B)
+  assert.equal(comment?.data?.['run'], run.id)
+  assert.equal(comment?.data?.['unsent'], null)
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 2)
 })
