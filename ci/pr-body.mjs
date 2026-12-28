@@ -159,10 +159,11 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   const lines = bodyLines(body)
   const sentences = new Set(templateLines(template))
   const prose = lines.filter(line => !line.code)
-  const first = prose.find(line => line.text.trim())?.text.trim() ?? ''
+  const spoken = prose.filter(line => line.text.trim() && !/^<!--.*-->$/.test(line.text.trim()))
+  const first = spoken[0]?.text.trim() ?? ''
 
   const plain = first.startsWith('**Now:**') && prose.some(line => line.text.trim().startsWith('**Proof:**'))
-  const page = prose.filter(line => line.text.trim()).slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
+  const page = spoken.slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
   for (const line of aiCredits(prose.map(line => line.text).join('\n')))
     found.push(`The body credits an AI tool: "${line.slice(0, 80)}". Pull requests in this repository are authored by the owner alone. Delete the line.`)
 
