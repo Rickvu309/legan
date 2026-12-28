@@ -11,3 +11,11 @@ export function waitingWords({ pull }: Pick<BlockerRef, 'pull'>): string | null 
 }
 
 export const blockerWords = ({ name, key, pull }: BlockerRef): string => [`${name || 'Untitled'} ${key}`, waitingWords({ pull })].filter(Boolean).join('. ')
+
+export const checksUntil = (endedAt: string | null): number => endedAt ? Date.parse(endedAt) + 14 * 86_400_000 : NaN
+
+export function stoppedCheck(delivery: { endedAt: string | null; pullRequest: { state: string } | null; unseen?: { reason: string } }, now: number) {
+  if (delivery.pullRequest?.state !== 'open') return null
+  if (delivery.unseen?.reason === 'machine_revoked') return 'removed'
+  return now >= checksUntil(delivery.endedAt) ? 'expired' : null
+}
