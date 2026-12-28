@@ -11,7 +11,7 @@ import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, needsConverter, notOpened, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
-import { contentDisposition, createExporter } from './exporting.ts'
+import { contentDisposition, createExporter, designOf } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, messageDeadline, readReport, writeReports } from './convert.ts'
 import { BUSY, LOST } from './files.ts'
@@ -196,9 +196,10 @@ export const documents: Module<DocumentsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
-          if (!version?.design) throw notFound()
+          const design = version && (await designOf(engine, accountId, version))
+          if (!design) throw notFound()
           c.header('cache-control', 'no-store')
-          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, design)
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {
