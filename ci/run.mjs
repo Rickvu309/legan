@@ -613,6 +613,8 @@ for (const name of order) {
   console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
+    const cause = blockLines((failure.output || '').split('\n'))
+    if (cause.length) console.log(cause.map(l => '    ' + l).join('\n'))
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
   }
   reportLaneFailure(name, failures)

@@ -37,6 +37,23 @@ test('a failed lane writes the command output and annotates the first failing li
   assert.match(logged[1], /612560 bytes, over its budget of 610000/)
 })
 
+test('a colored lint error stays in the artifact and the annotation when warnings fill the tail', t => {
+  const dir = scratch(t)
+  const error = '  \u001b[38;2;225;80;80;1m×\u001b[0m \u001b[38;2;225;80;80;1meslint(eqeqeq): Expected === and instead saw ==\u001b[0m'
+  const where = '   ╭─[\u001b[38;2;92;157;255;1msrc/lib/cutText.ts\u001b[0m:4:42]'
+  const warnings = Array.from({ length: 220 }, (_, at) => `  ⚠ warning ${at}`)
+  const output = [error, where, ...warnings, 'Found 156 warnings and 1 error.'].join('\n')
+  const failures = [{ name: 'lint', cmd: 'bun run --silent lint', output }]
+  const file = writeLaneFailure(dir, 'static', failures)
+  const text = readFileSync(file, 'utf8')
+  assert.equal(text.includes('eslint(eqeqeq): Expected === and instead saw =='), true)
+  assert.equal(text.includes('src/lib/cutText.ts:4:42'), true)
+  assert.deepEqual(annotations('static', failures), [
+    '::error title=static%3A lint::× eslint(eqeqeq): Expected === and instead saw ==',
+    '::error title=static%3A lint::╭─[src/lib/cutText.ts:4:42]',
+  ])
+})
+
 test('an empty artifact folder gets a note so the upload is never empty', t => {
   const dir = join(scratch(t), 'ci-artifacts')
   ensureArtifacts(dir, 'static')
