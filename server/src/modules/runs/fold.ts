@@ -1,4 +1,3 @@
-import type { AgentId } from '../../../../shared/index.ts'
 import { AGENTS, listed } from '../../platform/agents/agentList.ts'
 import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
 
@@ -61,8 +60,6 @@ export function updateStep(agent: string): string {
   const command = listed(agent)?.updateCommand
   return command ? `Run ${command} there` : 'Update it there'
 }
-
-export const UPDATE_COMMANDS: Record<AgentId, string> = { claude: AGENTS.claude.updateCommand, codex: AGENTS.codex.updateCommand }
 
 function refusedModel(error: unknown, computer: string | null): string | null {
   if (typeof error !== 'string') return null
