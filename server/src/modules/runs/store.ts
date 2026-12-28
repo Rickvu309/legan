@@ -816,12 +816,14 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
+const knowsAgent = (agent: Agent): boolean => Object.hasOwn(HOLDS_FROM, agent)
+
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+  knowsAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
-  run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null)))
+  knowsAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n')
@@ -2918,7 +2920,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         lookAgain ||= [...waits].some(id => !holds.held.has(id))
         for (const row of rows) if (await heldHere(row) !== null) waits.add(row.id)
         const placed = rows.filter(row => {
-          if (others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
+          if (!knowsAgent(row.agent) || others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
           const look = looks.get(row.id)
           if (look) return !look.waits && look.machine === poll.machineId
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
@@ -2967,7 +2969,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await requeue(tx, row)
           continue
         }
-        if (needsModes(row) && !mayTake(row, caller, triesWindows(poll.accountId))) {
+        if ((needsModes(row) || !knowsAgent(row.agent)) && !mayTake(row, caller, triesWindows(poll.accountId))) {
           await requeue(tx, row)
           continue
         }
