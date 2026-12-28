@@ -44,9 +44,9 @@
     <h2 id="what-your-browser-keeps"><a href="#what-your-browser-keeps">What your browser keeps</a></h2>
     <p><strong>Cookies.</strong> We use cookies only for signing in and out.</p>
     <ul>
-      <li><code>__Host-legan_session</code> keeps you signed in. The cookie lasts up to {{time:cookie}}, but the sign-in ends after {{time:session}} without use.</li>
-      <li><code>__Secure-legan_family</code> marks which sign-in your apps came from. It lasts up to {{time:cookie}}, your browser sends it to every address under <code>legan.app</code>, and it does not sign you in. When you log out, its value becomes <code>none</code>.</li>
-      <li><code>__Host-legan_signed_out</code> holds the time you last logged out, for up to {{time:signedOutCookie}}.</li>
+      <li><code>__Host-legan_session</code> keeps you signed in. The cookie lasts up to {{time:cookie}}, but the sign-in ends after {{time:session}} without use. After you log out, the cookie can stay in your browser for that time, but it no longer signs you in.</li>
+      <li><code>__Secure-legan_family</code> marks which sign-in your apps came from. It lasts up to {{time:cookie}}, your browser sends it to every address under <code>legan.app</code>, and it does not sign you in. After you log out, it can stay, or its value becomes <code>none</code>.</li>
+      <li><code>__Host-legan_signed_out</code> can hold the time of a logout, for up to {{time:signedOutCookie}}.</li>
       <li><code>__Secure-legan_leaving_</code> with a random ending holds the id of the account that logs out and the time of the logout, for {{time:leavingCookie}}, so that logging out ends only that account’s sign-in. Your browser sends it only to our <code>/logout</code> pages.</li>
       <li><code>__Host-legan_handover</code> carries your sign-in from one address to the next, and lasts {{time:handover}}.</li>
     </ul>
