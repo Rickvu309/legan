@@ -21,7 +21,7 @@ export function DocumentTemplateTable() {
     toast('Template duplicated')
   }
   const del = (t: DocumentTemplate) => confirmDialog({
-    title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true,
+    title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger',
     body: 'Documents already made from it keep their text, and export to Word as plain documents.',
     onConfirm: () => { update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })); toast('Template deleted') },
   })

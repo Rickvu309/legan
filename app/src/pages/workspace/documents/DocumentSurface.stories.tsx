@@ -1479,6 +1479,9 @@ export const ReviewKeepsPlace: Story = {
 }
 
 const CHART_DECK = 'deck-chart-narrow'
+const CHART_NAME = 'Doanh thu (million VND)'
+const UNIT_CHART_NAME = 'Doanh thu tháng hai (million VND)'
+const spoken = (text: string) => new RegExp('^' + text.replaceAll('.', '\\.').replace('\u00a0', '\\s+') + '$')
 const LONG_VALUES: [string, number, string][] = [['Quý 1 năm 2026, đã kiểm toán', 128.05, '128,05\u00a0million VND'], ['Quý 2', 1234.5, '1.234,5\u00a0million VND'], ['Quý 3', 96.4, '96,4\u00a0million VND']]
 
 function addChartDeck() {
@@ -1508,7 +1511,7 @@ const breaksInsideWord = (cell: Element) => {
 }
 
 async function chartFits(canvasElement: HTMLElement) {
-  const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+  const table = await within(canvasElement).findByRole('table', { name: CHART_NAME })
   const scroll = table.parentElement!
   const column = canvasElement.querySelector('.dr')!.getBoundingClientRect()
   await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth)
@@ -1530,13 +1533,16 @@ async function chartFits(canvasElement: HTMLElement) {
     const row = within(rows[i]!)
     await expect(rows[i]).toHaveAttribute('role', 'row')
     await expect(row.getByRole('rowheader', { name: label })).toHaveAttribute('role', 'rowheader')
-    await expect(row.getByRole('cell', { name: text })).toHaveAttribute('role', 'cell')
+    await expect(row.getByRole('cell', { name: spoken(text) })).toHaveAttribute('role', 'cell')
   }
   for (const [label, , text] of LONG_VALUES) {
     await expect(t.getByRole('rowheader', { name: label })).toBeVisible()
     await expect(breaksInsideWord(t.getByRole('rowheader', { name: label }))).toBe(false)
-    await expect(t.getByRole('cell', { name: text })).toBeVisible()
-    await expect(breaksInsideWord(t.getByRole('cell', { name: text }))).toBe(false)
+    const cell = t.getByRole('cell', { name: spoken(text) })
+    await expect(cell).toBeVisible()
+    await expect(cell.textContent, 'the value keeps its unit for a copy').toBe(text)
+    await expect(cell.firstChild!.textContent, 'the value shows its number alone').toBe(text.split('\u00a0')[0])
+    await expect(linesOf(cell.firstChild!), 'the number stays on one line').toBe(1)
   }
 }
 
@@ -1544,7 +1550,7 @@ export const DeckReadingChartAt320: Story = {
   name: 'Deck reading, a chart with long values fits at 320px',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await within(canvasElement).findByRole('table', { name: CHART_NAME })
     await atWidth(canvasElement, 320, () => chartFits(canvasElement))
   },
 }
@@ -1553,7 +1559,7 @@ export const DeckReadingChartAt390: Story = {
   name: 'Deck reading, a chart with long values fits at 390px',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await within(canvasElement).findByRole('table', { name: CHART_NAME })
     await atWidth(canvasElement, 390, () => chartFits(canvasElement))
   },
 }
@@ -1562,7 +1568,7 @@ export const DeckReadingChartWide: Story = {
   name: 'Deck reading, a chart keeps its bars on a wide page',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    const table = await within(canvasElement).findByRole('table', { name: CHART_NAME })
     const bars = [...table.querySelectorAll('.dr-chart-bar')]
     await expect(bars).toHaveLength(3)
     for (const bar of bars) await expect(bar.getBoundingClientRect().width).toBeGreaterThan(0)
@@ -1602,12 +1608,12 @@ const wideSlides: Partial<Slide>[] = [{ layout: 'table', title: 'Kết quả the
 const addWideDeck = () => addTableDeck(WIDE_DECK, wideSlides)
 const viewWideDeck = () => addTableDeck(WIDE_DECK, wideSlides, true)
 
-const textOf = (cell: Element) => cell.querySelector<HTMLTextAreaElement>('textarea, input')
+const textOf = (cell: Node) => cell instanceof Element ? cell.querySelector<HTMLTextAreaElement>('textarea, input') : null
 const rangeOver = (node: Node, from = 0, to = node.textContent!.length) => {
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
   let seen = 0, started = false
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+  for (let t = node instanceof Text ? node : walker.nextNode(); t; t = walker.nextNode()) {
     const end = seen + (t as Text).length
     if (!started && from <= end) { range.setStart(t, from - seen); started = true }
     if (started && to <= end) { range.setEnd(t, to - seen); return range }
@@ -1615,7 +1621,7 @@ const rangeOver = (node: Node, from = 0, to = node.textContent!.length) => {
   }
   return range
 }
-const linesOf = (cell: Element) => {
+const linesOf = (cell: Node) => {
   const field = textOf(cell)
   if (field) {
     const css = getComputedStyle(field)
@@ -1623,7 +1629,7 @@ const linesOf = (cell: Element) => {
   }
   return new Set([...rangeOver(cell).getClientRects()].filter(r => r.width).map(r => Math.round(r.top))).size
 }
-const textRight = (cell: Element) => {
+const textRight = (cell: Node) => {
   const field = textOf(cell)
   if (field) return field.getBoundingClientRect().left + field.scrollWidth
   return Math.max(...[...rangeOver(cell).getClientRects()].map(r => r.right))
@@ -1662,14 +1668,16 @@ async function unitFits(canvasElement: HTMLElement) {
     const table = cell.closest('table')!
     const box = table.parentElement!
     const kind = table.classList.contains('dr-chart') ? 'chart' : 'table'
+    const shown = kind === 'chart' ? cell.firstChild! : cell
     const value = valueOf(cell).replace(/\u00a0/g, ' ')
     await expect(box.scrollWidth, `the ${kind} card fits its column`).toBeLessThanOrEqual(box.clientWidth)
     await expect(box, `a fitting ${kind} is not a tab stop`).not.toHaveAttribute('tabindex')
     await expect(box, `a fitting ${kind} is not a region`).not.toHaveAttribute('role')
     const inner = table.getBoundingClientRect().right - parseFloat(getComputedStyle(table).borderRightWidth)
-    await expect(textRight(cell), `the ${kind} value ${value} ends inside the card (${Math.round(inner)})`).toBeLessThanOrEqual(inner + 0.5)
-    await expect(textRight(cell), `the ${kind} value ${value} ends inside its cell (${Math.round(cell.getBoundingClientRect().right)})`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
-    await keepsTogether(cell, value.replace(/ VND$/, ''))
+    await expect(textRight(shown), `the ${kind} value ${value} ends inside the card (${Math.round(inner)})`).toBeLessThanOrEqual(inner + 0.5)
+    await expect(textRight(shown), `the ${kind} value ${value} ends inside its cell (${Math.round(cell.getBoundingClientRect().right)})`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+    if (kind === 'chart') await expect(linesOf(shown), `the number of ${value} stays on one line`).toBe(1)
+    else await keepsTogether(cell, value.replace(/ VND$/, ''))
   }
 }
 
@@ -1677,7 +1685,7 @@ export const DeckReadingUnitValueAt320: Story = {
   name: 'Deck reading, a value with a unit stays inside its card at 320px',
   render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await atWidth(canvasElement, 320, () => unitFits(canvasElement))
   },
 }
@@ -1686,7 +1694,7 @@ export const DeckReadingUnitValueAt390: Story = {
   name: 'Deck reading, a value with a unit stays inside its card at 390px',
   render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await atWidth(canvasElement, 390, () => unitFits(canvasElement))
   },
 }
@@ -1695,7 +1703,7 @@ export const DeckReadingUnitValueViewingAt320: Story = {
   name: 'Deck reading, a viewer sees a value with a unit inside its card at 320px',
   render: () => <OnPage id={UNIT_DECK} setup={viewUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await expect(canvasElement.querySelector('.dr-table textarea'), 'a viewer reads plain cells').toBeNull()
     await atWidth(canvasElement, 320, () => unitFits(canvasElement))
   },
@@ -2974,3 +2982,39 @@ const headingsInOutline = async (p: Typing) => {
 }
 
 export const TypedHeadingsInOutlineAt390 = typing(390, 'two typed headings show in Outline under Document options', headingsInOutline)
+
+const KEPT_HEADING = 'Staffing from January'
+function addKeptNotes(id: string) {
+  addFieldNotes(id)
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== id) return d
+      const kept = (d.body as TextBlock[]).map(b => (b.text === 'Staffing' ? { ...b, id: 'notes-kept', text: KEPT_HEADING } : b))
+      return { ...d, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', applied: false, body: kept }, ...d.revisions!] }
+    }),
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent_not_applied', run: 'run-kept-1', by: 'legan', applied: false })],
+  }))
+}
+
+export const KeptVersionOutline: Story = {
+  name: 'Legan’s kept version, the outline lists the headings of the text that shows',
+  beforeEach: forget('notes-kept-outline'),
+  render: () => <OnPage id="notes-kept-outline" setup={() => { addKeptNotes('notes-kept-outline'); requestReview('notes-kept-outline', 2) }} />,
+  play: async ({ canvasElement }) => {
+    const shown = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.ws-editor [data-block="notes-kept"]')
+      expect(found, 'the kept version shows').not.toBeNull()
+      return found!
+    })
+    await userEvent.hover(outline(canvasElement)!)
+    const listed = await waitFor(() => {
+      const found = [...outline(canvasElement)!.querySelectorAll<HTMLElement>('.dr-list button')]
+      expect(found.map(button => button.textContent)).toEqual(NOTES.map(([heading]) => (heading === 'Staffing' ? KEPT_HEADING : heading)))
+      return found
+    })
+    await userEvent.click(listed.find(button => button.textContent === KEPT_HEADING)!)
+    const pane = shown.closest('.panel-body')!.getBoundingClientRect()
+    await expect(shown.getBoundingClientRect().top, 'the heading is in view').toBeGreaterThanOrEqual(pane.top)
+    await expect(shown.getBoundingClientRect().bottom).toBeLessThanOrEqual(pane.bottom)
+  },
+}
