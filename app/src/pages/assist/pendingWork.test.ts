@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { keptStart, movedStarts, pendingOf, startKey } from './pendingWork.ts'
+import { withReplyAdded } from './followUpInput.ts'
+import { keptStart, movedStarts, pendingOf, pendingStarts, startKey } from './pendingWork.ts'
 
 const input = (issueId: string | null, more = {}) => ({ requestId: 'req', sessionId: 'ses', message: 'Draft it', issueId, ...more })
 const state = () => ({
@@ -23,4 +24,30 @@ test('work that was not sent yet goes with an item that is discarded, and other 
   const after = { ...before, ...movedStarts(new Map([['ADV-12', null]]))(before) } as typeof before
   assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(id => inputOf(after, id)?.issueId), [undefined, 'ADV-1', null, 'ADV-13', undefined])
   assert.deepEqual(inputOf(after, 'b'), input('ADV-1', { sources: ['d-1'] }))
+})
+
+const savedStart = (first: unknown) => ({ composerDrafts: { [startKey('ses')]: keptStart(first, 'now') } })
+
+test('a waiting start keeps the documents picked for both messages over a reload', () => {
+  const first = input('ADV-1', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  const next = { text: 'And this', sources: ['voice'], addedByHand: ['voice'] }
+  const saved = savedStart(withReplyAdded(first, next, 'req-2'))
+  assert.deepEqual(pendingStarts(saved)['ses']?.input, {
+    requestId: 'req-2', sessionId: 'ses', issueId: 'ADV-1', message: 'Draft it\n\nAnd this', sources: ['outline', 'plan', 'voice'], addedByHand: ['plan', 'voice'],
+  })
+})
+
+test('a waiting start saved by an older page keeps its sources as they were', () => {
+  const first = input('ADV-1', { sources: ['outline', 'plan'] })
+  assert.deepEqual(pendingStarts(savedStart(first))['ses']?.input, first)
+})
+
+test('an issue picked for waiting work can get a new number while a picked document keeps its own ID', () => {
+  const picks = ['ADV-12', 'plan']
+  const saved = savedStart(input('ADV-1', { sources: ['outline', ...picks], addedByHand: picks }))
+  assert.deepEqual(pendingOf(saved, 'ses')?.input, input('ADV-1', { sources: ['outline', 'ADV-12', 'plan'], addedByHand: ['ADV-12', 'plan'] }))
+  const moved = movedStarts(new Map([['ADV-12', 'ADV-20']]))(saved)
+  const after = pendingOf(moved, 'ses')?.input
+  assert.ok(after && typeof after === 'object' && 'sources' in after)
+  assert.deepEqual(after.sources, ['outline', 'ADV-20', 'plan'])
 })

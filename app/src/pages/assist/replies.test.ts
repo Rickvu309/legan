@@ -657,3 +657,40 @@ test('an answer to a question that is still open, and a message that is no answe
     await new Promise(ok => setTimeout(ok, 0))
   }
 })
+
+test('editing a reply brings its picks back beside those already in the box', async () => {
+  reset('')
+  await send('req_p1', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  const held = { sources: ['outline', 'voice'], addedByHand: ['voice'] }
+  keepExtras(KEY, held)
+  editReply(ID, 'req_p1')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan', 'voice'], addedByHand: ['plan', 'voice'], quote: null })
+})
+
+test('an answer sent as a new message keeps the documents picked for it', async () => {
+  reset('')
+  const carried = { ...ANSWERED, sources: ['outline', 'plan'], addedByHand: ['plan'] }
+  await sendReply(ID, { requestId: 'req_p2', text: 'May', with: carried }, failing(newerWork))
+  reload()
+  const saved = unsentReply(ID, 'req_p2')!
+  assert.equal(saved.reason, 'newer')
+  assert.deepEqual(sentAgainWith(saved), {
+    documentId: 'doc_1', sources: ['outline', 'plan'], addedByHand: ['plan'], files: ANSWERED.files, past: 'run_1', instead: 'req_p2', quoted: ANSWERED.quoted,
+  })
+})
+
+test('a reply sent with Try again keeps its picks and request ID over a reload', async () => {
+  reset('')
+  await send('req_p3', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  assert.deepEqual(sentAgainWith(unsentReply(ID, 'req_p3')!), { requestId: 'req_p3', sources: ['outline', 'plan'], addedByHand: ['plan'], quoted: [] })
+})
+
+test('editing a reply with only page sources leaves them as page sources', async () => {
+  reset('')
+  await send('req_p4', 'Shorter', 'fails', { sources: ['outline', 'plan'] })
+  reload()
+  editReply(ID, 'req_p4')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], quote: null })
+})
