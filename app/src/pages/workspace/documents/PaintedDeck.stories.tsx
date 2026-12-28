@@ -86,6 +86,34 @@ export const Loading: Story = {
 
 export const LoadingHeld: Story = { ...Loading, parameters: { held: true } }
 
+const LONG_NOTES = Array.from({ length: 8 }, (_, i) => `${i + 1}. Say what changed since the last quarter, then stop for questions.`).join('\n')
+const withNotes = { ...paintedSample, slides: paintedSample.slides.map((slide, i) => ({ ...slide, notes: i ? '' : LONG_NOTES })) }
+
+export const NotesArrive: Story = {
+  ...deckPage('slides-notes', { '/documents/slides-notes/slides': () => ({ body: withNotes, wait: new Promise<void>(done => { release = done }) }) }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const place = () => {
+      const { left, top, width } = canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect()
+      return [left, top, width].map(Math.round)
+    }
+    await waitFor(() => expect(canvasElement.querySelector('.pd-held .dk-canvas')).toBeVisible())
+    const held = place()
+    release()
+    const notes = await canvas.findByRole('note', { name: 'Slide 1 speaker notes' })
+    await expect(place(), 'the slide stays where it was when long notes arrive').toEqual(held)
+    notes.scrollTop = notes.scrollHeight
+    await expect(notes.scrollTop, 'long notes scroll in their own place').toBeGreaterThan(0)
+    const strip = within(canvas.getByRole('listbox', { name: 'Slides' }))
+    await userEvent.click(strip.getByRole('option', { name: SECOND }))
+    await expect(await canvas.findByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('No notes for this slide.')
+    await expect(place(), 'a slide without notes stands in the same place').toEqual(held)
+    await userEvent.click(strip.getByRole('option', { name: `Slide 1: ${first.title}` }))
+    await expect((await canvas.findByRole('note', { name: 'Slide 1 speaker notes' })).scrollTop, 'the notes of a slide start at their first line').toBe(0)
+    await expect(place()).toEqual(held)
+  },
+}
+
 let reachable = false
 
 export const LoadFailed: Story = {
