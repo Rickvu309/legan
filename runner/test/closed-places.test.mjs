@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { agentFolderProblem, buildArgs, codexArgs, localAgent } from '../agents.mjs'
 import { CODEX_ALWAYS, CODEX_SYSTEM, HIDDEN_ON_MAC, SHARED_ON_MAC, SYSTEM, closedToCodex, closedWithin, holds, installOf, mayOpen, openedToCodex, secretFiles, toolFolders } from '../reach.mjs'
-import { contained } from '../sandbox.mjs'
+import { arrangedState, contained } from '../sandbox.mjs'
 import { lentArgs, startAgent } from '../proxy-agent.mjs'
 import { personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
 import { FIX, builder, plainly } from './builder.mjs'
 import { fakeAgent, lentCodex as lentCheck } from './fake-agents.mjs'
-import { withEnv } from './harness.mjs'
+import { eventually, setup, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' }
 const OWN = { LEGAN_HOME: 'runner.json', CLAUDE_CONFIG_DIR: '.credentials.json', CODEX_HOME: 'auth.json' }
@@ -426,6 +426,128 @@ for (const [platform, system] of PLATFORMS) test(`an agent on ${system} can't re
     withEnv(t, { LEGAN_HOME: here.at('people/me/.legan'), CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), [name]: here.at('system/not-yet') })
     for (const [kind, opens] of [['Claude', claudeOpens], ['Codex', codexOpens]]) assert.deepEqual([`system/not-yet/${file}`, 'system/bin/tool'].map(path => opens([])(here.at(path))), [false, true], `${kind}: ${name}`)
   }
+})
+
+test('commands on Linux see a system folder with a place for sign-ins as it was at the start, and can’t write to it', UNIX, t => {
+  const here = computer(t)
+  here.put('system/deep/tool')
+  symlinkSync('bin/tool', here.at('system/also'))
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('system/deep/not/yet'), CODEX_HOME: here.at('system/not-yet') })
+  const { args } = contained('true', placed(here, [], false))
+  const [system, deep] = ['system', 'system/deep'].map(here.at)
+  const bind = path => ['--ro-bind-try', here.at(path), here.at(path)]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === system)
+  const wanted = ['--tmpfs', system, '--symlink', 'bin/tool', here.at('system/also'), ...bind('system/always'), ...bind('system/bin'), ...bind('system/deep'), '--remount-ro', system, '--tmpfs', deep, ...bind('system/deep/tool'), '--remount-ro', deep]
+  assert.deepEqual(args.slice(from, from + wanted.length), wanted)
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/not-yet'), CODEX_HOME: here.at('disk/not-yet') })
+  assert.ok(!contained('true', placed(here, [], false)).args.includes('--remount-ro'), 'a folder that commands don’t see')
+})
+
+test('two places for sign-ins in one system folder leave everything else in it as it is, for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  const etc = here.at('system/etc')
+  const files = Array.from({ length: 200 }, (_, at) => `file-${String(at).padStart(3, '0')}`)
+  for (const file of files) here.put(`system/etc/${file}`)
+  symlinkSync('../bin/tool', join(etc, 'a-link'))
+  symlinkSync('nowhere', join(etc, 'a-loose-link'))
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(etc, 'claude'), CODEX_HOME: join(etc, 'codex') })
+  const args = all()
+  const added = ['--tmpfs', etc, '--symlink', '../bin/tool', join(etc, 'a-link'), '--symlink', 'nowhere', join(etc, 'a-loose-link'), ...files.flatMap(file => ['--ro-bind-try', join(etc, file), join(etc, file)]), '--remount-ro', etc]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === etc)
+  assert.deepEqual(args.slice(from, from + added.length), added)
+  assert.deepEqual(args.toSpliced(from, added.length), before)
+})
+
+test('commands on Linux don’t start when a system folder with a place for sign-ins has too many files, and start once the folder is there', UNIX, t => {
+  const here = computer(t)
+  for (let at = 0; at < 3000; at += 1) here.put(`system/etc/file-${at}`)
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  assert.equal(arrangedState(), null)
+  withEnv(t, { CODEX_HOME: here.at('system/etc/codex') })
+  const { problem, fix } = arrangedState()
+  assert.deepEqual([problem, fix], ['CODEX_HOME on this computer names a folder that can’t be found, and the system folder around it can’t be read or has too many files. Legan can’t start commands safely like this. Make that folder and let your user read it, or set CODEX_HOME to another folder, then restart Legan on this computer.', []])
+  assert.throws(all, { message: problem })
+  const { HOME } = process.env
+  process.env.HOME = here.at('people/nobody')
+  try { assert.equal(arrangedState(), null) } finally { process.env.HOME = HOME }
+  mkdirSync(here.at('system/etc/codex'))
+  assert.equal(arrangedState(), null)
+  assert.deepEqual(all().filter(arg => !before.includes(arg)), [here.at('system/etc/codex')])
+})
+
+const NOT_ROOT = { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every folder') }
+const ring = at => { symlinkSync(at, at); return at }
+const BROKEN = {
+  'isn’t there': top => join(top, 'not/yet'),
+  'is in a folder that can’t be read': top => { mkdirSync(join(top, 'shut/place'), { recursive: true }); chmodSync(join(top, 'shut'), 0); return join(top, 'shut/place') },
+  'is a link that can’t be read': top => { mkdirSync(join(top, 'shut')); symlinkSync(top, join(top, 'shut/link')); chmodSync(join(top, 'shut'), 0); return join(top, 'shut/link') },
+  'has a file in the middle of its path': top => { writeFileSync(join(top, 'a-file'), 'made up'); return join(top, 'a-file/place') },
+  'is a file': top => { writeFileSync(join(top, 'a-file'), 'made up'); return join(top, 'a-file') },
+  'is a link that leads to itself': top => ring(join(top, 'ring')),
+  'is behind two links that lead to each other': top => { symlinkSync(join(top, 'two/deep'), join(top, 'one')); symlinkSync(join(top, 'one/deep'), join(top, 'two')); return join(top, 'one/place') },
+}
+
+async function whileBroken(top, broken, body) {
+  try { await body(broken(top)) } finally { if (existsSync(join(top, 'shut'))) chmodSync(join(top, 'shut'), 0o700) }
+}
+
+for (const [how, broken] of Object.entries(BROKEN)) {
+  for (const [platform, system] of PLATFORMS) test(`a place for sign-ins that ${how} stays on every closed list on ${system}`, NOT_ROOT, async t => {
+    const here = computer(t, platform)
+    await whileBroken(here.at('system/always'), broken, place => {
+      for (const [name, file] of Object.entries(OWN)) {
+        withEnv(t, { LEGAN_HOME: here.at('people/me/.legan'), CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), [name]: place })
+        for (const [who, closed] of Object.entries({ Claude: secretFiles(), Codex: closedToCodex([]), checks: closedWithin() })) assert.ok(covers(closed)(join(place, file)), `${who}, ${name}: ${closed.join(' ')}`)
+      }
+    })
+  })
+
+  test(`the runner starts and connects when each place for sign-ins and the home folder ${how}`, NOT_ROOT, async t => {
+    const c = await setup(t)
+    const top = join(c.dir, 'places')
+    mkdirSync(top)
+    await whileBroken(top, broken, async place => {
+      withEnv(t, { HOME: place, LEGAN_HOME: place, CLAUDE_CONFIG_DIR: place, CODEX_HOME: place })
+      c.start()
+      const machine = () => c.backend.machines.get(c.config.machineId)
+      await eventually(() => machine().polls > 1 && machine().agents?.length > 0, 'two requests with the agents')
+    })
+  })
+}
+
+test('commands on Linux start nowhere when the home folder can’t be found, and start with a system folder that can’t be listed only when no place for sign-ins is in it', NOT_ROOT, t => {
+  const here = computer(t)
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  here.put('system/shut/a')
+  withEnv(t, { CODEX_HOME: here.at('system/shut/not-yet') })
+  assert.ok(all().includes('--remount-ro'))
+  chmodSync(here.at('system/shut'), 0)
+  try {
+    assert.throws(all, { message: arrangedState().problem })
+    withEnv(t, { CODEX_HOME: here.at('people/me/.codex') })
+    assert.deepEqual(all(), before)
+  } finally { chmodSync(here.at('system/shut'), 0o700) }
+  for (const home of ['people/nobody', 'system/bin/tool/me', 'people/ring']) {
+    if (home === 'people/ring') ring(here.at(home))
+    withEnv(t, { HOME: here.at(home) })
+    assert.throws(all, { syscall: /^l?stat$/ }, home)
+  }
+})
+
+test('a linked home folder works the same for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  mkdirSync(here.at('disk/people/me'), { recursive: true })
+  symlinkSync(here.at('disk/people'), here.at('system/people'))
+  const home = here.at('system/people/me')
+  withEnv(t, { HOME: home, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex') })
+  const { args } = contained('true', placed(here, [], false))
+  assert.ok(!args.includes('--remount-ro'))
+  assert.deepEqual(args.filter(arg => arg !== here.at('work/home') && holds(home, arg) || /\.(?:claude|codex|legan)$/.test(arg)), [])
+  assert.deepEqual(args.slice(args.indexOf(here.at('work/home')) - 1).slice(0, 3), ['--bind', here.at('work/home'), here.at('disk/people/me')])
 })
 
 for (const [platform, system] of PLATFORMS) test(`a sign-in that isn't there yet is closed by its name in the home folder and above it on ${system}`, UNIX, t => {

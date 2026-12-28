@@ -11,7 +11,7 @@ import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.tsx'
-import { documentLocations, documentRole, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
+import { documentLocations, documentRole, visibleSelection, documentSections, documentsForTab, recentDeletions } from './documentState.ts'
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
@@ -168,7 +168,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const idKey = ids.join()
   useEffect(() => {
     if (focusId && !ids.includes(focusId)) setFocusId(null)
-    setSelected(s => (s.size && [...s].some(id => !ids.includes(id)) ? new Set([...s].filter(id => ids.includes(id))) : s))
+    setSelected(s => visibleSelection(s, ids))
   }, [idKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (d: Doc) => navigate('/document/' + d.id)
