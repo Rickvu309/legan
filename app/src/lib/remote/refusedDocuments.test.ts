@@ -27,9 +27,9 @@ function device() {
   }
 }
 
-type Notice = SaveEvent & { discard?: () => void; copyText?: string }
+type Notice = SaveEvent & { signal?: AbortSignal; partial?: boolean }
 
-function page(storage: ReturnType<typeof device>, { tab = '', saved = base, fail = null, check = false }: { tab?: string; saved?: typeof base; fail?: Error | null; check?: boolean } = {}) {
+function page(storage: ReturnType<typeof device>, { tab = '', saved = base, fail = null, check = false, wait }: { tab?: string; saved?: typeof base; fail?: Error | null; check?: boolean | Promise<void>; wait?: Promise<void> } = {}) {
   const events: Notice[] = []
   const calls: SaveInput[] = []
   const timers = new Set<unknown>()
@@ -43,7 +43,7 @@ function page(storage: ReturnType<typeof device>, { tab = '', saved = base, fail
   const client: SaverClient = {
     busy: () => false, landing: () => null, idle: async () => {}, undone: () => null, parked: () => ({}),
     answering: () => false, gone: () => false, typing: () => false, mayLand: () => [], reached: async () => {},
-    sentText: () => () => {}, moveOnNow: async () => {}, whenChecked: () => check ? Promise.resolve() : null,
+    sentText: () => () => {}, moveOnNow: async () => {}, whenChecked: () => check === true ? Promise.resolve() : check || null,
     copy: () => copy,
     current: () => ({ rev: copy.rev, data: { ...copy.data, ...fields } }),
     held: () => fields && { hold: 1, fields, baseRev: copy.rev, data: { ...copy.data, ...fields }, base: { body: saved }, passed: false },
@@ -65,11 +65,12 @@ function page(storage: ReturnType<typeof device>, { tab = '', saved = base, fail
     clearTimer: timer => timers.delete(timer),
     api: { documents: { save: async (_, input) => {
       calls.push(input)
+      if (wait) await wait
       if (fail) throw fail
       return { status: 'saved', rev: copy.rev + 1 }
     } } },
   })
-  return { saver, events, calls, timers, edit, shown: () => client.current('documents', 'd').data?.['body'] }
+  return { saver, events, calls, timers, edit, copy, shown: () => client.current('documents', 'd').data?.['body'] }
 }
 
 async function turnedDown(tab = '', closing = false) {
@@ -190,7 +191,7 @@ test('a full device warns about a new edit and keeps the separate refused copy',
   }
   next.edit({ body: body('New words') })
   await assert.rejects(next.saver.flush('d'), /too large/)
-  assert.ok(next.events.some(event => event.status === 'full'))
+  assert.equal(next.events.find(event => event.status === 'full')?.title, 'Plan')
   assert.deepEqual(next.shown(), body('New words'))
   assert.deepEqual(textLeft(storage, account).map(item => item.text), ['My longer draft'])
 })
@@ -264,4 +265,181 @@ test('a draft kept by an earlier version of Legan resumes its original save', as
   await next.saver.flushAll()
   assert.deepEqual(next.calls, [{ requestId: 'first', baseRev: 7, body: mine }])
   assert.deepEqual(textLeft(storage, account), [])
+})
+
+const signedOut = new ApiError({ status: 401, code: 'signed_out' })
+const interrupted = [
+  ['signing in again', signedOut],
+  ['access returns', new ApiError({ status: 403, code: 'forbidden' })],
+  ['an interrupted request', new TypeError('Interrupted')],
+  ['a local error with a status', Object.assign(new Error('Local error'), { status: 413 })],
+] as const
+
+for (const [what, fail] of interrupted) test(`an edit resumes once after ${what}`, async () => {
+  const storage = device()
+  const first = page(storage, { fail })
+  first.edit({ body: mine })
+  await assert.rejects(first.saver.flush('d'), fail)
+  await first.saver.hide(true)
+  first.saver.stop()
+  const kept = JSON.parse(storage.getItem(key)!).d
+  const next = page(storage)
+  await next.saver.restore()
+  await next.saver.flushAll()
+  assert.deepEqual([kept.refused, next.calls.map(input => input.body)], [undefined, [mine]])
+  assert.deepEqual(textLeft(storage, account), [])
+})
+
+test('a replay interrupted by sign-out resumes once after signing in again', async () => {
+  const storage = device()
+  storage.setItem(key, JSON.stringify({ d: draft }))
+  const saved = body('Changed elsewhere')
+  const first = page(storage, { saved, fail: signedOut })
+  await first.saver.restore()
+  assert.equal(first.calls.length, 1)
+  first.saver.stop()
+  const kept = JSON.parse(storage.getItem(key)!).d
+  const next = page(storage, { saved })
+  await next.saver.restore()
+  await next.saver.flushAll()
+  assert.deepEqual([kept.refused, next.calls.map(input => input.body)], [undefined, [mine]])
+})
+
+test('a replay answered after the page stops leaves the stored draft alone', async () => {
+  const storage = device()
+  storage.setItem(key, JSON.stringify({ d: draft }))
+  const gate = Promise.withResolvers<void>()
+  const first = page(storage, { saved: body('Changed elsewhere'), fail: refused, wait: gate.promise })
+  const replay = first.saver.restore()
+  assert.equal(first.calls.length, 1)
+  const before = storage.getItem(key)
+  first.saver.stop()
+  gate.resolve()
+  await replay
+  assert.equal(storage.getItem(key), before)
+})
+
+const marked = { ...draft, refused: reason }
+for (const change of ['the title is saved separately', 'only the revision changes']) {
+  const open = async () => {
+    const storage = device()
+    const titled = change === 'the title is saved separately'
+    storage.setItem(key, JSON.stringify({ d: titled ? { ...marked, content: { body: mine, title: 'Plan' } } : marked }))
+    const next = page(storage)
+    await next.saver.restore()
+    if (!titled) next.copy.rev++
+    return { storage, next }
+  }
+
+  test(`refused words stay unsent when ${change}`, async () => {
+    const { storage, next } = await open()
+    const stored = next.saver.stored('d')
+    const result = await stored?.then(() => 'saved', (error: Error) => error.message)
+    await next.saver.flush('d')
+    await next.saver.hide(true)
+    assert.deepEqual([result, next.calls.length, next.shown()], [reason, 0, mine])
+    assert.equal(JSON.parse(storage.getItem(key)!).d.refused, reason)
+    await next.saver.save('d', { newVersion: true })
+    assert.deepEqual(next.calls.map(input => [input.body, input.baseRev]), [[mine, next.copy.rev]])
+  })
+
+  test(`discard removes the refused words from storage when ${change}`, async () => {
+    const { storage, next } = await open()
+    if (change === 'only the revision changes') await next.saver.hide(true)
+    const discard = next.events.find(event => event.discard)?.discard
+    assert.ok(discard)
+    discard()
+    assert.deepEqual([next.calls.length, next.shown(), textLeft(storage, account)], [0, base, []])
+    const reopened = page(storage)
+    await reopened.saver.restore()
+    assert.deepEqual(reopened.shown(), base)
+  })
+}
+
+test('a refused version keeps its reason when only the revision changes before closing', async () => {
+  const storage = device()
+  const first = page(storage, { fail: refused })
+  first.edit({ body: mine })
+  await assert.rejects(first.saver.save('d', { newVersion: true }), /too large/)
+  first.copy.rev++
+  await first.saver.hide(true)
+  assert.equal(first.calls.length, 1)
+  assert.equal(JSON.parse(storage.getItem(key)!).d.refused, reason)
+})
+
+for (const place of ['the editor', 'a separate copy']) test(`a version saved after closing clears the refused draft in ${place}`, async () => {
+  const storage = await turnedDown()
+  const gate = Promise.withResolvers<void>()
+  const first = page(storage, { wait: gate.promise })
+  await first.saver.restore()
+  const saving = first.saver.save('d', { newVersion: true })
+  assert.deepEqual(first.calls.map(input => input.body), [mine])
+  first.saver.stop()
+  const kept = JSON.parse(storage.getItem(key)!).d
+  if (place === 'a separate copy') storage.setItem(key, JSON.stringify({ ['d' + ASIDE + kept.requestId]: kept }))
+  const next = page(storage, { saved: mine })
+  await next.saver.restore()
+  const after = [next.events.length, next.calls.length, next.saver.state('d').state, textLeft(storage, account)]
+  gate.resolve()
+  await saving
+  assert.deepEqual(after, [0, 0, 'saved', []])
+})
+
+test('discarding the older of two refused copies keeps the newer words and reason', async () => {
+  const storage = device()
+  const newer = { ...marked, requestId: 'second', at: 2, content: { body: body('Second draft') } }
+  storage.setItem(key, JSON.stringify({ ['d' + ASIDE + 'first']: marked, ['d' + ASIDE + 'second']: newer }))
+  const next = page(storage)
+  await next.saver.restore()
+  assert.deepEqual(next.events.map(e => e.copyText), ['My longer draft', 'Second draft'])
+  assert.equal(textLeft(storage, account).length, 2)
+  next.events[0]!.discard!()
+  assert.deepEqual(textLeft(storage, account).map(item => item.text), ['Second draft'])
+  assert.equal((next.saver.state('d').error as Error).message, reason)
+  next.events[1]!.discard!()
+  assert.deepEqual(textLeft(storage, account), [])
+  assert.equal(next.saver.state('d').state, 'saved')
+})
+
+const picture = { type: 'picture', file: 'picture', alt: '' }
+for (const [what, content, words, partial] of [
+  ['words alone', { body: mine }, 'My longer draft', false],
+  ['a picture alone', { body: [picture] }, '', true],
+  ['words and a picture', { body: [...mine, picture] }, 'My longer draft', true],
+  ['a slide layout', { slides: [{ layout: 'title', title: 'My slide' }] }, 'My slide', true],
+] as const) test(`a separate copy with ${what} identifies which words can be copied and what stays behind`, async () => {
+  const storage = device()
+  storage.setItem(key, JSON.stringify({ ['d' + ASIDE + 'first']: { ...marked, content } }))
+  const next = page(storage)
+  await next.saver.restore()
+  const notice = next.events[0]!
+  assert.deepEqual([notice.copyText, notice.partial], [words, partial])
+  assert.ok(storage.getItem(key))
+  notice.discard!()
+  assert.equal(storage.getItem(key), null)
+})
+
+for (const action of ['saving a version', 'discarding', 'editing']) test(`the refusal notice closes after ${action}`, async () => {
+  const storage = await turnedDown()
+  const next = page(storage)
+  await next.saver.restore()
+  const notice = next.events[0]!
+  const before = notice.signal?.aborted
+  if (action === 'saving a version') await next.saver.save('d', { newVersion: true })
+  else if (action === 'discarding') notice.discard!()
+  else next.edit({ body: body('Short') })
+  assert.deepEqual([before, notice.signal?.aborted], [false, true])
+})
+
+test('refused words and the reason reopen offline before the server check finishes', async () => {
+  const storage = await turnedDown()
+  const gate = Promise.withResolvers<void>()
+  const next = page(storage, { check: gate.promise })
+  const restoring = next.saver.restore()
+  const early = [next.shown(), next.saver.state('d').state, (next.events[0]?.error as Error | undefined)?.message]
+  gate.resolve()
+  await restoring
+  assert.deepEqual(early, [mine, 'refused', reason])
+  assert.equal(next.events.length, 1)
+  assert.equal(next.calls.length, 0)
 })

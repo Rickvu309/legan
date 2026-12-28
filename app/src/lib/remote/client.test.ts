@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
 import { createClient } from './client.ts'
+import { ApiError } from './api.ts'
 import type { SaveEvent } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
@@ -2639,7 +2640,7 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
 
 const heardNothingNew = (server: FakeServer) => { for (const source of server.sources) for (let i = 0; i < 2; i++) source.emit('ping', {}) }
 
-const tooLarge = () => Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
+const tooLarge = () => new ApiError({ message: 'This document is too large to save.', code: 'too_large', status: 413 })
 
 type Plan = { wait?: Deferred; refuse?: () => unknown; after?: Deferred }
 
