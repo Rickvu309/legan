@@ -100,6 +100,89 @@ test('each person sees the same computer rows and tombstones across sync reads',
   assert.deepEqual(mine?.records.map(record => record.id), kinds.flatMap(() => ['legacy', 'other']))
 })
 
+const texts = (words: Map<string, string>, starter: string): NonNullable<Parameters<typeof reads.syncRead>[4]> => new Map([['hubUses', async (_tx, who, records) =>
+  new Map(records.filter(() => who.person === starter).map(record => [record, { ...record.data, text: words.get(record.id) }]))]])
+const uses = (records: readonly { collection: string; id: string; data: unknown; deleted: boolean }[]) => records.map(({ id, data, deleted }) => ({ id, data, deleted }))
+
+test('a person gets the new text of their own record through a change page', async t => {
+  const { db, members, put } = await fixture(t)
+  const words = new Map([['mine', 'first']])
+  const sync = reads.syncRead(db, members, reader, undefined, texts(words, person))
+  await put('hubUses', 'mine', { state: 'queued' }, 1, person)
+  const loaded = await sync.snapshot()
+  assert.ok(loaded)
+  assert.deepEqual(uses(loaded.value.records), [{ id: 'mine', data: { state: 'queued', text: 'first' }, deleted: false }])
+  words.set('mine', 'second')
+  await put('hubUses', 'mine', { state: 'running' }, 2, person)
+  const page = await sync.changes(loaded.continuation, 5)
+  assert.ok(!page.resync)
+  assert.deepEqual(uses(page.changes), [{ id: 'mine', data: { state: 'running', text: 'second' }, deleted: false }])
+  await put('hubUses', 'mine', null, 3, person)
+  const last = await sync.changes(page.continuation, 5)
+  assert.ok(!last.resync)
+  assert.deepEqual(uses(last.changes), [{ id: 'mine', data: null, deleted: true }])
+})
+
+test('a colleague gets neither the own record of another person nor its deletion', async t => {
+  const { db, members, put } = await fixture(t)
+  const colleague = reads.syncRead(db, members, owner, undefined, texts(new Map(), person))
+  await put('hubUses', 'theirs', { state: 'queued' }, 1, person)
+  const loaded = await colleague.snapshot()
+  assert.deepEqual(loaded?.value.records, [])
+  await put('hubUses', 'theirs', null, 2, person)
+  for (const start of ['fresh', loaded!.continuation] as const) {
+    const page = await colleague.changes(start, 5)
+    assert.ok(!page.resync)
+    assert.deepEqual(page.changes, [])
+  }
+})
+
+test('an Owner who is alone reads their own records completed, and nothing of a person who left', async t => {
+  const { db, put } = await fixture(t)
+  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17' } as const) }
+  await put('hubUses', 'mine', {}, 1, account)
+  await put('hubUses', 'theirs', {}, 1, person)
+  await put('hubUses', 'unnamed', {})
+  await put('settings', 'open', { name: 'plain' })
+  await put('settings', 'open', null, 2)
+  const kinds: NonNullable<Parameters<typeof reads.syncRead>[4]> = new Map([['hubUses', async (_tx, _who, records) =>
+    new Map(records.filter(({ id }) => id !== 'unnamed').map(record => [record, { text: `of ${record.id}` }]))]])
+  const sync = reads.syncRead(db, alone, owner, undefined, kinds)
+  const own = { id: 'mine', data: { text: 'of mine' }, deleted: false }
+  assert.deepEqual(uses((await sync.snapshot())?.value.records ?? []), [own])
+  const page = await sync.changes('fresh', 5)
+  assert.ok(!page.resync)
+  assert.deepEqual(uses(page.changes), [own, { id: 'open', data: { name: 'plain' }, deleted: false }, { id: 'open', data: null, deleted: true }])
+})
+
+const complete = <T extends { collection: string }>(rows: T[] | undefined) => rows?.map(row => (row.collection === 'hubUses' ? { ...row, data: { text: 'read' } } : row))
+
+test('with one person a completed kind gets only its own records, and all others come as they are', async t => {
+  const { db, put } = await fixture(t)
+  const alone = { membershipIn: async () => ({ role: 'Owner', sole: true, rightsRevision: '17' } as const) }
+  await put('documents', 'first', { title: 'plain' })
+  await put('projects', 'project', { files: [{ fileId: 'one', text: 'words' }] })
+  await put('hubs', 'mine', {}, 1, account)
+  const asked: string[] = []
+  const kinds: NonNullable<Parameters<typeof reads.syncRead>[4]> = new Map([['hubUses', async (_tx, _who, records) => {
+    asked.push(...records.map(({ id }) => id))
+    return new Map(records.map(record => [record, { text: 'read' }]))
+  }]])
+  const [today, now] = [reads.syncRead(db, alone, owner), reads.syncRead(db, alone, owner, undefined, kinds)]
+  const pages = async (sync: typeof now) => {
+    const page = await sync.changes('fresh', 9)
+    assert.ok(!page.resync)
+    return page.changes
+  }
+  assert.deepEqual([(await now.snapshot())?.value, await pages(now)], [(await today.snapshot())?.value, await pages(today)])
+  assert.deepEqual(asked, [])
+  await put('hubUses', 'use', {}, 1, account)
+  await put('teams', 'last', { name: 'plain' })
+  assert.deepEqual((await now.snapshot())?.value.records, complete((await today.snapshot())?.value.records))
+  assert.deepEqual(await pages(now), complete(await pages(today)))
+  assert.deepEqual(asked, ['use', 'use'])
+})
+
 test('membership is required and a hidden page advances only the internal cursor', async t => {
   const { db, members, put, sync } = await fixture(t)
   const end = await put('settings', 'private', {})

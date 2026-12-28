@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
+import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -67,7 +67,7 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Recor
 
 type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>
 
-export type Policy = { owner: string; reads: Reads; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
+export type Policy = { owner: string; reads: Reads; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
 
 type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
@@ -131,6 +131,7 @@ export const workspace: Module<WorkspaceHandle> = {
       ['teams', { owner: 'workspace', reads: readsFor('teams') }],
       ['projects', { owner: 'workspace', reads: readsFor('projects'), titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
+    const whenRead = new Map<string, WhenRead>()
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
@@ -153,14 +154,14 @@ export const workspace: Module<WorkspaceHandle> = {
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: async (reader, collection, id, options = {}) => typeof reader === 'string'
         ? readOne(options.tx ?? platform.db, reader, collection, id)
-        : (await readFor(platform.db, signedIn, reader, collection, { ...options, ids: [id] }))[0] ?? null,
+        : (await readFor(platform.db, signedIn, reader, collection, { ...options, ids: [id] }, whenRead))[0] ?? null,
       everyId: (reader, collection, options = {}) => typeof reader === 'string'
         ? readIds(options.tx ?? platform.db, reader, collection)
         : idsFor(platform.db, signedIn, reader, options.tx, collection),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (reader, collection, options = {}) => typeof reader === 'string'
         ? readList(options.tx ?? platform.db, reader, collection, options)
-        : readFor(platform.db, signedIn, reader, collection, options),
+        : readFor(platform.db, signedIn, reader, collection, options, whenRead),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       subscribe: subscriptions.subscribe,
@@ -174,6 +175,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
+        if (policy.whenRead) whenRead.set(collection, policy.whenRead)
         rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
       },
       onIssuesDeleted: handler => void deletedHandlers.push(handler),
@@ -203,7 +205,7 @@ export const workspace: Module<WorkspaceHandle> = {
         : idsFor(platform.db, signedIn, reader, options.tx, ids),
       past: (reader, collection, id, fields, options = {}) => typeof reader === 'string'
         ? readPast(options.tx ?? platform.db, reader, collection, id, fields, options)
-        : pastFor(platform.db, signedIn, reader, collection, id, fields, options),
+        : pastFor(platform.db, signedIn, reader, collection, id, fields, options, whenRead),
       trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       changedByOthers: (accountId, origin, collection, id, fields, { tx } = {}) => readChangedByOthers(tx ?? platform.db, accountId, origin, collection, id, fields),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),

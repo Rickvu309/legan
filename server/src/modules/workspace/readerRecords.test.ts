@@ -223,6 +223,27 @@ test('every person reads only their own rows, also the owner who stays alone', a
   }
 })
 
+test('a completed kind gives its reader the new data by every read, and no record without an answer', async t => {
+  const { db, start } = await fixture(t)
+  await db.query(`insert into workspace_records(account_id, collection, id, data, rev, person) values
+    ($1,'hubUses','mine','{"state":"done","said":"stored"}',1,$2), ($1,'hubUses','unknown','{"said":"stored"}',1,$2),
+    ($1,'hubUses','theirs','{"said":"stored"}',1,$3), ($1,'hubUses','alone','{"said":"stored"}',1,$1)`, [account, reader.person, newId('acct')])
+  await db.query(`insert into workspace_changes(account_id, collection, id, op, data, rev, origin, mutation_id, created_at, person) values
+    ($1,'hubUses','mine','put','{"state":"done","said":"stored"}',1,'server:probe','one',now(),$2)`, [account, reader.person])
+  for (const [records, who, id] of [[start(), reader, 'mine'], [start(), owner, 'alone'], [start(undefined, false, false), owner, 'alone']] as const) {
+    records.policy('hubUses', {
+      owner: 'machines', reads: { by: 'person' }, serverOwned: true,
+      whenRead: async (_tx, _who, rows) => new Map(rows.filter(row => row.id !== 'unknown').map(row => [row, { state: row.data?.['state'] ?? null, text: `read ${row.id}` }])),
+    })
+    const own = { collection: 'hubUses', id, rev: 1, deleted: false, data: { state: id === 'mine' ? 'done' : null, text: `read ${id}` } }
+    assert.deepEqual(await records.get(who, 'hubUses', id), own)
+    assert.deepEqual(await records.list(who, 'hubUses'), [own])
+    assert.deepEqual(await records.list(who, 'hubUses', { fields: ['text', 'said'] }), [{ ...own, data: { text: `read ${id}` } }])
+    for (const other of ['unknown', 'theirs']) assert.equal(await records.get(who, 'hubUses', other), null)
+    assert.deepEqual(await records.past(who, 'hubUses', 'mine', ['state', 'text', 'said']), id === 'mine' ? [{ state: 'done', text: 'read mine' }] : [])
+  }
+})
+
 test('issues are read by the workspace owner only, imported private ones included', async t => {
   const { db, start } = await fixture(t)
   await db.query(`insert into workspace_records(account_id,collection,id,data,rev) values ($1,'teams','closed','{"access":"private","members":[$2]}',1), ($1,'issues','team','{"team":"closed"}',1)`.replace('$2', `"${reader.person}"`), [account])

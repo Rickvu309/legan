@@ -1,7 +1,11 @@
 import type { Collection, SyncedKey } from '../../../../shared/index.ts'
+import type { Tx } from '../../platform/index.ts'
+import type { Reader, WorkspaceRecord } from './index.ts'
 
 const person = Object.freeze({ by: 'person' } as const)
 export type Reads = 'owner' | 'workspace' | 'document' | 'sources' | 'projectFiles' | typeof person
+
+export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
 
 export const inventory = Object.freeze({
   people: 'owner',
