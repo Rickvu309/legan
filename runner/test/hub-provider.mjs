@@ -50,7 +50,7 @@ export async function freePort() {
       await within(10_000, listen(probe, port), `opening the test port ${port}`)
       return port
     } catch (error) {
-      if (error.code !== 'EADDRINUSE') throw error
+      if (!['EADDRINUSE', 'EACCES'].includes(error.code)) throw error
       last = error
     } finally {
       if (probe.listening) await within(10_000, new Promise(ok => probe.close(ok)), `closing the test port ${port}`)
