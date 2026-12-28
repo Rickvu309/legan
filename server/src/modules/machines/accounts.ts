@@ -17,7 +17,6 @@ import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
-const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
 type Detected = DetectedAccount & { agent: AgentId; whose?: Whose }
@@ -188,10 +187,8 @@ const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off'
 const nameless = (detected: Detected | null) => detected !== null && detected.method !== UNREAD && isUnclear(detected)
 const lostName = ({ choice, detected }: Row) => choice === 'on' && nameless(detected)
 
-const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
-const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
 const saying = (shown: Shown) => ({ ...shown, checkedAt: null, ...(ADDRESS_FROM[shown.agent] && { address: shown.address ?? null }) })
-const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual(saying(a), saying(b))
+const same = (a: Shown | null, b: Shown) => a !== null && (b.state !== 'unknown' || a.checkedAt === b.checkedAt) && isDeepStrictEqual(saying(a), saying(b))
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 

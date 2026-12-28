@@ -198,30 +198,52 @@ test('an offline computer makes its account unknown at once, and it is ready onl
   assert.equal((await ctx.only()).state, 'ready')
 })
 
-test('a check that finds nothing new saves the account again only every five minutes', async t => {
+test('a day of checks that find nothing new saves no account again, and a change is saved at once', async t => {
   const ctx = await setup(t)
-  const codex: DetectedAccount = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'd•••@e•••.com', fingerprint: B, mark: 'c'.repeat(32), expiresAt: null }
-  const found = [claude(), codex]
+  const codex: DetectedAccount = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'd•••@e•••.com', fingerprint: B, mark: 'c'.repeat(32), expiresAt: null, address: null }
+  const poll = (...found: DetectedAccount[]) => ctx.poll(found, undefined, [], CODEX_ADDRESS_FROM)
   const revs = async () => (await ctx.records()).map(record => record.rev)
-  await ctx.poll(found)
-  const [first, checked] = [await revs(), (await ctx.shown()).map(account => account.checkedAt)]
+  await poll(claude(), codex)
+  const first = await revs()
   assert.equal(first.length, 2)
-  for (let n = 0; n < 11; n++) {
-    ctx.platform.clock.advance(25_000)
-    await ctx.poll(found)
+  for (let n = 0; n < 24 * 12; n++) {
+    ctx.platform.clock.advance(5 * 60_000)
+    await poll(claude(), codex)
   }
   assert.deepEqual(await revs(), first)
-  assert.deepEqual((await ctx.shown()).map(account => account.checkedAt), checked)
-  ctx.platform.clock.advance(25_000)
-  await ctx.poll(found)
-  const later = ctx.platform.clock.now().toISOString()
-  assert.deepEqual((await ctx.shown()).map(account => account.checkedAt), [later, later])
-  const kept = await revs()
-  ctx.platform.clock.advance(25_000)
-  await ctx.poll([claude({ plan: 'pro' }), codex])
-  const [changed, same] = await revs()
-  assert.notEqual(changed, kept[0])
-  assert.equal(same, kept[1])
+  let last = first
+  const changes: Array<[DetectedAccount, (account: AgentAccount) => unknown, unknown]> = [
+    [{ ...codex, plan: 'pro' }, account => account.plan, 'pro'],
+    [{ ...codex, plan: 'pro', expiresAt: '2020-01-01T00:00:00.000Z' }, account => account.state, 'expired'],
+    [{ ...codex, plan: 'pro' }, account => account.state, 'ready'],
+    [{ ...codex, plan: 'pro', address: elsewhere }, account => account.address, elsewhere],
+  ]
+  for (const [found, read, wanted] of changes) {
+    ctx.platform.clock.advance(1000)
+    await poll(claude(), found)
+    const [same, changed] = await revs()
+    assert.equal(same, first[0])
+    assert.notEqual(changed, last[1])
+    const account = (await ctx.shown())[1]
+    assert.ok(account)
+    assert.deepEqual(read(account), wanted)
+    assert.equal(account.checkedAt, ctx.platform.clock.now().toISOString())
+    last = await revs()
+  }
+})
+
+test('a computer that goes offline leaves the exact time of its last check, and its return is saved at once', async t => {
+  const ctx = await setup(t)
+  await ctx.poll([claude()])
+  ctx.platform.clock.advance(4 * 60_000)
+  await ctx.poll([claude()])
+  const lastCheck = ctx.platform.clock.now().toISOString()
+  ctx.platform.clock.advance(46_000)
+  assert.equal(await ctx.machines.sweep(), 2)
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).checkedAt], ['unknown', lastCheck])
+  ctx.platform.clock.advance(1000)
+  await ctx.poll([claude()])
+  assert.deepEqual([(await ctx.only()).state, (await ctx.only()).checkedAt], ['ready', ctx.platform.clock.now().toISOString()])
 })
 
 test('only the owner sees, connects or uses an account, and removing the computer removes it', async t => {
