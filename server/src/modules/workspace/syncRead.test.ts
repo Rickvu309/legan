@@ -45,13 +45,13 @@ async function fixture(t: TestContext) {
 
 test('snapshot and change pages agree across hidden batches and projected revisions', async t => {
   const { db, members, put, sync } = await fixture(t)
-  const first = await put('projects', 'p', { files: [{ fileId: 'one', text: 'marked' }] })
+  const first = await put('projects', 'p', { team: null, files: [{ fileId: 'one', text: 'marked' }] })
   await put('documents', 'd', { owner: account, visibility: 'Restricted', title: 'marked' })
   const gap = (prefix: string) => db.query(`insert into workspace_changes(account_id,collection,id,data,rev,op,mutation_id,origin,created_at)
     select $1,'documents','d','{"title":"marked"}',i,'patch',$2::text||i,'browser',now()
     from generate_series(1,1001) i`, [account, prefix])
   await gap('before')
-  const second = await put('projects', 'p', { files: [{ fileId: 'two', excerpt: ['marked'] }] }, 2)
+  const second = await put('projects', 'p', { team: null, files: [{ fileId: 'two', excerpt: ['marked'] }] }, 2)
   const last = await put('documents', 'open', { visibility: 'Workspace', owner: account })
   await put('issues', 'ABC-71', { title: 'marked' })
   await put('activity', 'unbound', { document: 'open', title: 'marked' })
@@ -66,7 +66,7 @@ test('snapshot and change pages agree across hidden batches and projected revisi
   assert.ok(page && !page.resync)
   assert.equal(page.more, true)
   assert.deepEqual(page.changes, [first, second].map((seq, i) => ({
-    seq, collection: 'projects', id: 'p', data: { files: [{ fileId: i ? 'two' : 'one' }] },
+    seq, collection: 'projects', id: 'p', data: { team: null, files: [{ fileId: i ? 'two' : 'one' }] },
     op: i ? 'patch' : 'put', rev: i + 1, deleted: false, mutationId: 'projects:p:' + (i + 1), origin: 'server:probe',
   })))
   const next = await sync.changes(page.continuation, 1)
@@ -295,18 +295,22 @@ test('each revision and its current record both need source approval', async t =
   assert.deepEqual(page.changes.map(change => [change.id, change.rev]), [['source', 1], ['work', 2]])
 })
 
-test('project removal retains its deletion metadata and the next page starts after the hidden tail', async t => {
-  const { put, sync } = await fixture(t)
-  await put('projects', 'p', { files: [] })
+test('the owner hears of a removed project with its metadata, a member doesn’t, and the next page starts after the hidden tail', async t => {
+  const { db, members, put, sync: colleague } = await fixture(t)
+  const sync = reads.syncRead(db, members, owner)
+  await put('projects', 'p', { team: null, files: [] })
   const first = await sync.snapshot()
   assert.ok(first)
   const gone = await put('projects', 'p', null, 2)
-  await put('settings', 'private', {})
+  await put('documents', 'private', { owner: person, visibility: 'Restricted' })
   const page = await sync.changes(first.continuation, 1)
   assert.ok(page && !page.resync)
   assert.deepEqual(page.changes, [{ seq: gone, collection: 'projects', id: 'p', data: null,
     op: 'delete', rev: 2, deleted: true, mutationId: 'projects:p:2', origin: 'server:probe' }])
   assert.ok(!('seq' in page))
+  const theirs = await colleague.changes('fresh', 5)
+  assert.ok(!theirs.resync)
+  assert.deepEqual(theirs.changes.filter(change => change.collection === 'projects'), [])
   assert.deepEqual((await sync.snapshot())?.value, { records: [], numbers: {} })
   const next = await put('documentTemplates', 'template', {})
   const resumed = await sync.changes(page.continuation, 1)

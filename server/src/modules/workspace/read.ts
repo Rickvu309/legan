@@ -4,7 +4,8 @@ import type { IdentityHandle } from '../identity/index.ts'
 import { personCollections, personSql, readsFor, type WhenRead } from './policy.ts'
 import { LIMITS } from './limits.ts'
 import { soleOwner } from './reading.ts'
-import { gateIn, visibleIn } from './visible.ts'
+import { PLACE_FIELDS } from './recordAccess.ts'
+import { fieldsSql, gateIn, visibleIn } from './visible.ts'
 import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
 import type { Change, Origin, Reader, Snapshot, WorkspaceRecord } from './index.ts'
 
@@ -163,7 +164,7 @@ async function snapshotFor({ tx, reader, gate }: SyncView): Promise<{ place: num
   const { seq: place, records, numbers } = await snapshotIn(tx, reader.workspace, await readLatestSeq(tx, reader.workspace), reader.person)
   if (soleOwner(gate.membership)) return { place, value: { records: await completed(gate, records), numbers } }
   const visible = (await checkedRows(gate, records)).map(item => item.record)
-  return { place, value: { records: visible, numbers: gate.membership.role === 'Owner' ? numbers : {} } }
+  return { place, value: { records: visible, numbers: gate.numbers(numbers, records) } }
 }
 
 async function changesFor(view: SyncView, after: number, limit: number): Promise<ChangesSince> {
@@ -321,12 +322,12 @@ export function idsFor(db: Db, identity: Membership, reader: Reader, tx: Queryab
       : readKnown(current, reader.workspace, target)
     const every = typeof target === 'string'
     if (!every && !target.length) return []
-    const { rows } = await current.query<Omit<RecordRow, 'data'>>(
-      `select collection, id, rev from workspace_records where account_id = $1 and not deleted
-       and ${every ? 'collection = $2' : "collection in ($2, 'documents') and id = any($3::text[])"}`,
-      every ? [reader.workspace, target] : [reader.workspace, ISSUES_COLLECTION, target],
+    const { rows } = await current.query<RecordRow>(
+      `select collection, id, rev, ${fieldsSql(3)} as data from workspace_records where account_id = $1 and not deleted
+       and ${every ? 'collection = $2' : "collection in ($2, 'documents') and id = any($4::text[])"}`,
+      every ? [reader.workspace, target, PLACE_FIELDS] : [reader.workspace, ISSUES_COLLECTION, PLACE_FIELDS, target],
     )
-    const visible = await filter(rows.map(row => toRecord({ ...row, data: {} })))
+    const visible = await filter(rows.map(row => toRecord(row)))
     const ids = new Set(visible.map(row => row.id))
     if (!every && target.includes(UNKNOWN_ORIGIN)) ids.add(UNKNOWN_ORIGIN)
     return [...ids]

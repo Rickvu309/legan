@@ -3,25 +3,25 @@ import type { Tx } from '../../platform/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 
 const person = Object.freeze({ by: 'person' } as const)
-export type Reads = 'owner' | 'workspace' | 'document' | 'sources' | 'projectFiles' | typeof person
+export type Reads = 'owner' | 'workspace' | 'document' | 'sources' | 'place' | 'projectFiles' | typeof person
 
 export type WhenRead = (tx: Tx, reader: Pick<Reader, 'workspace' | 'person'>, records: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Readonly<Record<string, unknown>>>>
 
 export const inventory = Object.freeze({
-  people: 'owner',
-  teams: 'owner',
-  labels: 'owner',
+  people: 'place',
+  teams: 'place',
+  labels: 'place',
   projects: 'projectFiles',
   initiatives: 'owner',
-  issues: 'owner',
+  issues: 'place',
   documents: 'document',
-  savedViews: 'owner',
+  savedViews: 'place',
   inbox: 'sources',
   runs: 'sources',
   agentSessions: 'sources',
   invites: 'owner',
-  orgViews: 'owner',
-  automations: 'owner',
+  orgViews: 'place',
+  automations: 'place',
   computers: person,
   agentRuns: 'sources',
   documentVersions: 'document',
@@ -29,8 +29,8 @@ export const inventory = Object.freeze({
   reviews: 'sources',
   sessions: 'owner',
   connections: 'owner',
-  labelGroups: 'owner',
-  templates: 'owner',
+  labelGroups: 'place',
+  templates: 'place',
   invoices: 'owner',
   auditLog: 'owner',
   documentTemplates: 'workspace',
@@ -91,7 +91,7 @@ export const inventory = Object.freeze({
   teamActivity: 'owner',
   labelMeta: 'owner',
   drafts: 'owner',
-  storeValues: 'owner',
+  storeValues: 'place',
   storeOrder: 'owner',
 } satisfies Record<Collection | SyncedKey, Reads>)
 

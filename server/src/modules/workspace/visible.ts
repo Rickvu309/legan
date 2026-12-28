@@ -2,11 +2,15 @@ import type { Tx } from '../../platform/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 import { projectFiles, readsFor, type WhenRead } from './policy.ts'
 import { readingIn, soleOwner } from './reading.ts'
+import { PLACE_FIELDS, PLACED_BY_DATA } from './recordAccess.ts'
 
 type MembershipIn = Parameters<typeof readingIn>[2]
+type Reading = Awaited<ReturnType<typeof readingIn>>
 type Scope = Reader & { role: NonNullable<Awaited<ReturnType<MembershipIn>>>['role'] }
 type Binding = { documents: readonly string[]; allowWithoutDocuments?: boolean }
 type SourcesIn = (tx: Tx, scope: Scope, batch: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Binding>>
+
+const DOCUMENT_FIELDS = ['owner', 'visibility', 'draft', 'team', 'project', 'access']
 
 function validId(id: unknown): id is string {
   return typeof id === 'string' && id.trim().length > 0 && id.isWellFormed() && !id.includes('\0')
@@ -24,21 +28,38 @@ function requiredDocuments(row: WorkspaceRecord, binding: Binding | undefined): 
   return binding.documents
 }
 
-async function readableIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Awaited<ReturnType<typeof readingIn>>) {
+export const fieldsSql = (parameter: number) => `case when jsonb_typeof(data) = 'object' then (
+  select coalesce(jsonb_object_agg(key, data -> key), '{}'::jsonb) from unnest($${parameter}::text[]) as fields(key) where data ? key
+) end`
+
+async function readableIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Reading) {
   const readable = new Set<string>()
   if (!ids.size) return readable
   const { rows } = await tx.query<{ id: string; data: unknown }>(
-    `select id, case when jsonb_typeof(data) = 'object' then (
-       select coalesce(jsonb_object_agg(key, data -> key), '{}'::jsonb)
-       from unnest(array['owner','visibility','draft','team','project','access']) as fields(key)
-       where data ? key
-     ) end as data
-     from workspace_records
+    `select id, ${fieldsSql(3)} as data from workspace_records
      where account_id = $1 and collection = 'documents' and not deleted and id = any($2::text[])`,
-    [reader.workspace, [...ids]],
+    [reader.workspace, [...ids], DOCUMENT_FIELDS],
   )
   for (const row of rows) if (reading.documentRole(row.data)) readable.add(row.id)
   return readable
+}
+
+const keyOf = ({ collection, id }: Pick<WorkspaceRecord, 'collection' | 'id'>) => JSON.stringify([collection, id])
+
+async function closedSince(tx: Tx, reader: Reader, rows: readonly WorkspaceRecord[], reading: Reading): Promise<ReadonlySet<string>> {
+  const placed = rows.filter(row => !row.deleted && PLACED_BY_DATA.includes(row.collection))
+  if (!placed.length) return new Set()
+  const { rows: later } = await tx.query<{ collection: string; id: string; data: Record<string, unknown> | null }>(
+    `select asked.collection, asked.id, now.data
+     from unnest($2::text[], $3::text[], $4::bigint[]) as asked(collection, id, rev)
+     left join lateral (
+       select rev, ${fieldsSql(5)} as data from workspace_records
+       where account_id = $1 and collection = asked.collection and id = asked.id and not deleted
+     ) as now on true
+     where now.rev is distinct from asked.rev`,
+    [reader.workspace, placed.map(row => row.collection), placed.map(row => row.id), placed.map(row => row.rev), PLACE_FIELDS],
+  )
+  return new Set(later.filter(row => !reading.recordFor({ ...row, rev: 0, deleted: false })).map(keyOf))
 }
 
 type Positioned = { ordinal: number; record: WorkspaceRecord }
@@ -77,6 +98,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       }
     }
     const readable = await readableIn(tx, reader, ids, reading)
+    const closed = alone ? new Set<string>() : await closedSince(tx, reader, rows, reading)
     const files = new Set<string>()
     const visible: Positioned[] = []
     for (const [ordinal, record] of rows.entries()) {
@@ -86,12 +108,14 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
         continue
       }
       if (alone || policy === 'workspace' || (policy === 'owner' && membership.role === 'Owner')) visible.push({ ordinal, record })
-      else if (policy === 'projectFiles' && record.data) visible.push({ ordinal, record: { ...record, data: projectFiles(record.data, files) } })
-      else if (required.get(record)?.every(id => readable.has(id))) visible.push({ ordinal, record })
+      else if (policy === 'place' || policy === 'projectFiles') {
+        const shown = closed.has(keyOf(record)) ? null : reading.recordFor(record)
+        if (shown) visible.push({ ordinal, record: policy === 'projectFiles' && shown.data ? { ...shown, data: projectFiles(shown.data, files) } : shown })
+      } else if (required.get(record)?.every(id => readable.has(id))) visible.push({ ordinal, record })
     }
     return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible
   }
-  return { membership, filter, whenRead }
+  return { membership, filter, whenRead, numbers: reading.numbersFor }
 }
 
 export async function visibleIn(tx: Tx, reader: Reader, membershipIn: MembershipIn, rows: WorkspaceRecord[], sourcesIn?: SourcesIn, whenRead?: ReadonlyMap<string, WhenRead>): Promise<WorkspaceRecord[]> {

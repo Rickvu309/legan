@@ -19,6 +19,8 @@ function account(value: string) {
 
 const person = account('acct_00000000000000000000000002')
 const other = account('acct_00000000000000000000000003')
+const workspaceId = account('acct_00000000000000000000000001')
+const readerOf = (who: typeof person) => ({ workspace: workspaceId, person: who })
 
 const places = (role: Role): Places => ({
   role,
@@ -43,12 +45,12 @@ const places = (role: Role): Places => ({
 })
 
 const teamWith = (id: string, key: unknown) => ({ collection: 'teams', id, data: { key } })
-const issueAnswers = (data: Record<string, unknown> | null) => roles.map(role => mayRead({ collection: 'issues', id: 'i', data }, { person }, places(role)))
+const issueAnswers = (data: Record<string, unknown> | null) => roles.map(role => mayRead({ collection: 'issues', id: 'i', data }, readerOf(person), places(role)))
 
 test('issues, projects, teams and labels open by the strictest of their places', () => {
   const answers = cases.flatMap(([name, collection, id, data, expected]) => roles
     .filter(role => expected[role] !== undefined)
-    .map(role => ({ name, role, expected: expected[role], got: mayRead({ collection, id, data }, { person }, places(role)) })))
+    .map(role => ({ name, role, expected: expected[role], got: mayRead({ collection, id, data }, readerOf(person), places(role)) })))
   assert.ok(answers.length > cases.length)
   assert.deepEqual(answers.filter(answer => answer.got !== answer.expected), [])
 })
@@ -56,14 +58,14 @@ test('issues, projects, teams and labels open by the strictest of their places',
 test('a private team opens its issues to its members and not to the next person of the same role', () => {
   const issue = { collection: 'issues', id: 'i', data: { team: 'joined' } }
   for (const role of roles.slice(0, 3)) {
-    assert.deepEqual([person, other].map(reader => mayRead(issue, { person: reader }, places(role))), [true, false], role)
+    assert.deepEqual([person, other].map(reader => mayRead(issue, readerOf(reader), places(role))), [true, false], role)
   }
 })
 
 test('an owner outside a private team sees that it exists and not who is in it', () => {
   const outside = { name: 'Board', key: 'BRD', icon: 'teamClient', color: '#26B5CE', access: 'invite', archived: true }
   const team = { ...outside, id: 'private', description: 'Pay round', lead: other, members: [other], joined: false, pinned: true, created: '2026-12-01', homeSections: [], later: 'secret' }
-  const read = (reader: typeof person, role: Role, id = 'private', data: Record<string, unknown> | null = team) => dataFor({ collection: 'teams', id, data }, { person: reader }, places(role))
+  const read = (reader: typeof person, role: Role, id = 'private', data: Record<string, unknown> | null = team) => dataFor({ collection: 'teams', id, data }, readerOf(reader), places(role))
   assert.deepEqual(read(person, 'Owner'), outside)
   assert.deepEqual(read(person, 'Owner', 'private', { name: 'Board', members: [other] }), { name: 'Board' })
   assert.deepEqual(read(person, 'Owner', 'gone', { name: 'Board', members: 'unreadable' }), { name: 'Board' })
@@ -71,14 +73,14 @@ test('an owner outside a private team sees that it exists and not who is in it',
   assert.deepEqual([read(person, 'Owner', 'open'), read(person, 'Member', 'open')], [team, team])
   assert.deepEqual([read(person, 'Admin'), read(person, 'Member'), read(person, 'Guest'), read(person, 'Owner', 'private', null)], [null, null, null, null])
   const issue = { collection: 'issues', id: 'i', data: { team: 'joined', title: 'Pay' } }
-  assert.deepEqual([person, other].map(reader => dataFor(issue, { person: reader }, places('Owner'))), [issue.data, null])
+  assert.deepEqual([person, other].map(reader => dataFor(issue, readerOf(reader), places('Owner'))), [issue.data, null])
 })
 
 test('running numbers go only to those who get every team with that key whole', () => {
   const teams = [teamWith('open', 'WEB'), teamWith('private', 'BRD'), teamWith('joined', 'PAY'), teamWith('open', 'TWO'), teamWith('private', 'TWO'), teamWith('open', 7)]
   const numbers = { WEB: 4, BRD: 9, PAY: 2, TWO: 5, OLD: 3 }
-  const read = (reader: typeof person, role: Role) => Object.keys(numbersFor(numbers, teams, { person: reader }, places(role))).toSorted()
-  assert.deepEqual(numbersFor(numbers, teams, { person }, places('Member')), { WEB: 4, PAY: 2 })
+  const read = (reader: typeof person, role: Role) => Object.keys(numbersFor(numbers, teams, readerOf(reader), places(role))).toSorted()
+  assert.deepEqual(numbersFor(numbers, teams, readerOf(person), places('Member')), { WEB: 4, PAY: 2 })
   assert.deepEqual([read(person, 'Owner'), read(person, 'Admin')], [['OLD', 'PAY', 'WEB'], ['PAY', 'WEB']])
   assert.deepEqual([read(other, 'Owner'), read(other, 'Member')], [['BRD', 'OLD', 'TWO', 'WEB'], ['BRD', 'TWO', 'WEB']])
   assert.deepEqual([read(person, 'Guest'), read(other, 'Guest')], [[], []])
@@ -91,6 +93,6 @@ test('the place of an issue answers like the issue it is cut from', () => {
 })
 
 test('a guest reads the projects they are in and not those of the next person', () => {
-  const read = (reader: typeof person) => ['mine', 'shared'].map(id => mayRead({ collection: 'projects', id, data: { team: 'open' } }, { person: reader }, places('Guest')))
+  const read = (reader: typeof person) => ['mine', 'shared'].map(id => mayRead({ collection: 'projects', id, data: { team: 'open' } }, readerOf(reader), places('Guest')))
   assert.deepEqual([read(person), read(other)], [[true, false], [false, true]])
 })

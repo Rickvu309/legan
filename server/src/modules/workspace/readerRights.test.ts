@@ -7,7 +7,7 @@ import { revisionLocks } from '../identity/testing/locks.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type Mutation } from './index.ts'
 import { syncRead } from './read.ts'
-import { documentRolesIn } from './reading.ts'
+import { placeRolesIn } from './reading.ts'
 
 const lockWorkspace = (tx: Tx, id: string) => tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id])
 
@@ -138,9 +138,9 @@ test('whenever a field decides differently who may read, exactly those people st
   const ids: Record<string, string> = { teams: 't', projects: 'p', documents: 'd' }
   for (const [kind, data] of Object.entries(plain)) await write(['put', kind, ids[kind]!, data])
   const rolesNow = async () => {
-    const documentRole = await db.tx(tx => documentRolesIn(tx, owner))
+    const rolesOf = await db.tx(tx => placeRolesIn(tx, owner))
     const { rows: [row] } = await db.query<{ data: unknown }>("select data from workspace_records where account_id = $1 and collection = 'documents' and id = 'd'", [owner])
-    return new Map(everyone.map(([person, name]) => [name, JSON.stringify([row?.data, ...probes].map(data => documentRole({ workspace: owner, person }, roleNames[name])(data)))]))
+    return new Map(everyone.map(([person, name]) => [name, JSON.stringify([row?.data, ...probes].map(data => rolesOf({ workspace: owner, person }, roleNames[name]).documentRole(data)))]))
   }
   let moves = 0
   for (const [kind, tried] of Object.entries(fields)) for (const [field, values] of Object.entries(tried)) {

@@ -3,14 +3,18 @@ import type { DocAccessRole, PersonRole } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { roleOf } from './access.ts'
-import { issuePlace, mayRead } from './recordAccess.ts'
+import { dataFor, issuePlace, mayRead, namedTeamPlace, numbersFor, personIn, PLACED_BY_DATA, viewPlace } from './recordAccess.ts'
 import { leadOf, teamPlace } from './teamAccess.ts'
-import type { Reader } from './index.ts'
+import type { Reader, WorkspaceRecord } from './index.ts'
+
+export { personIn } from './recordAccess.ts'
 
 type Reading = {
   role: PersonRole | 'Owner' | null
   sole: boolean
   documentRole(data: unknown): DocAccessRole | null
+  recordFor(record: WorkspaceRecord): WorkspaceRecord | null
+  numbersFor(numbers: Readonly<Record<string, number>>, records: readonly WorkspaceRecord[]): Record<string, number>
 }
 
 const id = z.string().min(1)
@@ -34,12 +38,6 @@ const teamNamed = (data: unknown) => z.object({ team: id }).safeParse(data).data
 export type DocumentPlace = z.infer<typeof document>
 const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
 
-const STORED_OWNER = 'mv'
-
-export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Reader['workspace'] {
-  return stored === STORED_OWNER ? workspace : stored
-}
-
 export function placesOf(workspace: Reader['workspace']) {
   const people = (place: { members: readonly string[]; lead: string | null }): string[] => [...new Set([...place.members, ...(place.lead === null ? [] : [place.lead])].map(one => personIn(workspace, one)))].toSorted()
   return {
@@ -58,6 +56,10 @@ export function placesOf(workspace: Reader['workspace']) {
       return place && { ...place, owner: personIn(workspace, place.owner), access: place.access?.map(entry => ({ ...entry, person: personIn(workspace, entry.person) })) }
     },
     issues: issuePlace,
+    savedViews: (data: WorkspaceRecord['data']) => viewPlace(workspace, data),
+    orgViews: (data: WorkspaceRecord['data']) => viewPlace(workspace, data),
+    templates: namedTeamPlace,
+    automations: namedTeamPlace,
   }
 }
 
@@ -89,29 +91,40 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
 }
 
 export async function placeRolesIn(tx: Tx, workspace: Reader['workspace']) {
+  const placeOf = placesOf(workspace)
   const all = await placesIn(tx, workspace)
   return (reader: Reader, role: PersonRole | 'Owner') => {
     const places = { ...all, role }
-    return {
-      documents: (place: DocumentPlace | null): DocAccessRole | null => place && roleOf(place, reader, places),
-      issues: (place: ReturnType<PlacesOf['issues']>): boolean => mayRead({ collection: 'issues', id: '', data: place }, reader, places),
+    const placesThen = ({ collection, id: named, data }: WorkspaceRecord) => {
+      if (collection !== 'teams' && collection !== 'projects') return places
+      const then = placeOf[collection](data)
+      if (!then || JSON.stringify(then) === JSON.stringify(all[collection].get(named))) return places
+      return { ...places, [collection]: new Map<string, unknown>(all[collection]).set(named, then) } as typeof places
     }
-  }
-}
-
-export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
-  const roles = await placeRolesIn(tx, workspace)
-  const placeOf = placesOf(workspace)
-  return (reader: Reader, role: PersonRole | 'Owner') => {
-    const roleIn = roles(reader, role).documents
-    return (data: unknown) => roleIn(placeOf.documents(data))
+    const documentRole = (data: unknown): DocAccessRole | null => {
+      const place = placeOf.documents(data)
+      return place && roleOf(place, reader, places)
+    }
+    return {
+      documentRole,
+      answerFor: (collection: string, place: WorkspaceRecord['data']): unknown => (collection === 'documents' ? documentRole(place) : mayRead({ collection, id: '', data: place }, reader, places)),
+      recordFor(record: WorkspaceRecord): WorkspaceRecord | null {
+        if (record.deleted) return !PLACED_BY_DATA.includes(record.collection) && mayRead({ ...record, data: {} }, reader, places) ? record : null
+        const now = dataFor(record, reader, places)
+        const then = placesThen(record)
+        const data = then === places ? now : dataFor({ ...record, data: now }, reader, then)
+        return data && { ...record, data }
+      },
+      numbersFor: (numbers: Readonly<Record<string, number>>, records: readonly WorkspaceRecord[]) =>
+        numbersFor(numbers, records.filter(({ collection }) => collection === 'teams'), reader, places),
+    }
   }
 }
 
 export async function readingIn(tx: Tx, reader: Reader, membershipIn: IdentityHandle['membershipIn']): Promise<Reading> {
   const member = await membershipIn(tx, reader)
-  if (!member) return { role: null, sole: false, documentRole: () => null }
-  if (soleOwner(member)) return { ...member, documentRole: () => 'Owner' }
-  const roles = await documentRolesIn(tx, reader.workspace)
-  return { ...member, sole: false, documentRole: roles(reader, member.role) }
+  if (!member) return { role: null, sole: false, documentRole: () => null, recordFor: () => null, numbersFor: () => ({}) }
+  if (soleOwner(member)) return { ...member, documentRole: () => 'Owner', recordFor: record => record, numbersFor: numbers => ({ ...numbers }) }
+  const rolesOf = await placeRolesIn(tx, reader.workspace)
+  return { ...member, sole: false, ...rolesOf(reader, member.role) }
 }

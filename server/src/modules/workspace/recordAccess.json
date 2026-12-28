@@ -60,5 +60,18 @@
   ["archived private team the person is not in", "teams", "private", {"name":"Board","archived":true}, {"Owner":true,"Admin":false,"Member":false,"Guest":false}],
   ["label", "labels", "l", {"name":"Invoice"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
   ["label group", "labelGroups", "g", {"name":"Kind"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
-  ["kind this rule does not name", "invoices", "x", {"team":"open"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}]
+  ["kind this rule does not name", "invoices", "x", {"team":"open"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}],
+  ["view only for its owner", "savedViews", "v", {"owner":"acct_00000000000000000000000002","shared":"Only me"}, {"Owner":true,"Admin":true,"Member":true,"Guest":true}],
+  ["view only for another person", "savedViews", "v", {"owner":"acct_00000000000000000000000003","shared":"Only me"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}],
+  ["view for the whole workspace", "savedViews", "v", {"owner":"acct_00000000000000000000000003","shared":"Workspace"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
+  ["view for an open team", "savedViews", "v", {"owner":"acct_00000000000000000000000003","shared":"open"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
+  ["view for a private team the person is not in", "savedViews", "v", {"owner":"acct_00000000000000000000000003","shared":"private"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}],
+  ["view for a private team the person is in", "savedViews", "v", {"owner":"acct_00000000000000000000000003","shared":"joined"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
+  ["view that holds only the name of a team", "orgViews", "v", {"owner":"acct_00000000000000000000000003","shared":"Studio"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}],
+  ["view that names no owner", "orgViews", "v", {"shared":"Only me"}, {"Owner":true,"Admin":false,"Member":false,"Guest":false}],
+  ["template without a team", "templates", "v", {}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
+  ["template of a private team the person is not in", "templates", "v", {"team":"private"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}],
+  ["template of an unknown team", "templates", "v", {"team":"gone"}, {"Owner":true,"Admin":false,"Member":false,"Guest":false}],
+  ["automation of an open team", "automations", "v", {"team":"open"}, {"Owner":true,"Admin":true,"Member":true,"Guest":false}],
+  ["automation of a private team the person is not in", "automations", "v", {"team":"private"}, {"Owner":false,"Admin":false,"Member":false,"Guest":false}]
 ]
