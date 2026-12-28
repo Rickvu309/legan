@@ -257,7 +257,7 @@ test('one poll stays open across ten-second pauses when preparing work keeps fai
   let answered = 0
   const poll = s.pollNow().finally(() => { answered++ })
   for (const count of [1, 2, 3]) {
-    while (attempts.length < count || !timers.mock.calls.some(({ arguments: [, ms], stack }) => ms === 10_000 && stack.stack?.includes('/runs/store.ts'))) {
+    while (attempts.length < count || !timers.mock.calls.some(({ arguments: [, ms], stack }) => ms === 10_000 && /^\s+at \S*onPoll \(.*\/runs\/store\.ts/m.test(stack.stack ?? ''))) {
       if (answered) break
       await sleep(5)
     }
