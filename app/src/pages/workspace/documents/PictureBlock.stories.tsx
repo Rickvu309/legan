@@ -123,7 +123,7 @@ export const Missing: Story = {
 
 export const AddedByKeyboard: Story = {
   name: 'Document picture, added from the / menu, then removed, undone and copied by keyboard',
-  args: { initial: [p('a', '')], takesPictures: true },
+  args: { initial: [p('a', '')] },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
@@ -156,7 +156,7 @@ export const AddedByKeyboard: Story = {
 
 export const NotInDescriptions: Story = {
   name: 'Document picture, not offered where the text takes no pictures',
-  args: { initial: [p('a', '')] },
+  args: { initial: [p('a', '')], takesPictures: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
@@ -185,7 +185,7 @@ export const NotInDescriptions: Story = {
 
 export const PastedAndDropped: Story = {
   name: 'Document picture, pasted and dropped files land where they were put',
-  args: { initial: [p('a', 'First'), p('b', 'Second')], takesPictures: true },
+  args: { initial: [p('a', 'First'), p('b', 'Second')] },
   play: async ({ canvasElement }) => {
     const at = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-block="${id}"]`)!
     const pasted = new DataTransfer()

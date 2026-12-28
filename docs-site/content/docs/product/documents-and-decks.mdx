@@ -60,6 +60,8 @@ You can edit in both views. A deck also has **Present**, which shows the slides 
 
 Click into the text and type. Your edits save to Legan as you go, so there is no save button. If the same document is open in two places, Legan keeps both copies: the one that lost the race is kept as a version you can restore.
 
+To add a picture to a document, paste it, drop it on the page, or type `/picture` on an empty line and press <Kbd>Enter</Kbd>. A picture can be up to 10 MB. PNG, JPEG and GIF files keep their format, and Legan turns others that your browser can open, such as WebP, into PNG. SVG files can’t be added: save them as PNG first. Under the picture, say what it shows. Legan’s agent reads these words, not the picture itself. If you leave the page while a picture is still being added, it isn’t kept. Decks don’t take pictures. A photo can keep the data that your camera saved in it, such as where it was taken, and anyone who gets the document or a file made from it can read that. Remove it first if others shouldn’t see it.
+
 To ask Legan about one part, select the text and choose **Ask Legan**. Legan gets the selection along with your question, so you can ask for a shorter paragraph or a new chart without describing where it is.
 
 While Legan is working on a document, it is read-only and shows **Legan is working on this. Changes show when it finishes.** A document that you only added to a request stays open for editing and doesn't show this. When it does show, you can choose **Stop**, or **Edit anyway**. If you edit anyway, your edits save as usual. When Legan finishes, its result is kept as a separate version in **Version history** and does not replace your text.
@@ -168,12 +170,14 @@ Open **Document options**, point to **Download** and choose a format. In the pan
 
 | Item | What you get |
 | --- | --- |
-| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. Links and bold text in tables are kept. |
+| **Download as Word** | A `.docx` file of a document, with real text, tables and headings you can keep editing in Word. Pictures are kept, and so are links and bold text in tables. |
 | **Print…** | The browser's print dialog, for a document. |
 | **Download as PowerPoint** | A `.pptx` file of a deck, with editable text, tables and charts. It opens in PowerPoint, Keynote and Google Slides. |
-| **Download as PDF** | A `.pdf` file of a document or a deck, with text you can select, search and copy. |
+| **Download as PDF** | A `.pdf` file of a document or a deck, with its pictures and with text you can select, search and copy. |
 
-The PDF of a document has the same content and layout as its Word file. It can show Latin letters, such as English and Vietnamese, and Greek and Cyrillic letters. If your document has other letters, a sign the PDF cannot show, or too many pages or table cells, Legan says so. Download the Word file instead.
+The PDF of a document has the same content and layout as its Word file, except that it can leave out large PNG and GIF pictures. It can show Latin letters, such as English and Vietnamese, and Greek and Cyrillic letters. If your document has other letters, a sign the PDF cannot show, or too many pages or table cells, Legan says so. Download the Word file instead. A moving GIF shows its first image in the PDF.
+
+A Word file or a PDF holds up to 50 pictures and 25 MB of them. A picture that is there more than once counts once toward the 25 MB, and each time toward the 50. Where a picture is left out, missing or damaged, a line in its place says so.
 
 Work you ask for by [email](/channels/email) or [Telegram](/channels/telegram) comes back as the same Word or PowerPoint file. Write the word PDF in your message to get a document as a PDF as well. If the work makes several Word files, only the first one comes as a PDF as well.
 
