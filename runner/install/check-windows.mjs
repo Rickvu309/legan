@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -216,6 +216,108 @@ async function main() {
       await backend.until(() => backend.machines.get(machineId).version === third, 90000, 'the runner to update itself')
       assert.equal(realpathSync(join(legan, 'runner', 'current')), realpathSync(join(legan, 'runner', third)))
       assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`Switching to Legan runner ${third.replaceAll('.', '\\.')}`))
+    })
+
+    const root = join(legan, 'runner')
+    const current = join(root, 'current')
+    const active = join(root, third)
+    const last = join(root, 'last')
+    const staged = join(root, bump(third))
+    const fourth = buildInstall(join(work, 'dist-4'), { version: bump(third) }).version
+    cpSync(join(work, 'dist-4', 'runner', fourth), staged, { recursive: true })
+    const helper = join(work, 'switch.mjs')
+    writeFileSync(helper, `import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const [, , home, staged] = process.argv
+const current = join(home, 'runner', 'current')
+const remove = fs.rmdirSync
+fs.rmdirSync = path => {
+  remove(path)
+  if (path === current) process.exit(73)
+}
+syncBuiltinESMExports()
+const { switchTo } = await import(pathToFileURL(join(current, 'update.mjs')))
+switchTo({ home }, staged)
+`)
+    const task = (...args) => spawnSync(system32('schtasks.exe'), [...args, '/TN', TASK]).status
+    const stop = async () => {
+      const service = runnerPid(legan)
+      const file = join(legan, 'background.pid')
+      const background = existsSync(file) && Number(readFileSync(file, 'utf8'))
+      const ids = [background, service].filter(Boolean)
+      const live = () => processes().filter(p => ids.includes(p.ProcessId) && p.CommandLine?.toLowerCase().includes(legan.toLowerCase()))
+      if (taskState() === 'running') assert.equal(task('/End'), 0)
+      for (const p of live()) {
+        try { process.kill(p.ProcessId) } catch (error) { if (error.code !== 'ESRCH') throw error }
+      }
+      await eventually(() => taskState() !== 'running' && !runnerPid(legan) && !live().length, 'the task and both processes to end')
+    }
+    const version = () => asUser(work, { command: `call "${launcher}" version` })
+    const failures = []
+    const routes = {
+      task: 'the task starts the version that ran last',
+      version: 'legan.cmd version answers from the version that ran last',
+      restart: 'legan.cmd restart starts the version that ran last',
+    }
+    for (const [route, title] of Object.entries(routes)) {
+      if (route !== 'restart') await stop()
+      if (route === 'restart') {
+        assert.equal(task('/Delete', '/F'), 0)
+        assert.equal(taskState(), 'absent')
+      }
+      if (!existsSync(current)) symlinkSync(active, current, 'junction')
+      assert.equal(realpathSync(current), realpathSync(active))
+      writeFileSync(last, second)
+      const interrupted = await asUser(work, { command: `"${join(legan, 'node', 'node.exe')}" "${helper}" "${legan}" "${staged}"` })
+      assert.equal(interrupted.status, 73)
+      assert.equal(lstatSync(current, { throwIfNoEntry: false }), undefined)
+      assert.ok(!processes().some(p => p.CommandLine?.toLowerCase().includes(legan.toLowerCase())))
+      try {
+        await step(title, async () => {
+          if (route === 'version') {
+            const result = await version()
+            assert.equal(result.status, 0)
+            assert.equal(result.output.trim(), third)
+          } else {
+            const machine = backend.machines.get(machineId)
+            const polls = machine.polls
+            if (route === 'task') assert.equal(task('/Run'), 0)
+            else assert.equal((await asUser(work, { command: `call "${launcher}" restart` })).status, 0)
+            await backend.until(() => machine.polls > polls && machine.version === third, 30000, 'a fresh poll from the same computer')
+          }
+          assert.equal(realpathSync(current), realpathSync(active))
+          assert.equal(readFileSync(last, 'utf8'), third)
+        })
+      } catch (error) {
+        console.log(`Windows ${route}: ${error.message}`)
+        failures.push(route)
+      }
+    }
+    assert.deepEqual(failures, [])
+
+    await step('a start uses only a version folder inside Legan’s own folder, and keeps the current version', async () => {
+      await stop()
+      writeFileSync(last, second)
+      assert.equal((await version()).output.trim(), third)
+      rmdirSync(current)
+      const redirected = bump(fourth)
+      symlinkSync(active, join(root, redirected), 'junction')
+      try {
+        for (const invalid of [redirected, third + '\n', '../runner/' + third]) {
+          writeFileSync(last, invalid)
+          const result = await version()
+          assert.notEqual(result.status, 0)
+          assert.match(result.output, /install command/)
+          assert.equal(lstatSync(current, { throwIfNoEntry: false }), undefined)
+        }
+      } finally {
+        rmdirSync(join(root, redirected))
+        symlinkSync(active, current, 'junction')
+      }
+      assert.equal(JSON.parse(readFileSync(join(legan, 'runner.json'), 'utf8')).machineId, machineId)
+      assert.ok(existsSync(join(legan, 'tasks', 'install-check', 'note.md')))
     })
 
     await step('running it again with a new code links again and retires the old link', async () => {
