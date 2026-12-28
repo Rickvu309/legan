@@ -75,3 +75,10 @@ test('project search reads issue links a bounded number of times as the project 
   assert.equal(searchAll({ ...state, issues, projects }, 'report', { type: 'projects' }).length, projects.length)
   assert.ok(reads <= 5 * issues.length)
 })
+
+test('a document is found by the words under its picture', () => {
+  const picture = { id: 'pic', type: 'picture', file: 'file_1', alt: 'The harbour at night', width: 4, height: 3 }
+  const pictured = { ...state, documents: [{ id: 'd', title: 'Plan', body: [picture, { ...picture, id: 'bare', alt: '' }] }] } as unknown as AppState
+  assert.deepEqual(searchAll(pictured, 'harbour').map(hit => hit.id), ['d'])
+  assert.deepEqual(searchAll(pictured, 'file_1'), [])
+})

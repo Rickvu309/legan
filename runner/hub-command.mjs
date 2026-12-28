@@ -13,7 +13,7 @@ import { createHubCheck, newKey } from './hub-callers.mjs'
 import { askHub, byCode, hubOf, leaveHub, starting, useCode } from './hub-guest.mjs'
 import { MOST_OPEN, cancelUnused, newInvitation, openInvitations } from './hub-invite.mjs'
 import { hubUse } from './hub-join.mjs'
-import { MOST_COUNTED, limitWords, readLimit, usedWords } from './hub-limits.mjs'
+import { HEARD_WORDS, MOST_COUNTED, isMoment, limitWords, moment, readLimit, usedWords } from './hub-limits.mjs'
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
 import { LIMITS } from './hub.mjs'
@@ -58,6 +58,7 @@ const REFUSED = {
   forwarded: 'the request came through another program',
   browser: 'the request came from a web page',
   busy: 'it had too many requests open at once',
+  not_heard: `this hub had not heard from Legan for ${HEARD_WORDS}`,
 }
 
 class Stopped extends Error {}
@@ -361,6 +362,20 @@ export async function hubCommand(home, argv, print, options = {}) {
     print(state === 'refused' ? `This computer no longer uses ${hubOf(own)}. Ask its owner for a new code, or run: ${command('leave')}` : `This computer uses ${hubOf(own)}${state === 'answers' ? '' : ', which doesn’t answer now'}.`)
   }
 
+  function sayUnheard() {
+    if (store.heard()) return
+    if (!isMoment(moment())) return print('Teammates get no answer, because this computer doesn’t say how long it has been on. Your own computers are not affected.')
+    print(`Teammates get no answer now, because this hub has not heard from Legan for more than ${HEARD_WORDS}. It answers them again by itself when it has. Check that this computer is online and Legan runs on it. Your own computers are not affected.`)
+  }
+
+  function hasGuests() {
+    try {
+      return guests().length > 0
+    } catch {
+      return false
+    }
+  }
+
   async function status() {
     await guestStatus()
     const held = await living(store)
@@ -370,7 +385,11 @@ export async function hubCommand(home, argv, print, options = {}) {
       return 0
     }
     const live = await running(store)
-    if (live) { print(`The hub is on, at http://${live.address}. ${await service.lasts()}`); return 0 }
+    if (live) {
+      print(`The hub is on, at http://${live.address}. ${await service.lasts()}`)
+      if (hasGuests()) sayUnheard()
+      return 0
+    }
     if (held) return no(await waits())
     return no(await network.address()
       ? `The hub is turned on, but it isn’t running. Start it with: ${command('on')}`
@@ -432,6 +451,7 @@ export async function hubCommand(home, argv, print, options = {}) {
       const entry = limits.find(({ guest, limit }) => guest === id && limit)
       if (entry) print(`    Limit: ${limitWords(entry.limit)}.${entry.limit.tokens ? ` ${usedWords(entry.limit, await usedOf(home, entry, { now: clock() }))}` : ''}`)
     }
+    if (guests().length) sayUnheard()
     if (problem) print(`The limits can’t be read, so no teammate gets an answer until they can. ${problem}`)
     const open = openInvitations(store)
     if (open.length) print('Open invitations. Each works once:')

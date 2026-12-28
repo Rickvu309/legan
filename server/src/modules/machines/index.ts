@@ -25,7 +25,7 @@ import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type 
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
-import { CHECK, createStore, isToken, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
@@ -394,28 +394,28 @@ export const machines: Module<MachinesHandle> = {
         })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           if (!machineId || !(await store.revoke(accountId, machineId, () => endHeld(machineId)))) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
           const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
           const { paused } = pauseBody.parse(await c.req.json())
+          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.json({ computer: forPage(computer) })
         })
         app.post('/machines/:id/look', async c => {
           const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
+          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           if (!machineId || !(await store.askToLook(accountId, machineId))) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.body(null, 202)
         })
         app.put('/machines/:id/at-once', async c => {
           const accountId = await accounts.requireAccount(c)
-          const machineId = parseId('mach', c.req.param('id'))
           const { atOnce } = atOnceBody.parse(await c.req.json())
+          const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.json({ computer })

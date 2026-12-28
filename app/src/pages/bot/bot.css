@@ -284,6 +284,8 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  margin-top: calc(-1 * var(--first-line));
+  padding-top: var(--first-line);
   line-height: 1.4;
 }
 
@@ -466,6 +468,8 @@ a.bot-work-title::after {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+  margin-top: calc(-1 * var(--first-line));
+  padding-top: var(--first-line);
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
   line-height: 1.4;

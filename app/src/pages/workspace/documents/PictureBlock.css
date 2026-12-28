@@ -1,0 +1,20 @@
+.ed-picture { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-2); margin-inline: 0; }
+.ed-picture-frame { position: relative; display: block; max-width: 100%; padding: 0; overflow: hidden; border-radius: var(--r-item); background: var(--hover-row); }
+.ed-picture-frame > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ed-picture-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--hairline); pointer-events: none; }
+button.ed-picture-frame { cursor: zoom-in; }
+button.ed-picture-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ed-picture-frame[data-busy] > img { opacity: .55; }
+.ed-picture-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); width: 100%; min-height: 56px; margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--r-item); background: var(--hover-row); box-shadow: inset 0 0 0 1px var(--hairline); font-size: var(--text-sm); color: var(--body); }
+.ed-picture-note > .ico { flex: none; }
+.ed-picture-said { flex: 1; min-width: 160px; }
+.ed-picture-state { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--muted); }
+.ed-picture-words { display: flex; align-items: center; gap: var(--space-2); width: 100%; }
+.ed-picture-words > input { flex: 1; min-width: 0; min-height: 24px; font-size: var(--text-sm); color: var(--muted); }
+.ed-picture-words > input:focus { color: var(--body); }
+.ed-picture-words > .icon-btn { opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
+.ed-picture:is(:hover, :focus-within) .ed-picture-words > .icon-btn { opacity: 1; }
+@media (hover: none) { .ed-picture-words > .icon-btn { opacity: 1; } }
+.ed-picture figcaption { font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ed-viewer-body { max-height: calc(100dvh - 220px); padding: var(--space-4); overflow: auto; text-align: center; }
+.ed-viewer-body > img { max-width: 100%; height: auto; border-radius: var(--r-md); }

@@ -18,6 +18,7 @@ type Commands = {
   turn(kind: TextKind): void
   link(): void
   table(): void
+  picture(): void
   undo(): void
   redo(): void
 }
@@ -28,7 +29,7 @@ type Source = Commands & { view(): EditorView; picked(): void }
 
 export function kindName({ type, level }: { type: BlockType | 'cell'; level?: number }): TextKind | null {
   if (type === 'h') return `h${level === 1 || level === 3 ? level : 2}`
-  return type === 'cell' || type === 'table' || type === 'issue' || type === 'doc' ? null : type
+  return type === 'cell' || type === 'table' || type === 'picture' || type === 'issue' || type === 'doc' ? null : type
 }
 
 export const textKind = (kind: TextKind): { type: BlockType; level?: number } =>
@@ -47,6 +48,7 @@ export function useReportedControls(report: ((controls: EditorControls | null) =
       turn: kind => now().turn(kind),
       link: () => now().link(),
       table: () => now().table(),
+      picture: () => now().picture(),
       undo: () => now().undo(),
       redo: () => now().redo(),
     }

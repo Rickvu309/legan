@@ -5,16 +5,19 @@ import { isCut } from '../hooks/useCut.ts'
 import { Text } from '../components/primitives/Text/Text.tsx'
 import { Chip, LabelChip } from '../components/data-display/Chip/Chip.tsx'
 import { Board, BoardCard, BoardColumn, BoardHiddenRail } from '../layout/Board/Board.tsx'
+import { DocumentCard } from '../layout/DocumentCard/DocumentCard.tsx'
 import { DataTable } from '../layout/DataTable/DataTable.tsx'
 import { IssueRow } from '../layout/IssueRow/IssueRow.tsx'
 import { GroupHead } from '../layout/List/GroupHead.tsx'
 import { Crumbs } from '../layout/Panel/Panel.tsx'
 import { PropertyRow } from '../layout/PropertyList/PropertyList.tsx'
-import { RecordTable } from '../layout/RecordTable/RecordTable.tsx'
+import { CellText, RecordTable } from '../layout/RecordTable/RecordTable.tsx'
 import { Row } from '../layout/Row/Row.tsx'
 import { PaneSection, SidePane } from '../layout/SidePane/SidePane.tsx'
+import { WorkSessionPreview } from '../layout/WorkSession/WorkSession.tsx'
 import { Tree } from '../layout/Tree/Tree.tsx'
 import { ActionMenu } from '../overlays/ActionMenu/ActionMenu.tsx'
+import { Menu } from '../overlays/Menu/Menu.tsx'
 import { Dialog } from '../overlays/Dialog/Dialog.tsx'
 
 const LONG_LABEL = 'Khách hàng doanh nghiệp miền Trung và Tây Nguyên cần trả lời trong ngày'
@@ -369,6 +372,71 @@ export const ShortenedAccents: Story = {
         const before = boxes()
         name.style.overflow = ''
         await expect(now, `${what}: nothing moves or changes its size`).toBe(before)
+      }
+    }
+  },
+}
+
+const CLAMPED = { 'board card': 3, 'document title': 2, 'document preview': 3, 'record table cell': 3, 'work session': 3, 'menu item': 2 }
+
+const EveryClamp = ({ name }: { name: string }) => (
+  <Phone>
+    <BoardCard title={name} wrap />
+    <DocumentCard title={name} preview={name} lines={3} style={{ height: 'auto' }} />
+    <RecordTable label="Work orders" columns={[{ key: 'about', label: 'Name', render: row => <CellText>{row.about}</CellText> }]} rows={[{ id: 'WO-1', about: name }]} />
+    <WorkSessionPreview state="Working" summary={name} />
+    <Menu inline label="Files" items={[{ id: 'one', label: name }]} />
+  </Phone>
+)
+
+const clampsOf = (canvasElement: HTMLElement, text: string) => waitFor(() => {
+  const found = within(canvasElement).getAllByText(text)
+  expect(found.map(el => Number(getComputedStyle(el).webkitLineClamp))).toEqual(Object.values(CLAMPED))
+  return Object.keys(CLAMPED).map((part, i) => [part, found[i]!] as const)
+})
+
+export const StackedAccentsInLines: Story = {
+  name: 'Text on several lines keeps the top accent of its first line',
+  render: () => <EveryClamp name={ACCENTS} />,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const lost = (await clampsOf(canvasElement, ACCENTS)).flatMap(([part, name]) => lostAbove(name) > .5 ? [`${part} ${lostAbove(name).toFixed(1)}px`] : [])
+    await expect(lost.join(', '), 'parts that cut the accent').toBe('')
+  },
+}
+
+const firstLineOf = (el: HTMLElement) => {
+  const text = document.createRange()
+  text.selectNodeContents(el)
+  return Math.round(text.getClientRects()[0]!.top * 100) / 100
+}
+
+export const ClampedAccents: Story = {
+  name: 'Text on several lines ends after its last line and stays in its place',
+  render: () => <><EveryClamp name={`${LONG_ACCENTS}, `.repeat(6).trim()} /><EveryClamp name="Ế" /></>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const [text, cut] of [[`${LONG_ACCENTS}, `.repeat(6).trim(), true], ['Ế', false]] as const) {
+      for (const [part, name] of await clampsOf(canvasElement, text)) {
+        const what = `${part}, ${cut ? 'long' : 'short'} text`
+        const { paddingTop, marginTop, lineHeight, webkitLineClamp } = getComputedStyle(name)
+        await expect(isCut(name), `${what}: is it cut`).toBe(cut)
+        const lines = cut ? Number(webkitLineClamp) : 1
+        const line = lineHeight === 'normal' ? NaN : parseFloat(lineHeight)
+        await expect(Math.abs(name.getBoundingClientRect().height - parseFloat(paddingTop) - line * lines), `${what}: nothing shows under its last line`).toBeLessThan(1)
+        const place = () => [firstLineOf(name), ...[...name.parentElement!.children].filter(el => el !== name).map(boxOf), boxOf(name.parentElement!), boxOf(name.parentElement!.parentElement!)].join(', ')
+        const now = place()
+        name.style.paddingTop = '0px'
+        name.style.marginTop = `${parseFloat(marginTop) + parseFloat(paddingTop)}px`
+        const before = place()
+        name.style.paddingTop = name.style.marginTop = ''
+        await expect(now, `${what}: nothing moves or changes its size`).toBe(before)
+        if (cut) continue
+        for (const size of ['9px', '28px']) {
+          Object.assign(name.style, { fontSize: size, lineHeight: '1.23' })
+          await expect(isCut(name), `${what} in ${size}: is it cut`).toBe(false)
+        }
+        name.style.fontSize = name.style.lineHeight = ''
       }
     }
   },

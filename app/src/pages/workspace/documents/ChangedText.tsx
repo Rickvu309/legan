@@ -9,6 +9,7 @@ import './editorIcons.ts'
 import './Editor.css'
 import { RunText } from './HistoryParts.tsx'
 import { openLink } from './links.ts'
+import { StillPicture } from './PictureBlock.tsx'
 import { blockRuns, sliceRuns, textOf, type Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
 import { useScrollCue } from './tableScroll.ts'
@@ -35,13 +36,14 @@ type ChangedTextProps = {
 
 const WORDS: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout']
 
-const runsOf = (block: Block): Run[] => 'text' in block ? blockRuns(block) : []
+const runsOf = (block: Block): Run[] => 'text' in block ? blockRuns(block) : block.type === 'picture' && block.alt ? [{ text: block.alt }] : []
 const levelOf = (block: Block): number => block.type === 'h' ? block.level ?? 2 : 0
 const doneOf = (block: Block): boolean => block.type === 'check' && block.done
 
 function inPlace(before: Block, after: Block): boolean {
   if (before.type !== after.type || levelOf(before) !== levelOf(after) || doneOf(before) !== doneOf(after)) return false
   if (before.type === 'table' && after.type === 'table') return before.rows.length === after.rows.length && before.rows.every((row, r) => row.length === after.rows[r]?.length) && JSON.stringify(before.rows) !== JSON.stringify(after.rows)
+  if (before.type === 'picture' && after.type === 'picture') return before.file === after.file
   return WORDS.includes(after.type) && textOf(runsOf(before)) !== textOf(runsOf(after))
 }
 
@@ -147,10 +149,18 @@ function CodeText({ block, state, mark, aside }: Drawn & { block: Extract<Block,
   )
 }
 
+function PictureText({ block, before, state, mark, aside }: Drawn & { block: Extract<Block, { type: 'picture' }> }) {
+  const after = runsOf(block), old = before ? runsOf(before) : []
+  const words = state === 'added' && !after.length ? <ins>Picture added</ins> : state === 'removed' && !after.length ? <del>Picture removed</del>
+    : (after.length > 0 || old.length > 0) && <Words state={state} before={old} after={after} />
+  return <figure className="ed-picture ed-node" {...mark}><StillPicture picture={block}>{words && <figcaption>{words}</figcaption>}</StillPicture>{aside}</figure>
+}
+
 function BlockText(drawn: Drawn) {
   const { block, before, state, mark, number, aside } = drawn
   if (block.type === 'table') return <TableText {...drawn} block={block} />
   if (block.type === 'issue' || block.type === 'doc') return <LinkText {...drawn} block={block} />
+  if (block.type === 'picture') return <PictureText {...drawn} block={block} />
   if (block.type === 'code') return <CodeText {...drawn} block={block} />
   const text = <Words state={state} before={before ? runsOf(before) : []} after={runsOf(block)} />
   switch (block.type) {

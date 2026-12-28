@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { createCount, createQuestion } from './hub-count.mjs'
 import { GUEST_KINDS, JOIN, ME } from './hub-invite.mjs'
+import { NOT_HEARD } from './hub-limits.mjs'
 import { formsOf } from './hub-store.mjs'
 import { MODEL_PATH, NOT_A_PATH, TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
@@ -37,7 +38,7 @@ function accountFor(accounts, { form, path }, body, guest) {
 
 const modelForAll = (accounts, guest) => accounts.find(({ on, form, kind }) => on && form === 'anthropic' && (!guest || GUEST_KINDS.has(kind)))?.models?.[0] ?? null
 
-export function createDoor({ admit, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
+export function createDoor({ admit, heard = () => true, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
   const { body: maxBody, all, guests: mostOfGuests, joins: mostJoins, connectMs, idleMs, lingerMs } = { ...LIMITS, ...limits }
   const open = new Set()
@@ -62,7 +63,8 @@ export function createDoor({ admit, accounts, guests = null, guard = null, limit
       admitted = await admit(req)
       if (!admitted?.caller) {
         const busy = admitted?.reason === 'busy' && 'This computer has too many requests open at the hub. Try again when one has finished.'
-        return await refuse(res, routeOf(req)?.form ?? form, admitted?.status ?? 503, busy, lingerMs)
+        for (const [name, value] of Object.entries(admitted?.headers ?? {})) res.setHeader(name, value)
+        return await refuse(res, routeOf(req)?.form ?? form, admitted?.status ?? 503, busy || admitted?.message, lingerMs)
       }
       const { caller } = admitted
       const shared = caller.guest && !asksMe(req, caller)
@@ -114,6 +116,7 @@ export function createDoor({ admit, accounts, guests = null, guard = null, limit
       if (question?.stored()) return no(400, UNCOUNTED.stored)
       const late = route.path === '/v1/models' ? null : await guard?.again(caller)
       if (late) return no(late.status, late.message, late.headers)
+      if (caller.guest && !heard()) return no(NOT_HEARD.status, NOT_HEARD.message, NOT_HEARD.headers)
       const start = now()
       const { account, model } = accountFor(accounts(), route, prompt.body, caller.guest)
       if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${WORDS[form]} and this model on the hub.`)

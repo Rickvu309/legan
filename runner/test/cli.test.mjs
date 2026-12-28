@@ -410,6 +410,27 @@ test('start with a revoked token stops and says so, with exit code 2', async t =
   assert.ok(!run.output().includes(ctx.config.token))
 })
 
+const NO_START_KNOWN = `--import=data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+const read = fs.readFileSync
+fs.readFileSync = (path, ...rest) => { if (path === '/proc/sys/kernel/random/boot_id') throw new Error('not allowed'); return read(path, ...rest) }
+os.uptime = () => { throw new Error('not allowed') }
+syncBuiltinESMExports()`)}`
+
+test('a computer that doesn’t say when it started connects, and asks Legan again and again', async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(NO_START_KNOWN) }, ['start'])
+  t.after(() => run.child.kill('SIGKILL'))
+  const machine = ctx.backend.machines.get(ctx.config.machineId)
+  await eventually(() => machine.polls > 0, 'the first poll', 15_000)
+  const done = ctx.backend.queueRun({ prompt: 'write a note', folder: 'issue-1' })
+  await ctx.backend.settled(done.id)
+  await eventually(() => machine.polls > 1, 'the next poll', 15_000)
+  assert.equal(done.status, 'done')
+  assert.doesNotMatch(run.output(), /not allowed|Couldn't poll/)
+})
+
 test('start before pairing says how to pair', async t => {
   const ctx = await setup(t)
   const run = cli({ ...envOf(ctx), LEGAN_HOME: join(ctx.dir, 'unpaired') }, ['start'])

@@ -2,7 +2,7 @@
 .fac-thread-top { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; }
 .fac-thread-top:empty { display: none; }
 .fac-thread .fac-thread-quote { display: block; max-width: 100%; height: auto; margin: 0; padding: var(--space-0-5) var(--space-2); border-radius: 0; box-shadow: inset 2px 0 0 var(--rule); font: var(--type-caption); color: var(--muted); text-align: start; white-space: normal; }
-.fac-thread-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.fac-thread-words { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .fac-thread-older { padding-inline-start: var(--space-2); font: var(--type-caption); color: var(--warning-text); }
 .fac-thread-list { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .fac-thread[data-resolved] .fac-message-text { color: var(--muted); }

@@ -34,6 +34,7 @@ interface TipPosition {
 interface Shown {
   root: HTMLElement
   hide: () => void
+  close: () => void
 }
 
 interface Watch {
@@ -92,9 +93,10 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     if (!own) return
     if (shown && shown.root !== own) {
       if (own.contains(shown.root)) return
-      shown.hide()
+      if (shown.root.contains(own)) shown.close()
+      else shown.hide()
     }
-    shown = { root: own, hide }
+    shown = { root: own, hide, close }
     setTip(next)
   }
   function watch(target: Element, reopen?: () => void) {
@@ -224,6 +226,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
   return (
     <span ref={root} style={{ display: 'contents' }}
       onMouseEnter={e => { if (!afterTouch()) show(e.currentTarget.firstElementChild, false) }}
+      onMouseOver={() => { if (!afterTouch()) watched.current?.check() }}
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
       onBlur={() => { if (!tip?.touch) hide() }}

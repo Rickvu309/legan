@@ -55,6 +55,7 @@ function tableUnit({ rows, cellHtml }: Extract<Block, { type: 'table' }>): Unit 
 function unitOf(block: Block, number: number): Unit | null {
   if (block.type === 'table') return tableUnit(block)
   if (block.type === 'issue' || block.type === 'doc') return unit(paragraph(block.ref), block.ref)
+  if (block.type === 'picture') return unit(paragraph(`Picture: ${block.alt || 'no description'}`), `Picture: ${block.alt || 'no description'}`)
   if (!block.text) return null
   if (block.type === 'code') return unit({ type: 'pre', text: block.text }, block.text)
   const said = paragraph(block.text, block.html)

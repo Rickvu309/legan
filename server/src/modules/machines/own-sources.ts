@@ -9,7 +9,7 @@ import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import type { Part, PartContext } from './parts.ts'
 import { computerState } from './sources.ts'
-import type { Computer } from './store.ts'
+import { ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
 const MOST = 20
@@ -198,7 +198,8 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        const [machineId, sourceId] = [parseId('mach', c.req.param('id')), parseId('asrc', c.req.param('sourceId'))]
+        const sourceId = parseId('asrc', c.req.param('sourceId'))
+        const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id') ?? '')
         if (!inUse(accountId) || !machineId || !sourceId) throw missing()
         await platform.db.tx(async tx => {
           const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [sourceId, machineId, accountId, on])
