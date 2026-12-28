@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { beforeEach, test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { transformWithOxc } from 'vite'
+import type { Issue } from '../../../../shared/index.ts'
+
+type Item = { id?: string; disabled?: boolean; onSelect?: () => void }
+type Question = { title: string; body: string; confirm: string; onConfirm: () => Promise<unknown> }
+type Toast = { text: string; action: string; onAction: () => void }
+const seen = { items: [] as Item[], busy: [] as string[], stopped: [] as string[], questions: [] as Question[], toasts: [] as Toast[], agrees: true }
+Object.assign(globalThis, { rowMenuSeen: seen })
+
+const PARTS = new URL('./Parts.tsx', import.meta.url).href
+const MENUS = new URL('../issue/menus.tsx', import.meta.url).href
+const compiled = new Map(await Promise.all([PARTS, MENUS].map(async url => {
+  const { code } = await transformWithOxc(readFileSync(new URL(url), 'utf8'), new URL(url).pathname, { jsx: { runtime: 'automatic', development: false } })
+  return [url, code] as const
+})))
+const DESIGN_SYSTEM = `
+  const seen = globalThis.rowMenuSeen
+  const nothing = () => null
+  const day = () => new Date(0)
+  export { nothing as Avatar, nothing as Button, nothing as DatePopover, nothing as IssueRow, nothing as LeganLogo, nothing as PriorityIcon, nothing as StatusIcon, nothing as WorkSessionMark }
+  export { nothing as copyWithToast, nothing as formatDate, nothing as registerIcons, day as parseDate, day as toDate }
+  export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = []
+  export const Menu = ({ items }) => { seen.items = items; return null }
+  export const toast = (text, options) => { seen.toasts.push({ text, ...options }) }
+  export const confirmDialog = async question => {
+    seen.questions.push(question)
+    if (seen.agrees) await question.onConfirm()
+    return seen.agrees
+  }`
+const SESSIONS = `
+  const seen = globalThis.rowMenuSeen
+  export const canStartWork = () => false
+  export const undelegate = () => {}
+  export const workOnIssue = id => seen.busy.includes(id) ? ['run'] : []
+  export const stopIssueWork = async id => { seen.stopped.push(id) }`
+
+registerHooks({
+  load(url, context, nextLoad) {
+    const source = url.endsWith('/design-system/index.ts') ? DESIGN_SYSTEM : url.endsWith('/assist/sessions.ts') ? SESSIONS : url.endsWith('.css') ? '' : compiled.get(url)
+    if (source !== undefined) return { format: 'module', shortCircuit: true, source }
+    const loaded = nextLoad(url, context)
+    if (!url.endsWith('/lib/store.ts')) return loaded
+    return { ...loaded, source: String(loaded.source).replace('useSyncExternalStore(subscribe, () => select(state))', 'useSyncExternalStore(subscribe, () => select(state), () => select(state))') }
+  },
+})
+const { getState, update } = await import('../../lib/store.ts')
+const { actions } = await import('../../shell/actions.ts')
+const { RowMenu } = await import('./Parts.tsx')
+
+const issue = (id: string): Issue => ({ id, team: 'fin', title: `Title of ${id}`, status: 'progress', priority: 'high', assignee: null, creator: null, labels: [], project: 'p' })
+const listed = () => getState().issues.map(i => i.id).sort()
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+
+function choose(id: string, ids: string[]): string[] {
+  const left: string[] = []
+  const nothing = () => {}
+  renderToStaticMarkup(createElement(RowMenu, { anchor: null, ids, favorite: false, onFavorite: nothing, openProp: nothing, onClose: nothing, onDeleted: () => left.push(...listed(), 'left') }))
+  const item = seen.items.find(i => i.id === id)
+  assert.ok(item?.onSelect, `${id} is in the menu`)
+  item.onSelect()
+  return left
+}
+
+beforeEach(() => {
+  Object.assign(seen, { items: [], busy: [], stopped: [], questions: [], toasts: [], agrees: true })
+  update({ issues: ['ISS-1', 'ISS-2', 'ISS-3'].map(issue), retiredIssues: [] })
+})
+
+test('Delete in the row menu removes the chosen issues, tells the list after that, and Undo brings them back', () => {
+  assert.deepEqual(choose('delete', ['ISS-1', 'ISS-2']), ['ISS-3', 'left'])
+  assert.deepEqual(seen.questions, [])
+  assert.deepEqual(seen.toasts.map(t => [t.text, t.action]), [['2 issues deleted', 'Undo']])
+  seen.toasts[0]!.onAction()
+  assert.deepEqual(listed(), ['ISS-1', 'ISS-2', 'ISS-3'])
+})
+
+test('Delete asks first when Legan works on the issue, and stops the work before it deletes', async () => {
+  seen.busy = ['ISS-1']
+  const left = choose('delete', ['ISS-1'])
+  assert.deepEqual(listed(), ['ISS-1', 'ISS-2', 'ISS-3'])
+  await settled()
+  assert.deepEqual(seen.questions.map(q => [q.title, q.confirm]), [['Delete ISS-1?', 'Stop and delete']])
+  assert.deepEqual(seen.stopped, ['ISS-1'])
+  assert.deepEqual(left, ['ISS-2', 'ISS-3', 'left'])
+  assert.deepEqual(seen.toasts.map(t => t.text), ['ISS-1 deleted'])
+})
+
+test('Saying no to the question keeps the issue, the work and the selection', async () => {
+  Object.assign(seen, { busy: ['ISS-1'], agrees: false })
+  const left = choose('delete', ['ISS-1'])
+  await settled()
+  assert.equal(seen.questions.length, 1)
+  assert.deepEqual([listed(), seen.stopped, left, seen.toasts], [['ISS-1', 'ISS-2', 'ISS-3'], [], [], []])
+})
+
+test('Make a copy opens a new issue with the fields and the status of the chosen one', t => {
+  const opened: unknown[] = []
+  const before = actions.newIssue
+  t.after(() => { actions.newIssue = before })
+  actions.newIssue = draft => { opened.push(draft) }
+  choose('duplicate', ['ISS-2'])
+  assert.deepEqual(opened, [{ team: 'fin', title: 'Title of ISS-2', description: '', priority: 'high', assignee: null, labels: [], project: 'p', parent: null, due: null, status: 'progress' }])
+})
