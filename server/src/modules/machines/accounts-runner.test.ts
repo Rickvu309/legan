@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount } from '../../../../shared/index.ts'
 import type { MachineId, Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -44,9 +44,13 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
   signIn('minh.tran@example.com')
   const children = new Set<ReturnType<typeof spawn>>()
   t.after(async () => {
-    await Promise.all([...children].map(child => { const closed = once(child, 'close'); child.kill('SIGKILL'); return closed }))
+    await Promise.all([...children].map(child => {
+      const closed = once(child, 'close')
+      child.kill('SIGKILL')
+      return waitFor('the account runner to close', closed, { seen: () => output })
+    }))
     if ('closeAllConnections' in server) server.closeAllConnections()
-    await new Promise(resolve => server.close(resolve))
+    await waitFor('the test server to close', new Promise<void>(resolve => server.close(() => resolve())), { seen: () => output })
     await platform.close()
     rmSync(dir, { recursive: true, force: true })
   })
@@ -58,7 +62,7 @@ else if (process.argv[3] === 'status') { console.error('debug sk-ant-oat01-PLANT
     child.on('close', () => children.delete(child))
     return child
   }
-  const done = async (...args: string[]) => (await once(legan(...args), 'close'))[0] as number
+  const done = async (...args: string[]) => (await waitFor(`the ${args[0]} command to close`, once(legan(...args), 'close'), { seen: () => output }))[0] as number
   const { code } = await handles.machines.createPairingCode(browser.accountId)
   assert.equal(await done('pair', code, '--server', `http://127.0.0.1:${(server.address() as AddressInfo).port}`, '--name', 'Studio'), 0, output)
   const { machineId } = JSON.parse(readFileSync(join(dir, 'home/runner.json'), 'utf8')) as { machineId: MachineId }

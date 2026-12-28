@@ -5,7 +5,7 @@ import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import JSZip from 'jszip'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -190,7 +190,7 @@ test('a held poll wakes when a run is queued, through pg_notify', async () => {
   assert.ok(Date.now() - began < 5000)
 })
 
-test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async () => {
+test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async t => {
   const s = await setup()
   const accountId = newAccount()
   const desk = await s.pair(accountId, 'Desk')
@@ -207,9 +207,10 @@ test('held polls that look while the reasons sweep works on their account get ev
   const holder = s.platform.db.tx(async tx => {
     await s.records.mutate(accountId, 'server:runs', [], { tx })
     accountLocked.resolve()
-    await gate.promise
+    await waitFor('the polls to release the account lock', gate.promise)
   })
-  await accountLocked.promise
+  t.after(() => gate.resolve())
+  await waitFor('the sweep test to lock the account', accountLocked.promise, { during: holder })
   const sweeping = s.runs.sweep()
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -223,7 +224,7 @@ test('held polls that look while the reasons sweep works on their account get ev
   const polls = [s.claim(desk.token), s.claim(laptop.token)]
   await new Promise(resolve => setTimeout(resolve, 500))
   gate.resolve()
-  await holder
+  await waitFor('the account lock transaction to finish', holder)
   assert.equal((await sweeping).reasons, 1)
 
   const claimed = (await Promise.all(polls)).flat().map(r => r.id)

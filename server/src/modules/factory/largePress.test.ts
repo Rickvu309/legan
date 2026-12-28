@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { WorkReview } from '../../../../shared/index.ts'
 import { HttpError, newId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { pairedAgainReads } from '../machines/testing/locks.ts'
 import { readOnce } from './pressReads.ts'
 import { createStore } from './store.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -265,4 +266,18 @@ test('a press is saved whole beside a computer that checks in, and a paused comp
   assert.deepEqual((await pressed(s, later)).press.started, later)
   assert.ok(await s.machines.setPaused(s.person.accountId, s.desk.machineId, true))
   assert.deepEqual(await s.desk.claim(claims.flat().map(spec => spec.id)), [])
+})
+
+test('a press of fifty builds reads the present entry of a computer paired again once', async () => {
+  const s = await setupPresses()
+  const orders = await several(50, () => s.add())
+  const desk = await s.computer(s.person, 'Desk', s.desk.token)
+  const pick = { ...s.pick, source: `${desk.account}/1` }
+  let reads = 0
+  const { status, body } = await beforeQuery(s, async sql => {
+    if (pairedAgainReads.test(sql)) reads++
+  }, () => s.pressAll(orders, { pick, anyway: true }))
+  assert.equal(status, 200)
+  assert.deepEqual(body.press.started, orders)
+  assert.equal(reads, 1)
 })

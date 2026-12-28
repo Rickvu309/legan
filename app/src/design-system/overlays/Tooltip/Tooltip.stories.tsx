@@ -113,7 +113,11 @@ export const ScrollElsewhere: Story = {
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('Stop responding')
     log.scrollTop += 10
     log.dispatchEvent(new Event('scroll'))
-    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    const painted = new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await waitFor(() => painted, {
+      timeout: 3000,
+      onTimeout: () => new Error(`Timed out waiting for two frames after scrolling the answer. Saw scrollTop ${log.scrollTop}`),
+    })
     await expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding')
     const controls = c.getByRole('region', { name: 'Controls' })
     controls.scrollTop += 10
@@ -124,7 +128,12 @@ export const ScrollElsewhere: Story = {
 
 const dialogArrived = async (name: string) => {
   const dialog = await screen.findByRole('dialog', { name })
-  await Promise.all(dialog.closest('.scrim')!.getAnimations({ subtree: true }).map(a => a.finished))
+  const animations = dialog.closest('.scrim')!.getAnimations({ subtree: true })
+  const finished = Promise.all(animations.map(a => a.finished))
+  await waitFor(() => finished, {
+    timeout: 3000,
+    onTimeout: error => new Error(`Timed out waiting for the ${name} dialog animations. Saw ${animations.map(a => a.playState).join(', ')}`, { cause: error }),
+  })
   return dialog
 }
 
@@ -168,8 +177,12 @@ export const EscapeHidesTipInsideDialogFirst: Story = {
     const dialog = await dialogArrived('Version history')
     const restore = within(dialog).getByRole('button', { name: 'Restore' })
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement | null))
-    do await userEvent.tab()
-    while (document.activeElement !== restore)
+    const buttons = within(dialog).getAllByRole('button')
+    for (let i = 0; i < buttons.length; i++) {
+      await userEvent.tab()
+      if (document.activeElement === restore) break
+    }
+    await expect(restore, 'Tab reaches Restore within one pass through the Version history buttons').toHaveFocus()
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('Restore this version')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
@@ -347,7 +360,10 @@ const textWidth = (el: Node) => {
 }
 
 const fitted = async (canvasElement: HTMLElement, label: string, extra: number | null) => {
-  await document.fonts.ready
+  await waitFor(() => document.fonts.ready, {
+    timeout: 3000,
+    onTimeout: () => new Error(`Timed out waiting for fonts before measuring ${label}. Saw ${document.fonts.status}`),
+  })
   const trigger = within(canvasElement).getByRole('button', { name: fittedName(label) })
   const name = trigger.firstElementChild as HTMLElement
   const natural = name.getBoundingClientRect().width

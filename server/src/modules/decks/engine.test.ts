@@ -3,6 +3,7 @@ import childProcess, { fork, type ChildProcess, type SpawnOptions } from 'node:c
 import { once, type EventEmitter } from 'node:events'
 import files, { readFile } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { deserialize } from 'node:v8'
@@ -137,7 +138,7 @@ test('a deck too large by itself hears memory after one more process, also where
 test('a deck whose second try has another beside it hears memory_shared, and there is no third', async t => {
   const { file, ended } = await usedEngine(t, 800, 800)
   const first = file()
-  while (!ended().length) await new Promise(resolve => setTimeout(resolve, 5))
+  await waitFor('the first shared deck process to end', () => ended().length > 0, { during: first, intervalMs: 5, seen: () => JSON.stringify(ended()) })
   assert.deepEqual(await Promise.all([first, file()]), ['memory_shared', 'memory_shared'])
   assert.deepEqual(ended(), ['memory', 'memory'])
 })
@@ -244,10 +245,6 @@ test('the server starts the painter of a run, and no deck process may start a pr
   engine.end()
 })
 
-async function until(t: TestContext, isSo: () => boolean | Promise<boolean>) {
-  while (!t.signal.aborted && !(await isSo())) await new Promise(resolve => setTimeout(resolve, 10))
-}
-
 test('a run and its painter are counted together and ended together', { timeout: 30_000 }, async t => {
   const { engine, logs, processes, painters } = await painting('paint')
   t.after(() => engine.end())
@@ -260,9 +257,9 @@ test('a run and its painter are counted together and ended together', { timeout:
     looked.add(pid)
     return painters.includes(pid) ? 200 : 400
   })
-  await until(t, () => pair.every(pid => looked.has(pid)))
+  await waitFor('the memory check to see the run and its painter', () => pair.every(pid => looked.has(pid)), { timeoutMs: 10_000, seen: () => JSON.stringify([...looked]) })
   engine.close('paint')
-  await until(t, async () => !(await childrenNow()).some(pid => pair.includes(pid)))
+  await waitFor('the run and its painter to exit', async () => !(await childrenNow()).some(pid => pair.includes(pid)), { timeoutMs: 10_000, seen: () => JSON.stringify(logs) })
   assert.equal((await childrenNow()).filter(pid => processes.includes(pid)).length, processes.length - 2)
   assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended').map(log => [log['runId'], log['reason'], log['peakMb']]), [['paint', 'closed', 600]])
 })
@@ -615,7 +612,7 @@ test('a process that has no call and leaves what it was sent unread is ended soo
   const text = 'x'.repeat(5_000_000)
   assert.equal(await engine.check('a', { text }), null)
   const answered = performance.now()
-  while (!ends().length) await new Promise(resolve => setTimeout(resolve, 20))
+  await waitFor('the idle process with unread input to end', () => ends().length > 0, { timeoutMs: 10_000, seen: () => JSON.stringify(logs) })
   assert.ok(performance.now() - answered < 5_000)
   assert.equal(ends()[0]?.['reason'], 'over_idle')
   assert.ok(Number(ends()[0]?.['size']) > 5_000_000)
@@ -673,7 +670,7 @@ test('work whose process ends while its answer waits for the next second fails a
   const arrived: string[] = []
   const asked = Array.from({ length: 4 }, () => engine.outline('a', {} as DeckFile).then(() => arrived.push('here')))
   const settled = Promise.allSettled(asked)
-  while (arrived.length < 2) await new Promise(resolve => setTimeout(resolve, 5))
+  await waitFor('the first two long deck answers', () => arrived.length >= 2, { during: settled, timeoutMs: 10_000, intervalMs: 5, seen: () => `${arrived.length} answers` })
   started[0]?.kill('SIGKILL')
   const reasons = (await settled).flatMap(each => (each.status === 'rejected' ? [(each.reason as DeckEngineError).message] : []))
   assert.equal(arrived.length, 2)
@@ -768,8 +765,7 @@ const confined = (file: string, args: readonly string[], allowed: Allowed) => st
 
 test('a deck process reads only what its list names, from its own folder and from any other', async () => {
   const probe = confined(THREAD_PROBE, [SERVER_FILE], { heapMb: 256, threads: true })
-  const [found] = (await once(probe, 'message')) as [Record<string, unknown>]
-  probe.kill()
+  const found = await foundBy(probe)
   const may = { ownCode: 'allowed', engine: 'allowed', server: 'ERR_ACCESS_DENIED', fromTheServersFolder: 'ENOENT', upFromItsOwn: 'ERR_ACCESS_DENIED', listed: 'ERR_ACCESS_DENIED' }
   assert.deepEqual(found, { folder: import.meta.dirname, process: may, thread: may })
 })
@@ -782,9 +778,12 @@ test('a deck process and the painter read only the engine and their own code, wr
 })
 
 async function foundBy(probe: EventEmitter & { kill(): boolean }): Promise<unknown> {
-  const [found] = await Promise.race([once(probe, 'message'), once(probe, 'exit')])
-  probe.kill()
-  return found
+  try {
+    const [found] = await waitFor('the deck probe to report its permissions', once(probe, 'message'), { during: once(probe, 'exit'), timeoutMs: 15_000 })
+    return found
+  } finally {
+    probe.kill()
+  }
 }
 
 test('a deck process, its threads and the painter cannot load the database module and may start no program', { timeout: 30_000 }, async () => {
