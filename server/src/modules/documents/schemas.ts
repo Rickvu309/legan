@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { LIMITS } from './limits.ts'
+import { chartKind, reportChartIssues } from './reportChart.ts'
 import type { Block, Chart, Column, Deck, DeckFile, DocumentBody, Layout, Slide, SlideTable } from './model.ts'
 
 const id = z.string().min(1).max(LIMITS.id)
@@ -19,6 +20,7 @@ const Code = z.strictObject({ type: z.literal('code'), id, text, by })
 const Table = z.strictObject({
   type: z.literal('table'),
   id,
+  chartKind: chartKind.optional(),
   rows: z.array(z.array(text).min(1).max(LIMITS.tableColumns)).min(1).max(LIMITS.tableRows),
   cellHtml: z.array(z.array(text.nullable()).max(LIMITS.tableColumns)).max(LIMITS.tableRows).optional(),
   text: z.literal('').optional(),
@@ -37,7 +39,8 @@ const documentBody = z.array(BlockSchema).max(LIMITS.blocks).superRefine((blocks
     const first = seen.get(b.id)
     if (first !== undefined) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: `"${b.id}" is already used by block ${first + 1}` })
     else seen.set(b.id, i)
-    if (b.type === 'table') {
+    if (b.type === 'table' && b.chartKind) reportChartIssues(b).forEach(issue => ctx.addIssue({ ...issue, path: [i, ...issue.path] }))
+    else if (b.type === 'table') {
       const width = b.rows[0]?.length ?? 0
       b.rows.forEach((row, r) => {
         if (row.length !== width) ctx.addIssue({ code: 'custom', path: [i, 'rows', r], message: `has ${row.length} cells, but the first row has ${width}` })

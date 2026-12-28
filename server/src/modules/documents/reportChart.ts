@@ -5,6 +5,7 @@ import { LIMITS } from './limits.ts'
 
 export type ReportChart = Omit<PaintedChart, 'node'>
 export type ReportChartTable = { chartKind: ReportChart['kind']; rows: string[][] }
+type HeldTable = { chartKind?: ReportChart['kind'] | undefined; rows: string[][]; cellHtml?: (string | null)[][] | undefined }
 
 export const REPORT_CHART = 'legan-chart'
 
@@ -12,12 +13,12 @@ const MAX_LABEL = 5_000
 const MAX_SERIES = 30
 const BREAKS = /[\p{Cc}\p{Cs}\u2028\u2029]/u
 
-const kind = z.enum(['column', 'bar', 'line'])
+export const chartKind = z.enum(['column', 'bar', 'line'])
 const label = z.string().max(MAX_LABEL).refine(text => !BREAKS.test(text), 'must be one line of plain text')
 const named = z.string().transform(nfc).pipe(label)
 
 const chartOf = (name: typeof label | typeof named) => z.strictObject({
-  kind,
+  kind: chartKind,
   categories: z.array(name).min(1).max(LIMITS.chartPoints),
   series: z.array(z.strictObject({ name, values: z.array(z.number().nullable()).max(LIMITS.chartPoints) })).min(1).max(MAX_SERIES),
 }).superRefine((chart, ctx) => {
@@ -43,7 +44,7 @@ const cellOf = (value: number | null | undefined): string => (value === null || 
 const isCell = (cell: string): boolean => cell === '' || (Number.isFinite(Number(cell)) && String(Number(cell)) === cell)
 
 const Table = z.strictObject({
-  chartKind: kind,
+  chartKind,
   rows: z.array(z.array(z.string()).min(2, { abort: true }).max(MAX_SERIES + 1, { abort: true })).min(2, { abort: true }).max(LIMITS.chartPoints + 1, { abort: true }),
 }).superRefine(({ rows }, ctx) => {
   const width = rows[0]?.length ?? 0
@@ -55,8 +56,8 @@ const Table = z.strictObject({
       if (says !== undefined) ctx.addIssue({ code: 'custom', path: ['rows', r, c], message: says })
     })
   })
-}).transform(({ chartKind, rows: [head = [], ...body] }): ReportChart => ({
-  kind: chartKind,
+}).transform(({ chartKind: kind, rows: [head = [], ...body] }): ReportChart => ({
+  kind,
   categories: body.map(row => row[0] ?? ''),
   series: head.slice(1).map((name, at) => ({ name, values: body.map(row => (row[at + 1] ? Number(row[at + 1]) : null)) })),
 }))
@@ -68,8 +69,20 @@ export function writeReportChart(chart: ReportChart): string {
 }
 
 export function reportChartTable(chart: ReportChart): ReportChartTable {
-  const { kind: chartKind, categories, series } = HeldChart.parse(chart)
-  return { chartKind, rows: [['', ...series.map(({ name }) => name)], ...categories.map((category, at) => [category, ...series.map(({ values }) => cellOf(values[at]))])] }
+  const { kind, categories, series } = HeldChart.parse(chart)
+  return { chartKind: kind, rows: [['', ...series.map(({ name }) => name)], ...categories.map((category, at) => [category, ...series.map(({ values }) => cellOf(values[at]))])] }
 }
 
 export const reportChartOf = (table: ReportChartTable): z.ZodSafeParseResult<ReportChart> => Table.safeParse(table)
+
+export function reportChartIssues({ chartKind: kind, rows, cellHtml }: HeldTable): z.core.$ZodIssue[] {
+  if (!kind) return []
+  const issues = reportChartOf({ chartKind: kind, rows }).error?.issues ?? []
+  const marked = cellHtml?.findIndex(row => row.some(html => html !== null)) ?? -1
+  return marked < 0 ? issues : [...issues, { code: 'custom', path: ['rows', marked], message: 'must be plain text in a chart' }]
+}
+
+export function reportChartIn(table: HeldTable): ReportChart | null {
+  const { chartKind: kind, rows } = table
+  return kind && !reportChartIssues(table).length ? reportChartOf({ chartKind: kind, rows }).data ?? null : null
+}
