@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { resolveCommand } from './launch.mjs'
 import { grokLimits, limitFields, limitOf } from './limits.mjs'
-import { openEnv } from './reach.mjs'
+import { grokSignIn, openEnv } from './reach.mjs'
 import { newer } from './update.mjs'
 
 export const OLDEST_GROK = '1.0.121'
@@ -22,8 +21,6 @@ const SAID = [
   ['key', /^You are using XAI_API_KEY\.$/m],
   ['signed_out', /^You are not authenticated\.$/m],
 ]
-
-export const grokSignIn = (env = process.env) => env.GROK_AUTH_PATH || join(env.GROK_HOME || join(homedir(), '.grok'), 'auth.json')
 
 function checkEnv(scratch) {
   const own = join(scratch, '.grok-check')
