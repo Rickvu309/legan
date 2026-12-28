@@ -174,3 +174,13 @@ export const LongMemberOnAPhone: Story = {
     await expect(panel.scrollWidth, 'the page cannot be pushed sideways').toBeLessThanOrEqual(panel.clientWidth)
   },
 }
+
+export const AutomationFoundWithoutAccents: Story = {
+  ...page('/automations', { setup: () => update(s => ({ automations: s.automations.map((one, i) => i ? one : { ...one, name: 'Nhắc thanh toán hằng tuần', owner: s.session.me }) })) }),
+  name: 'A Vietnamese automation is found without its accents',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByPlaceholderText('Find automations…'), 'nhac thanh toan')
+    await expect(within(c.getByRole('table', { name: 'Automations' })).getByText('Nhắc thanh toán hằng tuần')).toBeVisible()
+  },
+}
