@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { RunSpec } from './modules/machines/index.ts'
 import type { Person } from './testing/addresses.ts'
 import { standInComputer, type StandIn } from './testing/standInComputer.ts'
-import { oneWorkspace, waitsFor } from './testing/twoPeople.ts'
+import { oneWorkspace, pickOf, waitsFor } from './testing/twoPeople.ts'
 
 type Entry = { id: string; text: string | null }
 
@@ -16,7 +16,12 @@ async function document(id: string, word: string, access: readonly object[] = []
 }
 
 const desks: StandIn[] = []
-for (const who of [owner, member, colleague, stranger]) desks.push(await standInComputer(place, who, `${who.name} desk`))
+for (const who of [owner, member, colleague, stranger]) {
+  const desk = await standInComputer(place, who, `${who.name} desk`)
+  await pickOf(place, who, desk)
+  if (who === owner || who === stranger) await who.put('settings', 'computer', { agent: 'claude', models: {}, machine: desk.machineId })
+  desks.push(desk)
+}
 await bot.lookAtNotices()
 
 async function settle() {

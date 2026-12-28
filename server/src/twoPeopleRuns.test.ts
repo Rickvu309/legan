@@ -4,10 +4,11 @@ import type { RunSpec } from './modules/machines/index.ts'
 import type { RunId } from './platform/index.ts'
 import { asForNobody, type Ask, type Person } from './testing/addresses.ts'
 import { standInComputer, type StandIn } from './testing/standInComputer.ts'
-import { eachFinds, oneWorkspace, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
+import { eachFinds, oneWorkspace, pickOf, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
 
 type Data = Record<string, unknown>
-type Given = { who: Person; desk: StandIn; spec: RunSpec; text: string }
+type Desk = StandIn & { pick: Awaited<ReturnType<typeof pickOf>> }
+type Given = { who: Person; desk: Desk; spec: RunSpec; text: string }
 
 const place = await oneWorkspace()
 const { platform, runs, fresh, send, owner, admin, member, colleague, guest, stranger, leaves } = place
@@ -32,10 +33,11 @@ async function upload(who: Person, name: string, words: string): Promise<string>
   return (await who.ok<{ id: string }>('POST', '/files', form)).id
 }
 
-const desks = new Map<Person, StandIn>()
+const desks = new Map<Person, Desk>()
 
-async function desk(who: Person): Promise<StandIn> {
-  const computer = await standInComputer(place, who, `${who.name} desk`)
+async function desk(who: Person): Promise<Desk> {
+  const made = await standInComputer(place, who, `${who.name} desk`)
+  const computer = { ...made, pick: await pickOf(place, who, made) }
   await who.ok('PUT', `/machines/${computer.machineId}/at-once`, { atOnce: 4 })
   desks.set(who, computer)
   return computer
@@ -44,6 +46,7 @@ async function desk(who: Person): Promise<StandIn> {
 const ownDesk = await desk(owner)
 const memberDesk = await desk(member)
 const colleagueDesk = await desk(colleague)
+await owner.put('settings', 'computer', { agent: 'claude', models: {}, machine: ownDesk.machineId })
 
 async function claimed(): Promise<Given[]> {
   const given: Given[] = []
@@ -63,7 +66,7 @@ async function allDone(): Promise<Given[]> {
   return given
 }
 
-const asks = (more: Data): Ask => ({ path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', ...more } })
+const asks = (more: Data): Ask => ({ path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Hello', ...more } })
 
 async function starts(who: Person, more: Data): Promise<string> {
   const { status, text } = await who.ask('POST', asks(more))
@@ -89,10 +92,10 @@ test('F1 a run, its question, steps and result are read by who may open everythi
   await document(member, 'given-closed')
   const told = async (name: string, sources: readonly string[]) => {
     const words = [`Message ${name}.`, `Step ${name}.`, `Result ${name}.`, `file-${name}.txt`, `Question ${name}?`]
-    const ends = await works(member, { message: words[0], sources, machineId: memberDesk.machineId }, `agent-session-${name}-1`)
+    const ends = await works(member, { message: words[0], sources, pick: memberDesk.pick }, `agent-session-${name}-1`)
     const file = await memberDesk.upload(ends.spec, `file-${name}.txt`, 'Bytes')
     await memberDesk.report(ends.spec, { type: 'text', text: words[1] }, { type: 'done', text: words[2], files: [file] })
-    const waits = await works(member, { sources, machineId: memberDesk.machineId }, `agent-session-${name}-2`)
+    const waits = await works(member, { sources, pick: memberDesk.pick }, `agent-session-${name}-2`)
     await memberDesk.report(waits.spec, { type: 'question', text: words[4] })
     const ids = [ends.spec.id, waits.spec.id]
     const from = async (who: Person) => {
@@ -156,7 +159,7 @@ test('F3 only who started a run stops it, answers it and goes on with it', async
     const changed: string[] = []
     for (const [n, [name, end, ask]] of acts.entries()) {
       const sessionId = `acts-${who.name}-${n}`
-      const { spec } = await works(member, { sessionId, machineId: memberDesk.machineId }, `agent-session-${sessionId}`)
+      const { spec } = await works(member, { sessionId, pick: memberDesk.pick }, `agent-session-${sessionId}`)
       if (end) await memberDesk.report(spec, end)
       const now = async () => JSON.stringify([(await member.all('agentSessions')).find(({ id }) => id === sessionId), (await member.ask('GET', run(spec.id))).text])
       const before = await now()
@@ -182,7 +185,7 @@ test('F3 a run that another person tries again is fresh work with their own righ
   await document(member, 'again-open', { visibility: 'Workspace' })
   await document(member, 'again-closed')
   const of = async (name: string) => {
-    const given = await works(member, { sessionId: `tried-${name}`, sources: [`again-${name}`], machineId: memberDesk.machineId }, `agent-session-tried-${name}`)
+    const given = await works(member, { sessionId: `tried-${name}`, sources: [`again-${name}`], pick: memberDesk.pick }, `agent-session-tried-${name}`)
     assert.match(given.text, new RegExp(`Text again-${name}\\.`))
     await memberDesk.report(given.spec, { type: 'done', text: `Result again-${name}.`, files: [] })
     return given
@@ -201,8 +204,8 @@ test('F3 a run that another person tries again is fresh work with their own righ
 
 test('F4 work with a closed document goes to the computer of who asked', async t => {
   await document(member, 'place-closed')
-  const goesTo = async (computer: StandIn) => {
-    const { status } = await member.ask('POST', asks({ sources: ['place-closed'], machineId: computer.machineId }))
+  const goesTo = async (computer: Desk) => {
+    const { status } = await member.ask('POST', asks({ sources: ['place-closed'], pick: computer.pick }))
     const given = await allDone()
     return { status, computers: given.map(({ who }) => who.name) }
   }
@@ -221,7 +224,7 @@ test('F4 work with a closed document waits and says why when who asked has no co
 
 test('F5 work that waits does not start once its document is closed to who asked', async t => {
   const words = await document(member, 'lost-waiting', { access: [entry(colleague)] })
-  const ask = () => starts(colleague, { sources: ['lost-waiting'], machineId: colleagueDesk.machineId })
+  const ask = () => starts(colleague, { sources: ['lost-waiting'], pick: colleagueDesk.pick })
   await ask()
   assert.deepEqual((await allDone()).map(({ text }) => words.filter(word => text.includes(word))), [words])
   await ask()
@@ -232,7 +235,7 @@ test('F5 work that waits does not start once its document is closed to who asked
 
 test('F5 work that runs stops once its document is closed to who asked, and its result is not used', async t => {
   await document(member, 'lost-running', { access: [entry(colleague)] })
-  const ask = (name: string) => works(colleague, { sources: ['lost-running'], machineId: colleagueDesk.machineId }, `agent-session-${name}`)
+  const ask = (name: string) => works(colleague, { sources: ['lost-running'], pick: colleagueDesk.pick }, `agent-session-${name}`)
   const kept = await ask('kept')
   await colleagueDesk.report(kept.spec, { type: 'done', text: 'Result kept.', files: [] })
   assert.deepEqual(await whoFinds([colleague], ['Result kept.'], read), eachFinds([colleague], ['Result kept.']))
@@ -249,7 +252,7 @@ test('F5 work that runs stops once its document is closed to who asked, and its 
 })
 
 const talks = async (sessionId: string, n: number, more: Data = {}) => {
-  const { spec } = await works(colleague, { sessionId, machineId: colleagueDesk.machineId, ...more }, `agent-${sessionId}-${n}`)
+  const { spec } = await works(colleague, { sessionId, pick: colleagueDesk.pick, ...more }, `agent-${sessionId}-${n}`)
   await colleagueDesk.report(spec, DONE)
   return { goesOn: spec.resumeSessionId ?? null, folder: spec.folder }
 }
@@ -284,29 +287,28 @@ test('F7 another person who answers or goes on starts fresh, and so does the fir
     const sessionId = `person-${name}`
     const words = [`Message ${name}.`, `Said ${name}.`, `earlier-${name}.txt`]
     const fileId = await upload(member, `earlier-${name}.txt`, 'Earlier')
-    const earlier = await works(member, { sessionId, message: words[0], files: [{ fileId }], machineId: memberDesk.machineId }, `agent-${sessionId}`)
+    const earlier = await works(member, { sessionId, message: words[0], files: [{ fileId }], pick: memberDesk.pick }, `agent-${sessionId}`)
     await memberDesk.report(earlier.spec, { ...end, text: words[1] })
     await other.ask('POST', ask(earlier.spec.id, sessionId))
     const next = await allDone()
-    await member.ask('POST', asks({ sessionId, machineId: memberDesk.machineId }))
+    await member.ask('POST', asks({ sessionId, pick: memberDesk.pick }))
     const kept = (given: readonly Given[]) => given.flatMap(({ spec, text }) => [
       ...(spec.resumeSessionId ? ['goes on'] : []), ...(spec.folder === earlier.spec.folder ? ['same folder'] : []), ...words.filter(word => text.includes(word)),
     ])
     const last = kept(await allDone())
     return { next: kept(next), after: next.some(({ spec }) => spec.sessionId === sessionId) ? last : [] }
   }
-  const own = await carried('own', member, DONE, (_id, sessionId) => asks({ sessionId, machineId: memberDesk.machineId }))
+  const own = await carried('own', member, DONE, (_id, sessionId) => asks({ sessionId, pick: memberDesk.pick }))
   assert.deepEqual(own.next, ['goes on', 'same folder'])
   const found = [await carried('answered', colleague, { type: 'question' }, answers), await carried('continued', colleague, DONE, goesOn)]
   await waitsFor(t, '6c', async () => assert.deepEqual(found.map(({ next, after }) => [next, after.includes('same folder')]), [[[], false], [[], false]]))
 })
 
 test('F10 the work of another person names no computer, account or folder', async t => {
-  const account = await ownDesk.connect()
-  const { spec } = await works(owner, { message: 'Message shown.', agent: undefined, model: undefined, pick: { source: `${account}/1`, machine: ownDesk.machineId, model: 'haiku' } }, 'agent-session-shown')
+  const { spec } = await works(owner, { message: 'Message shown.', pick: ownDesk.pick }, 'agent-session-shown')
   await ownDesk.report(spec, { type: 'done', text: 'Result shown.', files: [] })
   const from = async (who: Person) => [await read(who), (await who.ask('GET', run(spec.id))).text, (await who.ask('GET', events(spec.id))).text].join('\n')
-  const words = [ownDesk.machineId, account, spec.folder]
+  const words = [ownDesk.machineId, ownDesk.pick.source, spec.folder]
   assert.deepEqual(await whoFinds([owner], words, from), eachFinds([owner], words))
   assert.deepEqual(await whoFinds([stranger], words, from), [])
   await waitsFor(t, 'LEG-787', async () => assert.deepEqual(await whoFinds([admin, member, colleague, guest], words, from), []))
@@ -315,7 +317,7 @@ test('F10 the work of another person names no computer, account or folder', asyn
 const usage = async (who: Person) => [(await who.ask('GET', { path: '/runs/tokens?from=2026-12-10&days=7&zone=UTC' })).text, (await who.ask('GET', { path: '/machines/left' })).text].join('\n')
 
 test('F11 a person is told the use of their own computers alone', async t => {
-  const { spec } = await works(member, { machineId: memberDesk.machineId }, 'agent-session-counted')
+  const { spec } = await works(member, { pick: memberDesk.pick }, 'agent-session-counted')
   await memberDesk.report(spec, { ...DONE, tokens: { total: { haiku: { fresh: 7, cached: 0, written: 0, output: 5 } } } })
   const mark = 'a'.repeat(64)
   await standInComputer(place, member, 'member laptop', { accounts: [{ ...memberDesk.signIn, fingerprint: mark, mark }], left: [{ agent: 'claude', window: 'five_hour', used: 37, resetsAt: null, agoMs: 0 }] })
@@ -344,10 +346,10 @@ test('F13 work under the request id of another person’s work is work of its ow
 test('F12 the computer of a person who left takes no work and is given no input', async t => {
   const left = await desk(admin)
   const fileId = await upload(admin, 'left.txt', 'Handed over')
-  const { spec } = await works(admin, { files: [{ fileId }], machineId: left.machineId }, 'agent-session-left')
+  const { spec } = await works(admin, { files: [{ fileId }], pick: left.pick }, 'agent-session-left')
   const input = async () => (await send('GET', { path: `/runner/runs/${spec.id}/inputs/${fileId}`, headers: left.headers })).text
   assert.equal(await input(), 'Handed over')
-  await starts(admin, { machineId: left.machineId })
+  await starts(admin, { pick: left.pick })
   assert.ok(leaves(admin))
   const takes = await left.claim().then(given => given.length, () => 0)
   const handed = await input()

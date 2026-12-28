@@ -5,6 +5,7 @@ import { identity, type IdentityHandle } from '../modules/identity/index.ts'
 import type { AccountId, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, type TestPlatformOptions } from '../platform/testing/index.ts'
 import { asForNobody, listening, twoAccounts, type Ask, type Person } from './addresses.ts'
+import type { StandIn } from './standInComputer.ts'
 
 type Joined = ReadonlyMap<AccountId, { workspace: AccountId; role: 'Admin' | 'Member' | 'Guest' }>
 
@@ -50,6 +51,13 @@ export async function recordsOf(place: Workspace, who: Person): Promise<string> 
   const { status, text } = await who.ask('GET', { path: '/sync/snapshot' })
   assert.equal(status, 200, text)
   return text + await listening(place, who, '/sync/stream?after=0', async () => {}, 'event: ready')
+}
+
+export async function pickOf(place: Workspace, who: Person, { machineId, signIn: { agent, method, label } }: StandIn) {
+  const shown = [...await who.all('agentAccounts'), ...await place.owner.all('agentAccounts')].find(({ data }) => data['machine'] === machineId)
+  assert.ok(shown, `the computer of ${who.name} shows no agent account`)
+  const { account } = await who.ok<{ account: { id: string } }>('POST', `/machines/${machineId}/accounts`, { agent, method, label, person: shown.data['person'] ?? null })
+  return { source: `${account.id}/1`, machine: machineId, model: 'haiku' }
 }
 
 export async function whoFinds(people: readonly Person[], words: readonly string[], read: (who: Person) => Promise<string>): Promise<string[]> {

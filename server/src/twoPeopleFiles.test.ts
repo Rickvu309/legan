@@ -38,7 +38,10 @@ await member.ok('PUT', `/machines/${desk.machineId}/at-once`, { atOnce: 4 })
 
 async function works(more: Data) {
   const { run } = await member.ok<{ run: { id: string } }>('POST', '/runs', { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', machineId: desk.machineId, ...more })
-  const spec = await desk.next(({ id }) => id === run.id)
+  const given = await desk.claim()
+  for (const other of given) if (other.id !== run.id) await desk.report(other, { type: 'started' }, { type: 'done', text: 'Done.', files: [] })
+  const spec = given.find(({ id }) => id === run.id)
+  assert.ok(spec, `${run.id} was not given`)
   await desk.report(spec, { type: 'started' })
   return spec
 }
