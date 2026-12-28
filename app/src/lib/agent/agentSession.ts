@@ -110,6 +110,21 @@ export function firstLine(text: string = ''): string {
     .trim()
 }
 
+export function suggestionOf({ tool, label, detail }: ActivityAction) {
+  if (tool === 'mcp_tool_call' && detail === 'legan') {
+    if (label === 'Used suggest_record') return { kind: 'record', name: '' }
+    if (label === 'Used suggest_text') return { kind: 'text', name: '' }
+  }
+  if (tool === 'mcp__legan__suggest_record') return { kind: 'record', name: /^Suggested “(.+)”$/s.exec(label)?.[1] ?? '' }
+  if (tool === 'mcp__legan__suggest_text') return { kind: 'text', name: /^Suggested changes to (.+)$/s.exec(label)?.[1] ?? '' }
+  return null
+}
+
+export function unsavedSuggestion({ kind, name }: NonNullable<ReturnType<typeof suggestionOf>>): string {
+  if (!name) return 'A suggestion wasn’t saved.'
+  return kind === 'record' ? `The suggestion “${name}” wasn’t saved.` : `The suggested changes to ${name} weren’t saved.`
+}
+
 export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, waiting: { label?: string } | null = null): string {
   const run = latestRun(session)
   if (isLive(run)) {
@@ -117,6 +132,8 @@ export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, w
     if (notStarted(live)) return waiting?.label ?? stateLine('pending')
     if (live.state === 'stopping') return stateLine('stopping')
     const step = session.activities.findLast(a => a.runId === live.id && (a.type === 'action' || a.type === 'thought'))
+    const suggestion = step?.action?.state === 'failed' && suggestionOf(step.action)
+    if (suggestion) return unsavedSuggestion(suggestion)
     return (step?.type === 'action' ? step.action!.label : firstLine(step?.body)) || stateLine('active')
   }
   if (run?.state === 'lost') return STATE_LABEL.lost

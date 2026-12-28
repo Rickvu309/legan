@@ -126,7 +126,8 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
           const [label, detail] = describe(block.name, block.input)
           const rest = settle(block.id)
           if (!shown.has(block.id)) return [...rest, { type: 'step', id: block.id, tool: block.name, label, detail }]
-          shown.set(block.id, { label, detail })
+          const suggestion = block.name === 'mcp__legan__suggest_text' || block.name === 'mcp__legan__suggest_record'
+          shown.set(block.id, { suggestion, final: { label, detail } })
           return rest
         }
         if (block.type !== 'text') return []
@@ -139,9 +140,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     }
     if (message.type === 'user') {
       return blocks(message).filter(block => block.type === 'tool_result').map(block => {
-        const final = shown.get(block.tool_use_id)
+        const step = shown.get(block.tool_use_id)
         shown.delete(block.tool_use_id)
-        return { type: 'stepDone', id: block.tool_use_id, ok: !block.is_error, ...(!block.is_error && final) }
+        return { type: 'stepDone', id: block.tool_use_id, ok: !block.is_error, ...((!block.is_error || step?.suggestion) && step?.final) }
       })
     }
     if (message.type === 'result') {
