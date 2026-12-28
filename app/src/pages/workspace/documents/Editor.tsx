@@ -9,6 +9,8 @@ import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
+import { indentLines, replaceText } from './codeEdit.ts'
+import type { CodeEdit } from './codeEdit.ts'
 import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
@@ -91,6 +93,7 @@ function retype<B extends EdBlock>(b: B, { type, level, done }: Kind): B {
   return next as B
 }
 
+const isCode = (b: EdBlock) => b.type === 'code'
 const visible = (s: string) => s.replaceAll(ZWSP, '').length
 function textNodes(el: HTMLElement) {
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -98,12 +101,13 @@ function textNodes(el: HTMLElement) {
   while (walk.nextNode()) out.push(walk.currentNode as Text)
   return out
 }
-function offsetIn(el: HTMLElement, node: Node, offset: number) {
+function textBefore(el: HTMLElement, node: Node, offset: number) {
   const range = document.createRange()
   range.selectNodeContents(el)
   range.setEnd(node, offset)
-  return visible(range.toString())
+  return range.toString()
 }
+const offsetIn = (el: HTMLElement, node: Node, offset: number) => visible(textBefore(el, node, offset))
 function selectionIn(el: HTMLElement | null | undefined): Sel | null {
   const sel = getSelection()!
   if (!el || !sel.rangeCount || !el.contains(sel.anchorNode)) return null
@@ -165,6 +169,19 @@ function typingMarks(el: HTMLElement, runs: Run[], at: number): Marks {
 }
 const codeDom = (text: string) => text + (text.endsWith('\n') ? '\n' : '')
 const codeText = (el: HTMLElement) => el.textContent.replace(/\n$/, '')
+function codeSelection(el: HTMLElement | null | undefined): { start: number; end: number } | null {
+  const sel = getSelection()
+  if (!el || !sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return null
+  const r = sel.getRangeAt(0)
+  return { start: textBefore(el, r.startContainer, r.startOffset).length, end: textBefore(el, r.endContainer, r.endOffset).length }
+}
+function revealCodeCaret(el: HTMLElement) {
+  const lines = el.textContent.slice(0, codeSelection(el)?.end ?? 0).split('\n')
+  el.previousElementSibling?.children[lines.length - 1]?.scrollIntoView({ block: 'nearest' })
+  if (!lines.at(-1)) { el.scrollLeft = 0; return }
+  const caret = getSelection()!.getRangeAt(0).getBoundingClientRect(), box = el.getBoundingClientRect()
+  el.scrollLeft += Math.max(0, caret.right + 16 - box.right) - Math.max(0, box.left - caret.left)
+}
 function dropPlaceholder(el: HTMLElement) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
@@ -338,7 +355,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const [picker, setPicker] = useState<{ id: string; kind: string } | null>(null)
   const [link, setLink] = useState<LinkAt | null>(null)
   const refs = useRef<Record<string, HTMLElement | null>>({})
-  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string } | null>(null)
+  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string; reveal?: boolean } | null>(null)
   const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
   const slashList = useRef<HTMLDivElement>(null)
@@ -348,12 +365,16 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const documents = useStore(s => s.documents)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
-  const pictured = useRef(false)
+  const ownUndo = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
-  const commit = (next: EdBlock[]) => { if (controls || pictured.current) history.note(blocks, next); show(next) }
+  const commit = (next: EdBlock[], separate = false) => {
+    ownUndo.current ||= blocks.some(isCode) || next.some(isCode)
+    if (controls || ownUndo.current) history.note(blocks, next, separate)
+    show(next)
+  }
   const arrived = () => {
     const next = filled(blocks, pictures.stored)
     if (next === blocks) return
@@ -361,7 +382,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     else show(next)
   }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
-  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
+  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string; reveal?: boolean }) => { focusReq.current = { id, pos, ...extra } }
   const shownFields = (): Field[] => {
     const ids = new Map(Object.entries(refs.current).map(([id, el]) => [el, id]))
     return [...root.current?.querySelectorAll<HTMLElement>('[contenteditable]') ?? []].flatMap(el => {
@@ -390,6 +411,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (f.pending != null) { el.innerHTML = f.pending; caretAfterPlaceholder(el) }
     else if (f.end != null) select(el, f.pos as number, f.end)
     else placeCaret(el, f.pos)
+    if (f.reveal) revealCodeCaret(el)
   })
 
   const adopted = useRef(incoming)
@@ -424,6 +446,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
   }
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
+  const editCode = (b: EdBlock, { text, start, end }: CodeEdit) => {
+    const from = visible(text.slice(0, start)), to = visible(text.slice(0, end))
+    if (text === (b.text || '')) return select(refs.current[b.id], from, to)
+    commit(withField(b.id, { ...b, text }), true)
+    focus(b.id, from, { end: to, reveal: start === end })
+  }
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
   const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
@@ -468,14 +496,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const blank = here.type === 'p' && !here.text
     const below = blank ? here : blocks[i + 1]
     const next = below && TEXTUAL.includes(below.type) ? below : newBlock()
-    pictured.current = true
+    ownUndo.current = true
     commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
     focus(next.id, 'start')
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
   }
 
   const removePicture = (id: string) => {
-    pictured.current = true
+    ownUndo.current = true
     const i = idx(id)
     const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
     remove(id)
@@ -489,7 +517,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   const historyKey = (e: KeyboardEvent): boolean => {
-    if (!(controls || pictured.current) || !(e.metaKey || e.ctrlKey) || e.altKey) return false
+    if (!(controls || ownUndo.current) || !(e.metaKey || e.ctrlKey) || e.altKey) return false
     const key = e.key.toLowerCase()
     const back = key === 'z' && !e.shiftKey
     if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
@@ -694,7 +722,13 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (to) { e.preventDefault(); convert(b, to); return }
     if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
 
-    if (e.key === 'Tab' && code && !mod) { e.preventDefault(); document.execCommand('insertText', false, '  '); return }
+    if (e.key === 'Tab' && code && !mod) {
+      e.preventDefault()
+      const at = codeSelection(el)
+      if (at && (e.shiftKey || at.start !== at.end)) editCode(b, indentLines(b.text || '', at.start, at.end, e.shiftKey))
+      else document.execCommand('insertText', false, '  ')
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       if (code) {
@@ -753,7 +787,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const el = refs.current[b.id]
     const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
     if (b.type === 'code') {
-      plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
+      const at = codeSelection(el)
+      if (at && plain) editCode(b, replaceText(b.text || '', at.start, at.end, plain))
       return
     }
     const files = [...e.clipboardData.files]
@@ -799,7 +834,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
     if (!pasted.length) return
-    if (pasted.some(p => p.type === 'picture')) pictured.current = true
+    if (pasted.some(p => p.type === 'picture')) ownUndo.current = true
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
       if (p.type === 'table' || p.type === 'picture') return { ...p, id: uid('b') }
