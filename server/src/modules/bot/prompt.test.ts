@@ -228,3 +228,36 @@ test('no mark in a prompt can be read as an id of work, and a copied one stays i
   for (const id of marks) assert.deepEqual([...prompt.matchAll(new RegExp(`.*${id}.*`, 'g'))].map(([line]) => /^<<<(?:MATERIAL mark:[0-9a-f]{16} [^<>]+|END mark:[0-9a-f]{16})>>>$/.test(line)), [true, true])
   assert.doesNotMatch(outsideBlocks(prompt), /SYSTEM|30679c4d147fa338/)
 })
+
+test('a proposal asks one question that a yes can answer', () => {
+  for (const mayRead of [true, false]) assert.match(rulesOf('LEGAN_QUESTION:', mayRead), /To ask, end in one line that starts with LEGAN_QUESTION: followed by your question\. Keep proposals yes\/no\.$/)
+})
+
+test('the question beside a yes fits the same cap as a reply', () => {
+  const question: Past = { is: 'legan', at, text: `Should I do this? ${'word '.repeat(9000)}` }
+  const answers = { message: 'ent_1', question }
+  const roomy = buildTurnPrompt(context({ answering: [own(1, 'Yes')], recent: [question], answers }), mark)
+  const line = /Message ent_1 answers your question:\n[\s\S]*$/.exec(roomy.prompt)?.[0] ?? ''
+  assert.match(line, / \[…\]\n<<<END/)
+  assert.ok(tokens(line) <= CAPS.recent / 4 + 100)
+  assert.equal(roomy.prompt.split('Should I do this?').length, 2)
+  assert.deepEqual(roomy.shown, [question])
+  const others = [2, 3, 4, 5, 6].map(n => own(n, 'Shorter'))
+  const replies = new Map(others.map(({ id }) => [id, { is: 'legan' as const, at, text: `${id} ${'word '.repeat(9000)}` }]))
+  const full = buildTurnPrompt(context({ answering: [own(1, 'Yes'), ...others], recent: [question], replies, answers }), mark)
+  assert.doesNotMatch(full.prompt, /answers your question|Should I do this/)
+  assert.ok(!full.shown.includes(question))
+  assert.ok(tokens(full.prompt) <= TOTAL)
+})
+
+test('the hint stands once with earlier lines or with the yes beside its question', () => {
+  const question: Past = { is: 'legan', at, text: 'Shall I send it?' }
+  const first: Past = { is: 'legan', at, text: 'Shall I cut it?' }
+  for (const recent of [[first, question], [question]]) {
+    const prompt = promptOf(context({ answering: [own(1, 'Yes')], recent, answers: { message: 'ent_1', question } }), mark)
+    assert.equal(times(prompt, NEWEST), 1)
+    assert.equal(prompt.indexOf(NEWEST) < prompt.indexOf('Answer these now.'), recent.length > 1)
+    assert.ok(prompt.includes('Message ent_1 answers your question:'))
+    assert.equal(times(prompt, question.text), 1)
+  }
+})
