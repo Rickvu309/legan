@@ -2313,18 +2313,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { rows: sessions } = await tx.query<{ id: string }>('select distinct session_id as id from runs_runs where account_id = $1 and id = any($2) and turn is null order by id', [accountId, runIds])
     for (const { id } of sessions) await lockSession(tx, accountId, id)
     const together = await goingOf(tx, accountId, runIds, true)
+    const ended = runIds.filter(id => !together.some(({ asked }) => asked === id))
+    const { rows: mayStillChange } = await tx.query<{ id: string }>(
+      `select r.id from runs_runs r where r.account_id = $1 and r.session_id = any($3) and r.state <> 'done' and r.chosen <> '[]' and exists (
+         select 1 from runs_runs asked where asked.account_id = $1 and asked.id = any($2) and asked.turn is null and asked.session_id = r.session_id and asked.n <= r.n) order by r.n for update`,
+      [accountId, ended, sessions.map(({ id }) => id)],
+    )
+    if (mayStillChange.length) await tx.query(`update runs_runs set chosen = '[]' where id = any($1)`, [mayStillChange.map(({ id }) => id)])
     const done = []
     for (const { asked, runs, row } of together) {
       const stopped = await stops({ asked, runs })
       if (stopped) await (row.state === 'waiting_input' && !row.work ? stopAsking(tx, row) : stopRow(tx, row))
       done.push({ asked, state: row.state, stopped })
     }
-    const ended = runIds.filter(id => !together.some(({ asked }) => asked === id))
-    await tx.query(
-      `update runs_runs r set chosen = '[]' from runs_runs asked where asked.account_id = $1 and asked.id = any($2) and asked.turn is null
-         and r.account_id = $1 and r.session_id = asked.session_id and r.n >= asked.n and r.state <> 'done' and r.chosen <> '[]'`,
-      [accountId, ended],
-    )
     return done
   }
 

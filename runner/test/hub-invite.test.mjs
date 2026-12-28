@@ -15,7 +15,7 @@ import { hubCommand } from '../hub-command.mjs'
 import { askHub, createVisit } from '../hub-guest.mjs'
 import { createGuests, newInvitation, readCode, TOLD_DAYS } from '../hub-invite.mjs'
 import { createHubJoin, hubUse } from '../hub-join.mjs'
-import { moment } from '../hub-limits.mjs'
+import { isHeard, moment } from '../hub-limits.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { Busy, withLists } from '../hub-lock.mjs'
 import { openNear } from '../hub-near.mjs'
@@ -1612,6 +1612,44 @@ test('after sleep, and after a new start of the hub, teammates wait until the fi
   assert.deepEqual(await w.statuses(), [503, 503, 200])
   turn()
   assert.deepEqual(await w.statuses(), [200, 200, 200])
+})
+
+test('a hub that is paired again with a removal waiting answers no teammate until that teammate’s access has ended', LINUX, async t => {
+  const clocks = clocksOf(t)
+  const w = await hubWithTeammates(t)
+  const before = standInLegan(t, w)
+  await before.joins.start()
+  await before.settle()
+  assert.deepEqual(await w.statuses(), [200, 200, 200])
+  before.joins.close()
+  clocks.pass(61 * MINUTE)
+
+  const list = Promise.withResolvers()
+  let asked = 0
+  const joins = createHubJoin({ home: w.desk.home, api: { hub: { wanted: () => { asked++; return list.promise } } }, network: w.desk.network, log() {}, lookMs: 20, retryMs: [20] })
+  t.after(() => joins.close())
+  const turn = () => {
+    const report = { hub: structuredClone(joins.facts()) }
+    joins.heard(report.hub.rev === 'r1' ? undefined : 'r1', joins.asking(report))
+  }
+  await joins.start()
+  assert.equal(joins.facts().rev, null)
+  turn()
+  turn()
+  await sleep(100)
+  assert.deepEqual([asked, w.desk.store.heard(), await w.statuses()], [1, false, [503, 503, 200]], 'the list is still on its way')
+
+  const file = join(w.desk.store.folder, 'guests.json')
+  const whole = readFileSync(file, 'utf8')
+  writeFileSync(file, '{')
+  list.resolve({ rev: 'r1', callers: [], join: null, removed: [w.an.mark] })
+  await eventually(() => asked > 1, 'the next try to end the access')
+  turn()
+  assert.deepEqual([w.desk.store.forgotten().includes(w.an.mark), isHeard(w.heard())], [false, false], 'the access has not ended yet')
+  writeFileSync(file, whole)
+  await eventually(() => isHeard(w.heard()), 'the time')
+  assert.equal(w.desk.store.forgotten().includes(w.an.mark), true)
+  assert.deepEqual(await w.statuses(), [401, 200, 200])
 })
 
 test('an order that comes back as it was counts only when it was taken over again', LINUX, async t => {

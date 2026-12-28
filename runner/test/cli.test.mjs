@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 import test from 'node:test'
 import { legan } from '../home.mjs'
 import { isStill, recordOf } from '../hub-service.mjs'
 import { newInvitation } from '../hub-invite.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { usedOf } from '../hub-usage.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
@@ -399,6 +401,80 @@ test('a runner killed during a run reports it as runner_restarted on the next st
   assert.deepEqual(events.map(e => e.seq), events.map((_, i) => i + 1))
   assert.equal(calls(dir).length, 1, 'the run was not started again')
   await eventually(() => /runner_restarted/.test(restarted.output()), 'the line about the restart')
+})
+
+const LIMIT = { tokens: { max: 100, per: 'day' }, requests: null }
+const HAS_HUBS = process.platform !== 'win32'
+
+async function sharedHub({ home }) {
+  const store = hubStore(home)
+  const made = new Date().toISOString()
+  store.saveGuests([{ id: 'guest_an', name: 'An', computer: 'laptop', hash: 'c'.repeat(64), device: { id: 'n3', user: '8' }, invite: 'invite_an', addedAt: made }])
+  store.saveLimit('guest_an', LIMIT)
+  store.setLive({ ...(HAS_HUBS ? await recordOf(process.pid) : { pid: process.pid, started: Date.now() }), address: '127.0.0.1:47820' })
+  const records = join(store.folder, 'usage', 'records')
+  mkdirSync(records, { recursive: true })
+  for (const later of [0, 1]) {
+    const now = new Date()
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + later, 12)
+    writeFileSync(join(records, `${[day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-')}.jsonl`), `${JSON.stringify({ id: `answer_${later}`, caller: 'guest_an', account: 'a1', model: 'm', kind: null, fresh: 0, cached: 0, written: 0, output: 40, counted: true, result: 'done' })}\n`)
+  }
+  return store
+}
+
+const UNREADABLE = {
+  'live.json': { folder: false, guest: undefined },
+  'limits.json': { folder: false, guest: { limit: undefined, used: undefined } },
+  'usage/records': { folder: true, guest: { limit: LIMIT, used: null } },
+  '': { folder: true, guest: undefined },
+}
+
+test('a runner starts and connects when the files of its hub can’t be read', async t => {
+  const ctx = await setup(t)
+  const { backend, config, home } = ctx
+  const store = await sharedHub(ctx)
+  const machine = () => backend.machines.get(config.machineId)
+  const guest = () => machine().hub?.state?.guests?.[0]
+  async function starts(why, expected) {
+    const polls = machine().polls
+    machine().hub = null
+    const run = cli(envOf(ctx), ['start'])
+    t.after(() => run.child.kill('SIGKILL'))
+    try {
+      await eventually(() => machine().polls >= polls + 3, `three polls with ${why}`, WIDE, { during: run.exited })
+      if (HAS_HUBS) await eventually(() => machine().hub && isDeepStrictEqual(guest() && { limit: guest().limit, used: guest().used && guest().used.tokens }, expected), `the report with ${why}`, WIDE, { during: run.exited })
+    } catch (error) {
+      throw new Error(`${error.message}. It reported ${JSON.stringify(machine().hub)} and printed:\n${run.output()}`, { cause: error })
+    } finally {
+      run.child.kill()
+      await run.exited
+    }
+  }
+  const usedNow = () => usedOf(home, { guest: 'guest_an', limit: LIMIT })
+
+  await starts('every file readable', { limit: LIMIT, used: 40 })
+  for (const [name, { folder, guest: expected }] of Object.entries(UNREADABLE)) {
+    const file = join(store.folder, name)
+    const aside = join(ctx.dir, 'aside')
+    renameSync(file, aside)
+    if (folder) writeFileSync(file, 'not a folder')
+    else mkdirSync(file)
+    await starts(`something else in the place of hub/${name}`, expected)
+    if (name === 'live.json') assert.equal((await usedNow()).tokens, 40)
+    if (name === 'usage/records') assert.equal(await usedNow(), null)
+    rmSync(file, { recursive: true })
+    renameSync(aside, file)
+
+    if (!HAS_HUBS || process.getuid() === 0) continue
+    const { mode } = statSync(file)
+    chmodSync(file, 0)
+    try {
+      await starts(`no permission for hub/${name}`, name ? expected : { limit: LIMIT, used: 40 })
+    } finally {
+      chmodSync(file, mode & 0o777)
+    }
+  }
+  await starts('every file readable again', { limit: LIMIT, used: 40 })
 })
 
 test('start with a revoked token stops and says so, with exit code 2', async t => {

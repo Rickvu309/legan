@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
+import { markRun } from './testing/chosen.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { account, AGENTS, bench, REPO } from './testing/router.ts'
 
@@ -134,3 +135,25 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const kinds = all.map(one => one.kinds.join(' '))
   assert.ok(kinds.includes('computers joins uses conversations runs workspace session'), kinds.join('; '))
 })
+
+for (const also of [false, true]) {
+  test(`a stop takes the jobs before the workspace, and work that has ended leaves no document to change${also ? ', also to a later job that it stops' : ''}`, async () => {
+    const s = await known()
+    const goes = await s.start({ sessionId: 'ses-goes' })
+    const ended = await s.start({ sessionId: 'ses-ended', requestId: 'ended' })
+    const lease = new Map((await s.claim(s.laptop)).map(run => [run.id, run.leaseToken]))
+    assert.equal((await s.report(s.laptop.token, ended.id, lease.get(ended.id)!, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])).status, 200)
+    const later = await s.start({ sessionId: 'ses-ended', requestId: 'later' })
+    assert.deepEqual((await s.claim(s.laptop)).map(run => run.id).filter(id => id !== goes.id), [later.id])
+    for (const { id } of [ended, later]) await markRun(s.platform.db, id, { chosen: ['doc-1'] })
+    const stop = s.platform.recordLocks(LOCK_ORDER)
+    const stopped = await s.platform.db.tx(tx => s.runs.stopTogether(tx, s.person.accountId, [goes.id, ended.id, ...(also ? [later.id] : [])], () => true))
+    const all = stop()
+    assert.deepEqual(stopped.map(({ asked }) => asked), also ? [goes.id, later.id] : [goes.id])
+    for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+    assert.ok(all.some(one => one.kinds.join(' ') === 'conversations runs workspace session'), JSON.stringify(all))
+    const { rows } = await s.platform.db.query<{ id: string; chosen: string[] }>('select id, chosen from runs_runs where id = any($1) order by n', [[ended.id, later.id]])
+    assert.deepEqual(rows, [{ id: ended.id, chosen: [] }, { id: later.id, chosen: [] }])
+    assert.deepEqual([await s.state(goes.id), await s.state(later.id)], ['stopping', also ? 'stopping' : 'running'])
+  })
+}
