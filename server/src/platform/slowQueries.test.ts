@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { createDb } from './db.ts'
 import { createLog } from './log.ts'
 import { createSlowQueries, withoutValues } from './slowQueries.ts'
-import { testPlatform } from './testing/index.ts'
+import { testPlatform, waitFor } from './testing/index.ts'
 
 const VALUE = 'private words'
 
@@ -39,16 +39,19 @@ test('the time a query waits for a lock counts', async t => {
   const { db, slow } = await slowDb(t, 250)
   await db.query('create table held (id int primary key)')
   await db.query('insert into held values (1)')
-  const locked = Promise.withResolvers<void>()
-  const holding = db.tx(async tx => {
+  const update = 'update held set id = $1'
+  const { updating } = await db.tx(async tx => {
     await tx.query('select id from held for update')
-    locked.resolve()
+    const updating = db.tx(other => other.query(update, [2]))
+    await waitFor('the update to wait for the row lock', async () => {
+      const result = await db.query("select 1 from pg_stat_activity where datname = current_database() and query = $1 and wait_event_type = 'Lock'", [update])
+      return result.rowCount === 1
+    }, { during: updating, seen: () => JSON.stringify(slow()) })
     await new Promise(resolve => setTimeout(resolve, 400))
+    return { updating }
   })
-  await locked.promise
-  await db.tx(tx => tx.query('update held set id = $1', [2]))
-  await holding
-  assert.deepEqual(slow().map(({ query }) => query), ['update held set id = $1'])
+  await waitFor('the update to finish after the lock is released', updating)
+  assert.deepEqual(slow().filter(({ query }) => query === update).map(({ query }) => query), [update])
 })
 
 test('no value reaches the log, given beside the query or written into it, also when the query fails', async t => {
