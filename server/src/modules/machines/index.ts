@@ -344,6 +344,10 @@ export const machines: Module<MachinesHandle> = {
 
     return {
       erase: {
+        lockFirst: [
+          "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for update',
+        ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
