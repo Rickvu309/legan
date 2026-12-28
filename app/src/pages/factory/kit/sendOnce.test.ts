@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { createSendOnce } from './sendOnce.ts'
 
 const lost = () => Promise.reject(new Error('offline'))
@@ -32,4 +33,12 @@ test('once an answer came, the same words make something new', async () => {
   await send({ title: 'Faster exports' })
   await send({ title: 'Faster exports' })
   assert.deepEqual(asked, ['id-1', 'id-2'])
+})
+
+test('a refusal keeps the number too, since an earlier try may have been saved', async () => {
+  const { asked, send } = setUp()
+  await assert.rejects(send({ title: 'Faster exports' }, lost), /offline/)
+  await assert.rejects(send({ title: 'Faster exports' }, () => Promise.reject(new ApiError({ code: 'rate_limited', message: 'Too many tries.', status: 429 }))), /Too many tries/)
+  await send({ title: 'Faster exports' })
+  assert.deepEqual(asked, ['id-1', 'id-1', 'id-1'])
 })
