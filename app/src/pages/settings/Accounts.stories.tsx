@@ -370,6 +370,17 @@ export const AddressesThatCannotWork: Story = {
   },
 }
 
+export const CodexAddressThatIsBlocked: Story = {
+  ...shown([CODEX], {}, {}, [{ ...PAID, agent: 'codex', state: 'company_settings' }]),
+  name: 'An address for Codex that company settings block',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, /^Team gateway/)
+    await expect(row.getByText('Blocked')).toBeVisible()
+    await expect(row.getByText('Your company’s settings for Codex can decide which AI it uses, so Legan doesn’t use this address.')).toBeVisible()
+    await stacked(canvasElement)
+  },
+}
+
 const pressed = fn(async (_machine: string, _source: string) => {})
 const NAS: AiSource = { ...PAID, id: 'asrc_near', name: 'Attic model', host: 'attic.kestrel-net.ts.net' }
 const OPEN = 'This address is open to the whole internet. If you don’t want that, turn off Funnel for it in Tailscale.'
