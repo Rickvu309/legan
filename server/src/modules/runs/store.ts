@@ -1937,7 +1937,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
       const read = text ?? meta?.text
-      if (read?.damaged) damaged.push(input.path)
+      if (read?.damaged && read.status !== 'failed') damaged.push(input.path)
       if (read?.truncated) cutShort.push(input.path)
       if (!meta || !isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
