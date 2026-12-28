@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { extract } from './extract.ts'
-import { PDF_LIMITS, pdfLines } from './pdf.ts'
+import { PDF_LIMITS, joinPdfItems, pdfLines } from './pdf.ts'
 import { finish, type TextLine } from './text.ts'
 
 const LIMIT = PDF_LIMITS.pages
@@ -84,4 +84,18 @@ test('looking through many later pages ends at the time limit of the file', asyn
     if (part > 0.5) assert.deepEqual(read, answer('none', true))
     assert.ok(took < ms + 1_000, `it took ${Math.round(took)} ms with a limit of ${ms} ms`)
   }
+})
+
+test('joinPdfItems preserves baseline breaks, hasEOL, and empty runs without double newlines', () => {
+  const items = [
+    { str: 'Hello ', transform: [1, 0, 0, 1, 0, 100] },
+    { str: 'world', transform: [1, 0, 0, 1, 30, 100] },
+    { str: '', hasEOL: true, transform: [1, 0, 0, 1, 60, 100] },
+    { str: 'Next line', transform: [1, 0, 0, 1, 0, 80] },
+    { str: 'Third line\n', transform: [1, 0, 0, 1, 0, 60] },
+    { str: 'Fourth line', transform: [1, 0, 0, 1, 0, 40] },
+    { str: '', transform: [1, 0, 0, 1, 0, 20] },
+    { str: 'Fifth line', transform: [1, 0, 0, 1, 0, 20] },
+  ]
+  assert.equal(joinPdfItems(items), 'Hello world\nNext line\nThird line\nFourth line\nFifth line')
 })
