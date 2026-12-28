@@ -313,10 +313,12 @@ test('after an answer that broke off, the door doesn’t look for the hub at ano
 })
 
 test('a prompt that went out is never sent again', async t => {
-  let connections = 0
+  let prompts = 0
   const server = tcp(socket => {
-    connections++
-    socket.on('error', () => {}).once('data', () => socket.destroy())
+    socket.on('error', () => {}).once('data', piece => {
+      if (String(piece).includes(HUB_KEY)) prompts++
+      socket.destroy()
+    })
   })
   const { port, headers, door } = await near(t, await listen(server))
   t.after(() => server.close())
@@ -325,7 +327,7 @@ test('a prompt that went out is never sent again', async t => {
   assert.ok(Date.now() - asked < 400)
   assert.equal((await door.ended).reason, 'hub_off')
   await sleep(700)
-  assert.equal(connections, 1)
+  assert.equal(prompts, 1)
 })
 
 test('the waiting ends when the program leaves, when the job ends, and when the join is gone', async t => {
