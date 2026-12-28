@@ -91,9 +91,19 @@ test('Git fetches the exact pushed commit at depth one even when the branch has 
 
 test('Git preserves full history and origin/main for comparisons', t => {
   const { run, head, base, git } = fixture(t)
-  run(jobs.site, head)
+  run(jobs.comments, head)
   assert.equal(git('rev-parse', '--is-shallow-repository'), 'false')
   assert.equal(git('merge-base', 'origin/main', 'HEAD'), base)
+})
+
+test('Git fetches site pages at depth one and keeps site stack history', t => {
+  const { run, head, git } = fixture(t)
+  assert.equal(jobs.site.steps[0].with['fetch-depth'], "${{ matrix.part == 'pages' && 1 || 0 }}")
+  assert.equal(jobs.site.steps[3].env.DEPTH, "${{ matrix.part == 'pages' && 1 || 0 }}")
+  run(jobs.site, head, { DEPTH: 1 })
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'true')
+  run(jobs.site, head, { DEPTH: 0 })
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'false')
 })
 
 test('Git checks out the sparse merge and rejects a different pull request head', t => {
