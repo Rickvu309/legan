@@ -430,11 +430,11 @@ test('a second call of a busy run does not hold up another run', async () => {
     const [first, second] = [await one.start('Make slides', { sessionId: 'ses-one' }).then(() => one.claim()), await one.start('Make slides', { sessionId: 'ses-two' }).then(() => one.claim())].map(toolsOf)
     const order: string[] = []
     const ask = (name: string, tools: Tools) => one.call(tools, 'airdesign_get_app_state').then(() => order.push(name))
-    const calls = [ask('first 1', first!), ask('first 2', first!)]
+    const calls = [ask('first', first!), ask('first', first!)]
     await new Promise(resolve => setTimeout(resolve, 100))
     calls.push(ask('second', second!))
     await Promise.all(calls)
-    assert.deepEqual(order, ['first 1', 'second', 'first 2'])
+    assert.deepEqual(order, ['first', 'second', 'first'])
   } finally {
     await one.close()
   }

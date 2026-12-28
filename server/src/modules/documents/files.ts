@@ -1,5 +1,5 @@
 import type JSZip from 'jszip'
-import { nfc } from '../../platform/whole.ts'
+import { cut, nfc } from '../../platform/whole.ts'
 import { withoutControls } from './inline.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
 
@@ -34,8 +34,8 @@ export function fileNameFor(title: string, fallback: string, extension: 'docx' |
     .replace(/[\\/:*?"<>|]/g, '-')
     .replace(/\s+/g, ' ')
     .replace(/^[\s.]+|(?<![\s.])[\s.]+$/g, '')
-  const cut = Array.from(name).slice(0, 120).join('').trimEnd()
-  return `${cut || fallback}.${extension}`
+  const most = Array.from(name).slice(0, 120).join('').length
+  return `${cut(name, most).trimEnd() || fallback}.${extension}`
 }
 
 export async function setDates(zip: JSZip, at: Date): Promise<void> {
