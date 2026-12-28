@@ -1,0 +1,33 @@
+import type { Doc } from '../../../../../shared/index.ts'
+import { Button } from '../../../design-system/index.ts'
+import { api, flushDocument } from '../../../lib/remote/index.ts'
+import { useStore } from '../../../lib/store.ts'
+import { WebAccess, WebRow } from '../../web-access/WebAccess.tsx'
+import './documentWeb.css'
+
+export function DocumentWeb({ doc, flush, onOpen }: { doc: Doc; flush: () => void; onOpen: (to: string) => void }) {
+  const { id, issue } = doc
+  const seen = useStore(s => Math.max(0, ...(s.documentVersions ?? []).flatMap(version => (version.document === id ? [version.n] : []))))
+  const project = useStore(s => s.projects.find(item => item.id === doc.project)?.name)
+  const isThere = useStore(s => s.issues.some(item => item.id === issue))
+  if (doc.outside !== true) return null
+  const answer = async (allowed: boolean) => {
+    flush()
+    await Promise.resolve(flushDocument(id)).catch(() => {})
+    await api().documents.allowWeb(id, allowed, seen)
+  }
+  return (
+    <div className="ws-web">
+      {issue ? (
+        <WebRow>
+          <span>{isThere ? `Web access for this document is decided on ${issue}` : 'This document’s issue isn’t available, so Legan works without the web'}</span>
+          {isThere && <Button kind="ghost" size="sm" onClick={() => onOpen('/issue/' + issue)}>Open {issue}</Button>}
+        </WebRow>
+      ) : (
+        <WebAccess allowed={!!doc.web} says="Legan treats text here as from someone else, so it works without the web" title="Allow the web for this document?"
+          until="From the next run on this document, Legan can search the web and open pages. This ends when Legan changes the document, or when you restore a version with text from someone else."
+          reads={['the text of this document and what you attach to a request', ...(project ? [`if the chat is in ${project}: every file and note there that Legan may use, also those from someone else`] : [])]} onAnswer={answer} />
+      )}
+    </div>
+  )
+}

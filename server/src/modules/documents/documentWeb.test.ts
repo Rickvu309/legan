@@ -247,6 +247,25 @@ test('a yes counts for the text the person saw: newer text from someone else ask
   assert.deepEqual(await s.webOf(), s.web)
 })
 
+test('work on a document goes without the web once the permission has ended', async t => {
+  const s = await setup()
+  await s.marked()
+  const theirs = await s.keep(TAB_A)
+  await s.allow()
+  const { origins } = s.files
+  let ended = false
+  t.mock.method(s.files, 'origins', async (...asked: Parameters<typeof origins>) => {
+    if (!ended) {
+      ended = true
+      await s.restore(theirs)
+    }
+    return origins(...asked)
+  })
+  assert.deepEqual(await s.reach(), ['outside', false])
+  assert.ok(ended)
+  assert.equal(await s.webOf(), null)
+})
+
 test('a document that lost its mark starts without permission when it is marked again', async () => {
   const s = await setup()
   await s.marked()

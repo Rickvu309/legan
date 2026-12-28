@@ -19,6 +19,7 @@ import { onDocumentSave } from '../../../lib/remote/index.ts'
 import { numberedSave, refusalText } from './versionHistory.ts'
 import { firstRevision, timeNow } from './documentDates.ts'
 import { available } from '../../../lib/available.ts'
+import { DocumentWeb } from './DocumentWeb.tsx'
 import { KeptNote } from './KeptNote.tsx'
 import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.tsx'
 import type { SurfaceHandle } from './DocumentSurface.tsx'
@@ -298,7 +299,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     <DocumentSurface ref={surface} id={id} view={view} onViewChange={setView} history={!!history} onHistoryChange={setHistory}
       onAskLegan={askLegan} onAskAbout={actions.askLegan ? askAbout : undefined} onOpenPage={open} home={home} controls={formatBar && setBar} onComparing={setComparing} newDocument={newDocument}>
       {({ toolbar, body, bodyClassName }) => (
-        <Panel className={'ws-doc-panel' + (oneBar ? ' has-one-bar' : '')} title={titleNode} actions={oneBar ? <div className="ds-tools ws-doc-onebar">{toolbar}</div> : actionsRight} toolbar={oneBar ? null : toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{keptNote}{body}</Panel>
+        <Panel className={'ws-doc-panel' + (oneBar ? ' has-one-bar' : '')} title={titleNode} actions={oneBar ? <div className="ds-tools ws-doc-onebar">{toolbar}</div> : actionsRight} toolbar={oneBar ? null : toolbar} bodyClassName={bodyClassName}>{formatBar && !deck && !readOnly && !history && view !== 'layout' && <div className="ws-doc-format">{formatBar(bar)}</div>}{doc && <DocumentWeb doc={doc} flush={flush} onOpen={navigate} />}{keptNote}{body}</Panel>
       )}
     </DocumentSurface>
   )

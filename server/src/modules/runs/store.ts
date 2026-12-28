@@ -1683,6 +1683,10 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
+class AnswerEnded extends Error {}
+
+const documentAnswer = (document: Readonly<Record<string, unknown>> | null | undefined): unknown => (document && !document['issue'] ? document['web'] : null)
+
 async function retryRun(once: () => Promise<RunView | null>): Promise<RunView> {
   for (let tries = 0; tries < QUEUE_TRIES; tries++) {
     const run = await once()
@@ -2246,12 +2250,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const deleted = new Set(chat || !missing.length ? [] : await records.known(accountId, missing))
     const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answer: input.issueId ? issue?.['web'] : documentAnswer(read.find(record => record.collection === 'documents' && record.id === input.documentId)?.data) }
   }
 
-  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
+  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
     const marked = await markedOf(accountId, { quoted, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
-    return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!issue?.['web'] }) }
+    return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!answer }) }
   }
 
   async function quotedPages(accountId: AccountId, from: readonly QuoteSource[]) {
@@ -2521,6 +2526,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         return view(first)
       }
       await showNew(tx, inserted, asking, context.document !== null)
+      if (reach.mode === 'outside' && reach.web && !input.issueId && input.documentId && !documentAnswer((await records.get(accountId, 'documents', input.documentId, { tx }))?.data)) throw new AnswerEnded()
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }
@@ -2529,6 +2535,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       else await wake.notify(tx, accountId)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
+    }).catch((error: unknown) => {
+      if (error instanceof AnswerEnded) return null
+      throw error
     })
   }
 

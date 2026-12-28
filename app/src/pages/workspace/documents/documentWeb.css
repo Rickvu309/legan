@@ -1,0 +1,1 @@
+.ws-web { width: min(100% - 2 * var(--space-6), 800px); margin: calc(var(--control-sm) - var(--panel-gutter) + var(--space-2)) auto 0; }

@@ -95,6 +95,7 @@ export type Store = {
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; behind?: string[] }): Promise<Commit>
   save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
   restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
+  allowWeb(accountId: AccountId, documentId: string, answer: { requestId: string; allowed: boolean; seen: number }): Promise<void>
 }
 
 export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, designOf: DesignOf): Store {
@@ -139,12 +140,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     }
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
+    const endsWeb = !!doc.data['web'] && how.outside === true && (how.reason !== 'saved' || !doc.outside)
+    const [ended] = endsWeb ? await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${randomUUID()}`, collection: DOCUMENTS_COLLECTION, id: doc.id, op: 'patch', baseRev: doc.rev, data: { web: null } }], { tx }) : []
     const [result] = await records.mutate(accountId, how.origin, [{
       mutationId: `documents:${randomUUID()}`,
       collection: DOCUMENTS_COLLECTION,
       id: doc.id,
       op: 'patch',
-      baseRev: doc.rev,
+      baseRev: ended?.status === 'applied' ? ended.record.rev : doc.rev,
       data: { ...next, ...(how.reason === 'restore' && 'slides' in next && 'design' in doc.content && { design: undefined }), ...(how.outside && { outside: true }), ...(how.behind?.length && { copiedFor: how.behind }), ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
     }], { tx })
     if (!result || result.status === 'duplicate') throw new Error('A document save was not applied once.')
@@ -224,5 +227,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  return { versions, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore }
+  const allowWeb: Store['allowWeb'] = (accountId, documentId, { requestId, allowed, seen }) =>
+    locked(accountId, documentId, async tx => {
+      const doc = await read(accountId, documentId, { tx })
+      if (!doc) throw notFound()
+      if (allowed && !doc.outside) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this document.')
+      if (allowed && doc.issue) throw new HttpError(409, 'issue_decides', 'Allow the web on the issue of this document.')
+      if (allowed && (await versions.list(tx, accountId, documentId)).some(version => version.n > seen && version.applied && version.reason !== 'saved')) {
+        throw new HttpError(409, 'document_changed', 'This document has newer text. Read it, then allow the web again.')
+      }
+      const web = allowed ? { by: accountId, at: clock.now().toISOString() } : null
+      const [result] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:web:${requestId}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'patch', data: { web } }], { tx })
+      if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
+    })
+
+  return { versions, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore, allowWeb }
 }
