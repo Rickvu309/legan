@@ -28,7 +28,7 @@ type ChannelSet = Record<string, Channel>
 
 type StatusTeam = Pick<Team, 'id'> & { defaultStatus?: string }
 
-type TriageTeam = Pick<Team, 'id'> & Partial<Pick<Team, 'archived' | 'joined'>>
+type TriageTeam = Pick<Team, 'id'> & Partial<Pick<Team, 'archived' | 'joined' | 'created'>>
 
 type IntakeTeam = TriageTeam & Pick<Team, 'name' | 'key'>
 
@@ -71,9 +71,25 @@ export function sourceOf(kind: string | null | undefined): Source {
 
 export const defaultStatus = (team: StatusTeam | null | undefined): string => team?.defaultStatus || 'backlog'
 
-const open = (t: TriageTeam | undefined): boolean | undefined => t && !t.archived && t.joined !== false
+function creationTime(value: unknown): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return -Infinity
+  const time = Date.parse(value)
+  return Number.isFinite(time) ? time : -Infinity
+}
+
 export function triageTeam<T extends TriageTeam>(channel: { team?: string | null } | null | undefined, teams: readonly T[]): T | null {
-  return teams.find(t => t.id === channel?.team && open(t)) || teams.find(open) || null
+  let team: T | null = null
+  let oldest = Infinity
+  for (const candidate of teams) {
+    if (candidate.archived || candidate.joined === false) continue
+    if (candidate.id === channel?.team) return candidate
+    const time = creationTime(candidate.created)
+    if (!team || time < oldest || (time === oldest && candidate.id < team.id)) {
+      team = candidate
+      oldest = time
+    }
+  }
+  return team
 }
 
 export const inTriage = <I extends Pick<Issue, 'status' | 'team'>>(issues: readonly I[], teamId: string): I[] => issues.filter(i => i.status === TRIAGE && i.team === teamId)
