@@ -6,7 +6,7 @@ import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from '
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; aside?: true; sha256?: string; size?: number }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; aside?: true; sha256?: string; size?: number }
 
 export type Context = {
   issue: PromptIssue | null

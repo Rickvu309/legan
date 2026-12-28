@@ -19,6 +19,7 @@ export type FilesHandle = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   marked(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<boolean>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
+  firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   readLimitMs(): number
   isGone(error: unknown): boolean
@@ -49,6 +50,7 @@ export const files: Module<FilesHandle> = {
       readyUploads: store.readyUploads,
       marked: async (tx, accountId, fileIds) => (await store.origins(accountId, fileIds, tx)).some(file => file.outside),
       present: store.present,
+      firstRead: store.firstRead,
       origins: store.origins,
       open: store.open,
       readLimitMs: () => STORE_LIMITS.ms,

@@ -29,6 +29,7 @@ export type PromptInput = {
   files: string[]
   earlierFiles: string[]
   notReadNow?: readonly string[]
+  earlierNotRead?: readonly string[]
   damaged?: readonly string[]
   cutShort?: readonly string[]
   message: string
@@ -85,9 +86,9 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
+function filesLine({ files, earlierFiles: earlier, notReadNow = [], earlierNotRead = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
   const all = new Set([...files, ...earlier])
-  const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
+  const without = [...notReadNow.filter(f => files.includes(f) && !all.has(`${f}.txt`)), ...earlierNotRead].filter(f => HAS_TEXT_COPY.test(f))
   const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
   const partly = copied(damaged)
   const early = copied(cutShort)

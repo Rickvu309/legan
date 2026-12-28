@@ -592,7 +592,7 @@ function view(row: RunRow): RunView {
     sources: row.sources ?? [],
     chosen: row.chosen ?? [],
     inputs: row.inputs.map(shownInput),
-    queuedReason: row.state === 'queued' ? row.queued_reason : null,
+    queuedReason: row.state === 'queued' ? row.queued_reason ?? (row.inputs.some(file => file.text === 'waiting') ? 'Reading files.' : null) : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
     interrupted: row.state === 'stopped' && (row.stop_requested_at === null || endedByIssue(row)),
@@ -1438,6 +1438,8 @@ function basedOn(runs: readonly Based[], gone: ReadonlySet<RunId>): Set<string> 
   return based
 }
 
+const notRead = ({ text }: RunFile): boolean => text === 'waiting' || text === 'unread'
+
 function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) {
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
@@ -2094,13 +2096,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return now.length === judged.size && now.every(({ id, outside }) => judged.get(id)?.outside === outside)
   }
 
-  async function withText(accountId: AccountId, inputs: RunFile[], limit: () => AbortSignal): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
+  async function withText(accountId: AccountId, inputs: RunFile[]): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
     const taken = new Set(inputs.map(f => f.path))
     const isCopy = ({ path }: RunFile) => path.endsWith('.txt') && taken.has(path.slice(0, -4))
     const ready = inputs.length > 1 ? await stored.readyUploads(accountId, inputs.map(input => input.fileId)) : null
+    const first = await stored.firstRead(accountId, inputs.flatMap(input => (ready?.has(input.fileId) ? [] : input.fileId)))
     const asked = await Promise.all(inputs.map(async input => ({
       input,
-      known: ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId, isCopy(input) ? {} : { until: limit() }),
+      known: ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId),
     })))
     const added: RunFile[] = []
     const sent: RunFile[] = []
@@ -2115,7 +2118,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const text = isRead ? await stored.text(accountId, input.fileId) : null
       const meta = isRead && !text ? null : known
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
-      sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
+      const status = text?.status ?? meta?.text.status
+      const shown = status !== 'waiting' ? status : isCopied ? (first.has(input.fileId) ? 'waiting' : 'unread') : undefined
+      sent.push({ ...file, ...bytes, ...(shown && !copy && { text: shown }) })
       const read = text ?? meta?.text
       if (read?.damaged && read.status !== 'failed') damaged.push(input.path)
       if (read?.truncated) cutShort.push(input.path)
@@ -2124,7 +2129,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const outside = meta.source === 'upload' ? null : ((await stored.origins(accountId, [input.fileId]))[0]?.outside ?? meta.outside)
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
-      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
+      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size, ...(input.project && { project: true }) })
     }
     return { inputs: [...sent, ...added], damaged, cutShort }
   }
@@ -2356,11 +2361,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (newer.rowCount) throw superseded()
   }
 
-  function queue(accountId: AccountId, input: QueueInput): Promise<RunView> {
-    let counting: AbortSignal | null = null
-    const limit = () => (counting ??= AbortSignal.timeout(stored.limits.answerMs))
-    return retryRun(() => queueOnce(accountId, input, limit))
-  }
+  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => retryRun(() => queueOnce(accountId, input))
 
   async function whereNow(accountId: AccountId, { startedBy, pick, machineId, previous }: QueueInput, computers: readonly Computer[]): Promise<Pick<QueueInput, 'pick' | 'machineId'>> {
     const follow = <T extends { machine?: string | null; source?: string | null }>(asked: T) => machines.followed(db, accountId, startedBy, asked, computers)
@@ -2371,7 +2372,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { rows } = await db.query<{ inputs: RunFile[]; noted: boolean }>('select inputs, given is not null as noted from runs_runs where account_id = $1 and id = $2', [accountId, runId])
     const { inputs, noted } = rows[0] ?? { inputs: [], noted: true }
     const handed = documentPaths(inputs)
-    return inputs.filter(({ path }) => !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
+    return inputs.filter(({ path, project }) => !project && !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
   }
 
   async function quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null> {
@@ -2391,7 +2392,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
-  async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
+  async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>) {
     const { factory, earlier, chat, read, context, issue } = gathered
     const { rewrite } = input
     const revisions = new Map<string, number>()
@@ -2430,7 +2431,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
     const unread = unreadWithoutNames(rewrite ? rewrite.row.note : unfinishedOf(input, earlier)?.note ?? null)
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
-    const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
+    const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }): RunFile => ({ ...file, project: true }))])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
@@ -2455,6 +2456,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const shown = { documents: new Set<string>(), issues: new Set<string>() }
+      const before = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })
+      const inFolder = new Set([...inputs, ...before].map(f => f.path))
       const promptFor = async (session: string | null) => buildPrompt({
         shown,
         issue: context.issue,
@@ -2471,8 +2474,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         earlier: session ? [] : said.earlier,
         groundless: said.groundless,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
-        earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })).map(f => f.path),
-        notReadNow: inputs.filter(f => f.text === 'waiting' || f.text === 'unread').map(f => f.path),
+        earlierFiles: session ? [] : before.map(f => f.path),
+        notReadNow: inputs.filter(notRead).map(f => f.path),
+        earlierNotRead: before.filter(f => notRead(f) && !inFolder.has(`${f.path}.txt`)).map(f => f.path),
         damaged,
         cutShort,
         message: message.text,
@@ -2496,7 +2500,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes }
   }
 
-  async function queueOnce(accountId: AccountId, sent: QueueInput, limit: () => AbortSignal): Promise<RunView | null> {
+  async function queueOnce(accountId: AccountId, sent: QueueInput): Promise<RunView | null> {
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
@@ -2530,7 +2534,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
-    const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless, limit)
+    const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
     const { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes } = prepared
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
@@ -4006,7 +4010,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (gathered.refused) return false
       const groundless = await groundlessOf(account, gathered.earlier)
       const hasSources = inputs.length > 0 || gathered.context.sources.documents.length > 0 || await sessionHadFiles(db, account, row.session_id)
-      const { added, prompts, folder, reach, noted, note } = await prepare(account, row.id, input, gathered, chosen, hasSources, groundless, () => AbortSignal.timeout(stored.limits.answerMs))
+      const { added, prompts, folder, reach, noted, note } = await prepare(account, row.id, input, gathered, chosen, hasSources, groundless)
       const written = await db.tx(async tx => {
         await lockSession(tx, account, row.session_id)
         if (!(await tx.query("select id from runs_runs where id = $1 and state = 'queued' and rev = $2 for update", [row.id, row.rev])).rowCount) return

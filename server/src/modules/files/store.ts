@@ -91,6 +91,7 @@ export type FileFunctions = {
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
+  firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
@@ -344,6 +345,11 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return (await (tx ?? db).query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>(`select id, name, source, outside from files_files where account_id = $1 and id = any($2)${tx ? ' for share' : ''}`, [accountId, fileIds])).rows
   }
 
+  async function firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlySet<FileId>> {
+    if (!fileIds.length) return new Set()
+    return new Set((await (tx ?? db).query<{ id: FileId }>("select id from files_files where account_id = $1 and id = any($2) and text_status = 'pending' and text_tries = 0", [accountId, fileIds])).rows.map(({ id }) => id))
+  }
+
   async function open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null> {
     const found = await meta(accountId, fileId)
     return found ? { meta: found, stream: files.open(`${accountId}/${found.id}`) } : null
@@ -365,5 +371,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, kept, meta, readyUploads, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, origins, present, firstRead, open, text, remove, readWaiting }
 }
