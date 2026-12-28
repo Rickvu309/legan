@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentProps } from 'react'
 import type { Block, BlockType, DocumentTemplate, PageMargins } from '../../../../shared/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, uid, useStore } from '../../lib/store.ts'
-import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
+import { Button, Checkbox, CutText, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
 import { FieldError, Page, SettingsTable, confirmDialog } from './kit.tsx'
 import { NO_CHANGES, editField, removeField, templateNow, templateSaved, type FieldsDraft, type TemplateDraft } from './formDrafts.ts'
 
@@ -37,7 +37,7 @@ export function DocumentTemplateTable() {
       rows={templates}
       columns={[
         { key: 'name', label: 'Name', render: t => (
-          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
+          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><CutText>{t.name}</CutText></a>
         ) },
         { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
         { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
