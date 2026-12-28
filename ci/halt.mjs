@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
 export const KEEP = ['changes', 'halt', 'ci']
@@ -29,66 +29,33 @@ const listJobs = (env = process.env) => {
   return r.stdout.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-const stopJob = () => {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/F', '/IM', 'Runner.Worker.exe'], { stdio: 'ignore' })
-  } else {
-    spawnSync('pkill', ['-TERM', '-f', 'Runner.Worker'], { stdio: 'ignore' })
+export async function start({ env = process.env, jobs = listJobs } = {}) {
+  if (env.GITHUB_EVENT_NAME !== 'pull_request') return { stop: false, done: true, failed: [] }
+  let seen
+  try {
+    seen = gate(jobs())
+  } catch {
+    return { stop: false, done: true, failed: [] }
   }
-}
-
-export async function watch({ jobs = listJobs, sleep = ms => new Promise(done => setTimeout(done, ms)), stop = stopJob, every = 8000, once = false, kill = true } = {}) {
-  for (;;) {
-    let seen
-    try {
-      seen = gate(jobs())
-    } catch {
-      if (once) return { stop: false, done: true, failed: [] }
-      await sleep(every)
-      continue
-    }
-    if (seen.stop) {
-      console.log(`::error::Stopping this job because ${seen.failed.join(' and ')} failed.`)
-      if (kill) stop()
-      return seen
-    }
-    if (seen.done || once) return seen
-    await sleep(every)
-  }
-}
-
-export async function start(options = {}) {
-  if ((options.env ?? process.env).GITHUB_EVENT_NAME !== 'pull_request') return { stop: false, done: true, failed: [] }
-  const seen = await watch({ ...options, once: true, kill: false })
   if (seen.stop) {
+    console.log(`::error::Stopping this job because ${seen.failed.join(' and ')} failed.`)
     process.exitCode = 1
-    return seen
   }
-  if (seen.done) return seen
-  const child = spawn(process.execPath, [process.argv[1], 'watch'], {
-    detached: true,
-    stdio: 'ignore',
-    env: options.env ?? process.env,
-  })
-  child.unref()
   return seen
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2] ?? 'start'
-  if (mode === 'watch') {
-    const seen = await watch()
-    if (seen.stop) process.exit(1)
-  } else if (mode === 'report') {
+  if (mode === 'report') {
     const jobs = listJobs()
     const seen = gate(jobs)
-    console.log(seen.stop ? `Stopping sibling jobs because ${seen.failed.join(' and ')} failed.` : 'Title and body have not failed.')
+    console.log(seen.stop ? `Title or body failed. Work jobs that have not passed their start look exit before setup.` : 'Title and body have not failed.')
     for (const job of stoppable(jobs)) console.log(`${job.status}  ${job.name}`)
   } else if (mode === 'start') {
     const seen = await start()
     if (seen.stop) process.exit(1)
   } else {
-    console.error('Usage: node ci/halt.mjs start|watch|report')
+    console.error('Usage: node ci/halt.mjs start|report')
     process.exit(2)
   }
 }
