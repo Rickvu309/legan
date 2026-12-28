@@ -8,7 +8,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
+import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
+import { OLDEST_GROK } from './grok-account.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { hubLog } from './hub-log.mjs'
@@ -51,7 +52,7 @@ const USAGE = `Usage:
 
 const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
-const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
+const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', grok: process.env.LEGAN_GROK || 'grok', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
@@ -360,16 +361,18 @@ const FIXES = {
     signIn: 'claude',
   },
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
+  grok: { signIn: 'grok login' },
 }
 
 const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: id, version }) : null
 
 export function agentLines(agents, programs = commands()) {
-  const lines = ['claude', 'codex'].map(id => {
+  const lines = ['claude', 'codex', ...(agents.some(({ id }) => id === 'grok') ? ['grok'] : [])].map(id => {
     const agent = agents.find(a => a.id === id)
-    const name = id === 'claude' ? 'Claude Code' : 'Codex'
+    const { name } = AGENTS[id]
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
+    if (agent.problem === 'outdated') return `${name}: installed (version ${agent.version}), but too old for Legan. Update it to ${OLDEST_GROK} or newer.`
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
