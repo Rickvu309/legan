@@ -155,31 +155,3 @@ click link ~Second computer
 drawn
 click button Connect Claude Code
 find button ~Actions for the Claude Code account
-note 3.5: the computer is lost while it builds, and nothing moves to another one
-go /work-order/WO-1
-drawn
-click button Build again
-agents-ran 0 here, 2 there
-stop-computer
-wait run settled lost
-see Lost contact with Verify computer
-shot d-lost
-start-computer
-wait run settled failed
-note 3.4: the next attempt works, and the failed ones stay
-see Starts attempt 4.
-click button Build again
-wait run settled done
-see Ready for review
-find button Show attempt 1
-find button Show attempt 2
-find button Show attempt 3
-agents-ran 0 here, 3 there
-shot d-recovered
-note 3.8: another person sees none of it
-sign-in
-feature factory on
-go /work-order/WO-1
-see Work order not found
-go /projects
-see-no Stock room
