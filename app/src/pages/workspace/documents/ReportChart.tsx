@@ -77,14 +77,16 @@ const GAP = '–'
 type AmountProps = { cell: string; at: string; label: string; locale: string; onWrite: (at: string, cell: string) => void }
 
 const Amount = memo(function Amount({ cell, at, label, locale, onWrite }: AmountProps) {
-  const [typed, setTyped] = useState<string | null>(null)
-  const wrong = !!typed?.trim() && numberFrom(typed, locale) === null
-  const change = (text: string) => {
-    setTyped(text)
-    const value = numberFrom(text, locale)
-    if (value !== null || !text.trim()) onWrite(at, value === null ? '' : String(value))
+  const [typed, setTyped] = useState<{ text: string; cell: string } | null>(null)
+  const text = typed?.cell === cell ? typed.text : null
+  const wrong = !!text?.trim() && numberFrom(text, locale) === null
+  const change = (next: string) => {
+    const value = numberFrom(next, locale)
+    const written = value !== null ? String(value) : next.trim() ? cell : ''
+    setTyped({ text: next, cell: written })
+    onWrite(at, written)
   }
-  return <Input size="sm" inputMode="decimal" autoComplete="off" placeholder={GAP} data-at={at} aria-label={label} invalid={wrong} value={typed ?? shownIn(cell, locale)} onChange={e => change(e.target.value)} onBlur={() => { if (!wrong) setTyped(null) }} />
+  return <Input size="sm" inputMode="decimal" autoComplete="off" placeholder={GAP} data-at={at} aria-label={label} invalid={wrong} value={text ?? shownIn(cell, locale)} onChange={e => change(e.target.value)} onBlur={() => { if (!wrong) setTyped(null) }} />
 })
 
 function down(e: KeyboardEvent<HTMLElement>) {

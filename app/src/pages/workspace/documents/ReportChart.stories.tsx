@@ -1,6 +1,8 @@
+import { useState, type ComponentProps } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, TableBlock } from '../../../../../shared/index.ts'
+import { Button } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { Editor } from './Editor.tsx'
@@ -80,6 +82,34 @@ export const Numbers: Story = {
     await expect(saved.mock.lastCall![0][1]).toMatchObject({ id: 'c', chartKind: 'column' })
     for (const [blocks] of saved.mock.calls) await expect(JSON.stringify(blocks)).not.toContain('abc')
     await expect(canvas.queryByRole('button', { name: 'Add row' })).toBeNull()
+  },
+}
+
+type Controls = Parameters<NonNullable<ComponentProps<typeof Editor>['controls']>>[0]
+function WithUndo(props: ComponentProps<typeof Editor>) {
+  const [controls, setControls] = useState<Controls>(null)
+  return (
+    <div style={{ width: 'min(640px, 100vw)', padding: 24 }}>
+      <Button disabled={!controls?.view.canUndo} onClick={() => controls?.run.undo()}>Undo</Button>
+      <Editor {...props} controls={setControls} />
+    </div>
+  )
+}
+
+export const Undone: Story = {
+  name: 'Report chart, undo brings a number back over text that is not a number',
+  render: args => <WithUndo {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const field = canvas.getByRole('textbox', { name: 'Q1, Net margin (%)' })
+    const undo = canvas.getByRole('button', { name: 'Undo' })
+    await userEvent.clear(field)
+    await userEvent.type(field, '12x')
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    for (let step = 0; step < 4 && !undo.hasAttribute('disabled'); step++) await userEvent.click(undo)
+    await expect(undo).toBeDisabled()
+    await expect(field).toHaveValue('-2.75')
+    await expect(field).not.toHaveAttribute('aria-invalid')
   },
 }
 
