@@ -1,12 +1,13 @@
-import type { Computer as SharedComputer, ComputerAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, SameComputer, ComputerAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
 import { isBehind, updateCommand } from './install.ts'
+import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand'>> & Pick<SharedComputer, 'notTaken' | 'updateCommand'>
+export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand' | 'sameAs'>> & Pick<SharedComputer, 'notTaken' | 'updateCommand' | 'sameAs'>
 
 export type ComputerRow = {
   name: string
@@ -51,11 +52,11 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true, updateCommand: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true, updateCommand: true, sameAs: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
-type Row = ComputerRow & { account_id: AccountId; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
+type Row = ComputerRow & { owner: AccountId; account_id: AccountId; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
@@ -70,21 +71,36 @@ export type Mirror = {
 export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mirror {
   const { db, clock, log } = platform
 
-  async function reconcile(tx: Tx, machineId: MachineId) {
+  async function sameAs(tx: Tx, machineId: MachineId, earlier: MachineId): Promise<SameComputer | null> {
+    const { rows: [found] } = await tx.query<{ last_seen_at: Date; holds: boolean; hub: boolean }>(
+      `select last_seen_at,
+         exists (select 1 from machines_accounts where machine_id = $1 and held) or exists (select 1 from machines_sources where machine_id = $1 and held and gone_at is null) as holds,
+         exists (select 1 from machines_hub_joins where caller_id = $2 or hub_id = $2) as hub
+       from machines_computers where id = $2 and revoked_at is null and last_seen_at is not null`,
+      [machineId, earlier],
+    )
+    if (!found || freshness(found.last_seen_at, clock.now()).status === 'online') return null
+    return { id: earlier, lastSeenAt: found.last_seen_at.toISOString(), holds: found.holds, hub: found.hub }
+  }
+
+  async function reconcile(tx: Tx, machineId: MachineId): Promise<void> {
     const { rows } = await tx.query<Row>(
-      `select account_id, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for update`,
+      `select account_id, coalesce(owner_id, account_id) as owner, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]
     if (!row) return
-    const next = row.revoked_at ? null : shownComputer(row, clock.now(), platform.config.siteOrigin)
+    const asked = row.same_as && !row.revoked_at ? await sameAs(tx, machineId, row.same_as) : null
+    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), ...(asked && { sameAs: asked }) }
     if (same(row.shown, next)) return
+    const isTurning = row.shown?.status !== next?.status
+    if (isTurning) await holdLater(tx, machineId)
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`
     const [result] = await workspace.mutate(
       row.account_id,
       'server:machines',
-      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
+      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: row.owner, data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
       { tx },
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {
@@ -93,6 +109,9 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
       return
     }
     await tx.query('update machines_computers set shown = $2, shown_rev = $3 where id = $1', [machineId, next ? JSON.stringify(next) : null, rev])
+    if (!isTurning) return
+    const { rows: later } = await tx.query<{ id: MachineId }>('select id from machines_computers where same_as = $1 and revoked_at is null order by id', [machineId])
+    for (const { id } of later) await reconcile(tx, id)
   }
 
   return {

@@ -5,7 +5,7 @@ import type { CheckPress, CheckedCommit, ShownChecks, WorkAttempt, WorkEvidence 
 import type { RunView } from '../runs/index.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { factIn, listed } from './feedback.ts'
+import { attemptsOf, factIn } from './feedback.ts'
 import { idIn, notFound } from './store.ts'
 import { requireOn } from './switch.ts'
 import { triedOf } from './tries.ts'
@@ -45,7 +45,7 @@ export function createPresses(factory: Factory): Lane {
     if (order.canceledAt) throw new HttpError(409, 'work_order_canceled', `${order.key} is canceled. Reopen it first.`)
     if (attempt.review) throw new HttpError(409, 'attempt_decided', `You already decided about attempt ${attempt.n}, so its checks stay as they were.`)
     if (attempt.state !== 'done' || !evidence?.head) throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to check.`)
-    if (!isLastFinished(attempt, await listed(records, tx, accountId, 'workAttempts'))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Check that one.`)
+    if (!isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Check that one.`)
     if (attempt.press?.state === 'running') return attempt
     const nothing = nothingToRun(attempt, install)
     if (nothing) throw new HttpError(409, 'no_checks', nothing)

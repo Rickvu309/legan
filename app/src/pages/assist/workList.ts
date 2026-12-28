@@ -132,13 +132,13 @@ function sessionItem(s: AgentSession, issueFor: (id: string) => IssueRef | undef
   }
 }
 
-function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt, unsent: kept, elsewhere }: Start, decks: Decks | null): WorkItem {
+function pendingItem(id: string, { input: started, at, error, stopping, stoppedAt, unsent: kept, elsewhere, waitingForFirst }: Start, decks: Decks | null): WorkItem {
   const input = started as StartInput
   const unsent = kept && !elsewhere
   return {
     id, kind: 'session', pending: true, title: input.title?.trim() || firstLine(askedText(input.message)) || 'Untitled chat',
-    subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : unsent ? 'Not sent' : 'Sending…',
-    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error || unsent ? 'failed' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
+    subtitle: stoppedAt ? 'Stopped' : stopping ? 'Stopping…' : error ? 'Couldn’t start' : unsent ? 'Not sent' : waitingForFirst ? STATE_LABEL.waiting : 'Sending…',
+    status: stoppedAt ? MARK.stopped : stopping ? MARK.stopping : error || unsent ? 'failed' : waitingForFirst ? 'waiting' : 'running', unread: false, icon: input.documentId ? documentMark(decks?.get(input.documentId)) : 'server', issue: input.issueId ?? null, issueStatus: null,
     time: at!, createdAt: at!, live: false, done: false, doneAt: null, pinned: false, snooze: null, archivedAt: null,
     project: input.projectId ?? null, parent: null, children: [],
   }

@@ -41,7 +41,7 @@ for (const collection of ['teams', 'projects']) {
   })
 
   for (const origin of ['browser', 'server:workspace'] as const) {
-    for (const [kind, data] of [['edits', { name: 'New' }], ['edits to the members and the lead', { members: ['b'], lead: null }]] as const) {
+    for (const [kind, data] of [['edits', { name: 'A longer name' }], ['edits to the members and the lead', { members: ['b', 'c', 'd', 'e'], lead: null }]] as const) {
       test(`${collection}: ${kind} from ${origin} keep the size limit of a record`, async () => {
         const account = newId('acct')
         await stored(account, collection, ['a', 'b'], 100)

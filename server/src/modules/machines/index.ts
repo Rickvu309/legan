@@ -9,6 +9,7 @@ import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
 import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
+import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -21,7 +22,7 @@ import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
-import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
@@ -29,6 +30,8 @@ import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type C
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
+
+const PAIRED_AGAIN = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
 
 export type RunSpec = {
   id: RunId
@@ -78,13 +81,17 @@ export type MachinesHandle = {
   mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
+  followed<T extends Named>(q: Queryable, accountId: AccountId, person: AccountId, asked: T, known?: readonly Computer[]): Promise<T>
+  holdsStill(tx: Tx, accountId: AccountId, asked: readonly Named[], known: readonly Computer[]): Promise<boolean>
+  buildEntries: typeof buildEntries
   removed: WorkBlock
   ownComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
-  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk): Promise<TargetAnswer>
+  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk, entries?: ReturnType<typeof buildEntries>): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
+  onJoining(handler: JoiningHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
@@ -113,6 +120,7 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
+const sameBody = z.object({ earlier: z.string(), same: z.boolean() })
 const atOnceBody = z.object({ atOnce: z.number().int().min(1).max(4) })
 
 function bearer(c: Context<Env>): string | null {
@@ -133,14 +141,15 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
-    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
-    records.policy('hubs', { owner: 'machines', serverOwned: true })
-    records.policy('aiSources', { owner: 'machines', serverOwned: true })
-    records.policy('hubUses', { owner: 'machines', serverOwned: true })
+    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
+    const joiningHandlers: JoiningHandler[] = []
     let switchedOff = neverOn
     let buildGate = neverOn
     const context: PartContext = {
@@ -179,6 +188,14 @@ export const machines: Module<MachinesHandle> = {
       },
       async (tx, before, after) => {
         for (const part of parts) await part.returned?.(tx, before, after)
+      },
+      async (tx, machine, turnOn) => {
+        for (const part of parts) await part.settled?.(tx, machine, turnOn)
+      },
+      async (tx, joining) => {
+        await hubs.lock(tx, joining.from)
+        for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
+        return { busy: false }
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -327,6 +344,10 @@ export const machines: Module<MachinesHandle> = {
 
     return {
       erase: {
+        lockFirst: [
+          "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for update',
+        ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
@@ -354,6 +375,15 @@ export const machines: Module<MachinesHandle> = {
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
+      buildEntries,
+      followed,
+      async holdsStill(tx, accountId, picks, known) {
+        const named = new Set(picks.flatMap(idsIn))
+        const ids = known.flatMap(({ id }) => (named.has(id) ? [id] : []))
+        if (!ids.length) return true
+        const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for key share', [accountId, ids])
+        return rowCount === ids.length
+      },
       behind: (account, known) => hubIn(account) ?? known.find(one => one.id === account.split('/')[0])?.machine ?? null,
       async holdAll(tx, accountId, machineIds) {
         await store.hold(tx, accountId, 'account', machineIds)
@@ -361,7 +391,10 @@ export const machines: Module<MachinesHandle> = {
       },
       removed: REMOVED,
       ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
-      async target(tx, accountId, person, ask) {
+      async target(tx, accountId, person, requested, entries) {
+        const named = { machine: requested.machine, source: requested.account }
+        const { machine: on, source } = entries ? entries.follow(named) : await followed(tx, accountId, person, named)
+        const ask = { ...requested, machine: on, account: source }
         if (isHubKey(ask.account)) {
           const computers = await store.hold(tx, accountId, person, [ask.machine, hubIn(ask.account) ?? ''], parseId('mach', hubIn(ask.account) ?? ''))
           const caller = computers.find(c => c.id === ask.machine)
@@ -382,6 +415,7 @@ export const machines: Module<MachinesHandle> = {
       tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
+      onJoining: joining => void joiningHandlers.push(joining),
       workSwitch(read) {
         switchedOff = read
       },
@@ -389,7 +423,7 @@ export const machines: Module<MachinesHandle> = {
         buildGate = read
       },
       switchedOff: (tx, accountId) => switchedOff(tx, accountId),
-      revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
+      revoke: async (accountId, machineId) => (await store.revoke(accountId, machineId, () => endHeld(machineId))) !== null,
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
@@ -406,7 +440,9 @@ export const machines: Module<MachinesHandle> = {
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
-          if (!machineId || !(await store.revoke(accountId, machineId, () => endHeld(machineId)))) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId)))
+          if (!revoked) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (revoked.pairedAgain) throw new HttpError(409, 'computer_paired_again', PAIRED_AGAIN)
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
@@ -416,6 +452,15 @@ export const machines: Module<MachinesHandle> = {
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.json({ computer: forPage(computer) })
+        })
+        app.post('/machines/:id/same', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          const { earlier, same } = sameBody.parse(await c.req.json())
+          const answer = !machineId ? 'gone' : same ? await store.joins(accountId, machineId, earlier, endHeld) : (await store.differs(accountId, machineId, earlier)) ? 'differs' : 'gone'
+          if (answer === 'gone') throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (answer === 'busy') throw new HttpError(409, 'computer_busy', 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.')
+          return c.body(null, 204)
         })
         app.post('/machines/:id/look', async c => {
           const accountId = await accounts.requireAccount(c)

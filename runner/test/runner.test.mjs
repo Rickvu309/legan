@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { within } from './clock.mjs'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
@@ -659,7 +660,7 @@ test('a revoked token stops polling, ends the agents and says so', async t => {
   const run = backend.queueRun({ prompt: '[wait]', folder: 'rev-1' })
   await started(backend, run.id)
   backend.revoke()
-  assert.equal(await ended, 'revoked')
+  assert.equal(await within(WIDE, ended, 'the runner to stop after its token was revoked'), 'revoked')
   const machine = [...backend.machines.values()][0]
   const polls = machine.polls
   await sleep(500)

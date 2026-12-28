@@ -3,27 +3,50 @@ import type { BotHandle } from '../bot/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
 import { goneKey, noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
-import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
+import { lockRawFile, lockRawFiles, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
 const CLEARED = "raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2"
 
-export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date, keep: { mark: boolean } = { mark: false }): Promise<{ file: string | null }> {
-  let file: string | null = null
-  if (row.raw_file_key) {
-    await lockRawFile(tx, row.raw_file_key)
-    const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
-    if (!shared.rowCount) {
-      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { order: 'none', key: row.raw_file_key, inboundId: row.id } satisfies RawFile & { order: 'none' })
-      file = row.raw_file_key
-    }
+export async function clearInboundBatch(
+  tx: Tx,
+  outbox: Platform['outbox'],
+  rows: readonly { id: InboundId | string; raw_file_key: string | null }[],
+  now: Date,
+  keep: { mark: boolean } = { mark: false },
+): Promise<{ files: string[] }> {
+  if (!rows.length) return { files: [] }
+  const ids = rows.map(row => row.id)
+  const lastRowForKey = new Map<string, InboundId | string>()
+  for (const row of rows) if (row.raw_file_key) lastRowForKey.set(row.raw_file_key, row.id)
+  const keys = [...lastRowForKey.keys()].toSorted()
+  const files: string[] = []
+  if (keys.length) {
+    await lockRawFiles(tx, keys)
+    const { rows: shared } = await tx.query<{ raw_file_key: string }>(
+      'select distinct raw_file_key from channels_inbound where raw_file_key = any($1::text[]) and not (id = any($2::text[]))',
+      [keys, ids],
+    )
+    const kept = new Set(shared.map(row => row.raw_file_key))
+    const removals = keys.flatMap(key => {
+      if (kept.has(key)) return []
+      files.push(key)
+      const inboundId = lastRowForKey.get(key)!
+      return [{ key: inboundId, payload: { order: 'none', key, inboundId } satisfies RawFile & { order: 'none' } }]
+    })
+    if (removals.length) await outbox.addAll(tx, RAW_FILE_TOPIC, removals)
   }
   await tx.query(
-    `update channels_inbound set payload = case when $3 and payload->>'bare' = 'true' then '{"bare": true}'::jsonb else '{}' end, ${CLEARED} where id = $1`,
-    [row.id, now, keep.mark],
+    `update channels_inbound set payload = case when $3 and payload->>'bare' = 'true' then '{"bare": true}'::jsonb else '{}' end, ${CLEARED} where id = any($1::text[])`,
+    [ids, now, keep.mark],
   )
-  return { file }
+  return { files }
+}
+
+export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date, keep: { mark: boolean } = { mark: false }): Promise<{ file: string | null }> {
+  const { files } = await clearInboundBatch(tx, outbox, [row], now, keep)
+  return { file: files[0] ?? null }
 }
 
 export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: Pick<RawFile, 'key'>): Promise<boolean> =>

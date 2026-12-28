@@ -598,7 +598,7 @@ const pickNames = (e: ChangeEvent<HTMLInputElement>, set: Dispatch<SetStateActio
 }
 
 const withCreated = (issue: Issue, feed: FeedItem[]): FeedItem[] => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text ?? '')) ? feed
-  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', at: issue.createdAt, time: issue.created }, ...feed]
 
 function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
   const known = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))

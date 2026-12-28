@@ -50,9 +50,9 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     return { status: res.status, body: await res.json() }
   }
 
-  const computer = async (who: TestSignIn, name: string) => {
+  const computer = async (who: TestSignIn, name: string, previousToken?: string) => {
     const { code } = await h.machines.createPairingCode(who.accountId)
-    const { body } = await app('POST', '/runner/pair', null, { code, name, os: 'Ubuntu 24.04' })
+    const { body } = await app('POST', '/runner/pair', null, { code, name, os: 'Ubuntu 24.04', previousToken })
     const { token, machineId } = body as { token: string; machineId: MachineId }
     const claim = async (running: string[] = [], runner: Record<string, unknown> = {}): Promise<RunSpec[]> => {
       const polled = await app('POST', '/runner/poll', token, { agents: AGENTS, running, version: '9.0.0', repos: REPOS, commands: true, accounts: [SIGN_IN], ...runner })

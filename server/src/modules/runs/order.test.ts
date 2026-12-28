@@ -100,7 +100,7 @@ test('a computer that is connected again takes its own row, then its joins and u
   assert.equal((await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: laptop.token } })).status, 200)
   const all = stop()
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
-  assert.ok(all.some(one => one.kinds.join(' ') === 'computers joins uses runs workspace session'), JSON.stringify(all))
+  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers joins uses runs workspace session'), JSON.stringify(all))
   assert.equal((await s.run(run.id)).state, 'failed')
 })
 

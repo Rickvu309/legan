@@ -23,10 +23,9 @@ const except = (list: readonly unknown[], others: readonly unknown[]): unknown[]
 
 const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
 
-export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && Array.isArray((data as Data | undefined)?.['members'])
+export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && (Array.isArray(data?.['members']) || typeof data?.['lead'] === 'string')
 
-export async function withMembers(m: Mutation, { isLive, stored, past, left }: Known): Promise<{ m: Mutation; staysOut: boolean }> {
-  const now = membersIn(await stored())
+async function memberChanges(m: Mutation, now: readonly unknown[], { isLive, past }: Known) {
   const sent = membersIn(m.data)
   const saysChange = !!m.from && 'members' in m.from
   const before = membersIn(m.from)
@@ -34,9 +33,24 @@ export async function withMembers(m: Mutation, { isLive, stored, past, left }: K
   const added = named(except(wanted, now))
   const entering = isLive ? added : named(wanted)
   const returning = saysChange || !added.length ? [] : except(added, except(added, (await past()).flatMap(membersIn)))
-  const out = entering.length ? [...returning, ...await left(entering)] : []
+  return { wanted, entering, returning }
+}
+
+export async function withMembers(m: Mutation, known: Known): Promise<{ m: Mutation; staysOut: boolean }> {
+  const hasList = Array.isArray(m.data?.['members'])
+  const stored = known.isLive || hasList ? await known.stored() : null
+  const current = known.isLive ? stored?.['lead'] ?? null : null
+  const lead = m.data?.['lead']
+  const requested = typeof lead === 'string' && lead !== current ? lead : undefined
+  const list = hasList ? await memberChanges(m, membersIn(stored), known) : null
+  const entering = list?.entering ?? []
+  const people = requested === undefined ? entering : [...entering, requested]
+  const left = new Set(people.length ? await known.left(people) : [])
+  const corrected = requested !== undefined && left.has(requested) ? { ...m, data: { ...m.data, lead: current } } : m
+  if (!list) return { m: corrected, staysOut: false }
+  const out = [...list.returning, ...entering.filter(person => left.has(person))]
   const { members: _, ...from } = m.from ?? {}
-  return { m: { ...m, data: { ...m.data, members: except(wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
+  return { m: { ...corrected, data: { ...corrected.data, members: except(list.wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
 }
 
 export async function readLeft(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<ReadonlySet<string>> {

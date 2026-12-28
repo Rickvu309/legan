@@ -85,7 +85,10 @@ function buildWords(computer: Computer, accounts: readonly AgentAccount[]): stri
   ].join(', ')
 }
 
+export const SAME_COMPUTER = 'Is this the same computer?'
+
 export function computerLine(computer: Computer, { seen, builds, accounts = [], list = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined; list?: readonly Account[] }): string {
+  if (computer.sameAs) return SAME_COMPUTER
   if (!computer.lastSeenAt) return 'Not connected yet'
   if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
   if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'

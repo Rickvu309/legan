@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { HttpError, migrate, type AccountId, type FileId } from '../../platform/index.ts'
-import { outboxMessages, testPlatform } from '../../platform/testing/index.ts'
+import { outboxMessages, testPlatform, waitFor } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
@@ -24,7 +24,7 @@ const runCount = async (s: Setup, accountId: AccountId) => (await s.records.list
 const comment = async (s: Setup, accountId: AccountId, text: string) => (await s.records.list<string>(accountId, 'activity')).map(r => r.data).find(data => data?.['text'] === text && data['source'])
 const chat = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendMessage').map(c => String(c.body['text']))
 
-type Entry = { author: string; origin: string; channel: string; itemId: string | null; content: { files: unknown[] } }
+type Entry = { id: string; author: string; origin: string; channel: string; itemId: string | null; content: { files: unknown[] } }
 
 const history = async (s: Setup, headers: Record<string, string>) =>
   ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Entry[] }).entries.toReversed()
@@ -295,7 +295,19 @@ test('a message that waited, its receipt, and a result mailed for a step started
   await computer.finish(third, 'Table made.', [{ path: 'table.csv', content: 'a,b' }])
   await drain(s)
   await endAgain(s, accountId, third, 'twice')
-  assert.deepEqual(await later(), [...waited, ['legan', 'outside', 'email', 'ISS-1', []], ['legan', 'outside', 'email', 'ISS-1', ['table.csv']]])
+  const answer = (await history(s, headers)).at(-1)!
+  const [file] = answer.content.files as { fileId: string; name: string }[]
+  assert.ok(file?.fileId)
+  assert.deepEqual(await later(), [...waited, ['legan', 'outside', 'email', 'ISS-1', []], ['legan', 'outside', 'email', 'ISS-1', [{ fileId: file.fileId, name: 'table.csv' }]]])
+  const path = '/api/bot/entries/' + answer.id + '/files/' + file.fileId
+  const otherFile = await s.files.put(accountId, { name: 'notes.txt', body: Buffer.from('Notes'), source: 'upload' })
+  for (const files of [[{ name: otherFile.name, fileId: otherFile.id, size: otherFile.size, text: otherFile.text.status, lineCount: otherFile.text.lineCount, truncated: otherFile.text.truncated }], []]) {
+    const [edit] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'files-' + files.length, op: 'patch', collection: 'issues', id: 'ISS-1', data: { files } }])
+    assert.equal(edit?.status, 'applied')
+    assert.equal(await (await s.app.request(path, { headers })).text(), 'a,b')
+  }
+  const other = await signIn(s, 'rui@example.invalid')
+  assert.equal((await s.app.request(path, { headers: other.headers })).status, 404)
 })
 
 test('an item typed in the app is marked as holding a stranger’s text before a run can start with a message that came by mail', async t => {
@@ -687,31 +699,32 @@ for (const winner of ['the message that arrives', 'the end of the work'] as cons
   await computer.finish(first, 'Read.')
   s.platform.clock.advance(1100)
   const { start } = s.runs
-  const arrived: Array<() => void> = []
-  const both = Promise.withResolvers<void>()
+  const turns = [Promise.withResolvers<void>(), Promise.withResolvers<void>()] as const
+  let arrived = 0
+  const seen = () => `${arrived} of two calls to runs.start`
   t.mock.method(s.runs, 'start', async (...args: Parameters<typeof start>) => {
-    if (arrived.length < 2) {
-      const turn = Promise.withResolvers<void>()
-      arrived.push(turn.resolve)
-      if (arrived.length === 2) both.resolve()
-      await turn.promise
-    }
+    const turn = turns[arrived++]
+    if (turn) await turn.promise
     return start(...args)
   })
   s.platform.mail.sent.length = 0
   const message = s.handle.processNext()
-  while (!arrived.length) await new Promise(setImmediate)
-  const { rows } = await s.platform.db.query<{ id: string; step: string | null }>("select id, step from channels_inbound where waits_for = 'ISS-1' order by seq")
-  assert.equal(rows.length, 3)
-  assert.ok(rows.every(row => row.step !== null))
-  const ended = drain(s)
-  await both.promise
-  for (const text of ['Use this.', 'And this.']) await loseFile(s, accountId, text)
-  const [one, two] = winner === 'the message that arrives' ? [0, 1] : [1, 0]
-  arrived[one]?.()
-  await (one === 0 ? message : ended)
-  arrived[two]?.()
-  await Promise.all([message, ended])
+  try {
+    await waitFor('the arriving message to call runs.start', () => arrived > 0, { during: message, seen })
+    const { rows } = await s.platform.db.query<{ id: string; step: string | null }>("select id, step from channels_inbound where waits_for = 'ISS-1' order by seq")
+    assert.equal(rows.length, 3)
+    assert.ok(rows.every(row => row.step !== null))
+    const ended = drain(s)
+    await waitFor('both servers to call runs.start', () => arrived === 2, { during: Promise.race([message, ended]), seen })
+    for (const text of ['Use this.', 'And this.']) await loseFile(s, accountId, text)
+    const one = winner === 'the message that arrives' ? 0 : 1
+    turns[one].resolve()
+    await waitFor<boolean | number>(`${winner} to finish`, one === 0 ? message : ended, { seen })
+    turns[one === 0 ? 1 : 0].resolve()
+    await waitFor('both servers to finish', Promise.all([message, ended]), { seen })
+  } finally {
+    for (const turn of turns) turn.resolve()
+  }
   await process(s)
   await process(s)
   assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]).filter(text => /gone/.test(text ?? '')), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])

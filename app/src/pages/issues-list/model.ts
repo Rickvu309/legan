@@ -257,17 +257,27 @@ export function groupIssues(list: Issue[], grouping: string, state: Ctx, { colum
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-function activityMoment(time: string | undefined, today: Date): Date {
+function syncedDate(value: string | undefined): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+export function boardCreated(issue: Pick<Issue, 'createdAt' | 'created'>, today?: Date): string | null {
+  const date = syncedDate(issue.createdAt)
+  const label = date ? formatDate(date, today) : issue.created
+  return label ? 'Created ' + label : null
+}
+
+function activityMoment(time: string | undefined, today: Date): Date | null {
   const day = /^([A-Z][a-z]{2}) (\d{1,2})$/.exec(time || '')
   if (day) {
     const month = MONTH_NAMES.indexOf(day[1]!)
     const date = new Date(today.getFullYear(), month, +day[2]!)
-    return date > today ? new Date(today.getFullYear() - 1, month, +day[2]!) : date
+    if (date > today) date.setFullYear(today.getFullYear() - 1)
+    return date.getMonth() === month ? date : null
   }
-  const clock = /^(\d{1,2}):(\d\d)\s?([AP])M$/.exec(time || '')
-  const at = new Date(today)
-  if (clock) at.setHours(+clock[1]! % 12 + (clock[3] === 'P' ? 12 : 0), +clock[2]!)
-  return at
+  return null
 }
 
 const VERBS: [RegExp, string][] = [
@@ -287,15 +297,15 @@ const verbOf = (entry: { kind: string; text?: string | undefined }) => entry.kin
 
 export function lastActivity(issues: readonly Issue[], activity: Record<string, ActivityItem[]> | undefined, today: Date) {
   return issues.map(issue => {
-    let last = { verb: 'Created', at: activityMoment(issue.created, today) }
+    let last = { verb: 'Created', at: syncedDate(issue.createdAt) ?? activityMoment(issue.created, today) }
     for (const entry of activity?.[issue.id] || []) {
       for (const e of [entry, ...(entry.replies || []).map(r => ({ ...r, kind: 'comment' }))]) {
-        const at = activityMoment(e.time, today)
-        if (at >= last.at) last = { verb: verbOf(e), at }
+        const at = syncedDate(e.at) ?? activityMoment(e.time, today)
+        if (at && (!last.at || at >= last.at)) last = { verb: verbOf(e), at }
       }
     }
-    return { issue, at: last.at, note: `${last.verb} on ${formatDate(last.at, today)}` }
-  }).sort((a, b) => b.at.getTime() - a.at.getTime())
+    return { issue, at: last.at, note: last.at ? `${last.verb} on ${formatDate(last.at, today)}` : undefined }
+  }).sort((a, b) => a.at && b.at ? b.at.getTime() - a.at.getTime() : Number(!a.at) - Number(!b.at))
 }
 
 const DAY_MS = 86400000
@@ -308,10 +318,11 @@ export function daysAgoLabel(at: Date, today: Date): string {
   return n < 60 ? '1 month ago' : Math.floor(n / 30) + ' months ago'
 }
 
-export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<string, { at: Date }>, today: Date): (Group & { count: number })[] {
+export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<string, { at: Date | null }>, today: Date): (Group & { count: number })[] {
   const groups = new Map<string, Group>()
   for (const issue of list) {
-    const label = daysAgoLabel(latest.get(issue.id)!.at, today)
+    const at = latest.get(issue.id)?.at
+    const label = at ? daysAgoLabel(at, today) : 'No date'
     if (!groups.has(label)) groups.set(label, { key: label, label, items: [] })
     groups.get(label)!.items.push(issue)
   }
@@ -341,7 +352,8 @@ export function visibleIssues(base: Issue[], { filters, prefs, team, index }: { 
   if (prefs.completedByRecency) {
     const day = todayDay()
     const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b, day) - completedDay(a, day))
-    sorted = sorted.map(i => isClosed(i) ? recent.shift()! : i)
+    let next = 0
+    sorted = sorted.map(i => isClosed(i) ? recent[next++]! : i)
   }
   return sorted
 }

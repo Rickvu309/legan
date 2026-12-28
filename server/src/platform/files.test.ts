@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
+import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -92,6 +92,21 @@ function contract(name: string, make: () => { store: FileStore; prefix: string }
 const diskRoot = mkdtempSync(join(tmpdir(), 'legan-contract-'))
 after(() => rmSync(diskRoot, { recursive: true, force: true }))
 contract('disk', () => ({ store: diskFileStore(diskRoot), prefix: '' }))
+
+test('the disk store names the file it is writing until it is saved or has failed', async () => {
+  const store = diskFileStore(diskRoot)
+  for (const end of [(body: PassThrough) => body.end(), (body: PassThrough) => body.destroy(new Error('cut off'))]) {
+    const body = new PassThrough()
+    const saving = store.put('acct_1/file_named', body)
+    saving.catch(() => {})
+    body.write('half')
+    for (const until = Date.now() + 5000; !store.writing?.size && Date.now() < until;) await sleep(5)
+    assert.match([...(store.writing ?? [])].join(), /file_named\.partial-\d+-\d+$/)
+    end(body)
+    await Promise.allSettled([saving])
+    assert.equal(store.writing?.size, 0)
+  }
+})
 
 const ACCESS = 'AKIDLEGANTEST'
 const SECRET = 'legan-test-secret'
