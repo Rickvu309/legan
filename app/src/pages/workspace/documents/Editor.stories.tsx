@@ -254,6 +254,89 @@ export const LinkStaysWithItsCell: Story = {
   },
 }
 
+const SNIPPET = Array.from({ length: 50 }, (_, i) => `\t</pre><item> ${i} &lt; 50\n`).join('\n')
+
+function pasteText(el: HTMLElement, value: string) {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', value)
+  clipboardData.setData('text/html', '<b>formatted</b>')
+  el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+}
+
+async function pastesCodeOnce(canvasElement: HTMLElement) {
+  const code = at(canvasElement, 'code')
+  caretAt(code, 5)
+  getSelection()!.extend(code.firstChild!, 8)
+  pasteText(code, SNIPPET.replaceAll('\n', '\r\n'))
+  const text = 'left ' + SNIPPET + ' right'
+  await waitFor(() => expect(code.textContent).toBe(text))
+  await expect(saved, 'one paste is one edit').toHaveBeenCalledTimes(1)
+  await expect(shape()).toEqual([['code', text]])
+  await expect(code.childElementCount, 'the field holds only text').toBe(0)
+  await expect(caret(), 'the caret stands after the pasted code').toEqual(['code', 5 + SNIPPET.length])
+  await userEvent.keyboard('{Control>}z{/Control}')
+  await waitFor(() => expect(code.textContent).toBe('left old right'))
+  await userEvent.keyboard('{Control>}y{/Control}')
+  await waitFor(() => expect(code.textContent).toBe(text))
+}
+
+export const PasteCodeOnce: Story = {
+  name: 'Document editor, pasted code replaces the selection in one edit and one undo',
+  args: { initial: [{ id: 'code', type: 'code', text: 'left old right' }] },
+  render: args => <WithControls {...args} />,
+  play: ({ canvasElement }) => pastesCodeOnce(canvasElement),
+}
+
+export const PasteCodeOnceWithoutABar: Story = {
+  name: 'Document editor without a bar, pasted code replaces the selection in one edit and one undo',
+  args: { initial: [{ id: 'code', type: 'code', text: 'left old right' }] },
+  play: ({ canvasElement }) => pastesCodeOnce(canvasElement),
+}
+
+export const IndentSelectedCode: Story = {
+  name: 'Document editor, Tab and Shift+Tab move the selected lines of code and keep the focus',
+  args: { initial: [{ id: 'code', type: 'code', text: 'one\ntwo\n\nthree\nfour' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    const plain = 'one\ntwo\n\nthree\nfour', moved = 'one\n  two\n\n  three\nfour'
+    caretAt(code, 5)
+    getSelection()!.extend(code.firstChild!, 15)
+    await within(canvasElement).findByRole('button', { name: 'Ask Legan' })
+    let left = 0
+    const leaves = () => { left += 1 }
+    code.addEventListener('blur', leaves)
+    try {
+      await userEvent.keyboard('{Tab}')
+      await waitFor(() => expect(shape()).toEqual([['code', moved]]))
+      await waitFor(() => expect(getSelection()!.toString()).toBe('wo\n\n  three\n'))
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      await waitFor(() => expect(shape()).toEqual([['code', plain]]))
+      await expect(saved).toHaveBeenCalledTimes(2)
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(code.textContent).toBe(moved))
+      await userEvent.keyboard('{Control>}y{/Control}')
+      await waitFor(() => expect(code.textContent).toBe(plain))
+      await expect(left, 'the focus never leaves the code').toBe(0)
+    } finally {
+      code.removeEventListener('blur', leaves)
+    }
+  },
+}
+
+export const LeaveCodeByKeyboard: Story = {
+  name: 'Document editor, Escape leaves a code block without changing it',
+  args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    caretAt(code, 4)
+    await userEvent.keyboard('{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(saved).not.toHaveBeenCalled()
+    await expect(code.textContent).toBe('only block')
+  },
+}
+
 export const PastedCellsUndoAfterAnArrow: Story = {
   name: 'Document editor, pasted cells still undo after the cursor moves, and stop after the next change',
   args: { initial: SHOPS },
