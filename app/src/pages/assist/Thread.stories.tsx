@@ -298,8 +298,10 @@ const WORST = [
 
 const fadesOf = (box: Element) => {
   const style = getComputedStyle(box)
-  const width = (side: string) => Math.round(parseFloat(style.getPropertyValue('--table-fade-' + side)) || 0)
-  return { drawn: style.maskImage !== 'none', left: width('left'), right: width('right') }
+  const [slid = '0'] = style.maskPosition.split(', ')
+  const [, spare = '0'] = /calc\(100% \+ ([\d.]+)px\)/.exec(style.maskSize.split(', ')[1] ?? '') ?? []
+  const drawn = style.maskImage !== 'none'
+  return { drawn, left: drawn ? Math.round(32 + parseFloat(slid)) : 0, right: drawn ? Math.round(32 - parseFloat(spare)) : 0 }
 }
 const NO_FADE = { drawn: false, left: 0, right: 0 }
 

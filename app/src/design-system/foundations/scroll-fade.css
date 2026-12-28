@@ -12,18 +12,16 @@
 .scroll-fade-x::after { right: 0; margin-left: calc(var(--space-4) * -1); background: linear-gradient(to left, var(--scroll-fade-bg, var(--shell)), transparent); }
 @container scroll-state(scrollable: left) { .scroll-fade-x::before { opacity: 1; } }
 @container scroll-state(scrollable: right) { .scroll-fade-x::after { opacity: 1; } }
-@property --table-fade-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
-@property --table-fade-right { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @supports (animation-timeline: scroll()) {
   @media screen and (forced-colors: none) {
-    .table-fade:not(:focus-within) { animation: table-fade var(--duration-base) linear both, table-fade-left var(--duration-base) linear both, table-fade-right var(--duration-base) linear both; animation-timeline: scroll(self inline); animation-range: normal, 0px var(--space-8), calc(100% - var(--space-8)) 100%; }
+    .table-fade:not(:focus-within) { mask-repeat: no-repeat; mask-composite: intersect; animation: table-fade var(--duration-base) linear both, table-fade-left var(--duration-base) linear both, table-fade-right var(--duration-base) linear both; animation-timeline: scroll(self inline); animation-range: normal, 0px var(--space-8), calc(100% - var(--space-8)) 100%; }
   }
   @media screen and (forced-colors: none) and (prefers-reduced-motion: reduce) {
     .table-fade:not(:focus-within) { animation: table-fade var(--duration-base) linear both, table-fade-left var(--duration-base) linear both, table-fade-right var(--duration-base) linear both !important; animation-timeline: scroll(self inline) !important; animation-range: normal, 0px var(--space-8), calc(100% - var(--space-8)) 100% !important; }
   }
-  @keyframes table-fade { from, to { mask-image: linear-gradient(to right, transparent, currentColor var(--table-fade-left), currentColor calc(100% - var(--table-fade-right)), transparent); } }
-  @keyframes table-fade-left { from { --table-fade-left: 0px; } to { --table-fade-left: var(--space-8); } }
-  @keyframes table-fade-right { from { --table-fade-right: var(--space-8); } to { --table-fade-right: 0px; } }
+  @keyframes table-fade { from, to { mask-image: linear-gradient(to right, transparent, currentColor var(--space-8)), linear-gradient(to left, transparent, currentColor var(--space-8)); } }
+  @keyframes table-fade-left { from { mask-position: calc(var(--space-8) * -1) 0, 0 0; } to { mask-position: 0 0, 0 0; } }
+  @keyframes table-fade-right { from { mask-size: calc(100% + var(--space-8)) 100%, 100% 100%; } to { mask-size: calc(100% + var(--space-8)) 100%, calc(100% + var(--space-8)) 100%; } }
 }
 .text-fade { text-overflow: ellipsis; }
 @supports not (animation-timeline: scroll()) {
