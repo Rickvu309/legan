@@ -83,7 +83,7 @@ export type DocRevision = {
   time?: string
   body: Block[]
   kept?: boolean
-  reason?: 'restore'
+  reason?: DocumentVersionReason
   restoredFrom?: number
   applied?: boolean
 }
@@ -171,7 +171,7 @@ export type DocumentVersion = {
   restoredFrom: number | null
   rev: number | null
   applied: boolean
-  kept: boolean
+  kept?: boolean
   why?: string | null
   unchecked?: boolean
   checks?: VersionChecks | null
