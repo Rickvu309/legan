@@ -170,9 +170,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const held = useRef<ResultDraft | null>(null)
   const draft = held.current = draftOf(session.activities, last?.id, held.current)
   const waiting = useWaiting(session)
-  const computer = useRunComputer(last)
   const checking = useCheckingOn(last)
-  const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
+  const said = useRunSaid({ session: session.id, run: last, waiting, checking })
   const savingStatus = useSavingStatus(last, made)
   const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const inFactory = useContext(RecordLinks) !== null
@@ -256,7 +255,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const tried = before ? triedLine(before, shown[i - 1]!.activities.findLast(a => a.type === 'error' || (a.type === 'response' && a.signal)), tries - 1, machineOf(before)) + ' ' : ''
         return (
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
-            {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
+            {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
@@ -268,7 +267,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running
-              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
+              ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
                   <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} note={unsaved?.get(run.id) ?? null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
@@ -447,22 +446,13 @@ function RunEnd({ session, kind, run, a, onAgain, elsewhere, refused, className 
 
 const REPLY_STATUS: Partial<Record<string, string>> = { sending: 'Sending…', sent: 'Sending…', stopping: stateLine('stopping'), elsewhere: 'Sending in another tab…' }
 
-function useRunComputer(run: Run | undefined) {
-  return useStore(s => {
-    if (run?.state !== 'queued' && !run?.unconfirmed) return null
-    const record = s.agentRuns?.find(r => r.id === run.id)
-    const id = (run.state === 'queued' ? null : record?.machine) ?? record?.requestedMachine ?? run.requestedMachine
-    return id ? computersOf(s).list.find(c => c.id === id)?.name ?? null : null
-  })
-}
-
 export function useCheckingOn(run: Run | null | undefined) {
   const agentRuns = useStore(runFacts)
   const computers = useStore(computerList)
   return checkingOn(run, agentRuns, computers)
 }
 
-type RunSaid = { session: string; run: Run | undefined; waiting: WaitsFor | null; computer: string | null; checking: string | null }
+type RunSaid = { session: string; run: Run | undefined; waiting: WaitsFor | null; checking: string | null }
 
 const CONFIRM_WITHIN_MS = 1000
 
@@ -482,7 +472,7 @@ function useRunSaid(now: RunSaid): RunSaid {
   const early = unconfirmed !== null && late !== unconfirmed
   useEffect(() => { if (!early) said.current = now })
   if (!early || said.current.session !== now.session) return now
-  return isLive(said.current.run) ? said.current : { ...now, run: { ...run!, sending: true }, waiting: null, computer: null, checking: null }
+  return isLive(said.current.run) ? said.current : { ...now, run: { ...run!, sending: true }, waiting: null, checking: null }
 }
 
 const STATUS_EXIT: Parameters<typeof exitGhost>[1] = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
@@ -515,14 +505,13 @@ const Tools = memo(function Tools({ items, run, flat, className }: { items: read
   return records ? <QuietSteps steps={steps} className={className} /> : <ToolsFold steps={steps} flat={flat} className={className} />
 }, sameProps)
 
-const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
+const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
   items?: Shown[]
   run?: Run | null
   live?: boolean
   stated?: boolean
   fresh?: (key: string) => string
   waiting?: WaitsFor | null
-  computer?: string | null
   checking?: string | null
   reply?: string | null | undefined
   fold?: ReactNode
@@ -544,7 +533,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   }
   const writing = active.at(-1)
   const now = writing?.action
-  const line: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, now, computer, checking) : null
+  const line: Line | null = reply ? { text: REPLY_STATUS[reply]! } : live && !waiting ? runLine(run!, now, checking) : null
   const shown = stated && line?.state ? null : line
   const isDraft = !!draft && writing?.id === draft.step
   const count = now && line?.moving && WRITES.has(now.tool) ? line.detail : null

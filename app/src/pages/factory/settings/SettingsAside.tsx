@@ -3,7 +3,7 @@ import { Icon, SidebarItem } from '../../../design-system/index.ts'
 import { settingsPath, TASK_NAME, TASK_SETTINGS } from '../frame/paths.ts'
 
 const GROUPS = [
-  { title: 'Project', pages: [['general', 'General'], ['phases', 'Phases'], ['labels', 'Labels']] },
+  { title: 'Project', pages: [['general', 'General'], ['phases', 'Phases'], ['labels', 'Labels'], ['modules', 'Modules']] },
   { title: 'Personal', pages: [['computers', 'Computers']] },
 ] as const
 

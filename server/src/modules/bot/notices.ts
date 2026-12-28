@@ -46,7 +46,7 @@ type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; s
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
-  work: Pick<RunsHandle, 'get' | 'latest' | 'closedRuns' | 'rerun'>
+  work: Pick<RunsHandle, 'get' | 'latest' | 'newestOn' | 'closedRuns' | 'rerun'>
   records: Pick<WorkspaceHandle, 'get' | 'issue'> & Records
   voice: Voice
   stops: Stops
@@ -62,6 +62,7 @@ type Deps = {
 }
 
 export type Notices = {
+  retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   mayGo: MayGo
   look(): Promise<void>
   act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>, channel: string): Promise<string>
@@ -101,6 +102,8 @@ const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): 
 
 export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak, dropRest }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
+
+  const retryUrl = async (accountId: AccountId, entryId: string) => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entryId)}`
 
   const isSilent = () => !config.bot.notices
 
@@ -215,7 +218,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: () => retryUrl(accountId, entry.id) }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   }, ({ key }) => [key], dropRest))
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
@@ -279,7 +282,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       log.info('bot.not_tried_again', { accountId, runId, code: error.code })
       if (error.code === 'work_moved_on') return { said: MOVED_ON }
       if (error.code === 'run_superseded') return { said: NEWER }
-      if (error.code === 'issue_private') return { said: error.message, stays: true }
+      if (error.code === 'issue_private' || error.code === 'issue_required') return { said: error.message, stays: true }
       return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again as it was. Open the work to start it another way.', stays: true }
     }
   }
@@ -440,6 +443,16 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
+    async retryLink(accountId, item, key) {
+      const { rows: [entry] } = await db.query<{ id: string; retry: string; about: Behind }>(
+        "select id, content->>'retry' as retry, content->'about' as about from bot_entries where account_id = $1 and item_id = $2 and key = $3 and kind = 'notice' and content ? 'retry' and at > $4",
+        [accountId, item, key, after(-AGAIN_FOR_MS)],
+      )
+      if (!entry?.about || (await closedAmong(records, work, accountId, [entry.about]))(entry.about)) return null
+      const issue = await records.issue(accountId, item)
+      if (!issue || issue.status === 'done' || ENDED.has(String(issue.status))) return null
+      return (await work.newestOn(accountId, item))?.id === entry.retry ? retryUrl(accountId, entry.id) : null
+    },
     act: async (accountId, entryId, step, channel) => (step === 'again' ? await again(accountId, entryId, channel) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))

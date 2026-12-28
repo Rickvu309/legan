@@ -66,6 +66,7 @@ async function release(t, server, site, value) {
       timeAt: origin => jar(origin).get('__Host-legan_signed_out'),
       holdsTime: (origin, time) => jar(origin).set('__Host-legan_signed_out', time),
       leadsTo: async address => (await send(address, { headers: NAVIGATES })).headers.get('location'),
+      asks: address => send(address, { headers: { ...NAVIGATES, referer: new URL(address).origin + '/' } }),
       async open(address, steps = 8) {
         const res = await send(address, { headers: NAVIGATES })
         if (res.status === 200) return address
@@ -78,13 +79,13 @@ async function release(t, server, site, value) {
         assert.ok(link, address)
         return new URL(link, address).href
       },
-      async signIn(email, atTheSameTime) {
+      async signIn(email, atTheSameTime, at = HUB) {
         platform.clock.advance(721_000)
-        assert.equal((await post(HUB, '/api/auth/start', { email })).status, 204)
+        assert.equal((await post(at, '/api/auth/start', { email })).status, 204)
         const code = platform.mail.sent.findLast(sent => sent.to === email)?.text.match(/^(\d{6})$/m)?.[1]
         await atTheSameTime?.()
-        assert.equal((await post(HUB, '/api/auth/verify', { email, code })).status, 200)
-        await post(HUB, '/api/auth/workspace', { name: `Studio of ${email.split('@')[0]}` })
+        assert.equal((await post(at, '/api/auth/verify', { email, code })).status, 200)
+        await post(at, '/api/auth/workspace', { name: `Studio of ${email.split('@')[0]}` })
       },
       async account(origin) {
         const res = await send(origin + '/api/auth/session')
@@ -92,6 +93,17 @@ async function release(t, server, site, value) {
       },
       async pageSignsOut(origin, account, mark, status = 204) {
         assert.equal((await post(origin, '/api/auth/sign-out', {}, { 'x-legan-account': account, 'x-legan-leaving': mark })).status, status, origin)
+      },
+      async opensPage(origin) {
+        const res = await send(origin + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })
+        assert.equal(res.status, 200, origin)
+        const { account, signIn } = await res.json()
+        return { named: signIn !== undefined, logsOut: async () => {
+          const mark = '0b8f1c52-6d1e-4a37-9a55-0f6f0a1f9c01'
+          const { status } = await post(origin, '/api/auth/sign-out', {}, { 'x-legan-account': account.id, ...(signIn === undefined ? { 'x-legan-leaving': mark } : { 'x-legan-page-session': signIn }) })
+          if (status === 204) await this.logOut(`${origin}/logout?${signIn === undefined ? `by=${mark}` : 'ended'}`)
+          return status
+        } }
       },
       async logOut(address) {
         const referer = new URL(address).origin + '/'
@@ -111,7 +123,7 @@ async function release(t, server, site, value) {
       },
     }
   }
-  return { browser, later: (ms = 1000) => platform.clock.advance(ms) }
+  return { browser, later: (ms = 1000) => platform.clock.advance(ms), move: to => { env.TASK_MOVE = to } }
 }
 
 const NAMED = Object.keys(NAMES)
@@ -161,6 +173,86 @@ test('with the real server, a logout ends the sign-in of its own page everywhere
   await signIn(first)
   await person.logOut(`${OFFICE}/logout`)
   assert.deepEqual(await signedIn(), [undefined, undefined])
+})
+
+test('with the real server, a page whose login has ended leads to the login page at the hub, and a newer login stays', async t => {
+  const { browser } = await release(t, NAMED[1], NAMED[1])
+  const person = browser()
+  await person.signIn('newer@example.com')
+  for (const [app, origin, path] of [['office', OFFICE, '/acme/inbox'], ['factory', FACTORY, '/acme/factory']]) await person.open(`${HUB}/login?open&app=${app}&next=${encodeURIComponent(path)}`)
+  for (const origin of [OFFICE, FACTORY, HUB]) for (const more of ['', '&next=https://elsewhere.example', '&by=0b8f1c52-6d1e-4a37-9a55-0f6f0a1f9c01', '&last']) {
+    const answer = await person.asks(`${origin}/logout?ended${more}`)
+    assert.deepEqual([answer.status, answer.headers.get('location'), answer.headers.getSetCookie()], [302, `${HUB}/login?here#`, []], origin + more)
+  }
+  assert.equal(await person.leadsTo(`${TASK}/logout?ended`), `${OFFICE}/logout?ended`)
+  for (const origin of [HUB, OFFICE, FACTORY]) assert.equal((await person.account(origin))?.email, 'newer@example.com', origin)
+})
+
+const signedInAt = async (person, ...origins) => {
+  const seen = []
+  for (const origin of origins) seen.push((await person.account(origin))?.email)
+  return seen
+}
+
+for (const state of ['on', 'back']) for (const from of [OFFICE, HUB]) test(`with the real server, a logout at ${from} ends the login of both addresses while the move is ${state} and each has its own`, async t => {
+  const { browser, move } = await release(t, NAMED[1], NAMED[1])
+  move(state)
+  const person = browser()
+  for (const origin of [HUB, OFFICE]) await person.signIn('ada@example.com', undefined, origin)
+  assert.deepEqual(await signedInAt(person, HUB, OFFICE), ['ada@example.com', 'ada@example.com'])
+  const page = await person.opensPage(from)
+  assert.equal(await page.logsOut(), 204)
+  assert.deepEqual(await signedInAt(person, HUB, OFFICE), [undefined, undefined])
+  assert.equal(page.named, false)
+})
+
+async function everywhere(person, email = 'ada@example.com') {
+  await person.signIn(email)
+  for (const [app, origin, path] of [['office', OFFICE, '/acme/inbox'], ['factory', FACTORY, '/acme/factory']]) await person.open(`${HUB}/login?open&app=${app}&next=${encodeURIComponent(path)}`)
+  assert.deepEqual(await signedInAt(person, HUB, OFFICE, FACTORY), [email, email, email])
+}
+
+test('with the real server, a page in the split knows its login by name, and its logout ends it at every address', async t => {
+  const { browser } = await release(t, NAMED[1], NAMED[1])
+  for (const from of [HUB, OFFICE, FACTORY]) {
+    const person = browser()
+    await everywhere(person)
+    const page = await person.opensPage(from)
+    assert.equal(page.named, true)
+    assert.equal(await page.logsOut(), 204)
+    assert.deepEqual(await signedInAt(person, HUB, OFFICE, FACTORY), [undefined, undefined, undefined])
+  }
+})
+
+for (const state of ['on', 'back']) for (const from of [HUB, OFFICE]) test(`with the real server, a page opened at ${from} in the split reloads after the move is ${state}, and then its logout ends every login`, async t => {
+  const { browser, move } = await release(t, NAMED[1], NAMED[1])
+  for (const again of [false, true]) {
+    move('split')
+    const person = browser()
+    await everywhere(person)
+    const page = await person.opensPage(from)
+    move(state)
+    if (again) await person.signIn('ada@example.com', undefined, from === HUB ? OFFICE : HUB)
+    const before = await signedInAt(person, HUB, OFFICE, FACTORY)
+    assert.deepEqual(before.slice(0, 2), ['ada@example.com', 'ada@example.com'])
+    assert.equal(await page.logsOut(), 412)
+    assert.deepEqual(await signedInAt(person, HUB, OFFICE, FACTORY), before)
+    const reloaded = await person.opensPage(from)
+    assert.equal(reloaded.named, false)
+    assert.equal(await reloaded.logsOut(), 204)
+    assert.deepEqual(await signedInAt(person, HUB, OFFICE, FACTORY), [undefined, undefined, undefined], again ? 'with a new login at the other address' : 'with the login of the split')
+  }
+})
+
+for (const state of ['on', 'back']) for (const from of [HUB, OFFICE]) test(`with the real server, a page opened at ${from} while the move is ${state} logs out everywhere in the split`, async t => {
+  const { browser, move } = await release(t, NAMED[1], NAMED[1])
+  move(state)
+  const person = browser()
+  for (const origin of [HUB, OFFICE]) await person.signIn('ada@example.com', undefined, origin)
+  const page = await person.opensPage(from)
+  move('split')
+  await page.logsOut()
+  assert.deepEqual(await signedInAt(person, HUB, OFFICE, FACTORY), [undefined, undefined, undefined])
 })
 
 const MARK = '0b8f1c52-6d1e-4a37-9a55-0f6f0a1f9c01'

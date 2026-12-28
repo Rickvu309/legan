@@ -230,8 +230,9 @@ export const NewIssueLongProjectHovered: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
     const chip = await dialog.findByRole('button', { name: new RegExp(LONG_PROJECT) })
     await userEvent.hover(chip)
-    await new Promise(done => setTimeout(done, 1200))
-    await expect(chip).toBeVisible()
+    const name = LONG_PROJECT + ' across the northern, central and southern regions and the annual partner meeting'
+    update(s => ({ projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name } : p) }))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name), { timeout: 3000 })
   },
 }
 
