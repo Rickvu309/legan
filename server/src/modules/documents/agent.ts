@@ -68,12 +68,15 @@ const REPORT_FORMAT = [
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
 
+const PICTURE_RULE = '- A line that holds only ![what it shows](picture:ID) is a picture the person added. Keep that line as it is, or move or remove the whole line. You can’t add a picture or change its ID.'
+
 const REPORT_RULES = [
   'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
   'Make only the change the person asks for. Keep every other part as it is, word for word, including text the person wrote; never drop or reword a paragraph they did not ask you to change.',
   'Write it this way:',
   ...REPORT_FORMAT,
-  '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
+  PICTURE_RULE,
+  '- Other images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
 ].join('\n')
 
 const CHECK_FILE = '.legan-check.md'
@@ -492,10 +495,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.explain(tx, accountId, run.id, `document${suffixOf(again ? draftSlot : slot)}`, async earlier => dropped(run, kind, await present(tx, accountId, files), await present(tx, accountId, earlier)))
   }
 
-  type Writing = { baseRev: number | null; refused: string | null; listed: Awaited<ReturnType<typeof listsOf>>; outside: boolean; behind: string[]; slot: Slot }
+  type Writing = { seen: DocState | null; baseRev: number | null; refused: string | null; listed: Awaited<ReturnType<typeof listsOf>>; outside: boolean; behind: string[]; slot: Slot }
 
-  const write = async (tx: Tx, accountId: AccountId, run: RunView, doc: DocState, content: VersionContent, { baseRev, refused, listed, outside, behind, slot }: Writing): Promise<{ rev: number | null; result: Outcome }> => {
-    const applied = refused === null ? await store.commit(tx, accountId, doc, content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, ...listed, outside, behind }) : null
+  const write = async (tx: Tx, accountId: AccountId, run: RunView, doc: DocState, content: VersionContent, { seen, baseRev, refused, listed, outside, behind, slot }: Writing): Promise<{ rev: number | null; result: Outcome }> => {
+    const applied = refused === null ? await store.commit(tx, accountId, doc, content, { seen, origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, ...listed, outside, behind }) : null
     if (applied?.status === 'applied') {
       const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
       await activity(tx, accountId, run, `Legan updated ${quote(doc.title)}. ${kept}${unfinished(run)}`, { document: doc.id, version: applied.version.n }, slot)
@@ -516,7 +519,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
     const listed = await listsOf(accountId, run)
-    const outside = await runs.wroteOutside(accountId, run.id)
+    const outside = (await runs.wroteOutside(accountId, run.id)) || (read.ok && (await store.outside(accountId, read.content)))
     const behind = await behindRun(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
@@ -531,7 +534,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
         const refused = same ? null : same === null ? `Legan could not tell whether ${quote(doc.title)} changed while it worked` : editedMeanwhile(doc)
-        const written = await write(tx, accountId, run, doc, read.content, { baseRev: base ? Number(base.base_rev) : null, refused, listed, outside, behind, slot })
+        const written = await write(tx, accountId, run, doc, read.content, { seen: before, baseRev: base ? Number(base.base_rev) : null, refused, listed, outside, behind, slot })
         if (written.rev !== null) await remembersBase(tx, accountId, run, doc.id, doc.kind, written.rev, read.content, fileId)
         result = written.result
         await link(tx, accountId, run, doc.id)
@@ -714,6 +717,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
     const listed = await listsOf(accountId, run)
+    const shown = read.ok && (await store.outside(accountId, read.content))
     await lockedWithConversation(accountId, run, documentId, async tx => {
       if (await store.remembered(tx, accountId, key)) return
       const doc = await store.read(accountId, documentId, { tx })
@@ -731,7 +735,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const refused = closed ? `${quote(doc.title)} became private while Legan worked`
         : outside ? `Legan does not change ${quote(doc.title)} in work that holds text from someone else`
         : unchanged(given, doc) ? null : editedMeanwhile(doc)
-      const { result } = await write(tx, accountId, run, doc, read.content, { baseRev: Number(given.base_rev), refused, listed, outside, behind, slot })
+      const { result } = await write(tx, accountId, run, doc, read.content, { seen: previous, baseRev: Number(given.base_rev), refused, listed, outside: outside || shown, behind, slot })
       if (!closed) {
         const held = (await runs.session(accountId, run.sessionId, { tx }))?.documentIds.includes(doc.id)
         await runs.linkDocument(accountId, run.sessionId, doc.id, { tx, beside: true, live: async id => (await liveDoc(accountId, id, { tx })) !== null })

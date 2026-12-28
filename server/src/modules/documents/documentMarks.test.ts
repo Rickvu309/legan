@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import JSZip from 'jszip'
 import type { FileId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { type RunView } from '../runs/index.ts'
+import { pdfPictures } from './fixtures.testkit.ts'
 import { createJudging, judgeOf } from './outside.ts'
-import { beforeTexts, BODY, CLAUDE, fileOf, outsideSetup, p, REPORT, setup, SLIDES, TAB_A, TAB_B } from './testing/documents.ts'
+import { png } from './pictures.testkit.ts'
+import { beforeTexts, BODY, CLAUDE, fileOf, outsideSetup, p, pdfText, REPORT, setup, SLIDES, TAB_A, TAB_B } from './testing/documents.ts'
 
 const signIn = (agent: string, mark: string) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null })
 
@@ -82,6 +85,65 @@ test('restoring a version that marked work wrote marks the document', async () =
   await s.platform.db.query('update documents_versions set outside = null where document_id = $1 and n = $2', ['doc-1', kept?.n])
   await restore(kept?.n, 'theirs')
   assert.equal(await s.markOf('doc-1'), true)
+})
+
+test('a picture from outside marks the text an agent replaced, and a text of its own that shows it and was not applied', async () => {
+  const s = await outsideSetup()
+  const { id } = await s.files.put(s.accountId, { name: 'plan.png', body: png(20, 20), source: 'channel' })
+  const withPicture = [...BODY, { type: 'picture', id: 'pic', file: id, alt: 'Plan', width: 20, height: 20 }]
+  const marks = async (document: string) => (await s.platform.db.query<{ reason: string; outside: boolean }>('select reason, outside from documents_versions where document_id = $1 order by n', [document])).rows.map(({ reason, outside }) => [reason, outside])
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: withPicture })
+  await s.ask(s.browser, 'doc-1')
+  await s.runner.finish(await s.runner.claim(), REPORT)
+  assert.deepEqual((await marks('doc-1'))[0], ['saved', true])
+
+  await s.newDocument(s.browser, 'doc-2', { title: 'Mine too', body: BODY })
+  await s.ask(s.browser, 'doc-2')
+  const spec = await s.runner.claim()
+  const [added] = await s.sync(s.browser, [{ mutationId: 'added', collection: 'documents', id: 'doc-2', op: 'patch', baseRev: 1, data: { body: withPicture } }])
+  assert.equal(added?.status, 'applied')
+  await s.runner.finish(spec, { 'report.md': `# Plan\n\n![Plan](picture:${id})\n` })
+  assert.deepEqual((await marks('doc-2')).at(-1), ['agent_not_applied', true])
+})
+
+test('a picture stays in a document through a save, the work of an agent and a restore, and after each the page, the files and the next work have it', async () => {
+  const s = await outsideSetup()
+  const { id } = await s.files.put(s.accountId, { name: 'plan.png', body: png(20, 10), source: 'upload' })
+  const picture = { type: 'picture', id: 'pic', file: id, alt: 'Sơ đồ tầng 2', width: 20, height: 10 }
+  const bytesOf = async (format: string) => {
+    const res = await s.call(s.browser, 'GET', `/api/documents/doc-1/export${format}`)
+    assert.equal(res.status, 200, `export${format}`)
+    return Buffer.from(await res.arrayBuffer())
+  }
+  const hold = async (after: string) => {
+    const { data } = await s.doc(s.accountId, 'doc-1')
+    const at = (await s.versions(s.browser, 'doc-1'))[0]?.n ?? 0
+    for (const body of [data['body'], (await s.version(s.browser, 'doc-1', at)).body]) assert.deepEqual((body as { type: string }[]).filter(({ type }) => type === 'picture'), [picture], after)
+    const word = await JSZip.loadAsync(await bytesOf(''))
+    assert.equal(Object.keys(word.files).filter(path => /^word\/media\/./.test(path)).length, 1, after)
+    const pdf = await bytesOf('?format=pdf')
+    assert.deepEqual([(await pdfPictures(Buffer.from(pdf))).map(({ width, height }) => [width, height]), (await pdfText(pdf)).includes('Sơ đồ tầng 2')], [[[20, 10]], true], after)
+    await s.ask(s.browser, 'doc-1')
+    const spec = await s.runner.claim()
+    const given = await s.runner.input(spec, 'report.md')
+    assert.match(given, /^!\[Sơ đồ tầng 2\]\(picture:/m, after)
+    assert.doesNotMatch(given + spec.prompt + await word.file('word/document.xml')!.async('string'), /undefined/, after)
+    return { spec, given, at }
+  }
+  await s.newDocument(s.browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.save(s.browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: [...BODY, picture] })
+  const saved = await hold('a save')
+  await s.runner.finish(saved.spec, { 'report.md': `${saved.given}\n## Chi phí\n` })
+  const worked = await hold('work')
+  assert.match(worked.given, /^## Chi phí$/m)
+  await s.runner.finish(worked.spec, { 'report.md': worked.given.replace(/^!\[.*\n/m, '') })
+  assert.doesNotMatch(JSON.stringify((await s.doc(s.accountId, 'doc-1')).data['body']), /picture/)
+  await s.ok(s.browser, 'POST', `/api/documents/doc-1/versions/${worked.at}/restore`, { requestId: 'back' })
+  const restored = await hold('a restore')
+  await s.runner.finish(restored.spec, { 'report.md': restored.given })
+  const { spec } = await s.work({ message: 'Read this', sources: ['doc-1'] }, {})
+  assert.match(spec.prompt, /\[Picture: Sơ đồ tầng 2\]/)
+  assert.doesNotMatch(spec.prompt, /undefined/)
 })
 
 test('a follow-up on a person’s own document keeps the web, and the files Legan makes of a document carry its mark', async () => {

@@ -129,7 +129,7 @@ function guard(markdown: string): string | null {
   return found && `line ${found.line + 1} ${found.says}`
 }
 
-type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
+type Walk = { src: string; defs: Map<string, string>; out: Draft[]; misplaced?: string }
 
 function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
@@ -157,7 +157,7 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
         for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
         return
       }
-      case 'image': case 'imageReference': pushRun(runs, node.alt ?? '', withHtml()); return
+      case 'image': case 'imageReference': if (node.type === 'image' && pictureOf(node)) walk.misplaced ??= node.url; pushRun(runs, node.alt ?? '', withHtml()); return
       case 'html': {
         const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9])([^>]*)>$/.exec(node.value.trim())
         if (!m) return
@@ -181,6 +181,15 @@ const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i
 function startsUnescaped(node: Nodes, walk: Walk, char: string): boolean {
   const at = node.position?.start.offset
   return at !== undefined && walk.src[at] === char
+}
+
+const PICTURE = /^picture:(.+)$/
+
+const oneLine = (alt: string) => nfc(withoutControls(alt)).replace(/\s+/g, ' ').trim()
+
+function pictureOf(node: PhrasingContent): Extract<Draft, { type: 'picture' }> | null {
+  const file = node.type === 'image' ? PICTURE.exec(node.url)?.[1] : undefined
+  return file && node.type === 'image' ? { type: 'picture', file, alt: oneLine(node.alt ?? ''), width: 0, height: 0 } : null
 }
 
 function legan(node: Paragraph): Draft | null {
@@ -214,7 +223,22 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
     case 'paragraph': {
       const link = as ? null : legan(node)
       if (link) { push(link); return }
-      push({ type: as?.type ?? 'p', ...inlineFields(phrasing(node.children, walk)) })
+      let words: PhrasingContent[] = []
+      const flush = () => {
+        const runs = phrasing(words, walk)
+        if (words.length === node.children.length || textOf(runs).trim()) push({ type: as?.type ?? 'p', ...inlineFields(runs) })
+        words = []
+      }
+      for (const child of node.children) {
+        const picture = pictureOf(child)
+        if (!picture) {
+          words.push(child)
+          continue
+        }
+        flush()
+        push(picture)
+      }
+      if (words.length) flush()
       return
     }
     case 'html': {
@@ -293,7 +317,17 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const walk: Walk = { src: source, defs, out: [] }
   for (const node of tree.children) flow(node, walk, null)
 
+  if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
+
   const previous = options.previous ?? []
+  const pictures = previous.filter(b => b.type === 'picture')
+  for (const [at, draft] of walk.out.entries()) {
+    if (draft.type !== 'picture') continue
+    const known = pictures.findIndex(b => b.file === draft.file)
+    const [kept] = known < 0 ? [] : pictures.splice(known, 1)
+    if (!kept) return { ok: false, problems: [problem(`picture:${draft.file}`, 'is not in the text you were given, or is there fewer times. You can keep, move or remove a picture that is there, but only a person can add one')] }
+    walk.out[at] = { ...draft, width: kept.width, height: kept.height }
+  }
   const pool = new Map<string, Block[]>()
   for (const b of previous) {
     const key = contentKey(b)
@@ -321,6 +355,7 @@ function canonical(b: Draft): Draft {
   switch (b.type) {
     case 'code': return { type: 'code', text: b.text }
     case 'table': return { type: 'table', ...tableFields(tableRuns(b)) }
+    case 'picture': return { type: 'picture', file: b.file, alt: oneLine(b.alt), width: 0, height: 0 }
     case 'issue': case 'doc': return { type: b.type, ref: b.ref }
     case 'h': return { type: 'h', ...(b.level === 1 || b.level === 3 ? { level: b.level } : {}), ...inlineFields(blockRuns(b)) }
     case 'check': return { type: 'check', done: b.done, ...inlineFields(blockRuns(b)) }
@@ -438,6 +473,7 @@ function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): s
       const line = (row: Run[][]) => `| ${row.map(runs => tableCell(inline(runs))).join(' | ')} |`
       return [line(head), `|${head.map(() => ' --- ').join('|')}|`, ...body.map(line)].join('\n')
     }
+    case 'picture': return `![${escapeText(b.alt, { start: true, end: true })}](picture:${destination(b.file)})`
     case 'issue': case 'doc':
       return `[${escapeText(b.ref, { start: true, end: true })}](legan:${b.type}/${encodeURIComponent(b.ref)})`
   }
@@ -463,7 +499,7 @@ function cleanText<T extends { text: string; html?: string | undefined }>(b: T):
 
 function cleanDraft(b: Draft): Draft {
   if (b.type === 'table') return { type: 'table', ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
-  if (b.type === 'issue' || b.type === 'doc' || b.type === 'code') return b
+  if (b.type === 'issue' || b.type === 'doc' || b.type === 'picture' || b.type === 'code') return b
   return cleanText(b)
 }
 

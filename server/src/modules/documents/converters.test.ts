@@ -9,9 +9,11 @@ import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { CONVERTER_ARGS, CONVERTER_HOME, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
-import { isReply, readReply, writeReply, type ConvertReply } from './convertFrame.ts'
+import { isReply, readJob, readReply, writeJob, writeReply, type ConvertReply } from './convertFrame.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
+import { png } from './pictures.testkit.ts'
 
 const converters: ChildProcess[] = []
 subscribe('child_process', message => converters.push((message as { process: ChildProcess }).process))
@@ -302,6 +304,21 @@ test('what goes in and what comes out are whole', async () => {
   const replies: ConvertReply[] = [{ op: 'writeReports', texts: [text, ''] }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'failed', reason: 'lost', detail: 'gone' }]
   for (const reply of replies) assert.deepEqual(readReply(writeReply(reply)), reply)
   for (const other of [null, {}, { op: 'other' }, { op: 'writeReports' }, { op: 'writeReports', texts: [1] }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)
+})
+
+const pictureOf = (id: string, file: string, image: NonNullable<DrawnPicture['image']>): DrawnPicture => ({ type: 'picture', id, file, alt: '', width: 1, height: 1, image })
+
+test('a picture used at several places goes to the converter once, and each place has it whole', () => {
+  const [one, two] = [png(4, 3), png(5, 3)].map(bytes => ({ type: 'png' as const, bytes: new Uint8Array(bytes) }))
+  assert.ok(one && two)
+  const body: DocumentBody = [pictureOf('a', 'one', one), { type: 'p', id: 'b', text: 'Giữa' }, pictureOf('c', 'two', two), pictureOf('d', 'one', one), pictureOf('e', 'two', two)]
+  const { text, bytes } = writeJob({ op: 'docx', title: 'Ảnh', body, template: null, at: '' })
+  assert.equal(bytes.length, one.bytes.length + two.bytes.length)
+  const read = readJob(text, new Uint8Array(bytes))
+  assert.ok(read.op === 'docx')
+  assert.deepEqual(read.body, body)
+  const [first, , , again] = read.body as DrawnPicture[]
+  assert.ok(first?.image && first.image.bytes === again?.image?.bytes)
 })
 
 const EVERY_BLOCK: DocumentBody = [
