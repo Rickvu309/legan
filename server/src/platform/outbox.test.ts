@@ -77,6 +77,43 @@ test('a repeated key is a no-op', async t => {
   assert.deepEqual(seen.map(m => m.payload), [{ order: 'none', v: 1 }])
 })
 
+const note = (key: string, text = key) => ({ key, payload: { order: 'none' as const, text } })
+
+test('messages added together keep their order, leave out a key that is there, and wake the outbox once', async t => {
+  const { platform, seen } = await setup(t)
+  const { db, outbox } = platform
+  outbox.on('note.saved', async message => void seen.push(message))
+  const woken: number[] = []
+  const addAll = (messages: ReturnType<typeof note>[]) => db.tx(async tx => {
+    let wakes = 0
+    await outbox.addAll({ ...tx, afterCommit: fn => {
+      wakes++
+      tx.afterCommit(fn)
+    } }, 'note.saved', messages)
+    woken.push(wakes)
+  })
+
+  await db.tx(tx => outbox.add(tx, 'note.saved', 'n2', { order: 'none', text: 'the first n2' }))
+  await addAll([note('n9'), note('n2'), note('n1', 'quotes " \\ and {braces}, NULL'), note('n5'), note('n5', 'again')])
+  await addAll([])
+  await assert.rejects(db.tx(async tx => {
+    await outbox.addAll(tx, 'note.saved', [note('n7')])
+    throw new Error('abort')
+  }))
+  const { rows } = await db.query<{ key: string; text: string }>("select key, payload->>'text' as text from platform_outbox order by id")
+  assert.deepEqual(rows.map(row => [row.key, row.text]), [['n2', 'the first n2'], ['n9', 'n9'], ['n1', 'quotes " \\ and {braces}, NULL'], ['n5', 'n5']])
+  assert.deepEqual(woken, [1, 0])
+  assert.equal(await outbox.drain(), 4)
+  assert.deepEqual(seen.map(message => message.key).toSorted(), ['n1', 'n2', 'n5', 'n9'])
+
+  outbox.start()
+  t.after(() => outbox.stop())
+  await addAll([note('n6')])
+  await within('the delivery', (async () => {
+    while (seen.length < 5) await new Promise(resolve => setTimeout(resolve, 10))
+  })())
+})
+
 test('a message whose handler threw is delivered again later', async t => {
   const { platform, seen } = await setup(t)
   let fail = true

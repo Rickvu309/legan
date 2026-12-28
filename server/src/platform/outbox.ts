@@ -12,6 +12,7 @@ type Needs<T> = (payload: T) => readonly Need[]
 
 export type Outbox = {
   add(tx: Tx, topic: string, key: string, payload: OutboxPayload): Promise<void>
+  addAll(tx: Tx, topic: string, messages: ReadonlyArray<{ key: string; payload: OutboxPayload }>): Promise<void>
   on<T>(topic: string, handler: OutboxHandler<T>, needs?: Needs<T>): void
   atMost(need: Need, places: number): void
   waiting<T>(topics: readonly string[]): Promise<T[]>
@@ -331,6 +332,15 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
         `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
          values ($1, $2, $3, $4, $4) on conflict (topic, key) do nothing`,
         [topic, key, JSON.stringify(payload), clock.now()],
+      )
+      tx.afterCommit(kick)
+    },
+    async addAll(tx, topic, messages) {
+      if (!messages.length) return
+      await tx.query(
+        `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
+         select $1, key, payload, $4, $4 from unnest($2::text[], $3::jsonb[]) with ordinality as message(key, payload, place) order by place on conflict (topic, key) do nothing`,
+        [topic, messages.map(({ key }) => key), messages.map(({ payload }) => JSON.stringify(payload)), clock.now()],
       )
       tx.afterCommit(kick)
     },
