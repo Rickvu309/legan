@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
@@ -36,33 +37,37 @@ function cursor(value: string | undefined): number {
   return Number(value)
 }
 
-const etagOf = (seq: number) => `W/"${seq}"`
+function etagOf(key: string, workspace: string, person: string, seq: number) {
+  const input = JSON.stringify(['legan.workspace.snapshot', 1, workspace, person, seq])
+  const tag = createHmac('sha256', key).update(input).digest().subarray(0, 16).toString('base64url')
+  return `W/"${seq}-${tag}"`
+}
 
-function matchesEtag(header: string | undefined, seq: number): boolean {
-  if (!header) return false
-  const target = `"${seq}"`
-  for (const part of header.split(',')) {
-    const tag = part.trim()
-    if (tag === '*' || tag === target || tag === `W/${target}`) return true
-  }
-  return false
+function matchesEtag(header: string, target: string, legacy: number | null): boolean {
+  return header.split(',').some(part => {
+    const tag = part.trim().replace(/^W\//, '')
+    return tag === target.slice(2) || (legacy !== null && (tag === '*' || tag === `"${legacy}"`))
+  })
 }
 
 export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection'>) {
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
+    const key = platform.config.edgeSecret?.reveal()
+    const owner = person === accountId
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
-    const after = afterParam !== undefined && afterParam !== '' ? cursor(afterParam) : null
-    if (ifNoneMatch || after !== null) {
-      const latestSeq = await readLatestSeq(platform.db, accountId, person)
-      if ((ifNoneMatch && matchesEtag(ifNoneMatch, latestSeq)) || (after !== null && after === latestSeq)) {
-        return c.body(null, 304, { etag: etagOf(latestSeq), 'cache-control': 'no-store' })
+    const after = owner && afterParam ? cursor(afterParam) : null
+    c.header('cache-control', 'no-store')
+    if (key && (owner || !afterParam) && (ifNoneMatch || after !== null)) {
+      const seq = await readLatestSeq(platform.db, accountId, person)
+      const etag = etagOf(key, accountId, person, seq)
+      if (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, owner ? seq : null))) {
+        return c.body(null, 304, { etag })
       }
     }
     const snapshot = await ws.snapshot(accountId, person)
-    c.header('cache-control', 'no-store')
-    c.header('etag', etagOf(snapshot.seq))
+    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq))
     return c.json(snapshot)
   })
 

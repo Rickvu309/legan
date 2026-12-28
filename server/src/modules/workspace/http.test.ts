@@ -629,3 +629,27 @@ test('a computer record belongs to the workspace owner by default', async () => 
     assert.equal(snapshot.seq > 0, who === a)
   }
 })
+
+test('two people at the same revision each have their own snapshot validator', async t => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  main.members.set(b.accountId, a.accountId)
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  await send(a.headers, [put('projects', 'shared', { name: 'Shared' })])
+  const load = (who: typeof a, tag = '', query = '') => app.request('/api/sync/snapshot' + query, { headers: { ...who.headers, 'if-none-match': tag } })
+  const first = await load(a)
+  const second = await load(b)
+  const { seq } = await first.json() as { seq: number }
+  assert.equal((await second.json() as { seq: number }).seq, seq)
+  const one = first.headers.get('etag')
+  const two = second.headers.get('etag')
+  assert.ok(one && two && one !== two)
+  assert.equal((await load(a, two)).status, 200)
+  assert.equal((await load(b, one)).status, 200)
+  assert.equal((await load(b, two)).status, 304)
+  assert.equal((await load(b, `W/"${seq}"`)).status, 200)
+  for (const value of ['broken', String(seq), String(seq + 1)]) assert.equal((await load(b, '', '?after=' + value)).status, 200)
+  platform.config.edgeSecret = new Secret('another-key')
+  assert.equal((await load(b, two)).status, 200)
+})
