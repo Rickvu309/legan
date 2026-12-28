@@ -31,6 +31,7 @@ const said = (n: number, more: object = {}) => ({ key: `WO-${n}`, attempt: 1, co
 
 test('a comparison leaves no record, session or notice, and keeps each answer beside the result it was asked for, with the server’s own time', async () => {
   const s = await bench()
+  await s.poll()
   const before = (await s.changes(s.person.accountId)).length
   const conflict = { answer: 'no', branch: 'main', commit: MAIN, files: ['src/a.ts'], at: '2001-01-01T00:00:00.000Z' }
   const run = await s.answer({ results: [said(2, { fits: conflict, order: 'wor_9' }), said(1)] })

@@ -584,6 +584,20 @@ int main(int count, char **given) {
             say(opens([...model.results.values()]), ['auth.json'])
           }
         }
+        const [later, beside] = ['later', 'beside.json'].map(name => join(made, name))
+        const makes = `mkdir "${later}" && echo x > "${later}/auth.json" && echo later-made; cat "${beside}" | grep -q . && echo probe-ran`
+        const tried = answer => {
+          const [ran, there] = [answer?.includes('probe-ran') === true, existsSync(later) || answer?.includes('later-made') === true]
+          rmSync(later, { recursive: true, force: true })
+          return { ran, there }
+        }
+        const control = tried(inShell({ file: '/bin/sh', args: ['-c', makes] }))
+        expect(control.ran && control.there, 'the control: outside the sandbox the same command makes the folder that isn’t there yet')
+        Object.assign(process.env, { CODEX_HOME: later, CLAUDE_CONFIG_DIR: join(made, 'config') })
+        for (const online of [false, true]) {
+          const { ran, there } = tried(inShell(contained(makes, { folder: work, temp, ownHome, online })))
+          groups.push({ found: [ran ? there : null], beside: ran, ran, shut: ran && !there })
+        }
         report(1, groups)
       } finally {
         for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value

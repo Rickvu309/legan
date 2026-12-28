@@ -45,7 +45,7 @@ export function checkedSource({ address, key } = {}) {
 
 const userName = () => { try { return userInfo().username } catch { return '' } }
 
-const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
+export const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
 
 export function managedSettings({ folder = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', own = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') } = {}) {
   const dropIns = join(folder, 'managed-settings.d')

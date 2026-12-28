@@ -163,11 +163,11 @@ export const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
 
 const givesFolder = place => `give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).`
 
-export function buildProblem({ agent, version, commands }) {
+export function buildProblem({ agent, version, commands, notArranged = null }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
-  if (agent === 'codex' && !commands) return refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
+  if (agent === 'codex' && !commands) return refused(notArranged ?? `${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   const oldest = agent === 'codex' ? oldestOf(agent) : OLDEST_BUILDER
   if (!version || newer(oldest, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${oldest} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
   const place = agent === 'claude' && commands ? workClosedIn() : null

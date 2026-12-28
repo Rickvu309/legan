@@ -129,6 +129,19 @@ export const SignInThroughAnAddress: Story = {
   },
 }
 
+export const CodexThroughAnAddress: Story = {
+  ...shown([CLAUDE, { ...CODEX, address: { host: 'ai.example.net', custom: false } }]),
+  name: 'A sign-in of Codex that goes through an address',
+  play: async ({ canvasElement }) => {
+    const through = /^This sign-in goes through an address you set\./
+    const codex = rowOf(canvasElement, /^Codex/)
+    await expect(codex.getByText('m•••@d•••.vn')).toBeVisible()
+    await expect(codex.getByText(through)).toBeVisible()
+    await expect(rowOf(canvasElement, /^Claude Code/).queryByText(through)).toBeNull()
+    await stacked(canvasElement)
+  },
+}
+
 export const Unread: Story = {
   ...shown([{ ...CLAUDE, method: 'unread', label: 'unread', plan: null, person: null }]),
   name: 'An account Legan can’t read is on',

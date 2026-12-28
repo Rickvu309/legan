@@ -47,7 +47,7 @@ test('a sign-in is reported as a masked label, a plan, an end date and a fingerp
   const { account } = await read(ctx, 'claude')
   assert.deepEqual({ ...account, fingerprint: null }, { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: null, mark: null, address: null, expiresAt: later })
   assert.match(account.fingerprint, /^[0-9a-f]{64}$/)
-  assert.deepEqual({ ...(await read(ctx, 'codex')).account, fingerprint: null }, { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'l•••@e•••.org', fingerprint: null, mark: null, address: null, expiresAt: null })
+  assert.deepEqual({ ...(await read(ctx, 'codex')).account, fingerprint: null }, { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'l•••@e•••.org', fingerprint: null, mark: null, expiresAt: null })
   assert.equal((await read(ctx, 'claude')).account.fingerprint, account.fingerprint)
   plant(ctx, 'claude', claude({ email: 'MINH.tran@example.com' }))
   assert.equal((await read(ctx, 'claude')).account.fingerprint, account.fingerprint)
@@ -69,7 +69,7 @@ test('a key or a token is named for what it is and never given a fingerprint', a
   assert.equal((await read(ctx, 'codex')).account.method, 'api_key')
   withEnv(t, { CODEX_API_KEY: 'sk-planted-codex-env-key' })
   plant(ctx, 'codex', codex())
-  assert.deepEqual((await read(ctx, 'codex')).account, { agent: 'codex', method: 'api_key', plan: null, label: 'API key', fingerprint: null, mark: null, address: null, expiresAt: null })
+  assert.deepEqual((await read(ctx, 'codex')).account, { agent: 'codex', method: 'api_key', plan: null, label: 'API key', fingerprint: null, mark: null, expiresAt: null })
 })
 
 test('a person whose address has no safe label still gets a fingerprint', async t => {
@@ -118,6 +118,7 @@ async function watched(ctx) {
   changes = 0
   return { accounts, first, changes: () => changes, codex: () => accounts.report().find(a => a.agent === 'codex') }
 }
+const withoutAddress = ({ address: _address, ...account }) => account
 const sentOf = ({ method, fingerprint, mark }) => ({ method, fingerprint, mark, address: null })
 
 test('Codex that does not say how it is signed in changes nothing: the known account stays and work goes on', async t => {
@@ -129,9 +130,23 @@ test('Codex that does not say how it is signed in changes nothing: the known acc
   says(ctx, UNNAMED)
   assert.deepEqual(await read(ctx, 'codex'), { state: 'unclear' })
   await accounts.check()
-  assert.deepEqual([shown(), changes()], [first, 0])
+  assert.deepEqual([shown(), changes()], [withoutAddress(first), 1], 'only where it sends its requests is no longer known')
   assert.equal(await accounts.problem('codex', sentOf(first)), null)
   assert.deepEqual(await now(ctx, 'codex'), { unasked: true }, 'lent work is told only what this check found')
+})
+
+test('company rules of Codex that make no sense leave out only its address, and Claude Code is still read', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'claude', claude())
+  plant(ctx, 'codex', codex())
+  const config = { model_provider: 'openai' }
+  for (const allowedModelProviders of ['openai', true]) {
+    writeFileSync(join(ctx.dir, 'codex.config.json'), JSON.stringify({ config, layers: [{ name: { type: 'system' }, config }], requirements: { allowedModelProviders } }))
+    const { accounts, first } = await watched(ctx)
+    assert.equal(first?.label, 'l•••@e•••.org')
+    assert.equal('address' in first, false)
+    assert.equal(accounts.report().find(a => a.agent === 'claude')?.label, 'm•••@e•••.com')
+  }
 })
 
 test('when only the status text names the method, what is known of that account stays', async t => {
@@ -141,12 +156,12 @@ test('when only the status text names the method, what is known of that account 
   assert.ok(first.fingerprint && first.mark && first.plan)
   silent(ctx)
   await accounts.check()
-  assert.deepEqual([shown(), changes()], [first, 0])
+  assert.deepEqual([shown(), changes()], [withoutAddress(first), 1], 'only where it sends its requests is no longer known')
   assert.equal(await accounts.problem('codex', sentOf(first)), null)
   assert.deepEqual(await now(ctx, 'codex'), { method: 'chatgpt', fingerprint: null, expiresAt: null }, 'lent work is told only what this check found')
   says(ctx, 'API key configured - sk-•••')
   await accounts.check()
-  assert.deepEqual([shown().method, shown().label, shown().fingerprint, changes()], ['api_key', 'API key', null, 1])
+  assert.deepEqual([shown().method, shown().label, shown().fingerprint, changes()], ['api_key', 'API key', null, 2])
   assert.equal((await accounts.problem('codex', sentOf(first))).reason, 'account_changed')
 })
 
