@@ -6,7 +6,7 @@ import { secondIn } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { deckIdOf, divider, ended, issue, s, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll } from './testing/deckRuns.ts'
+import { deckIdOf, divider, ended, issue, s, setup, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll, type Tools } from './testing/deckRuns.ts'
 
 const CODEX_SOURCE = `codex/mark/${'e'.repeat(64)}`
 
@@ -422,4 +422,20 @@ test('slides that work could not be handed are never replaced by what it began i
   await s.finish(spec)
   assert.deepEqual(await titlesOf(deck), before)
   assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Ten'])
+})
+
+test('a second call of a busy run does not hold up another run', async () => {
+  const one = await setup({ working: 1 })
+  try {
+    const [first, second] = [await one.start('Make slides', { sessionId: 'ses-one' }).then(() => one.claim()), await one.start('Make slides', { sessionId: 'ses-two' }).then(() => one.claim())].map(toolsOf)
+    const order: string[] = []
+    const ask = (name: string, tools: Tools) => one.call(tools, 'airdesign_get_app_state').then(() => order.push(name))
+    const calls = [ask('first 1', first!), ask('first 2', first!)]
+    await new Promise(resolve => setTimeout(resolve, 100))
+    calls.push(ask('second', second!))
+    await Promise.all(calls)
+    assert.deepEqual(order, ['first 1', 'second', 'first 2'])
+  } finally {
+    await one.close()
+  }
 })
