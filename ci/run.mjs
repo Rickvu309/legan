@@ -342,11 +342,28 @@ const SITE = {
   pages: [
     atRoot('site:build', 'bun run --cwd site build:preview'),
     atRoot('site:build:lab', 'bun run --cwd site build:lab'),
-    atOnce(
-      [atRoot('site:test', 'bun run --cwd site test'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
-      [atRoot('site:browser:public', 'bun run --cwd site check:browser public')],
-      [atRoot('site:browser:app', 'bun run --cwd site check:browser app')],
-    ),
+    atRoot('site:test', 'bun run --cwd site test'),
+    atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
+  ],
+  home: [
+    atRoot('site:build:home', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:home', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:home', 'bun run --cwd site check:browser home'),
+  ],
+  read: [
+    atRoot('site:build:read', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:read', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:read', 'bun run --cwd site check:browser read'),
+  ],
+  rest: [
+    atRoot('site:build:rest', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:rest', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:rest', 'bun run --cwd site check:browser rest'),
+  ],
+  app: [
+    atRoot('site:build:app', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:app', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:app', 'bun run --cwd site check:browser app'),
   ],
   stack: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),

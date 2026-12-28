@@ -17,7 +17,7 @@ import { PUBLISHED } from './published.mjs'
 import { pageWithTasks } from './show-product-pages.mjs'
 import { unusedFiles } from './unused.mjs'
 
-const GROUPS = ['public', 'app']
+const GROUPS = ['home', 'read', 'rest', 'app']
 const group = process.argv[2]
 if (process.argv.length > 3 || (group !== undefined && !GROUPS.includes(group))) {
   console.error(`Usage: node scripts/check-browser.mjs [${GROUPS.join('|')}]`)
@@ -177,19 +177,19 @@ const cdp = {
 
 const browser = await launch()
 try {
-  const publicChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerLateOrigin, 'the former page ')]]),
+  const homeChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerLateOrigin, 'the former page ')]]),
     ['reduced-motion', checkReducedMotion],
     ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openLateOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
-    ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labLateOrigin, true))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openLateOrigin, true))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
+    ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)])]
+  const readChecks = [...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labLateOrigin, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openLateOrigin, true))]])]
+  const restChecks = [...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
-  const checks = { public: publicChecks, app: appChecks }
-  const publicSet = new Set(publicChecks)
+  const checks = { home: homeChecks, read: readChecks, rest: restChecks, app: appChecks }
+  const publicSet = new Set([...homeChecks, ...readChecks, ...restChecks])
   const parallel = []
   const sequential = []
   let index = 0

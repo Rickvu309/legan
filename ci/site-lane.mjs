@@ -1,4 +1,4 @@
-export const PARTS = ['pages', 'stack']
+export const PARTS = ['pages', 'home', 'read', 'rest', 'app', 'stack']
 
 export const HALF = '^[l-z]'
 
