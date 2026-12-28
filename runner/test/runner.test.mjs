@@ -413,6 +413,46 @@ test('stopping a run ends everything the agent started, so no process is left be
   await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
+test('a stop reports the cost at the result and holds the folder and session until exit', UNIX, async t => {
+  const { backend, start, commands, dir, home } = await setup(t)
+  const session = 'b5a0c2d4-0000-4000-8000-000000000002'
+  commands.claude = fakeAgent(dir, 'saving', `
+if (process.argv.includes('--version')) console.log('2.1.347 (Claude Code)')
+else if (process.argv.includes('auth')) console.log(JSON.stringify({ loggedIn: true }))
+else process.stdin.resume().on('end', () => {
+  const result = () => console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'Saved.', total_cost_usd: 0.01 }))
+  const saving = process.cwd().endsWith('/saving') && !require('node:fs').existsSync('saved.md')
+  if (saving) {
+    require('node:fs').writeFileSync('saved.md', String(process.pid))
+    process.on('SIGINT', result)
+    process.on('SIGUSR2', () => process.exit(0))
+    setInterval(() => {}, 1000)
+  }
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: '${session}', model: 'haiku' }))
+  if (!saving) result()
+})`)
+  start({ killGraceMs: 5000 })
+  const run = backend.queueRun({ prompt: 'write', folder: 'saving' })
+  await started(backend, run.id)
+  const pid = pidIn(join(home.tasks, 'saving', 'saved.md'))
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.ok(alive(pid))
+  assert.equal(backend.events(run.id).at(-1).costUsd, 0.01)
+  const same = backend.queueRun({ prompt: 'next', folder: 'saving' })
+  const resume = backend.queueRun({ prompt: 'next', folder: 'other', resumeSessionId: session })
+  const free = backend.queueRun({ prompt: 'next', folder: 'free' })
+  await backend.settled(free.id)
+  assert.equal(free.status, 'done')
+  assert.ok(alive(pid))
+  assert.deepEqual([same, resume].map(r => backend.events(r.id)), [[], []])
+  process.kill(pid, 'SIGUSR2')
+  await Promise.all([same, resume].map(r => backend.settled(r.id)))
+  assert.deepEqual([same.status, resume.status], ['done', 'done'])
+  assert.deepEqual(types(backend.events(run.id)), ['started', 'stopped'])
+  assert.deepEqual(run.uploads, [])
+})
+
 test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {
   const { backend, start } = await setup(t)
   start({ killGraceMs: WIDE })
