@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { AgentAccount, CheckTry, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentAccount, Blueprint, CheckTry, Requirement, WorkAttempt, WorkOrder, WorkSpec } from '../../../../shared/index.ts'
 import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -18,6 +18,7 @@ import { machines, type MachinesHandle } from '../machines/index.ts'
 import { runs, type RunView, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { factory } from './index.ts'
+import { markOf } from './revisions.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const REMOTE = 'https://github.com/acme/app.git'
@@ -89,7 +90,7 @@ function repository(dir: string, home: string) {
 
 type Sent = { type: string; plan?: unknown[]; result?: { command: string } }
 
-async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent } = {}) {
+async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent; online?: boolean } = {}) {
   let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -159,14 +160,15 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent 
   const mac = computer('mac', '127.77.0.3', program(join(tools, 'claude'), CLAUDE))
   const folder = repository(dir, laptop.root)
   const machineOf: Record<string, MachineId> = {}
-  for (const one of [laptop, mac]) {
+  const pair = async (one: typeof laptop) => {
     const { code } = await computers.createPairingCode(owner.accountId)
     await one.cli('pair', code, '--server', url, '--name', one.name)
     machineOf[one.name] = (JSON.parse(readFileSync(join(one.env.LEGAN_HOME, 'runner.json'), 'utf8')) as { machineId: MachineId }).machineId
   }
-  await laptop.cli('repo', 'add', folder, '--check', 'grep "a + b" src/sum.js')
+  for (const one of [laptop, mac]) await pair(one)
+  await laptop.cli('repo', 'add', folder, onTheWay.online ? '--online-check' : '--check', 'grep "a + b" src/sum.js')
   const macRunner = mac.start('start')
-  laptop.start('start')
+  const laptopRunner = laptop.start('start')
   const id = (name: string) => machineOf[name] as MachineId
   const get = (name: string) => computers.get(owner.accountId, id(name))
   await until(async () => (await get('laptop'))?.repos?.length, 'the laptop to report its repository', () => output)
@@ -194,7 +196,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent 
     return Number(await until(() => existsSync(join(tools, 'pid')) && readFileSync(join(tools, 'pid'), 'utf8'), 'the agent to start', () => output))
   }
   const agentGone = (pid: number) => until(() => !alive(pid), 'the agent to end', () => output)
-  return { app, platform, owner, records, computers, runner, laptop, mac, macRunner, folder, id, get, build, ended, agentStarted, agentGone, signedIn, person, connect, account: found.id, output: () => output }
+  return { app, platform, owner, records, computers, runner, laptop, laptopRunner, pair, mac, macRunner, folder, id, get, build, ended, agentStarted, agentGone, signedIn, person, connect, account: found.id, output: () => output }
 }
 
 const POSIX = { skip: process.platform === 'win32', timeout: 150_000 }
@@ -278,8 +280,63 @@ test('a computer without Claude Code tries the checks of its repository on the n
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })
 
+test('online checks use the built commit after the same computer is linked again', POSIX, async t => {
+  const s = await setup(t, { online: true })
+  const { accountId, headers } = s.owner
+  const post = async <T>(path: string, payload: object): Promise<T> => {
+    const response = await s.app.request(`/api/${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+    assert.equal(response.status, 200, `${path} ${await response.clone().text()}`)
+    return await response.json() as T
+  }
+  const project = 'sums'
+  await post('sync/mutations', { mutations: [{ mutationId: 'project', collection: 'projects', id: project, op: 'put', data: { id: project, name: 'Sums' } }] })
+  const spec = { project, title: 'Fix the sum', body: [{ id: 'b1', type: 'p', text: 'Add the two numbers.' }] }
+  const criteria = [{ id: 'c1', text: 'One plus two equals three.' }]
+  const { requirement } = await post<{ requirement: Requirement }>('factory/requirements', { ...spec, requestId: 'r1', criteria })
+  const { blueprint } = await post<{ blueprint: Blueprint }>('factory/blueprints', { ...spec, requestId: 'b1', requirements: [requirement.id] })
+  await post(`factory/blueprints/${blueprint.id}/approve`, { requestId: 'approve', marks: { [blueprint.id]: markOf(blueprint), [requirement.id]: markOf(requirement) } })
+  const { workOrder } = await post<{ workOrder: WorkOrder }>('factory/work-orders', { ...spec, requestId: 'w1', blueprint: blueprint.id, criteria, outOfScope: 'Other operations.', repository: KEY })
+  const path = `factory/work-orders/${workOrder.id}`
+  await post(`${path}/ready`, { requestId: 'ready' })
+  const machine = s.id('laptop')
+  const [account] = await s.computers.signIns(s.platform.db, accountId, s.id('mac'))
+  assert.ok(account)
+  const { attempt } = await post<{ attempt: WorkAttempt }>(`${path}/attempts`, { requestId: 'build', pick: { machine, source: `${account.id}/${account.version}`, model: 'haiku' } })
+  const read = async () => {
+    await s.platform.outbox.drain()
+    return (await s.records.get(accountId, 'workAttempts', attempt.id))?.data
+  }
+  const built = await until(async () => {
+    const one = await read()
+    return one && ['done', 'failed', 'stopped'].includes(one.state) && one
+  }, 'the build', s.output)
+  assert.equal(built.state, 'done', built.error ?? s.output())
+  assert.equal(built.target.machine, machine)
+  assert.ok(built.evidence?.head)
+  const { head, branch, checks } = built.evidence
+  assert.deepEqual(checks.map(check => [check.online, check.status]), [[true, 'not_run']])
+  s.laptopRunner.child.kill('SIGTERM')
+  await s.laptopRunner.exited
+  await s.pair(s.laptop)
+  assert.notEqual(s.id('laptop'), machine)
+  const env = { HOME: s.laptop.root }
+  for (const ref of [`refs/heads/${branch}`, `refs/${branch}`]) assert.equal(git(s.folder, env, 'rev-parse', ref), head)
+  assert.equal(git(s.folder, env, 'show', `${head}:src/sum.js`), 'export const sum = (a, b) => a + b')
+  s.laptop.start('start')
+  await until(async () => (await s.get('laptop'))?.repos?.some(repo => repo.key === KEY), 'the repository after linking again', s.output)
+  t.diagnostic(`The new entry reports the repository and both Git refs still hold ${head}.`)
+  await post(`factory/attempts/${attempt.id}/checks`, { requestId: 'again' })
+  const checked = await until(async () => {
+    const one = await read()
+    return one?.press && one.press.state !== 'running' && one
+  }, 'the online checks', s.output)
+  assert.equal(checked.press?.state, 'done', checked.press?.error ?? s.output())
+  assert.equal(checked.evidence?.head, head)
+  assert.deepEqual(checked.evidence?.checks.map(check => [check.online, check.status]), [[true, 'passed']])
+})
+
 test('a plan or a result that Legan can not take ends the test at once with a reason, runs nothing more, and the next test works', POSIX, async t => {
-  const onTheWay: { change?: (event: Sent) => Sent } = {}
+  const onTheWay: { change?: (event: Sent) => Sent; online?: boolean } = {}
   const s = await setup(t, onTheWay)
   const env = { HOME: s.laptop.root }
   writeFileSync(join(s.mac.root, '.gitconfig'), readFileSync(join(s.laptop.root, '.gitconfig')))
