@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -40,6 +40,28 @@ export const InboxProjectFilter: Story = {
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Tax alert' })).toHaveAttribute('aria-checked', 'true')
     update(s => ({ projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: 'Updated tax alert' } : p) }))
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Updated tax alert' })).toHaveAttribute('aria-checked', 'true')
+  },
+}
+export const InboxArchiveRead: Story = {
+  ...page('/inbox', { setup: prepend(notice('n-read', { issue: 'ADV-85', read: true }), notice('n-before', { issue: 'ADV-85', read: true, archived: true })) }),
+  name: 'Inbox, Archive read can be undone',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const archived = () => getState().inbox.filter(n => n.archived).map(n => n.id)
+    const archiveRead = async () => {
+      await userEvent.click(await c.findByRole('button', { name: 'Inbox options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive read' }))
+      await expect(archived()).toContain('n-read')
+    }
+    await c.findByRole('button', { name: 'Inbox options' })
+    const before = archived()
+    await expect(before).toContain('n-before')
+    await archiveRead()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(archived()).toEqual(before)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    await archiveRead()
+    await expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible()
   },
 }
 export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }
