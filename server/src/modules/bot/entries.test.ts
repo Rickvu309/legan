@@ -184,3 +184,16 @@ test('with 5,000 messages a page reads as many rows as with 51, through the inde
   assert.deepEqual(await scan(s.accountId, page.before), ['Index Scan', 'bot_entries_page', 51])
   assert.equal((await scan(small, null))[2], 51)
 })
+
+test('an entry of Legan that is not sent yet holds its text and whose words it has', async t => {
+  const { handle, db, accountId } = await setup(t)
+  const kept = async (text: string, outside: boolean, unsent: boolean) => {
+    await handle.record(db, accountId, { key: 'line', kind: 'message', author: 'legan', origin: outside ? 'outside' : 'legan', ownOnly: !outside, channel: 'telegram', text, content: { files: [] }, at: AT, unsent })
+    return (await db.query("select text, origin, own_only as own, version from bot_entries where key = 'line'")).rows[0]
+  }
+  assert.deepEqual(await kept('Send it again.', false, true), { text: 'Send it again.', origin: 'legan', own: true, version: 1 })
+  assert.deepEqual(await kept('Send “Rent” again.', true, true), { text: 'Send “Rent” again.', origin: 'outside', own: false, version: 2 })
+  assert.deepEqual(await kept('Send “Rent” again.', true, true), { text: 'Send “Rent” again.', origin: 'outside', own: false, version: 2 })
+  assert.deepEqual(await kept('Send “Rent” again.', false, true), { text: 'Send “Rent” again.', origin: 'legan', own: true, version: 3 })
+  assert.deepEqual(await kept('Sent.', true, false), { text: 'Send “Rent” again.', origin: 'legan', own: true, version: 3 })
+})
