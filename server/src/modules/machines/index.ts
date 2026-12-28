@@ -174,6 +174,9 @@ export const machines: Module<MachinesHandle> = {
         for (const handler of replacedHandlers) await handler(tx, before, after)
         for (const part of parts) await part.replaced?.(tx, before, after)
       },
+      async (tx, before, after) => {
+        for (const part of parts) await part.returned?.(tx, before, after)
+      },
     )
     platform.every(SWEEP_EVERY_MS, () => {
       sweep().catch(error => platform.log.warn('machines.sweep_failed', { error }))
