@@ -94,7 +94,9 @@ export const ShortcutsUndoAndSlash: Story = {
     await userEvent.keyboard('- ')
     await expect(shape()).toEqual([['li', ''], ['p', 'Keep me!'], ['p', '']])
     await userEvent.keyboard('{Control>}z{/Control}')
-    await expect(latest().map(b => b.type)).toEqual(['p', 'p', 'p'])
+    await expect(shape()).toEqual([['p', '- '], ['p', 'Keep me!'], ['p', '']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(shape(), 'a second undo does not bring the list back').toEqual([['p', ''], ['p', 'Keep me!'], ['p', '']])
 
     caretAt(at(canvasElement, 'c'), 0)
     await userEvent.keyboard('/head')
@@ -324,6 +326,34 @@ export const IndentSelectedCode: Story = {
     } finally {
       code.removeEventListener('blur', leaves)
     }
+  },
+}
+
+export const UndoWithoutABar: Story = {
+  name: 'Document editor without a bar, undo goes back step by step to the first letter and stops there',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }] },
+  play: async ({ canvasElement }) => {
+    caretAt(at(canvasElement, 'a'), 0)
+    await userEvent.keyboard('Notes{Enter}')
+    await userEvent.keyboard('```')
+    await waitFor(() => expect(shape()).toEqual([['p', 'Notes'], ['code', '']]))
+    await userEvent.keyboard('total')
+    await expect(shape()).toEqual([['p', 'Notes'], ['code', 'total']])
+    const back = [
+      [['p', 'Notes'], ['code', '']],
+      [['p', 'Notes'], ['p', '```']],
+      [['p', 'Notes'], ['p', '']],
+      [['p', 'Notes']],
+      [['p', '']],
+      [['p', '']],
+      [['p', '']],
+    ]
+    for (const step of back) {
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(shape()).toEqual(step))
+    }
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'Notes']]))
   },
 }
 

@@ -12,7 +12,7 @@ function shifted(from: string, outdent = false) {
   return marked(indentLines(from.replace(/[[\]]/g, ''), start, end, outdent))
 }
 
-test('every selected line moves two spaces in and back out, and the selection stays on the same words', () => {
+test('the selected lines move two spaces in and back out, and the selection stays on the same words', () => {
   const plain = 'one\nt[wo\n\nthree\n]four', moved = 'one\n  t[wo\n\n  three\n]four'
   assert.equal(shifted(plain), moved)
   assert.equal(shifted(moved, true), plain)

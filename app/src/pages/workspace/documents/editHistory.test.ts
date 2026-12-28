@@ -56,3 +56,14 @@ test('an indentation command stays separate from typing on both sides', () => {
   assert.equal(history.redo(start)!.blocks, first)
   assert.equal(history.redo(first)!.blocks, indented)
 })
+
+test('typing in one cell of a table is one step, and the next cell starts another', () => {
+  const history = createEditHistory<{ id: string; type: string; rows: string[][] }>(() => 0)
+  const table = (...rows: string[][]) => [{ id: 't', type: 'table', rows }]
+  const steps = [table(['Rent', '']), table(['Rent', '1']), table(['Rent', '18']), table(['Rents', '18']), table(['Rents', '18'], ['', ''])]
+  steps.slice(1).forEach((next, i) => history.note(steps[i]!, next))
+  assert.equal(history.undo(steps[4]!)!.blocks, steps[3])
+  assert.equal(history.undo(steps[3]!)!.blocks, steps[2])
+  assert.equal(history.undo(steps[2]!)!.blocks, steps[0])
+  assert.equal(history.canUndo, false)
+})

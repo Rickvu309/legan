@@ -93,7 +93,6 @@ function retype<B extends EdBlock>(b: B, { type, level, done }: Kind): B {
   return next as B
 }
 
-const isCode = (b: EdBlock) => b.type === 'code'
 const visible = (s: string) => s.replaceAll(ZWSP, '').length
 function textNodes(el: HTMLElement) {
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -365,14 +364,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const documents = useStore(s => s.documents)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
-  const ownUndo = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
-  const commit = (next: EdBlock[], separate = false) => {
-    ownUndo.current ||= blocks.some(isCode) || next.some(isCode)
-    if (controls || ownUndo.current) history.note(blocks, next, separate)
+  const commit = (next: EdBlock[], separate = false, from = blocks) => {
+    history.note(from, next, separate)
     show(next)
   }
   const arrived = () => {
@@ -496,14 +493,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const blank = here.type === 'p' && !here.text
     const below = blank ? here : blocks[i + 1]
     const next = below && TEXTUAL.includes(below.type) ? below : newBlock()
-    ownUndo.current = true
     commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
     focus(next.id, 'start')
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
   }
 
   const removePicture = (id: string) => {
-    ownUndo.current = true
     const i = idx(id)
     const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
     remove(id)
@@ -517,11 +512,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   const historyKey = (e: KeyboardEvent): boolean => {
-    if (!(controls || ownUndo.current) || !(e.metaKey || e.ctrlKey) || e.altKey) return false
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return false
     const key = e.key.toLowerCase()
     const back = key === 'z' && !e.shiftKey
     if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
-    if (!controls && !(back ? history.canUndo : history.canRedo)) return false
     e.preventDefault()
     goBack(back ? 'undo' : 'redo')
     return true
@@ -665,7 +659,11 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
-    replace(b.id, next)
+    const rule = lastRule.current
+    if (!rule) return replace(b.id, next)
+    const typed = withField(b.id, rule.before)
+    history.note(blocks, typed)
+    commit(withField(b.id, next), true, typed)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLElement) => {
@@ -684,9 +682,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const mod = e.metaKey || e.ctrlKey
     if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
       e.preventDefault()
-      lastRule.current = null
-      if (rule.table) commit(blocks.map(x => (x.id === rule.table!.id ? rule.table! : x)))
-      else replace(b.id, rule.before)
+      goBack('undo')
       focus(rule.before.id, rule.caret)
       return
     }
@@ -835,7 +831,6 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
     if (!pasted.length) return
-    if (pasted.some(p => p.type === 'picture')) ownUndo.current = true
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
       if (p.type === 'table' || p.type === 'picture') return { ...p, id: uid('b') }
