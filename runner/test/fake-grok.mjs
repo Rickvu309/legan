@@ -8,7 +8,7 @@ export const listed = (first, names = ['grok-4.6', 'grok-4.5']) => `${first}\n\n
 
 export function fakeGrok(dir, planned = {}) {
   const [plan, calls] = ['grok.plan.json', 'grok.calls'].map(name => join(dir, name))
-  const plant = next => writeFileSync(plan, JSON.stringify({ version: 'grok 1.0.121 (29e2cd0dffd3)', models: [listed(IN)], greeting: ['cached_token', 'grok.com'], waitMs: 0, ...next }))
+  const plant = next => writeFileSync(plan, JSON.stringify({ version: 'grok 1.0.121 (29e2cd0dffd3)', models: [listed(IN)], greeting: ['cached_token', 'grok.com'], ...next }))
   plant(planned)
   const command = fakeAgent(dir, 'grok', `const fs = require('node:fs')
 const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
@@ -19,7 +19,12 @@ if (first === '--version') { note(); console.log(plan.version); process.exit(0) 
 if (first === 'models') {
   const turn = before.filter(({ args, ended }) => args[0] === 'models' && !ended).length
   note()
-  setTimeout(() => { note({ ended: true }); console.log(plan.models[Math.min(turn, plan.models.length - 1)]) }, plan.waitMs)
+  const wait = () => {
+    if (plan.held && fs.existsSync(plan.held)) return setTimeout(wait, 25)
+    note({ ended: true })
+    console.log(plan.models[Math.min(turn, plan.models.length - 1)])
+  }
+  wait()
 }
 if (first === 'agent' && second === 'stdio') {
   note()
