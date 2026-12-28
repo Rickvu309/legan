@@ -134,7 +134,12 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
     }
   }
 
-  return Object.assign(parse, { rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined) })
+  return Object.assign(parse, { rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
+
+  function whole(kept) {
+    const text = words(kept).trim()
+    return text && reply.trim().endsWith(text) ? clean(kept) : null
+  }
 
   function parse(line) {
     let message
