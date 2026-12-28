@@ -2346,7 +2346,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pages.outside)
     if (rewrite && (rewrite.outside || reach.mode === 'outside')) {
       reach.mode = 'outside'
-      reach.web = rewrite.web && !!issue?.['web']
+      reach.web = rewrite.web && !!gathered.answer
     }
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
@@ -3800,8 +3800,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (left.rewrites.some(change => change.row.id === row.id)) return true
     if (row.turn || row.work || row.factory) return endForIssue(tx, row, await closedInSession(tx, row))
     const account = row.account_id
-    const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
-      `select id, issue_id, document_id, given, created_at, inputs, sources, quote from runs_runs
+    const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'project_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
+      `select id, issue_id, document_id, project_id, given, created_at, inputs, sources, quote from runs_runs
        where account_id = $1 and session_id = $2 and n <= (select n from runs_runs where id = $3) order by n`,
       [account, row.session_id, row.id],
     )
@@ -3851,7 +3851,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const marked = row.mode === 'work' && await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId)))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
-    const web = row.web && (!outside || (!!row.issue_id && now.web.has(row.issue_id)))
+    const isAllowed = async () => row.issue_id ? now.web.has(row.issue_id)
+      : !!row.document_id && !!webFor(row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
+    const web = row.web && (!outside || await isAllowed())
     if (!removed.size && without === row.without && !marked && web === row.web) {
       preparations.delete(row.id)
       return false
