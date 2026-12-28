@@ -1,7 +1,7 @@
 import type { Tx } from '../../platform/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 import { projectFiles, readsFor } from './policy.ts'
-import { readingIn } from './reading.ts'
+import { readingIn, soleOwner } from './reading.ts'
 
 type MembershipIn = Parameters<typeof readingIn>[2]
 type Scope = Reader & { role: NonNullable<Awaited<ReturnType<MembershipIn>>>['role'] }
@@ -41,29 +41,44 @@ async function readableIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Awa
   return readable
 }
 
+type Positioned = { ordinal: number; record: WorkspaceRecord }
+
+export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn, sourcesIn?: SourcesIn) {
+  const membership = await membershipIn(tx, reader)
+  if (!membership) return null
+  const alone = soleOwner(membership)
+  const reading = await readingIn(tx, reader, async () => membership)
+  const scope = { ...reader, role: membership.role }
+  const filter = async (rows: readonly WorkspaceRecord[]): Promise<Positioned[]> => {
+    const required = new Map<WorkspaceRecord, readonly string[]>()
+    const ids = new Set<string>()
+    if (!alone) {
+      const batch = rows.filter(row => row.collection === 'documentVersions' || readsFor(row.collection) === 'sources')
+      const bindings = batch.length && sourcesIn ? await sourcesIn(tx, scope, batch) : undefined
+      for (const row of rows) {
+        if (row.collection !== 'documents' && row.collection !== 'documentVersions' && readsFor(row.collection) !== 'sources') continue
+        const documents = requiredDocuments(row, bindings?.get(row))
+        if (!documents) continue
+        required.set(row, documents)
+        for (const id of documents) ids.add(id)
+      }
+    }
+    const readable = await readableIn(tx, reader, ids, reading)
+    const files = new Set<string>()
+    const visible: Positioned[] = []
+    for (const [ordinal, record] of rows.entries()) {
+      const policy = readsFor(record.collection)
+      if (typeof policy === 'object') continue
+      if (alone || policy === 'workspace' || (policy === 'owner' && membership.role === 'Owner')) visible.push({ ordinal, record })
+      else if (policy === 'projectFiles' && record.data) visible.push({ ordinal, record: { ...record, data: projectFiles(record.data, files) } })
+      else if (required.get(record)?.every(id => readable.has(id))) visible.push({ ordinal, record })
+    }
+    return visible
+  }
+  return { membership, filter }
+}
+
 export async function visibleIn(tx: Tx, reader: Reader, membershipIn: MembershipIn, rows: WorkspaceRecord[], sourcesIn?: SourcesIn): Promise<WorkspaceRecord[]> {
-  const reading = await readingIn(tx, reader, membershipIn)
-  if (!reading.role) return []
-  if (reading.sole) return rows
-  const batch = rows.filter(row => row.collection === 'documentVersions' || readsFor(row.collection) === 'sources')
-  const bindings = batch.length && sourcesIn ? await sourcesIn(tx, { ...reader, role: reading.role }, batch) : undefined
-  const required = new Map<WorkspaceRecord, readonly string[]>()
-  const ids = new Set<string>()
-  for (const row of rows) {
-    if (row.collection !== 'documents' && row.collection !== 'documentVersions' && readsFor(row.collection) !== 'sources') continue
-    const documents = requiredDocuments(row, bindings?.get(row))
-    if (!documents) continue
-    required.set(row, documents)
-    for (const id of documents) ids.add(id)
-  }
-  const readable = await readableIn(tx, reader, ids, reading)
-  const files = new Set<string>()
-  const visible: WorkspaceRecord[] = []
-  for (const row of rows) {
-    const policy = readsFor(row.collection)
-    if (policy === 'workspace' || (policy === 'owner' && reading.role === 'Owner')) visible.push(row)
-    else if (policy === 'projectFiles' && row.data) visible.push({ ...row, data: projectFiles(row.data, files) })
-    else if (required.get(row)?.every(id => readable.has(id))) visible.push(row)
-  }
-  return visible
+  const gate = await gateIn(tx, reader, membershipIn, sourcesIn)
+  return gate ? (await gate.filter(rows)).map(item => item.record) : []
 }
