@@ -189,11 +189,11 @@ test('what was changed in the home of Legan is put right before the next run, an
   put('legan/grok/hooks/other.json', '{}')
   put('legan/grok/hooks/legan.json', '')
   put('legan/grok/config.toml', 'x')
-  put('legan/grok/disabled-hooks', 'global/legan')
+  const grants = ['disabled-hooks', 'trusted_folders.toml', 'trusted-hook-projects', 'trusted-plugins', 'hooks-paths'].map(name => put(`legan/grok/${name}`, 'x'))
   ;(await open()).close()
   assert.deepEqual(['config.toml', 'hooks/legan.json'].map(name => readFileSync(at(`legan/grok/${name}`), 'utf8')), before)
   assert.deepEqual(readdirSync(at('legan/grok/hooks')), ['legan.json'])
-  assert.equal(existsSync(at('legan/grok/disabled-hooks')), false)
+  assert.deepEqual(grants.filter(existsSync), [])
   assert.equal(readFileSync(at('legan/grok/sessions/one'), 'utf8'), 'kept')
 })
 
