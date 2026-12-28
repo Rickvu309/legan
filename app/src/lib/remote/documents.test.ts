@@ -339,6 +339,41 @@ test('online retries a waiting document immediately with the same request and cl
   assert.equal(client.released.length, 1)
 })
 
+test('stopping the document saver during a retry wait or a send leaves no online listener', async () => {
+  for (const waiting of [true, false]) {
+    const client = fakeClient({ d: structuredClone(doc) })
+    const post = Promise.withResolvers<SaveAnswer>()
+    const timer = Promise.withResolvers<void>()
+    let listeners = 0
+    let sent = false
+    const saver = createSaver({
+      client, ...fakeTimers(),
+      api: { documents: { save: () => {
+        sent = true
+        return post.promise
+      } } },
+      wait: () => timer.promise,
+      online() {
+        listeners++
+        return () => { listeners-- }
+      },
+    })
+    client.edit('d', { body: ['b2'] })
+    const saving = assert.rejects(saver.save('d'), { code: 'network' })
+    assert.ok(sent)
+    if (!waiting) saver.stop()
+    post.reject(Object.assign(new Error('offline'), { code: 'network' }))
+    await setImmediate()
+    if (waiting) {
+      assert.equal(listeners, 1)
+      saver.stop()
+    }
+    assert.equal(listeners, 0)
+    timer.resolve()
+    await saving
+  }
+})
+
 test('a lost connection keeps retrying past the first few waits instead of giving up', async () => {
   const client = fakeClient({ d: structuredClone(doc) })
   let fail = 12

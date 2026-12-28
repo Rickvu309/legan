@@ -1892,6 +1892,43 @@ test('online retries the waiting batch once and the next network failure still g
   assert.deepEqual(server.calls.mutations[2], server.calls.mutations[0])
 })
 
+test('stopping the queue during a retry wait or a send leaves no online listener', async () => {
+  for (const waiting of [true, false]) {
+    const server = fakeServer()
+    const post = Promise.withResolvers<SyncResponse>()
+    const timer = deferred()
+    let listeners = 0
+    let sent = false
+    const { client, store } = open(server, undefined, {
+      defaults: () => ({}),
+      fetch(url, init) {
+        if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+        sent = true
+        return post.promise
+      },
+      sleep: () => timer.promise,
+      online() {
+        listeners++
+        return () => { listeners-- }
+      },
+    })
+    await client.start()
+    await settled(client)
+    store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+    await tick()
+    assert.ok(sent)
+    if (!waiting) client.stop()
+    post.reject(new TypeError('offline'))
+    await tick()
+    if (waiting) {
+      assert.equal(listeners, 1)
+      client.stop()
+    }
+    assert.equal(listeners, 0)
+    timer.resolve()
+  }
+})
+
 test('without an online event the queue retries when its timer expires', async t => {
   const server = fakeServer()
   const timer = deferred()
