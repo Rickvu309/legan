@@ -92,7 +92,7 @@ const MEMO = '# Memo for staff\n\nWe open at eight.\n'
 
 const documentPdf = [
   'If the person wants one of these documents as a PDF, make no PDF of it yourself, and do not write that a PDF is attached or missing: Legan makes PDFs from its documents.',
-  'If they want that PDF and you leave the document as it is, or save or change more than one document, tell them that they can download it as a PDF in Legan.',
+  'If they want that PDF and you leave the document as it is, tell them that they can download it as a PDF in Legan.',
   'If they want that PDF and Legan keeps your change as a version, tell them that they can download the document as a PDF in Legan after they choose to use that version.',
 ]
 const slidesPdf = 'Make no PDF of the slides, and do not promise one.'
