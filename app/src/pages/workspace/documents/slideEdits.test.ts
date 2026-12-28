@@ -76,6 +76,16 @@ test('a refused save keeps the text and the reason, and the same text is sent ag
   assert.deepEqual(calls.map(c => c.id), ['req-1', 'req-1', 'req-2'])
 })
 
+test('a save refused without a sentence of the server says what was not saved', async () => {
+  for (const code of ['http_400', 'http_500', 'invalid_request']) {
+    const { edits } = setUp(async () => { throw Object.assign(new Error('That didn’t work.'), { code }) })
+    edits.open('s1', textEdit('Old'))
+    edits.write('a', textEdit('Old', 'New'))
+    await edits.save('a')
+    assert.deepEqual(edits.entries().map(e => [e.reason, e.edit]), [['Couldn’t save this text. Try again in a moment.', textEdit('Old', 'New')]])
+  }
+})
+
 test('saves go one after another, and leaving sends open ones at once and reports what could not be kept', async () => {
   let free = () => {}
   const first = new Promise<void>(done => { free = done })
