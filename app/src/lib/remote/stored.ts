@@ -187,7 +187,17 @@ type Unsaved = NonNullable<AppState['leaving']>['left'][number]
 export type Waits = Pick<Unsaved, 'collection' | 'id' | 'history'>
 
 export function joined({ history, ...item }: Unsaved, before?: Unsaved): Unsaved {
-  return { ...item, stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
+  return { ...item, ...(before?.title && { title: before.title }), stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
+}
+
+const NEW_RECORD = 'factory:new:'
+
+export const isStarted = (slice: string, id: string): boolean => slice === 'issueDrafts' || id.startsWith(NEW_RECORD)
+
+export function startedAs(id: string, value: unknown): Unsaved {
+  const record = typeof value === 'string' ? parsed(value) : value
+  const title = isData(record) && typeof record['title'] === 'string' ? record['title'].trim() : ''
+  return { collection: 'started', id, stuck: true, ...(title && { title }) }
 }
 
 export function waitingAs(collection: string, id: string, data: unknown, before?: unknown, gone: unknown = [], changed: unknown = []): Waits[] {
