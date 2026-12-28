@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
 import { HttpError, parseId, takesUpTo, type AccountId, type MachineId } from '../../platform/index.ts'
 import { closed, heldEntry, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
-import { GUEST } from './names.ts'
+import { GUEST, TEAMMATE } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
 import { ownComputer } from './store.ts'
@@ -53,9 +53,9 @@ export function inRange(days: readonly { day: string }[], now: Date) {
   }
 }
 
-const guestStays = () => new HttpError(409, 'hub_guest_stays', 'The hub hasn’t said that this person is gone. If they still stand under Teammates, remove them first. Then try again once the hub no longer lists them.')
+const guestStays = () => new HttpError(409, 'hub_guest_stays', 'The hub hasn’t said that this person is gone. If they still stand under Teammates, end their access first. Then try again once the hub no longer lists them.')
 
-const LISTED = `select h.removed, h.report->'guests' as guests, h.shown is not null and coalesce(jsonb_array_length(h.report->'guests') < ${MAX_GUESTS}, false) as whole from machines_hubs h where h.machine_id = $1`
+const LISTED = `select h.removed, h.let_in, h.report->'guests' as guests, h.shown is not null and coalesce(jsonb_array_length(h.report->'guests') < ${MAX_GUESTS}, false) as whole from machines_hubs h where h.machine_id = $1`
 const STAYS = (caller: string) => `(not l.whole or ${caller} = any(l.removed) or l.guests @> jsonb_build_array(jsonb_build_object('id', ${caller})) or l.guests @> jsonb_build_array(jsonb_build_object('before', jsonb_build_array(${caller}))))`
 
 type Former = { id: string; name: string }
@@ -143,7 +143,7 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
     const { rows: [found] } = await db.query<{ guests: Former[] | null }>(
       `with listed as (${LISTED}), named as (
          select u.caller as id, (array_agg(u.caller_name order by u.day desc))[1] as name from machines_hub_usage u, listed l
-         where u.hub_id = $1 and u.caller like 'guest\\_%' and u.caller_name is not null and not ${STAYS('u.caller')} group by u.caller
+         where u.hub_id = $1 and (u.caller like 'guest\\_%' or u.caller = any(l.let_in)) and u.caller_name is not null and not ${STAYS('u.caller')} group by u.caller
        )
        select (select jsonb_agg(named order by name, id) from named) as guests from machines_computers where id = $1 and account_id = $2 and revoked_at is null`,
       [hubId, accountId],
@@ -158,8 +158,9 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
     await db.tx(async tx => {
       const hubId = await heldEntry(tx, accountId, person, asked)
       if (!hubId) throw notFound()
-      if (!GUEST.test(guest)) return
-      const { rows: [now] } = await tx.query<{ stays: boolean }>(`select ${STAYS('$2::text')} as stays from (${LISTED} order by h.machine_id for update) l`, [hubId, guest])
+      if (!TEAMMATE.test(guest)) return
+      const { rows: [now] } = await tx.query<{ stays: boolean; let_in: boolean }>(`select ${STAYS('$2::text')} as stays, $2 = any(l.let_in) as let_in from (${LISTED} order by h.machine_id for update) l`, [hubId, guest])
+      if (!now?.let_in && !GUEST.test(guest)) return
       if (!now || now.stays) throw guestStays()
       await tx.query(
         `insert into machines_hub_unnamed (hub_id, caller, account_id)

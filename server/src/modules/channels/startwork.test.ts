@@ -942,12 +942,12 @@ test('a forward gets its question also when another server still holds it while 
   await c.settle()
   await c.write('Their words', { ...THEIRS, date: Math.floor(c.platform.clock.now().getTime() / 1000) - 2 })
   const { db } = c.platform
-  const { query } = db
+  const { query, tx: transact } = db
   let holding: Promise<void> | null = null
   let waited = false
-  db.query = (async (text: string, values?: unknown[]) => {
-    const result = await query(text, values)
-    if (holding || !text.startsWith('update channels_inbound set step = null where')) return result
+  const givenBack = /^update channels_inbound set step = null(, wordless = wordless or \$3)? where/
+  const hold = async () => {
+    if (holding) return
     await c.remove('Make it follow these')
     await new Promise<void>(marked => {
       holding = db.tx(async tx => {
@@ -959,10 +959,28 @@ test('a forward gets its question also when another server still holds it while 
         }
       })
     })
+  }
+  db.query = (async (text: string, values?: unknown[]) => {
+    const result = await query(text, values)
+    if (givenBack.test(text)) await hold()
     return result
   }) as typeof query
+  db.tx = async fn => {
+    let released = false
+    const result = await transact.call(db, inside => fn({
+      ...inside,
+      async query<R extends Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const done = await inside.query<R>(sql, params)
+        released ||= givenBack.test(sql)
+        return done
+      },
+    })) as Awaited<ReturnType<typeof fn>>
+    if (released) await hold()
+    return result
+  }
   const said = await c.settle()
   db.query = query
+  db.tx = transact
   await holding
   assert.ok(waited)
   assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
