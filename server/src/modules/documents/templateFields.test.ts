@@ -8,7 +8,7 @@ import { everyPart, p, pdfText, setup } from './testing/documents.ts'
 import { exportTemplate, templateChoices, templateFacts, toolTemplateRules } from './templates.ts'
 
 const ACCOUNT = 'acct_1' as AccountId
-const PRINTS = /Legan prints each (?:one|field) that has a value outside the body/
+const PRINTS = /Outside the body, Legan prints each (?:one|field) that has a value/
 
 const recordOf = (collection: string, id: string, data: Record<string, unknown> | null) => ({ collection, id, rev: 1, deleted: data === null, data }) as unknown as WorkspaceRecord
 
