@@ -419,6 +419,25 @@ test('forget ends the limit, also of a person who had left', LINUX, async t => {
   assert.deepEqual(await statuses(again.ask, again.ask), [200, 200])
 })
 
+test('a person who joins again is told to Legan with their last five marks, and with none that was ended', LINUX, async t => {
+  const w = await world(t)
+  const { joins, guest } = await telling(t, w)
+  const marks = ['guest_an']
+  for (let time = 0; time < 7; time++) {
+    const { mark } = await w.join('An again', AN)
+    await eventually(() => guest(mark), 'the new mark')
+    assert.deepEqual(guest(mark).before, marks.toReversed().slice(0, 5))
+    assert.equal(marks.some(old => guest(old)), false)
+    marks.push(mark)
+  }
+  assert.equal('before' in guest('guest_bo'), false)
+  assert.equal((await w.run('forget', 'An again')).code, 0)
+  const { mark } = await w.join('An', AN)
+  await eventually(() => guest(mark), 'the person as a new one')
+  assert.equal('before' in guest(mark), false)
+  assert.equal(joins.facts().state.guests.length, 2)
+})
+
 test('a removal in Legan ends the limit with the access', LINUX, async t => {
   const w = await world(t, { limits: { guest_an: perDay(TOKENS), guest_bo: perDay(TOKENS) } })
   const api = { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null, removed: ['guest_an'] }) } }
