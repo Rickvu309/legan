@@ -79,7 +79,7 @@ test('an edit from a page and one from the server keep the limit of a record', a
   for (const collection of collections) {
     const before = await ws.get(account, collection, 'one')
     for (const origin of ['browser', 'server:workspace'] as const) {
-      const [result] = await ws.mutate(account, origin, [{ mutationId: `workspace:${collection}:${origin}`, op: 'patch', collection, id: 'one', data: { name: 'New' } }])
+      const [result] = await ws.mutate(account, origin, [{ mutationId: `workspace:${collection}:${origin}`, op: 'patch', collection, id: 'one', data: { name: 'A longer name' } }])
       assert.ok(result?.status === 'refused')
       assert.equal(result.reason, 'too_large')
       assert.deepEqual(await ws.get(account, collection, 'one'), before)
