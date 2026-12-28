@@ -218,7 +218,7 @@ export async function startRemote({
   let opened: Handover | null = null
   handover?.then(there => { opened = there }, () => {})
   const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
-  const askSession = () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
+  const askSession = () => fetch(`${base}/auth/session`, { headers: { 'x-legan-page-session': 'open' }, credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
   const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
   const hinted = indexedDB?.open ? lastSeq(indexedDB) : null

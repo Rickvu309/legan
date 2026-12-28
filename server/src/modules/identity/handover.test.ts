@@ -1613,7 +1613,7 @@ for (const next of ['ada@example.com', 'ben@example.com']) {
   test(`sign-out follows the page's sign-in across addresses: ${next === 'ada@example.com' ? 'the same' : 'another'} account`, async t => {
     const stage = await setup(t)
     const person = await other(stage, 'ada@example.com')
-    const session = async (origin: string) => (await (await person.send(origin + '/api/auth/session')).json()) as { account: { id: string }; signIn: string }
+    const session = async (origin: string) => (await (await person.send(origin + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn: string }
     const first = await session(TASK)
     assert.equal(typeof first.signIn, 'string')
     assert.equal((await session(HUB)).signIn, first.signIn)

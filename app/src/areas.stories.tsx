@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, within } from 'storybook/test'
+import { expect, waitFor, within } from 'storybook/test'
 import { signOutFailed } from './areas.ts'
 import { page, pageParameters } from './pages/StoryPage.tsx'
 
@@ -16,7 +16,7 @@ export const AnotherLogin: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     signOutFailed(412)
-    await expect(await screen.findByText(/You logged in again after this page opened/)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/You logged in again after this page opened/)).toBeVisible())
     await expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
   },

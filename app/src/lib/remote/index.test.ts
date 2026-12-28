@@ -1027,7 +1027,7 @@ test('the page signs out with its opening sign-in and goes directly to login', a
   const left: string[] = []
   const names: (string | null)[] = []
   const result = await startRemote({ EventSource: server.EventSource, leave: path => left.push(path), fetch: async (url, init) => {
-    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/session') && new Headers(init.headers).get('x-legan-page-session') === 'open') return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
     if (url.endsWith('/auth/sign-out')) names.push(new Headers(init?.headers).get('x-legan-page-session'))
     return server.fetch(url, init)
   } })

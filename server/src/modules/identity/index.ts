@@ -412,7 +412,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json({ ...sessionBody(account), signIn: pageSession(made, hash) })
+    return c.json(c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
   }
 
   async function createWorkspace(c: Context<Env>) {

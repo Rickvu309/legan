@@ -84,7 +84,7 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
   }
   return {
     async session() {
-      const answer = await call('GET', '/auth/session')
+      const answer = await call('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
       if (answer.status === 401) void finishLogout()
       return answer
     },
