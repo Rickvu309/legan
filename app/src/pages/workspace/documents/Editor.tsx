@@ -718,7 +718,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (to) { e.preventDefault(); convert(b, to); return }
     if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
 
-    if (e.key === 'Escape' && code) { el.blur(); return }
+    if (e.key === 'Escape' && code) { e.preventDefault(); el.blur(); return }
     if (e.key === 'Tab' && code && !mod) {
       e.preventDefault()
       const at = codeSelection(el)

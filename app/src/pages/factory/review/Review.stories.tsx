@@ -435,6 +435,28 @@ export const ChangeIsKept: Story = {
   },
 }
 
+export const CodeInAChange: Story = {
+  ...story(clean),
+  name: 'Escape leaves a code block in the new text, and a second Escape closes the editor',
+  play: async ({ canvasElement }) => {
+    const { c, spec } = await openChange(canvasElement)
+    await spec.findByRole('textbox', { name: /^Why/ })
+    const line = (await c.findByRole('region', { name: 'Change REQ-1' })).querySelector<HTMLElement>('.fac-body .ws-b')!
+    line.focus()
+    getSelection()!.selectAllChildren(line)
+    getSelection()!.collapseToEnd()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('```')
+    const code = await spec.findByRole('textbox', { name: 'Code' })
+    await waitFor(() => expect(code).toHaveFocus())
+    await userEvent.keyboard('pay{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(c.getByRole('region', { name: 'Change REQ-1' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+  },
+}
+
 export const OneNewText: Story = {
   ...story(clean),
   name: 'A second new text says it takes the first one’s place',

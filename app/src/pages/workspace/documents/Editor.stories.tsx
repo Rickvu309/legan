@@ -375,12 +375,12 @@ export const LeaveCodeByKeyboard: Story = {
 const closed = fn<() => void>()
 
 export const LeaveCodeInASheet: Story = {
-  name: 'Document editor in a side sheet, Escape leaves the code block, and a second Escape closes the sheet',
+  name: 'Document editor in a side sheet, Escape leaves the code, a second Escape closes the sheet',
   args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },
   beforeEach: () => { closed.mockClear() },
   render: args => (
     <div style={{ height: '100dvh' }}>
-      <Sheet id="code-sheet" label="Test case" onClose={closed} record={<Editor {...args} />}>{null}</Sheet>
+      <Sheet id="code-sheet" label="Test case" onClose={closed} record={<><Editor {...args} /><Button>After the text</Button></>}>{null}</Sheet>
     </div>
   ),
   play: async ({ canvasElement }) => {
@@ -392,6 +392,7 @@ export const LeaveCodeInASheet: Story = {
     await userEvent.keyboard('{Escape}')
     await expect(code).not.toHaveFocus()
     await expect(closed, 'the first Escape leaves the sheet open').not.toHaveBeenCalled()
+    await expect(document.activeElement, 'the focus does not jump to the top of the sheet, so Tab goes on from the code').toBe(document.body)
     await userEvent.keyboard('{Escape}')
     await expect(closed).toHaveBeenCalledTimes(1)
     await expect(saved).not.toHaveBeenCalled()
