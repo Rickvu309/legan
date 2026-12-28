@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
+import { inventoryOf, linkFault } from './overview.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
 import { planStories } from './story-plan.mjs'
 import { checkInTabs, keepBuilt, openStory } from './story-tabs.mjs'
@@ -116,7 +117,7 @@ async function checkPageNavigation(cdp, origin, id) {
   return opened ? 'Document did not retain its title in the preview' : 'Picker did not open inside Storybook'
 }
 
-async function checkNarrowPreview(id, inventory) {
+async function checkNarrowPreview(id, inventory, linkFault) {
   const widthError = name => {
     const width = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth)
     return width > innerWidth + 1 ? name + ' is ' + width + 'px wide at ' + innerWidth + 'px' : ''
@@ -177,12 +178,8 @@ async function checkNarrowPreview(id, inventory) {
       const entries = [...panel.querySelectorAll('.overview-entry > a')]
       const links = entries.map(a => new URL(a.href).searchParams.get('path')?.split('/').at(-1))
       if (widthError(name)) return widthError(name)
-      const expected = name === 'Pages' ? inventory.Pages.map(p => p.id) : inventory[name]
-      const missing = expected.filter(entry => !links.includes(entry))
-      const extra = links.filter(entry => !expected.includes(entry))
-      if (missing.length || extra.length || links.length !== expected.length) {
-        return name + ' links differ from the catalog: ' + [...missing, ...extra].join(', ')
-      }
+      const fault = linkFault(name, inventory, links)
+      if (fault) return fault
       if (name === 'Pages') {
         for (const [i, page] of inventory.Pages.entries()) {
           const group = entries[i].closest('section')?.querySelector('h2')?.textContent.trim()
@@ -463,12 +460,7 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 
 const all = Object.values(index.entries)
-const inventory = {
-  Components: all.filter(e => e.type === 'docs' && /^(Atoms|Molecules|Organisms|Templates)\//.test(e.title)).map(e => e.id),
-  Foundations: all.filter(e => e.type === 'docs' && e.title.startsWith('Foundations/')).map(e => e.id),
-  Pages: all.filter(e => e.type === 'story' && e.title.startsWith('Pages/'))
-    .map(e => ({ id: e.id, name: e.name, group: e.title.split('/')[1] })),
-}
+const inventory = inventoryOf(all)
 
 async function readAxe(tab, id) {
   const unsettled = await tab.evalJS(`(${settleVisuals})()`)
@@ -535,7 +527,7 @@ async function checkEntry(tab, entry) {
     try {
       const unsettled = await tab.evalJS(`(${settleVisuals})()`)
       const expected = id === 'introduction-overview--docs' ? inventory : null
-      r.error = unsettled || await tab.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)})`)
+      r.error = unsettled || await tab.evalJS(`(${checkNarrowPreview})(${JSON.stringify(id)},${JSON.stringify(expected)},${linkFault})`)
     } finally {
       await tab.send('Emulation.setDeviceMetricsOverride', metrics)
     }
