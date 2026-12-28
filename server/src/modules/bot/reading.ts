@@ -30,7 +30,7 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'newestOn'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'newestOn'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -153,9 +153,10 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       let { text: words, outside } = opened
       let isDamaged = false
       if (file !== null) {
-        const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
+        const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId, { until: AbortSignal.timeout(files.limits.answerMs) }) : null
         if (!read) return null
-        const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
+        const waits = read.reading ? 'Legan is still reading this file. Open it again in a moment.' : 'Legan could not read this file right now. It will try again.'
+        const none = read.status === 'waiting' ? waits : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         isDamaged = !!read.damaged

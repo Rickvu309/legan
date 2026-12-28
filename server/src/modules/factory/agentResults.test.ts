@@ -26,14 +26,16 @@ async function bench() {
   const { body: { testCase } } = await t.call<{ testCase: TestCase }>(an, 'POST', '/factory/test-cases', { requestId: 'c', project: 'portal', title: 'A paid invoice', preconditions: 'One invoice.', requirement: requirement.id, criterion: 'c1', steps: STEPS, proof: 'command' })
   const { body: { testRun } } = await t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId: 'r', project: 'portal', title: 'Release 1', cases: [testCase.id] })
   const tested = { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, criterion: CRITERION }
-  const add = (id: string, check: Partial<AgentRan['check']> = {}, more: Partial<AgentRan> = {}) =>
-    t.platform.db.tx(tx => results!.addFromAgent(tx, an.accountId, { id, run: testRun.id, case: testCase.id, tested, check: { ...CHECK, ...check }, blocked: null, ...more }))
+  const report = (id: string, check: Partial<AgentRan['check']> = {}, more: Partial<AgentRan> = {}): AgentRan =>
+    ({ id, run: testRun.id, case: testCase.id, tested, check: { ...CHECK, ...check }, blocked: null, ...more })
+  const batch = (items: AgentRan[]) => t.platform.db.tx(tx => results!.addFromAgent(tx, an.accountId, items))
+  const add = async (...args: Parameters<typeof report>) => (await batch([report(...args)]))[0]
   const send = (id: string, status: TestStatus, more: object = {}) => t.call<{ testResult: TestResult; error?: { code: string } }>(an, 'POST', '/factory/test-results', { id, run: testRun.id, case: testCase.id, status, tested, recordedAt: '2027-01-10T08:00:00.000Z', ...more })
   const change = async (collection: string, id: string, data: object) => {
     const done: MutationResult | undefined = await t.sync(an, { mutationId: `${collection}-${JSON.stringify(data).length}`, collection, id, op: 'patch', data })
     assert.equal(done?.status, 'applied')
   }
-  return { t, an, requirement, testCase, testRun, add, send, change }
+  return { t, an, requirement, testCase, testRun, add, send, change, report, batch }
 }
 
 test('the exit code and the kept output decide the agent’s result, and everything else is blocked with the reason', async () => {
@@ -80,6 +82,23 @@ test('a pass can’t be confirmed once the steps or the criterion changed', asyn
   await change('testCases', testCase.id, { title: testCase.title })
   await change('requirements', requirement.id, { criteria: [{ id: 'c1', text: 'Another rule for reminders.' }] })
   assert.equal((await send('b', 'passed', { confirms: 'pass' })).body.error?.code, 'text_changed')
+})
+
+test('a batch skips a duplicate and follows earlier writes to the same case in order', async () => {
+  const { batch, report } = await bench()
+  const [first, again, missing, next] = await batch([report('first'), report('first', { exitCode: 1 }), report('other', {}, { case: 'absent' }), report('next')])
+  assert.equal(first?.status, 'passed')
+  assert.deepEqual(again, first)
+  assert.equal(missing, null)
+  assert.deepEqual(next?.after, ['first'])
+})
+
+test('a result follows the same case in another run without carrying over the person’s decision', async () => {
+  const { t, an, add, send, testCase } = await bench()
+  assert.equal((await send('mine', 'failed', { note: 'Seen.' })).status, 200)
+  const { body: { testRun } } = await t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId: 'next', project: 'portal', title: 'Release 2', cases: [testCase.id] })
+  assert.deepEqual((await add('later', {}, { run: testRun.id }))?.after, ['mine'])
+  assert.equal(await add('still-mine'), null)
 })
 
 test('the agent never adds to a case that a person decided, and does after the person cleared it', async () => {

@@ -4,7 +4,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context, Hono } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env } from '../../platform/index.ts'
-import { MAX_FILE_BYTES, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
+import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
 import { asciiName } from './text.ts'
 
 const MULTIPART_OVERHEAD = 64 * 1024
@@ -109,7 +109,7 @@ export function fileRoutes(
   app.get('/files/:id/text', async c => {
     const accountId = await requireAccount(c)
     const id = parseId('file', c.req.param('id'))
-    const text = id ? await store.text(accountId, id) : null
+    const text = id ? await store.text(accountId, id, { until: AbortSignal.timeout(STORE_LIMITS.answerMs) }) : null
     if (!text) throw notFound()
     return c.json(text)
   })

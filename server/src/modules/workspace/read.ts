@@ -95,16 +95,19 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields, issue }: { ids?: readonly string[]; fields?: readonly string[]; issue?: string } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields, issue, testCases }: { ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
   if (issue !== undefined && (!issue.isWellFormed() || issue.includes('\0'))) return []
+  const cases = testCases?.filter(id => id.isWellFormed() && !id.includes('\0'))
+  if (cases && !cases.length) return []
   const params: unknown[] = [accountId, collection]
   const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
   const chosen = dueBy !== undefined
     ? `and (id = any($${params.push(ids)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
     : ids ? `and id = any($${params.push(ids)}::text[])` : ''
   const linked = issue === undefined ? '' : ` and data ->> 'issue' = $${params.push(issue)} collate "C" and jsonb_typeof(data -> 'issue') = 'string'`
+  const tested = cases === undefined ? '' : ` and (data ->> 'case') collate "C" = any($${params.push(cases)}::text[]) and jsonb_typeof(data -> 'case') = 'string'`
   const { rows } = await q.query<RecordRow>(
-    `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen}${linked} and not deleted order by id`,
+    `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen}${linked}${tested} and not deleted order by id`,
     params,
   )
   return rows.map(row => toRecord<C>(row))

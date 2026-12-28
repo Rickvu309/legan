@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import process from 'node:process'
+import { setImmediate } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
@@ -253,8 +254,7 @@ type Seed = { collection: string; id: string; data: Data }
 
 type MutationsBody = { mutations: SentMutation[] }
 
-const realTimeout = setTimeout
-const tick = () => new Promise(resolve => realTimeout(resolve, 0))
+const tick = () => setImmediate()
 async function settled(client: Client) {
   for (let i = 0; i < 5; i++) {
     await client.idle()

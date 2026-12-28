@@ -1,24 +1,34 @@
-import type { TestContext } from 'node:test'
-import type { Platform, Tx } from '../index.ts'
+import type { Db, Tx } from '../db.ts'
 
-export function sideBySide(t: TestContext, { db }: Pick<Platform, 'db'>): string[] {
-  const tx = db.tx.bind(db)
-  const found: string[] = []
-  t.mock.method(db, 'tx', <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => tx(inside => {
-    const running = new Set<{ sql: string }>()
-    return fn({
-      ...inside,
-      async query<R extends Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
-        const asked = { sql: sql.replace(/\s+/g, ' ').slice(0, 120) }
-        if (running.size) found.push(`${asked.sql} started during ${[...running].map(one => one.sql).join(' and ')}`)
+export function watchTransactions(db: Db): { db: Db; sideBySide: string[] } {
+  const sideBySide: string[] = []
+  const watched: Db = {
+    ...db,
+    tx: (fn, limits) => db.tx(async inside => {
+      const running = new Set<{ sql: string }>()
+      const starts = (what: string) => {
+        if (running.size) sideBySide.push(`${what} started during ${[...running].map(one => one.sql).join(' and ')}`)
+      }
+      const query: Tx['query'] = async (sql, params) => {
+        const asked = { sql: sql.trim().replace(/\s+/g, ' ').slice(0, 120) }
+        starts(asked.sql)
         running.add(asked)
         try {
-          return await inside.query<R>(sql, params)
+          return await inside.query(sql, params)
         } finally {
           running.delete(asked)
         }
-      },
-    })
-  }))
-  return found
+      }
+      try {
+        return await fn({ ...inside, query })
+      } finally {
+        starts('the end of the transaction')
+      }
+    }, limits),
+  }
+  return { db: watched, sideBySide }
+}
+
+export function assertOneAtATime(sideBySide: readonly string[]): void {
+  if (sideBySide.length) throw new Error(`A transaction was asked while it still answered. Await each query before the next:\n${[...new Set(sideBySide)].join('\n')}`)
 }

@@ -634,6 +634,24 @@ test('listing conversations by issue matches only that string on live records be
   assert.deepEqual((await ws.list(a, 'agentSessions', { issue: '12', ids: ['number', 's2'], fields: ['title'] })).map(r => r.data), [{ title: 'second' }])
 })
 
+test('listing results by case keeps that exact string across runs in one account', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [
+    put('testResults', 'b', { case: '12', run: 'current' }),
+    put('testResults', 'a', { case: '12', run: 'earlier' }),
+    put('testResults', 'number', { case: 12 }),
+    put('testResults', 'other', { case: '13', run: 'current' }),
+    put('testResults', 'gone', { case: '12' }),
+  ])
+  await ws.mutate(a, 'browser', [del('testResults', 'gone')])
+  await ws.mutate(account(), 'browser', [put('testResults', 'another', { case: '12' })])
+  assert.deepEqual((await ws.list(a, 'testResults', { testCases: ['12'] })).map(r => r.id), ['a', 'b'])
+  assert.deepEqual((await ws.list(a, 'testResults', { testCases: ['13', '12', '12', '12\0'] })).map(r => r.id), ['a', 'b', 'other'])
+  assert.deepEqual(await ws.list(a, 'testResults', { testCases: [] }), [])
+  assert.deepEqual(await ws.list(a, 'testResults', { testCases: ['12\0'] }), [])
+  assert.deepEqual(await ws.list(a, 'testResults', { testCases: ['\ud800'] }), [])
+})
+
 test('a list of named or due issues reads only the matching live rows of that account, once each', async () => {
   const a = account()
   const today = '2026-01-03'
