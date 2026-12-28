@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, VirtualList, useHotkey, usePopover } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
@@ -55,11 +55,17 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
 
   const typed = text.trim()
   const [term, setTerm] = useState(q)
+  const shownTerm = useRef(q)
+  const showTerm = useCallback((words: string) => {
+    if (words !== shownTerm.current && list.current) list.current.scrollTop = 0
+    shownTerm.current = words
+    setTerm(words)
+  }, [])
   useEffect(() => {
-    if (!typed) { setTerm(''); return undefined }
-    const t = setTimeout(() => setTerm(typed), PAUSE)
+    if (!typed) { showTerm(''); return undefined }
+    const t = setTimeout(() => showTerm(typed), PAUSE)
     return () => clearTimeout(t)
-  }, [typed])
+  }, [typed, showTerm])
   const settled = term === typed
 
   const hits = useMemo(() => term ? searchAll(state, term, { found, type, done: view.done, filters, order }) : [],
@@ -85,7 +91,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
     }
   }, [answered, hits.length, type, state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, state.agent, term, found, view.done, filters])
 
-  useEffect(() => { setText(q); setTerm(q) }, [q])
+  useEffect(() => { setText(q); showTerm(q) }, [q, showTerm])
   useEffect(() => { setActive(-1) }, [term, typed === '', type, view])
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { list.current?.querySelector('.as-s-row.active, .as-s-recent.active')?.scrollIntoView({ block: 'nearest' }) }, [active])
@@ -95,7 +101,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   const commit = (value: string) => {
     const t = value.trim()
     remember(t)
-    setTerm(t)
+    showTerm(t)
     set(t)
   }
   const open = (item: Row | undefined) => {
@@ -192,7 +198,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
                 : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
         {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
-        {expanded && <VirtualList items={rows} itemKey={rowKey} activeKey={rows[active] && rowKey(rows[active])} uneven itemHeight={40} renderItem={(item, i, position) => {
+        {expanded && <VirtualList key={term} items={rows} itemKey={rowKey} activeKey={rows[active] && rowKey(rows[active])} uneven itemHeight={40} renderItem={(item, i, position) => {
           const sel = i === active
           const pick = { ...position, id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
           if (!typed) {

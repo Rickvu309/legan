@@ -13,7 +13,7 @@ export default {
 export const LongSearch: StoryObj = {
   ...page('/search?q=Invoice&type=issues', { setup: () => {
     update({ issues: Array.from({ length: 320 }, (_, i) => ({
-      id: 'ADV-' + (i + 1), title: 'Invoice ' + (i + 1), team: 'mkt', status: 'todo', priority: 'none', creator: 'mv', labels: [], assignee: null,
+      id: 'ADV-' + (i + 1), title: 'Invoice ' + (i + 1) + (i % 4 ? ' paid' : ''), team: 'mkt', status: 'todo', priority: 'none', creator: 'mv', labels: [], assignee: null,
     })) })
   } }),
   name: 'A long search keeps the active result available while scrolling',
@@ -35,6 +35,11 @@ export const LongSearch: StoryObj = {
     await userEvent.keyboard('{ArrowDown}')
     await expect(within(list).getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '2')
     await expect(input).toHaveFocus()
+    scroller.scrollTop = scroller.scrollHeight
+    await waitFor(() => expect(list.querySelector('[aria-posinset="320"]')).toBeInTheDocument())
+    await userEvent.type(input, ' paid')
+    await waitFor(() => expect(list.querySelector('[aria-posinset="1"]')).toHaveAttribute('aria-setsize', '240'))
+    await expect(scroller.scrollTop, 'new words start the list at its top').toBe(0)
   },
 }
 
