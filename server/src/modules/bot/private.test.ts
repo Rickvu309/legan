@@ -535,7 +535,8 @@ for (const [what, error, shows] of [['work under “Now” that was given it', '
   await c.report(spec, [{ type: 'started' }, { type: 'done', text: 'Ready.', files: [] }])
   if (shows) c.work.needs = [{ ...row('OPEN-1', 'finished'), key: null, issue: null, title: 'Raise', behind: { issues: [], documents: [], runs: [run] } }]
   const turn = await c.turn('What is new?')
-  assert.equal(turn.run.prompt.includes('Raise'), shows)
+  assert.doesNotMatch(turn.run.prompt, /Raise/)
+  assert.equal(turn.run.prompt.includes('no id, name left out: finished, ready to check'), shows)
   await c.report(turn.run, [{ type: 'started' }, { type: 'failed', error }])
   await c.platform.outbox.drain()
   c.work.needs = []

@@ -132,12 +132,12 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const [issues, docs, projects] = await Promise.all([
         issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside', 'document'] }),
         records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), LINK_FIELDS)),
-        own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
+        own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start', 'source', 'outside'] }),
       ])
       const rows: Row[] = [
         ...issues.map(issue => ({ issue, has: documentsOf(docs, issue) })).map(({ issue, has }) => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) || has.outside, sample: false, links: { documents: has.documents }, given: has.given })),
         ...docs.map(({ doc, outside }) => ({ doc, outside, issue: issueOf(doc, issues) })).map(({ doc, outside, issue }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: madeAt(doc), outside, sample: doc.sample === true, ...(issue && { links: { issue }, given: [issue] }) })),
-        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false, sample: false })),
+        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: isOutside(project), sample: false })),
       ]
       const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => Number(a.sample) - Number(b.sample) || b.at.localeCompare(a.at))
       if (!found.length) return { text: `Nothing has all these words in its title or id. ${MAY_BE} Or try fewer or other words.`, outside: false }
