@@ -139,7 +139,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => agent === 'grok' ? grokAddressEnv({ address, key }, { own, signIn: join(folder, 'auth.json') }) : ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
+    env: (own, { past } = {}) => agent === 'grok' ? grokAddressEnv({ address, key }, { own, signIn: join(folder, 'auth.json'), past }) : ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
