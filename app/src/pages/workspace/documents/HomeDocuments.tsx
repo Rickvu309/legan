@@ -4,13 +4,13 @@ import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, Document
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
-import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
 import { sortBy } from '../kit/lists.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.ts'
 import { documentRole, teamsForDocuments } from './documentState.ts'
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { useDocumentActions } from './DocumentActions.tsx'
+import { useToday } from './useToday.ts'
 import './HomeDocuments.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -141,13 +141,6 @@ export function DocumentFilters<D>({ fields, filters, set, className = 'home-doc
       onRemove={id => set({ filters: filters.filter(f => f.id !== id) })}
       onClear={() => set({ filters: [] })} />
   )
-}
-
-function useToday(): number {
-  const midnight = new Date(Date.now())
-  midnight.setHours(24, 0, 0, 0)
-  useTimePassed([midnight.toISOString()])
-  return new Date(Date.now()).setHours(0, 0, 0, 0)
 }
 
 const dateLabel: Record<string, string> = { Today: 'today', 'This month': 'this month', Earlier: 'before this month' }

@@ -144,14 +144,17 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
 
-type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[] }
+type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[]; today: number }
 
-export function documentSections(sorted: Listed[], { tab, group, projects, teams }: Grouping) {
+export function documentSections(sorted: Listed[], { tab, group, projects, teams, today }: Grouping) {
   const sections = (order: string[], key: (doc: Listed) => string | undefined) => {
     const groups = Map.groupBy(sorted, doc => key(doc))
     return order.map(id => ({ id, items: groups.get(id) ?? [] })).filter(s => s.items.length)
   }
-  if (group === 'date') return sections(dates, tab === 'recent' ? recentGroup : dateGroup)
+  if (group === 'date') {
+    const groupOf = tab === 'recent' ? recentGroup : dateGroup
+    return sections(dates, doc => groupOf(doc, today))
+  }
   if (group === 'library') return sections(['Project files', 'Writing samples', 'Templates'], doc => doc.libGroup)
   if (group === 'location') {
     const teamOf = teamsForDocuments(sorted, projects)
