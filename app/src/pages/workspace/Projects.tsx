@@ -352,7 +352,7 @@ export function Projects({ team }: ProjectsProps) {
   const live = view.layout === 'list' && !!flat.length
   useHotkey('j|arrowdown', () => move(1), { enabled: live })
   useHotkey('k|arrowup', () => move(-1), { enabled: live })
-  useHotkey('enter|o', () => focusId && navigate('/project/' + focusId), { enabled: live && !!focusId })
+  useHotkey('enter', () => focusId && navigate('/project/' + focusId), { enabled: live && !!focusId })
   useHotkey('escape', () => setFocusId(null), { enabled: !!focusId })
   useHotkey('f', () => setPop('filter'))
   useHotkey('alt+f', () => { const p = all.find(x => x.id === (focusId ?? hoverId.current)); if (p) toggleFavorite(p) })

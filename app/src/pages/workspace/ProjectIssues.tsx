@@ -1,15 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react'
 import type { Issue, IssueFilter, Person, Project } from '../../../../shared/index.ts'
-import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu, GroupHead, Icon, IconButton, toast, useHotkey, type Popover } from '../../design-system/index.ts'
+import { Avatar, Button, Collapse, EmptyChord, EmptyState, FilterBar, FilterMenu, GroupHead, Icon, IconButton, type Popover } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
-import { navigate } from '../../lib/router.ts'
-import { update, useStore } from '../../lib/store.ts'
+import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
-import { PROP_MENUS } from '../issue/menus.tsx'
 import { DisplayMenu } from '../issues-list/DisplayMenu.tsx'
 import { Board } from '../issues-list/Board.tsx'
-import { IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
+import { IssueListRow } from '../issues-list/Parts.tsx'
+import { useIssueRows } from '../issues-list/useIssueRows.tsx'
 import '../issues-list/icons.ts'
 import '../issues-list/issues-list.css'
 import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
@@ -19,7 +18,6 @@ const EMPTY: never[] = []
 type Anchor = ComponentProps<typeof Popover>['anchor']
 type IssueGroup = { key: string; label: string | null; count: number; items: Issue[]; person?: string; dot?: string; icon?: string }
 type ListRow = { issue: Issue; depth: number; last: boolean }
-type IssueMenu = { kind: string; anchor: Anchor; ids: string[]; issueId?: string | undefined }
 type ListFilter = IssueFilter
 type FilterOption = { value: string; label: string; icon?: string; iconNode?: ReactNode }
 type Columns = { show: string[]; hide: string[] }
@@ -62,12 +60,6 @@ type IssueRowProps = {
 }
 const IssueRow = IssueListRow as ComponentType<IssueRowProps>
 
-type IssueRowMenuProps = { anchor: Anchor; ids: string[]; favorite: boolean; onFavorite: () => void; openProp: (kind: string) => void; onClose: () => void }
-const IssueRowMenu = RowMenu as ComponentType<IssueRowMenuProps>
-
-type PropMenuProps = { anchor: Anchor; ids: string[]; onClose: () => void }
-const PROP_MENU = PROP_MENUS as unknown as Record<string, ComponentType<PropMenuProps> | undefined>
-
 type GlyphGroup = { person?: string | null | undefined; dot?: string | null | undefined; icon?: string | null | undefined }
 
 function GroupGlyph({ g }: { g: GlyphGroup }) {
@@ -88,7 +80,6 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const ctx = useMemo(() => ({ people, labels, projects, teams }), [people, labels, projects, teams])
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), completed: true, ...list?.prefs?.[scope] }), [list, scope])
   const board = prefs.view === 'board'
-  const favorites = useStore(s => s.favorites)
   const filters: ListFilter[] = list?.filters?.[scope] || EMPTY
   const base = useMemo(() => issues.filter(i => i.project === p.id), [issues, p.id])
   const shown = useMemo(() => {
@@ -99,19 +90,9 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const { top, children }: { top: Issue[]; children: Record<string, Issue[]> } = useMemo(() => nest(shown, prefs.subIssues), [shown, prefs.subIssues])
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups: IssueGroup[] = useMemo(() => board ? groupIssues(prefs.subIssues ? shown : top, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx), [board, shown, top, grouping, prefs.subIssues, ctx])
-  const isFav = (id: string) => favorites.some(f => f.kind === 'issue' && f.id === id)
-  const toggleFav = (ids: string[]) => {
-    const all = ids.every(isFav)
-    update(s => ({ favorites: all ? s.favorites.filter(f => !(f.kind === 'issue' && ids.includes(f.id))) : [...s.favorites, ...ids.filter(id => !isFav(id)).map(id => ({ kind: 'issue' as const, id }))] }))
-    toast(all ? 'Removed from favorites' : 'Added to favorites')
-  }
-
-  const [sel, setSel] = useState(() => new Set<string>())
-  const [focusId, setFocusId] = useState<string | null>(null)
-  const [menu, setMenu] = useState<IssueMenu | null>(null)
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
-  const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null), hoverRef = useRef<string | null>(null), rowEls = useRef<Record<string, HTMLElement>>({})
-  useEffect(() => { if (!active) { setPop(null); setMenu(null) } }, [active])
+  const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (!active) setPop(null) }, [active])
 
   const collapsed: Record<string, boolean> = prefs.collapsed
   const sections = groups.map(g => {
@@ -127,40 +108,10 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     return { g, key, closed, rows }
   })
   const flatIds = board ? groups.flatMap(g => g.items.map(i => i.id)) : sections.filter(s => !s.closed).flatMap(s => s.rows.map(r => r.issue.id))
-  const selIds = flatIds.filter(id => sel.has(id))
-
-  const toggleSel = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const targets = (id: string) => (sel.has(id) && sel.size > 1 ? selIds : [id])
-  const open = (id: string) => navigate('/issue/' + id)
-  const onRowClick = (e: MouseEvent, issue: { id: string }) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey) { e.preventDefault(); toggleSel(issue.id); setFocusId(issue.id); return }
-    open(issue.id)
-  }
-  const move = (dir: number) => {
-    if (!flatIds.length) return
-    const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = flatIds[Math.min(flatIds.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flatIds.length - 1) : at + dir))]!
-    setFocusId(next)
-    rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
-  }
-  const keyMenu = (kind: string) => () => {
-    const id = focusId ?? hoverRef.current
-    const ids = selIds.length ? selIds : id ? [id] : []
-    const [first] = ids
-    const el = first === undefined ? undefined : rowEls.current[first]
-    if (el) setMenu({ kind, anchor: el.querySelector<HTMLElement>('.title') || el, ids })
-  }
-  const live = active && !pop && !menu
-  useHotkey('j|arrowdown', () => move(1), { enabled: live })
-  useHotkey('k|arrowup', () => move(-1), { enabled: live })
-  useHotkey('enter', () => focusId && open(focusId), { enabled: live && !!focusId })
-  useHotkey('x', () => { const id = focusId ?? hoverRef.current; if (id) { toggleSel(id); setFocusId(id) } }, { enabled: live })
-  useHotkey('s', keyMenu('status'), { enabled: live })
-  useHotkey('a', keyMenu('assignee'), { enabled: live })
-  useHotkey('l', keyMenu('labels'), { enabled: live })
-  useHotkey('f', () => setPop('filter'), { enabled: active })
-  useHotkey('alt+f', () => { const id = focusId ?? hoverRef.current; if (id) toggleFav(selIds.length ? selIds : [id]) }, { enabled: live })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) }, { enabled: live && (sel.size > 0 || !!focusId) })
+  const { sel, focusId, hoverRef, rowEls, select, openProp, onContext, onRowClick, open, menus, bar, marked } = useIssueRows({
+    ids: flatIds, viewKey: scope, active, scrolls: true, leadsChords: true, onFilter: () => setPop('filter'),
+    view: { filters: [{ field: 'project', values: [p.id] }, ...filters], prefs, tab: 'all' }, crumbs: [{ label: p.name, to: '/project/' + p.id }, { label: 'Issues' }],
+  })
 
   const toggleFilter = (field: string, value: string) => setFilters(scope, (cur: ListFilter[]) => {
     const f = cur.find(x => x.field === field)
@@ -220,8 +171,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
       cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
       hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
-      onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
-      onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
+      onContext={onContext} onProp={openProp}
       onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(id, grouping, g.key)}
       focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
       cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
@@ -233,9 +183,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
             {rows.map(({ issue, depth, last }) => (
               <IssueRow key={issue.id} issue={issue} depth={depth} last={last} props={{ ...prefs.props, project: false }}
                 selected={sel.has(issue.id)} focused={focusId === issue.id} selecting={sel.size > 0}
-                onClick={onRowClick} onCheck={(e, i) => { toggleSel(i.id); setFocusId(i.id) }}
-                onProp={(kind, anchor, i) => setMenu({ kind, anchor, issueId: i.id, ids: targets(i.id) })}
-                onContext={(e, i) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(i.id) }) }}
+                onClick={onRowClick} onCheck={select} onProp={openProp} onContext={onContext}
                 onHover={id => { hoverRef.current = id }}
                 rowRef={el => { if (el) rowEls.current[issue.id] = el; else delete rowEls.current[issue.id] }} />
             ))}
@@ -260,10 +208,9 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
         actions={available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter the issues in ' + p.name, { kind: 'filter' }) }] : []} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
         defaults={{ ...defaultPrefs(scope), completed: true }} />}
-      {menu && (menu.kind === 'row'
-        ? <IssueRowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
-        : (() => { const M = PROP_MENU[menu.kind]; return M ? <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={() => setMenu(null)} /> : null })())}
+      {menus}
+      {bar}
     </>
   )
-  return { tools, strip, body, overlays, issues: shown, all: base, ctx, board, busy: active && (sel.size > 0 || !!focusId) }
+  return { tools, strip, body, overlays, issues: shown, all: base, ctx, board, busy: active && marked }
 }

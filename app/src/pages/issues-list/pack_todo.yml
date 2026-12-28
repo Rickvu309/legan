@@ -22,8 +22,8 @@ app/src/pages/issue:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.tsx
       - app/src/pages/issues-list/Triage.tsx
+      - app/src/pages/issues-list/useIssueRows.tsx
   app/src/pages/issue/lib.ts:
     violations:
       - dependency
@@ -36,14 +36,14 @@ app/src/pages/issue:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.tsx
+      - app/src/pages/issues-list/useIssueRows.tsx
   app/src/pages/issue/menus.tsx:
     violations:
       - dependency
       - privacy
     files:
-      - app/src/pages/issues-list/IssuesPage.tsx
       - app/src/pages/issues-list/Parts.tsx
+      - app/src/pages/issues-list/useIssueRows.tsx
 app/src/pages/settings:
   app/src/pages/settings/channels.ts:
     violations:
