@@ -483,3 +483,12 @@ test('a kept start another tab is sending reads as sending until that tab is don
 test('a kept start that cannot be read is left out', () => {
   for (const saved of ['', 'not json', '{}', JSON.stringify({ input: { message: 'x' }, at: NOW })]) assert.equal(pendingOf({ composerDrafts: { [startKey('ses-1')]: saved } }, 'ses-1'), null)
 })
+
+test('the live status names a suggestion that failed without saying it was saved', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 's', tool: 'mcp__legan__suggest_record', label: 'Writing a suggestion' },
+    { type: 'stepDone', id: 's', ok: false, label: 'Suggested “Quiet hours”' },
+  ])
+  assert.equal(statusLine(session), 'The suggestion “Quiet hours” wasn’t saved.')
+})

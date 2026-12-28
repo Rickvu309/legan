@@ -63,6 +63,12 @@ export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, reco
   }
 }
 
+function creationTime(value: unknown): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return -Infinity
+  const time = Date.parse(value)
+  return Number.isFinite(time) ? time : -Infinity
+}
+
 export function createProcessor({ platform, conversation, records, stored, work, queue, channels, steps }: Deps) {
   const { db, log } = platform
   const origin = 'server:channels'
@@ -84,7 +90,17 @@ export function createProcessor({ platform, conversation, records, stored, work,
   async function allocate(accountId: AccountId, tx: Tx): Promise<{ id: string; team: string | null }> {
     const teams = await records.list(accountId, 'teams', { tx })
     const issueIds = await records.everyId(accountId, 'issues', { tx })
-    const team = teams.find(t => t.data && !t.deleted && !t.data['archived'] && t.data['joined'] !== false) ?? null
+    let team: typeof teams[number] | null = null
+    let oldest = Infinity
+    for (const candidate of teams) {
+      const { data, deleted } = candidate
+      if (!data || deleted || data['archived'] || data['joined'] === false) continue
+      const time = creationTime(data['created'])
+      if (!team || time < oldest || (time === oldest && candidate.id < team.id)) {
+        team = candidate
+        oldest = time
+      }
+    }
     const key = typeof team?.data?.['key'] === 'string' && team.data['key'] ? team.data['key'] : 'ISS'
     let last = 0
     for (const id of issueIds) {
@@ -228,7 +244,13 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const there = await isAllThere(platform, tx, claim, beside === 'question' ? itemId : null)
     if (!there) return null
     await tx.query('set local lock_timeout to default')
-    const isAgain = !there.begun && (claim.attempt > 1 || claim.after !== undefined)
+    const retry = claim.attempt > 1 || claim.after !== undefined
+    if (retry) await tx.query(
+      `select 1 from channels_threads where account_id = $1
+       and work_item_id = coalesce($2::text, (select planned_item_id from channels_inbound where id = $3)) for update`,
+      [claim.accountId, itemId, claim.id],
+    )
+    const isAgain = !there.begun && retry
     const created = !itemId
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached, tx)
     if (isAgain) await ownWords(claim, m, itemId, tx)

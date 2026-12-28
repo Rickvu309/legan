@@ -4,7 +4,7 @@ import { confined, createPool, type Ran } from '../../platform/ownProcess/pool.t
 import { createTurns, type TurnOptions } from '../../platform/turns/turns.ts'
 import { readReply, writeJob, type ConvertJob, type ConvertReply } from './convertFrame.ts'
 import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
-import { CONVERT_HEAP_MB, CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
+import { CONVERT_HEAP_MB, CONVERT_LIMITS, CONVERT_TURNS, tooManyPdfCells } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
 type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
@@ -65,4 +65,7 @@ export const writeReports = (bodies: readonly DocumentBody[], turn: ConvertTurn)
 
 export const writeReport = async (body: DocumentBody, turn: ConvertTurn): Promise<string> => (await writeReports([body], turn)).join('')
 
-export const exportFile = async (job: FileJob, keepPlace: KeepPlace = () => undefined): Promise<ExportedFile> => (await convert('file', job, keepPlace)).file
+export const exportFile = async (job: FileJob, keepPlace: KeepPlace = () => undefined): Promise<ExportedFile> => {
+  if (job.op === 'pdf' && tooManyPdfCells(job.body)) throw new ConvertError(OVER_LIMIT, 'too_large')
+  return (await convert('file', job, keepPlace)).file
+}

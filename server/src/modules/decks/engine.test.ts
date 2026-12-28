@@ -105,6 +105,29 @@ test('a deck made right after one that left the process over its memory cap gets
   assert.deepEqual(ended(), ['memory'])
 })
 
+test('a deck shown after one that left the process over its memory cap gets its pictures from a fresh process', async t => {
+  const { engine, deck, ended } = await usedEngine(t, 800, 100)
+  const { slides } = await engine.paint('a', deck)
+  assert.equal(slides[0]?.title, 'Lease')
+  assert.deepEqual(ended(), ['memory'])
+})
+
+test('a deck too large by itself for painting is tried only once', async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  readsMemory(t, () => 800)
+  let started = 0
+  startsWith(t, real => (...args) => {
+    const child = real(...args)
+    started++
+    child.kill('SIGSTOP')
+    return child
+  })
+  await assert.rejects(engine.paint('a', { format: 'airdesign-1', fold: null }), { reason: 'memory' })
+  assert.equal(started, 1)
+  assert.deepEqual(logs, [{ event: 'decks.process_ended', runId: 'shared', reason: 'memory', peakMb: 800, processes: 0 }])
+})
+
 test('a deck too large by itself hears memory after one more process, also where the first was used before', async t => {
   const { file, ended } = await usedEngine(t, 800, 800)
   assert.equal(await file(), 'memory')
@@ -119,9 +142,9 @@ test('a deck whose second try has another beside it hears memory_shared, and the
   assert.deepEqual(ended(), ['memory', 'memory'])
 })
 
-test('in a used process, work that is not a file hears memory_shared and is not asked again', async t => {
+test('a deck gets its outline from a fresh process after earlier work used too much memory', async t => {
   const { engine, deck, ended } = await usedEngine(t, 800, 100)
-  await assert.rejects(engine.outline('a', deck), { reason: 'memory_shared' })
+  assert.equal((await engine.outline('a', deck))[0]?.title, 'Lease')
   assert.deepEqual(ended(), ['memory'])
 })
 
