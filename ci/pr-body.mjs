@@ -159,7 +159,10 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   const lines = bodyLines(body)
   const sentences = new Set(templateLines(template))
   const prose = lines.filter(line => !line.code)
-  const spoken = prose.filter(line => line.text.trim() && !/^<!--.*-->$/.test(line.text.trim()))
+  const spoken = prose.filter(line => {
+    const text = line.text.trim()
+    return text && !(text.startsWith('<!--') && text.endsWith('-->'))
+  })
   const first = spoken[0]?.text.trim() ?? ''
 
   const plain = first.startsWith('**Now:**') && prose.some(line => line.text.trim().startsWith('**Proof:**'))
