@@ -1,5 +1,5 @@
-import type { AccountId, Closing, Db } from '../../../platform/index.ts'
-import type { Bots } from './bots.ts'
+import type { AccountId, Db } from '../../../platform/index.ts'
+import type { Bots, Closing } from './bots.ts'
 
 const ID = '(select id from erasing)'
 const BOT = "split_part(source_id, ':', 1)"

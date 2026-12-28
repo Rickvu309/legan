@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type Closing, type Platform, type Tx } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type ModuleHandle, type Platform, type Tx } from '../../../platform/index.ts'
 import { hookSecret, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
@@ -53,6 +53,8 @@ type BotRow = {
   updates: number
   old_secret_hash: string | null
 }
+
+export type Closing = NonNullable<Parameters<NonNullable<NonNullable<ModuleHandle['erase']>['close']>>[2]>
 
 export type Bots = {
   state(accountId: AccountId): Promise<TelegramState>
