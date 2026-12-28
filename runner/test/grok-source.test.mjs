@@ -103,6 +103,16 @@ test('an address that doesn’t answer ends the work with a reason, and nobody e
   assert.match(grokReason(message, { source: true }).error, /address/)
 })
 
+test('beside the own address only the hosts that Legan names are let through', UNIX, t => {
+  const dir = place(t)
+  const opened = openSource({ address: 'https://ai.example.net/v1', key: KEY }, { sources: join(dir, 'sources'), agent: 'grok', managed: null })
+  t.after(() => opened.close())
+  const passed = (own, ...more) => { const env = opened.env(own, ...more); return [env.NO_PROXY, env.no_proxy] }
+  const own = { NO_PROXY: 'other.example.net', no_proxy: 'other.example.net' }
+  assert.deepEqual(passed(own), Array(2).fill('ai.example.net'))
+  assert.deepEqual(passed(own, { past: ['127.0.0.1'] }), Array(2).fill('ai.example.net,127.0.0.1'))
+})
+
 test('both addresses are the one of the source, and no name of the person is left beside them', UNIX, t => {
   const dir = place(t)
   const sources = join(dir, 'sources')
