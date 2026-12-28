@@ -4,15 +4,20 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { AGENT_IDS, AGENTS, can, firstAble, isAgent, listed, mayPick, nameOf, namesOf } from './agentList.ts'
 
-test('the list names Claude Code and Codex, in this order', () => {
-  assert.deepEqual(AGENT_IDS, ['claude', 'codex'])
-  assert.deepEqual(AGENT_IDS.map(nameOf), ['Claude Code', 'Codex'])
+test('the list names Claude Code, Codex and Grok Build, in this order', () => {
+  assert.deepEqual(AGENT_IDS, ['claude', 'codex', 'grok'])
+  assert.deepEqual(AGENT_IDS.map(nameOf), ['Claude Code', 'Codex', 'Grok Build'])
 })
 
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
   assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'outsideText', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
+})
+
+test('Grok Build works on documents and chats, only for a person who chose it, and on no computer until its versions are known', () => {
+  assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents', 'chat'])
+  assert.deepEqual([mayPick('grok', 'chat'), AGENTS.grok.oldest, AGENTS.grok.oldestOnMac], [false, null, null])
 })
 
 test('an agent that is missing or not on the list can do nothing', () => {
@@ -24,8 +29,8 @@ test('an agent that is missing or not on the list can do nothing', () => {
   assert.equal(nameOf('third'), 'third')
 })
 
-test('Legan may pick every agent by itself today, and passes over one that a person has to choose', t => {
-  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].byChoice), [false, false])
+test('Legan may pick Claude Code and Codex by itself, and passes over one that a person has to choose', t => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].byChoice), [false, false, true])
   assert.equal(firstAble('chat'), 'claude')
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
@@ -35,14 +40,14 @@ test('Legan may pick every agent by itself today, and passes over one that a per
 })
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
-  assert.deepEqual([namesOf('outsideText'), namesOf('chat')], ['Claude Code', 'Claude Code or Codex'])
+  assert.deepEqual([namesOf('outsideText'), namesOf('chat')], ['Claude Code', 'Claude Code or Codex or Grok Build'])
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.equal(namesOf('outsideText'), 'Claude Code')
 })
 
-test('only Claude Code is told a start of the names of Legan’s tools, and neither has a limit of pictures at once', () => {
-  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null]])
+test('Claude Code and Grok Build have their own start for the names of Legan’s tools, and only Grok Build a limit of pictures at once', () => {
+  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null], ['legan__', 5]])
 })
 
 const MODULES = join(import.meta.dirname, '../../modules')

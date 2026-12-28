@@ -1,6 +1,6 @@
 import type { AgentAbility, AgentId, ListedAgent } from '../../../../shared/index.ts'
 
-export const AGENT_IDS = ['claude', 'codex'] as const satisfies readonly AgentId[]
+export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly AgentId[]
 
 export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
   claude: {
@@ -70,6 +70,41 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     tokens: 'in_one_sum',
     toolPrefix: null,
     picturesAtOnce: null,
+    addressTells: false,
+    readBeforeStop: false,
+  },
+  grok: {
+    name: 'Grok Build',
+    command: 'grok',
+    maker: 'xAI',
+    protocol: 'openai-chat',
+    byChoice: true,
+    can: {
+      documents: true,
+      chat: true,
+      slideTools: false,
+      outsideText: false,
+      hub: false,
+      lending: false,
+      builds: false,
+      buildCommands: false,
+      buildsWithoutCommands: false,
+      agentTests: false,
+      pictures: false,
+      planShare: false,
+      windows: false,
+      factoryChat: false,
+      botConversation: false,
+    },
+    oldest: null,
+    oldestOnMac: null,
+    oldestBuilder: null,
+    updateCommand: null,
+    planSignIn: { method: 'grok.com', label: 'Grok account' },
+    models: 'reported',
+    tokens: 'of_one_run',
+    toolPrefix: 'legan__',
+    picturesAtOnce: 5,
     addressTells: false,
     readBeforeStop: false,
   },

@@ -24,13 +24,13 @@ export type ListedAgent = {
   protocol: AgentProtocol
   byChoice: boolean
   can: Record<AgentAbility, boolean>
-  oldest: string
-  oldestOnMac: string
+  oldest: string | null
+  oldestOnMac: string | null
   oldestBuilder: string | null
-  updateCommand: string
+  updateCommand: string | null
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
-  tokens: 'by_model' | 'in_one_sum'
+  tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
   toolPrefix: string | null
   picturesAtOnce: number | null
   addressTells: boolean

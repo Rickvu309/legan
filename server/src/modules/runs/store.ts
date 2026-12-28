@@ -817,7 +817,7 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
+const HOLDS_FROM: Record<Agent, readonly number[] | null> = { claude: [0, 2, 30], codex: [0, 2, 34], grok: null }
 const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
@@ -834,8 +834,10 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
-export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  isAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+export function holdsRuns(agent: Agent, computer: Held, triesWindows = false): boolean {
+  const from = isAgent(agent) ? HOLDS_FROM[agent] : null
+  return from !== null && isAtLeast(computer.runnerVersion ?? null, from) && startsWork(computer, triesWindows)
+}
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
