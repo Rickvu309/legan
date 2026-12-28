@@ -53,7 +53,13 @@ test('each job with a checkout requires a clean retry and a bounded Git fallback
 })
 
 function fixture(t) {
-  const r = repo({ 'ci/title.mjs': 'base', other: 'base' })
+  const r = repo({
+    'ci/title.mjs': 'base',
+    'ci/fail-artifacts.mjs': 'export const reportLaneFailure = () => {}\n',
+    'ci/failing-lines.mjs': 'export const blockLines = lines => lines\n',
+    '.github/actions/upload-failures/action.yml': 'name: upload-failures\n',
+    other: 'base',
+  })
   t.after(r.cleanup)
   const cwd = join(r.root, 'work')
   const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
@@ -99,8 +105,9 @@ test('Git preserves full history and origin/main for comparisons', t => {
 test('Git checks out the sparse merge and rejects a different pull request head', t => {
   const { run, merge, head, base, git, cwd } = fixture(t)
   run(jobs.title, merge, { PR_HEAD: head })
-  assert.deepEqual(readdirSync(cwd), ['.git', 'ci'])
+  assert.deepEqual(readdirSync(cwd).sort(), ['.git', '.github', 'ci'])
   assert.equal(readFileSync(join(cwd, 'ci/title.mjs'), 'utf8'), 'topic')
+  assert.equal(readFileSync(join(cwd, 'ci/fail-artifacts.mjs'), 'utf8').length > 0, true)
   assert.equal(git('rev-list', '--count', 'HEAD'), '1')
   assert.throws(() => run(jobs.title, merge, { PR_HEAD: base }), { status: 1 })
 })
