@@ -6,6 +6,7 @@ import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { IssueList } from '../../docs/IssueList.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { Tooltip, type TooltipProps } from './Tooltip.tsx'
 import { ResourceLink } from '../../components/data-display/ResourceLink/ResourceLink.tsx'
@@ -626,7 +627,7 @@ export const FocusAfterKey: Story = {
     <Stack onKeyDown={e => {
       if (e.key === 'Enter' || e.ctrlKey && e.key === 'k') e.currentTarget.querySelector('button')?.focus()
     }}>
-      <input aria-label="Filter" />
+      <Input bare aria-label="Filter" />
       <Tooltip label="Apply filter"><Button>Apply</Button></Tooltip>
     </Stack>
   ),

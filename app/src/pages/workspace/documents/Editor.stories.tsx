@@ -336,7 +336,7 @@ export const InsertAt320: Story = {
     caretAt(block, 0)
     await userEvent.keyboard('/')
     const menu = await screen.findByRole('listbox', { name: 'Insert' })
-    await expect(menu).toBeVisible()
+    await waitFor(() => expect(menu).toBeVisible())
     const bounds = menu.getBoundingClientRect()
     await expect(bounds.left).toBeGreaterThanOrEqual(0)
     await expect(bounds.right).toBeLessThanOrEqual(Math.min(320, innerWidth))
