@@ -20,7 +20,7 @@ import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
 import { asked, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import type { ActivityItem, Doc, IssueTemplate, Team } from '../../../../shared/index.ts'
+import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -134,16 +134,16 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
       id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
       assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
       ...(ready.length > 0 && { files: ready }),
-    }, true)
+    } satisfies NewIssueInput, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
         assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true, ...(d.importedPrivate && { importedPrivate: true }),
-      }, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }] } }))
+      } satisfies NewIssueInput, true)
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: ActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    const feed: NewActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
     attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {

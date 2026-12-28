@@ -1,4 +1,9 @@
-import type { DeckVersion, DocRevision } from '../../../../../shared/index.ts'
+import type { DeckVersion, DocRevision, DocumentVersion, DocumentVersionReason } from '../../../../../shared/index.ts'
+
+export type HistoryEntry = Pick<DocumentVersion, 'n' | 'applied' | 'restoredFrom' | 'kept' | 'unchecked'> & {
+  author: string | null
+  reason: DocumentVersionReason | 'edit'
+} & ({ date: string; time: string } | { at: string; note: string } | { at: string; source: DocumentVersion })
 
 type VersionRow = {
   n: number
@@ -43,7 +48,7 @@ export const localVersions = (revisions: readonly DocRevision[] | null | undefin
   applied: r.applied ?? true,
   date: r.date,
   time: r.time ?? '',
-}))
+} satisfies HistoryEntry))
 
 const UNCHECKED = 'Check not finished'
 
@@ -75,7 +80,7 @@ export const localDeckVersions = (versions: readonly DeckVersion[] | null | unde
     restoredFrom: restored ? Number(restored[1]) : null,
     applied: v.applied !== false,
     note: restored || v.note === 'Saved by you' ? '' : v.note ?? '',
-  }
+  } satisfies HistoryEntry
 })
 
 export function historyRow(v: VersionRow, { me, nameOf, autosaves }: { me: string; nameOf: NameOf; autosaves?: ReadonlySet<number | null | undefined> | undefined }) {

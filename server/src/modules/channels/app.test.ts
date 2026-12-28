@@ -512,3 +512,23 @@ test('messages of one step are read together: their words in order, all their fi
   assert.deepEqual(await together(said('One'), {}), ['One', [], 'own'])
   assert.deepEqual(await together({}, said('Two')), ['Two', [], 'own'])
 })
+
+test('a file on an answer in the app opens only for the person who asked', async t => {
+  const c = await talking(t)
+  await c.start('Write a short memo.')
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.computer.finish(run, 'Here is your memo.', [{ path: 'memo.txt', content: 'Welcome.' }])
+  await c.settle()
+  const answer = (await c.history()).at(-1)
+  assert.ok(answer)
+  assert.equal(answer.author, 'legan')
+  assert.equal(answer.channel, 'app')
+  const [file] = answer.content['files'] as { fileId: string; name: string }[]
+  assert.equal(file?.name, 'memo.txt')
+  assert.ok(file?.fileId)
+  const path = '/bot/entries/' + answer.id + '/files/' + file.fileId
+  assert.equal(await (await c.call('GET', path)).text(), 'Welcome.')
+  const { headers } = await signIn(c.s, 'rui@example.invalid')
+  assert.equal((await c.s.app.request('/api' + path, { headers })).status, 404)
+})

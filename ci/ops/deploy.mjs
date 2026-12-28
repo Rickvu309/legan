@@ -1,3 +1,4 @@
+import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -125,6 +126,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
   if (git('rev-parse', 'HEAD') !== sha) refusals.push(values.commit ? `HEAD is not ${sha.slice(0, 7)}: run git switch --detach ${sha}` : `HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
   if (state.ci.setup) setup.push(`ci state of ${label} is ${state.ci.text}`)
   else if (!state.ci.green) refusals.push(`ci is not green for ${sha.slice(0, 7)}: ${state.ci.text}.${state.green && state.green !== sha ? ` Newest green is ${state.green.slice(0, 7)}: ${deployLine(state.green)}` : ''}`)
+  if (parts.includes('site') && !refusals.length && !setup.length) await checkRunner(root, sha, env, dryRun, refusals, io.out)
   const [main] = addressesAt(root, sha)
   const readable = part => state[part].known && addressesAt(root, state[part].commit)[0]
   const was = readable('site') || readable('backend')

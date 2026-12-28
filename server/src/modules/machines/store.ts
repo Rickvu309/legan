@@ -77,6 +77,12 @@ export type Store = {
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
+export async function computerOwner(q: Queryable, accountId: AccountId, machineId: MachineId): Promise<AccountId> {
+  const { rows } = await q.query<{ owner: AccountId }>('select coalesce(owner_id, account_id) as owner from machines_computers where account_id = $1 and id = $2', [accountId, machineId])
+  if (!rows[0]) throw new Error('The computer needs an owner.')
+  return rows[0].owner
+}
+
 export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string, linked = false): Promise<MachineId | null> {
   const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and (not $4 or revoked_at is null)', [accountId, person, parseId('mach', asked), linked])
   return rows[0]?.id ?? null

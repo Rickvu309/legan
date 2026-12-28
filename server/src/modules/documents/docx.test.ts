@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
+import { png } from './pictures.testkit.ts'
+import type { DrawnPicture } from './pictures.ts'
 import JSZip from 'jszip'
 import { exportDocx } from './docx.ts'
 import { pageFormat } from './docxLayout.ts'
@@ -457,4 +460,51 @@ test('a document exported with no date still opens and carries the wall clock as
   const parts = await unzip(file.bytes)
   assertPackage(parts)
   assert.match(part(parts, 'docProps/core.xml'), /<dcterms:created[^>]*>2027-03-01T10:00:00.000Z<\/dcterms:created>/)
+})
+
+test('a Word file exported twice is the same file, and every link keeps its address', async () => {
+  const body: DocumentBody = [1, 2, 1].map((n, i) => ({ type: 'p', id: String(i), text: 'Xem nguồn', html: sourceLink(n) }))
+  const title = 'rId123 r:id="rId123"'
+  const { file, parts, xml } = await exported(title, body)
+  const relationships = [...part(parts, 'word/_rels/document.xml.rels').matchAll(/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/g)]
+  const targets = new Map(relationships.map(m => [m[1], m[2]]))
+  assert.equal(targets.size, relationships.length)
+  assert.deepEqual([...xml.matchAll(/<w:hyperlink [^>]*r:id="([^"]+)"/g)].map(m => targets.get(m[1])), [1, 2, 1].map(n => /href="([^"]+)"/.exec(sourceLink(n))?.[1]))
+  assert.ok(xml.includes('rId123 r:id=&quot;rId123&quot;'))
+  const other = await exported(title, body.slice(1))
+  assert.ok(!Buffer.from(file.bytes).equals(other.file.bytes))
+  assert.ok(Buffer.from(file.bytes).equals((await exported(title, body)).file.bytes))
+  const fresh = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { exportDocx } from '${new URL('./docx.ts', import.meta.url).href}'
+    process.stdout.write((await exportDocx(JSON.parse(process.argv[1]), { at: new Date(process.argv[2]) })).bytes)
+  `, JSON.stringify({ title, body }), AT.toISOString()])
+  assertPackage(await unzip(fresh))
+  assert.ok(fresh.equals(file.bytes))
+})
+
+test('links in text, tables and lists keep their own addresses beside pictures, headers and footers', async () => {
+  const table = { type: 'table' as const, id: 't', rows: [['Xem nguồn']], cellHtml: [[sourceLink(2)]] }
+  const alone = await exported('Table', [table])
+  assert.match(alone.xml, /<w:hyperlink [^>]*r:id="rIdTable1"/)
+  const picture: DrawnPicture = { type: 'picture', id: 'p', file: 'f', alt: 'Fruit', width: 4, height: 3, image: { type: 'png', bytes: png(4, 3) } }
+  const body: DocumentBody = [
+    { type: 'p', id: 'a', text: 'Xem nguồn', html: sourceLink(1) },
+    table,
+    picture,
+    { type: 'li', id: 'b', text: 'Xem nguồn', html: sourceLink(3) },
+  ]
+  const { file, parts, xml } = await exported('Garden', body)
+  const rels = part(parts, 'word/_rels/document.xml.rels')
+  const ids = [...rels.matchAll(/<Relationship Id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(new Set(ids).size, ids.length)
+  for (const kind of ['header', 'footer', 'image']) assert.ok(rels.includes(`/${kind}"`))
+  const links = [...xml.matchAll(/<w:hyperlink [^>]*r:id="([^"]+)"/g)].map(m => m[1])
+  assert.equal(links.length, 3)
+  assert.equal(links[1], 'rIdTable1')
+  const targets = new Map([...rels.matchAll(/<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"/g)].map(m => [m[1], m[2]]))
+  assert.deepEqual(links.map(id => targets.get(id)), [1, 2, 3].map(n => /href="([^"]+)"/.exec(sourceLink(n))?.[1]))
+  const undated = await unzip((await exportDocx({ title: 'Garden', body })).bytes)
+  assertPackage(undated)
+  assert.ok(part(undated, 'word/document.xml') === xml)
+  assert.ok(Buffer.from(file.bytes).equals((await exported('Garden', body)).file.bytes))
 })

@@ -70,9 +70,9 @@ find alertdialog 2 drafts aren’t finished yet
 see New issue “Count the beans”
 click button Log out and lose them
 url {site}/login
-signed-out office
+asks-for-sign-in office
 asks-for-sign-in router
-signed-out site
+asks-for-sign-in site
 unsent office has no Count the beans
 unsent router has no Count the beans
 unsent office has no Ask Ann about the lids

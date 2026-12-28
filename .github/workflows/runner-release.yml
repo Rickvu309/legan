@@ -1,0 +1,137 @@
+name: Runner release
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency: runner-release
+
+jobs:
+  build:
+    if: github.repository == 'Rickvu309/legan' && !github.event.repository.fork && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, actions: read }
+    outputs:
+      list: ${{ steps.check.outputs.list }}
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &release-options
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *release-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          REF: ${{ github.sha }}
+        run: |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion' 2>/dev/null)"
+          echo "CI $GITHUB_SHA: ${state:-missing}"
+          test "$state" = success
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: '24' }
+      - run: node runner/install/build.mjs out
+      - id: environment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/environments/runner-signing"
+          if ! gh api "$endpoint" 2>/dev/null | jq -se 'length == 1 and .[0].can_admins_bypass == false and .[0].deployment_branch_policy.custom_branch_policies == true' >/dev/null 2>&1 ||
+             ! gh api "$endpoint/deployment-branch-policies" 2>/dev/null | jq -se '
+               length == 1 and .[0].total_count == 1 and (.[0].branch_policies | type == "array" and length == 1 and .[0].type == "branch" and .[0].name == "main")
+             ' >/dev/null 2>&1; then
+            echo "Runner release stopped: check the settings of the release environment."
+            exit 1
+          fi
+      - id: check
+        shell: node {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          const { readFileSync, appendFileSync } = require('node:fs')
+          async function check() {
+            const { version } = JSON.parse(readFileSync('out/runner/manifest.json'))
+            const bytes = readFileSync(`out/runner/${version}/list.json`)
+            const data = JSON.parse(bytes)
+            if (bytes.length > 96000 || data.version !== version || data.format !== 1) throw Error('Unexpected release list.')
+            const headers = { Authorization: 'Bearer ' + process.env.GH_TOKEN }
+            const tag = 'runner-' + version
+            const release = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases/tags/${tag}`, { headers })
+            if (release.status === 404) return appendFileSync(process.env.GITHUB_OUTPUT, 'list=' + bytes.toString('base64') + '\n')
+            if (!release.ok) throw Error('Could not check release.')
+            const { assets } = await release.json()
+            if (!assets.some(a => a.name === 'signature.json')) throw Error('Incomplete release.')
+            const list = assets.find(a => a.name === 'list.json')
+            const file = await fetch(list.url, { headers: { ...headers, Accept: 'application/octet-stream' } })
+            if (!file.ok || !bytes.equals(Buffer.from(await file.arrayBuffer()))) throw Error('Release list differs.')
+            console.log(tag + ' is ready.')
+          }
+          check()
+  sign:
+    needs: build
+    if: needs.build.outputs.list != ''
+    runs-on: ubuntu-24.04
+    permissions: {}
+    environment: runner-signing
+    outputs:
+      signature: ${{ steps.sign.outputs.signature }}
+    steps:
+      - id: sign
+        shell: node {0}
+        env:
+          LIST: ${{ needs.build.outputs.list }}
+          KEY: ${{ secrets.RUNNER_SIGNING_KEY }}
+        run: |
+          const { createPrivateKey, sign } = require('node:crypto')
+          if (!process.env.KEY) console.log('Runner release skipped: not switched on.')
+          else {
+            const key = createPrivateKey(process.env.KEY)
+            if (key.asymmetricKeyType !== 'ed25519') throw Error('Expected Ed25519.')
+            const bytes = Buffer.from(process.env.LIST, 'base64')
+            const signature = sign(null, Buffer.concat([Buffer.from('legan-runner-list-v1\n'), bytes]), key).toString('base64')
+            const envelope = JSON.stringify({ signatures: [{ key: 'release-1', signature }] })
+            require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, 'signature=' + envelope + '\n')
+          }
+  publish:
+    needs: [build, sign]
+    if: needs.sign.outputs.signature != ''
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          LIST: ${{ needs.build.outputs.list }}
+          SIGNATURE: ${{ needs.sign.outputs.signature }}
+        run: |
+          printf %s "$LIST" | base64 -d > list.json
+          printf %s "$SIGNATURE" > signature.json
+          tag="runner-$(jq -er .version list.json)"
+          gh release create "$tag" list.json signature.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --notes "$GITHUB_SHA" --latest=false
+          echo "$tag is ready."

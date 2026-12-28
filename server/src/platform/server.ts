@@ -1,4 +1,5 @@
 import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { serve } from '@hono/node-server'
@@ -18,7 +19,56 @@ export type RunningServer = { port: number; stop(signal: string): Promise<void> 
 
 const DRAIN_MS = 25_000
 
-export async function runServer(modules: readonly Module[], env: Record<string, string | undefined>): Promise<RunningServer> {
+function safeError(error: unknown): Error {
+  const safe = new Error('Server error')
+  safe.stack = safe.toString()
+  try {
+    if (error instanceof Error) {
+      if (['Error', 'TypeError', 'ReferenceError', 'RangeError', 'SyntaxError', 'DatabaseTimeout'].includes(error.name)) safe.name = error.name
+      if (error.message.startsWith('Invalid environment.')) safe.message = 'Invalid environment'
+      if (error.message.startsWith('Migration ')) safe.message = 'Migration failed'
+      if (error.message.includes('ECONNREFUSED')) safe.message = 'Connection refused'
+      const code = 'code' in error ? error.code : undefined
+      if (typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code)) safe.message += ' ' + code
+      const frames = error.stack?.split('\n', 12).slice(1) ?? []
+      const locations = frames.flatMap(line => line.match(/(\/src\/[\w./-]{1,160}\.ts:\d+:\d+)\)?$/)?.[1] ?? [])
+      safe.stack = [safe.toString(), ...locations.map(frame => '    at ' + frame)].join('\n')
+    }
+  } catch {
+    safe.stack = safe.toString()
+  }
+  return safe
+}
+
+export async function runServer(source: readonly Module[] | Promise<readonly Module[]>, env: Record<string, string | undefined>): Promise<RunningServer> {
+  const final = createLog({
+    write(line) {
+      try {
+        writeFileSync(1, line + '\n')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EAGAIN') writeFileSync(2, line + '\n')
+      }
+    },
+  })
+  let listening = false
+  let drainTimeout = false
+  let reason = 'exit'
+  let failure: unknown
+  process.once('uncaughtExceptionMonitor', (error, origin) => {
+    reason = !listening ? 'start_failed' : origin === 'unhandledRejection' ? 'rejection' : 'uncaught'
+    failure = error
+  })
+  process.once('exit', exitStatus => {
+    const fields = { reason, exitStatus, uptimeMs: Math.round(process.uptime() * 1000), drainTimeout }
+    try {
+      if (reason === 'SIGINT' || reason === 'SIGTERM') final.info('server.stopped', fields)
+      else final.error('server.exited', { ...fields, error: reason === 'exit' ? undefined : safeError(failure) })
+    } catch {
+      return
+    }
+  })
+
+  const modules = await source
   const config = loadConfig(env)
   const log = createLog({ level: config.logLevel })
   const db = createDb(config.databaseUrl, log)
@@ -44,6 +94,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
   const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
   await once(server, 'listening')
   const { address: host, port } = server.address() as AddressInfo
+  listening = true
   log.info('server.listening', { host, port, version: config.version })
 
   let stopping: Promise<void> | null = null
@@ -58,12 +109,13 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
       const drained = await Promise.race([closed, sleep(DRAIN_MS, false, { signal: drain.signal }).catch(() => false)])
       drain.abort()
       if (!drained) {
+        drainTimeout = true
         log.warn('server.drain_timeout', { drainMs: DRAIN_MS })
         if ('closeAllConnections' in server) server.closeAllConnections()
       }
       await sent
       await db.close()
-      log.info('server.stopped', {})
+      reason = signal
     })())
 
   for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -72,6 +124,8 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
         () => process.exit(0),
         error => {
           log.error('server.stop_failed', { error })
+          reason = 'stop_failed'
+          failure = error
           process.exit(1)
         },
       )
