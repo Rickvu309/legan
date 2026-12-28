@@ -326,3 +326,20 @@ export const DrivenByABar: Story = {
     await expect(line().innerHTML, 'redo brings the bold word back').toBe('<b>Clients</b> pay late')
   },
 }
+
+export const InsertAt320: Story = {
+  name: 'The insert menu fits a 320px document',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }] },
+  render: args => <div style={{ width: 'min(320px, 100%)', padding: 56 }}><Editor {...args} /></div>,
+  play: async ({ canvasElement }) => {
+    const block = at(canvasElement, 'a')
+    caretAt(block, 0)
+    await userEvent.keyboard('/')
+    const menu = await screen.findByRole('listbox', { name: 'Insert' })
+    await expect(menu).toBeVisible()
+    const bounds = menu.getBoundingClientRect()
+    await expect(bounds.left).toBeGreaterThanOrEqual(0)
+    await expect(bounds.right).toBeLessThanOrEqual(Math.min(320, innerWidth))
+    await expect(menu.scrollWidth).toBe(menu.clientWidth)
+  },
+}

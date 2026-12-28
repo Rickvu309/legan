@@ -619,3 +619,31 @@ export const LongPressTipBesideAtTop: Story = {
     await expect(tip.top < target.bottom && tip.bottom > target.top, 'the tip sits level with the icon, not below it').toBe(true)
   },
 }
+
+export const FocusAfterKey: Story = {
+  name: 'Enter and a shortcut move the focus ring without opening a tooltip',
+  render: () => (
+    <Stack onKeyDown={e => {
+      if (e.key === 'Enter' || e.ctrlKey && e.key === 'k') e.currentTarget.querySelector('button')?.focus()
+    }}>
+      <input aria-label="Filter" />
+      <Tooltip label="Apply filter"><Button>Apply</Button></Tooltip>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox')
+    const button = c.getByRole('button')
+    for (const key of ['{Control>}k{/Control}', '{Enter}']) {
+      await userEvent.click(button)
+      await expect(getComputedStyle(button).outlineStyle).toBe('none')
+      await userEvent.click(field)
+      await userEvent.keyboard('j')
+      await expect(document.documentElement).not.toHaveAttribute('data-focus', 'key')
+      await userEvent.keyboard(key)
+      await expect(button).toHaveFocus()
+      await expect(getComputedStyle(button).outlineStyle).toBe('solid')
+      await expect(screen.queryByRole('tooltip')).toBeNull()
+    }
+  },
+}
