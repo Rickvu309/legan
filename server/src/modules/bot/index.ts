@@ -7,12 +7,12 @@ import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Reader } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
-import { conversationFiles } from './held.ts'
+import { readerFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
@@ -77,6 +77,8 @@ export type BotHandle = {
 
 const LOOK_EVERY_MS = 250
 
+const readerOf = (accountId: AccountId): Reader => ({ workspace: accountId, person: accountId })
+
 export const bot: Module<BotHandle> = {
   name: 'bot',
   migrations: new URL('./migrations/', import.meta.url),
@@ -93,8 +95,9 @@ export const bot: Module<BotHandle> = {
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
     const wordingOf = createWording(db, records, written)
     const shown = shownBy(wordingOf)
-    const attachments = conversationFiles(db, records)
-    const visible = async (accountId: AccountId, entries: Page['entries']) => attachments.visible(accountId, await shownEntries(shown, accountId, entries))
+    const stored = use(files)
+    const attachments = readerFiles({ db, identity: signedIn, records, files: stored, workspaceOf: async (_tx, entries) => new Map(entries.map(id => [id, null])) })
+    const visible = async (accountId: AccountId, entries: Page['entries']) => attachments.visible(readerOf(accountId), await shownEntries(shown, accountId, entries))
     const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await visible(accountId, page.entries) })
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
     const speak: Speak = async spoken => {
@@ -111,7 +114,7 @@ export const bot: Module<BotHandle> = {
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
+    const reader = createReader({ db, records, documents: written, decks: use(decks), files: stored, work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, written, voice, () => parts.takeWork ?? null, over, work)
@@ -233,7 +236,7 @@ export const bot: Module<BotHandle> = {
           const until = on ? answersWhen(await chatTurns.waits(accountId), await computers.list(accountId), config.windowsTries.has(accountId))?.until ?? null : null
           return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
         })
-        use(files).readingRoutes(app, '/bot/entries/:entry/files/:id', attachments.allows)
+        stored.readingRoutes(app, '/bot/entries/:entry/files/:id', (accountId, entry, file) => attachments.allows(readerOf(accountId), entry, file))
         app.get('/bot/history', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
           const { before, after, around } = ctx.req.query()
