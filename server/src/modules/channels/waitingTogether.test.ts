@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
+import { holdBack } from '../../platform/testing/index.ts'
 import { untilWaiting } from './testing/holding.ts'
+import { setup } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 import { createUndo } from './undo.ts'
 
@@ -309,4 +311,47 @@ test('a successful start links the remaining message once when the first is dele
   await c.settle()
   assert.deepEqual(await c.work(), [])
   assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 2)
+})
+
+test('/stop on the remaining message stops work being started for both messages', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let id: Awaited<ReturnType<typeof start>>['id'] | undefined
+  c.runs.start = async (...args) => {
+    c.runs.start = start
+    await c.remove(A)
+    await c.write('/stop')
+    const other = await setup(t, { database: c.platform.database, thread: 'on' })
+    other.platform.clock.advance(c.platform.clock.now().getTime() - other.platform.clock.now().getTime() + 2100)
+    const release = await holdBack(c.platform, 'channels.next', '')
+    await other.platform.outbox.drain()
+    await release()
+    assert.ok((await c.rows()).every(row => !row.waits_for))
+    const run = await start(...args)
+    id = run.id
+    return run
+  }
+  assert.deepEqual(await c.finish(), [])
+  assert.ok(id)
+  assert.equal((await c.runs.get(c.accountId, id))?.state, 'stopped')
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 2)
+})
+
+test('a refusal covers the remaining message when the first goes during the start', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let tries = 0
+  c.runs.start = async (...args) => {
+    if (++tries > 1) return start(...args)
+    await c.remove(A)
+    throw new HttpError(409, 'document_over_limit', 'Too large.')
+  }
+  const runs = await c.finish()
+  await c.settle()
+  assert.equal(tries, 1)
+  assert.deepEqual(runs, [])
+  assert.ok((await c.rows()).every(row => !row.waits_for))
+  assert.deepEqual(await c.work(), [])
 })
