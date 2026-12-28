@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Project, ProjectFile } from '../../../../../shared/index.ts'
 import { Avatar, Button, Crumbs, EmptyState, GroupHead, Icon, Menu, Panel, Row, SegmentedControl, VirtualList, useHotkey, usePopover } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
@@ -28,6 +28,10 @@ export function DocumentList({ project }: { project: Project }) {
   const files = project.files ?? []
   const { uploads, over, choose: upload, picker, zone } = useUploads(project.id)
   const [focused, setFocused] = useState<string | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (focused) list.current?.querySelector<HTMLElement>(`[data-document="${CSS.escape(focused)}"] a.title`)?.focus({ preventScroll: true })
+  }, [focused])
   const at = rows.findIndex(one => one.id === focused)
   const go = (to: number) => setFocused(rows[Math.max(0, Math.min(rows.length - 1, to))]?.id ?? null)
   useHotkey('j|arrowdown', () => go(at + 1))
@@ -49,7 +53,7 @@ export function DocumentList({ project }: { project: Project }) {
       <div className="fac-doc-list" data-over={over || undefined} {...zone}>
         {picker}
         {!!rows.length && (
-          <div role="group" aria-label="Documents">
+          <div ref={list} role="group" aria-label="Documents">
             <VirtualList items={rows} itemKey={one => one.id} threshold={VIRTUAL_OVER} activeKey={focused}
               renderItem={one => <DocumentLine key={one.id} row={one} focused={one.id === focused} />} />
           </div>
@@ -78,7 +82,7 @@ function DocumentLine({ row, focused }: { row: DocumentRow; focused: boolean }) 
   const me = useStore(s => s.session.me)
   const { person, name } = personOf(editorOf(row.doc), people, me, workspace)
   return (
-    <Row className="fac-doc-row" title={row.label} to={row.to} focused={focused} depth={Math.min(row.depth, DEEPEST)} last={row.last} leading={<Icon name={row.icon} />}
+    <Row className="fac-doc-row" data-document={row.id} title={row.label} to={row.to} focused={focused} depth={Math.min(row.depth, DEEPEST)} last={row.last} leading={<Icon name={row.icon} />}
       trailing={(
         <span className="fac-doc-end">
           {row.doc.draft && <span className="fac-doc-private"><Icon name="shield" /><span>Private draft</span></span>}
