@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
 import { an, buttonsOn, onTelegram, texts, type MessageButton } from './testing/chatting.ts'
 import { answerLost, inThisOrder } from './testing/holding.ts'
-import { postUpdate, signIn } from './testing/support.ts'
+import { account, postUpdate, runner, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
@@ -595,4 +595,32 @@ test('a bot that an earlier server version connected again gets no buttons that 
   assert.deepEqual(labels((await c.fails()).buttons), ['Open'])
   assert.equal(await c.s.renewNext(), true)
   assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'])
+})
+
+test('a double press on another person’s notice starts one conversation for the person pressing', async t => {
+  const { s, accountId, computer, sent, press, claimed } = await told(t)
+  const starter = account()
+  const pair = s.machines.createPairingCode
+  s.machines.createPairingCode = id => pair(id, starter)
+  const theirs = await runner(s, accountId)
+  s.machines.createPairingCode = pair
+  await theirs.claim()
+  s.platform.clock.advance(1000)
+  const first = await s.runs.start(accountId, { sessionId: 'memo', issueId: 'ABC-12', message: 'Compare the dates', startedBy: starter })
+  const [spec] = await theirs.claim()
+  assert.equal(spec?.id, first.id)
+  await theirs.fail(spec!, 'Try later.')
+  const { again, message } = await sent()
+  assert.ok(again)
+  const count = async () => (await s.records.list(accountId, 'agentRuns')).length
+  const before = await count()
+  const answers = await Promise.all([press(again, { on: message }), press(again, { on: message })])
+  assert.deepEqual(answers.toSorted(), ['All right, I’ll try again.', NEWER])
+  assert.equal(await count(), before + 1)
+  const next = await claimed()
+  assert.notEqual(next.sessionId, first.sessionId)
+  assert.match(next.prompt, /Client memo/)
+  assert.doesNotMatch(next.prompt, /Compare the dates/)
+  assert.deepEqual(await computer.claim([next.id]), [])
+  assert.deepEqual(await theirs.claim(), [])
 })
