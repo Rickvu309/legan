@@ -90,3 +90,9 @@ test('a job that took a hub nobody named says why, also when nothing else is kno
   assert.equal(why({ reason: null, computer: null }), 'Laptop had no connected Claude Code account, so the hub was used.')
   assert.equal(why({ reason: 'default_agent', computer: 'your_default', hubBecause: 'no_sign_in' }), 'None of your computers had a connected Claude Code account, so the hub was used. The computer was your default.')
 })
+
+test('a reason this page does not know is left out, and the rest is still said', () => {
+  assert.equal(why({ reason: 'newer_reason' as SourceReason }), 'The computer was your default.')
+  assert.equal(why({ computer: 'newer_reason' as ComputerReason }), 'You set this account for documents and decks.')
+  assert.equal(why({ reason: 'newer_reason' as SourceReason, computer: 'newer_reason' as ComputerReason }), '')
+})

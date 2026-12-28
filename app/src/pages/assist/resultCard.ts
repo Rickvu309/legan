@@ -39,6 +39,8 @@ export const OUTCOME: Record<Outcome, OutcomeRow> = {
 
 export const KIND: Record<ResultItem['kind'], { label: string; icon: string }> = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
+export const kindOf = (kind: string): { label: string; icon: string } => KIND[kind as ResultItem['kind']] ?? KIND.document
+
 export function outcomeOf(item: ResultItem): Outcome {
   if (item.n == null) return 'linked'
   if (item.restored) return 'restored'
@@ -49,7 +51,7 @@ export function outcomeOf(item: ResultItem): Outcome {
 
 export function resultLine(item: ResultItem, said: Said): string[] {
   const words = said.edited == null ? OUTCOME[outcomeOf(item)].words(item, said) : [`Edited to version ${said.edited}`]
-  return [KIND[item.kind].label, ...words, item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
+  return [kindOf(item.kind).label, ...words, item.unchecked && 'Check not finished'].filter((x): x is string => Boolean(x))
 }
 
 export const placeOf = (check: VersionCheck): string => [check.where, check.source].filter(Boolean).join(': ')

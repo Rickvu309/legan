@@ -62,3 +62,9 @@ test('an attempt was built from an earlier text once the title, scope, criteria 
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, { body }), true)
   assert.equal(changedSince({ ...order, body: [{ id: 'b1', type: 'p', text: 'Build more' }] }, attempt, null), false)
 })
+
+test('a state or a decision this page does not know says so, and never reads as accepted or ready', () => {
+  const unknown = { words: 'Unknown state', stage: 'draft' }
+  assert.deepEqual(stateOf({ state: 'paused_there' as never }, null), unknown)
+  assert.deepEqual(stateOf({ state: 'done' }, { decision: 'half_accepted' as never }), unknown)
+})
