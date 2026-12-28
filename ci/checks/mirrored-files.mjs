@@ -15,7 +15,6 @@ export const MIRRORS = [
   ['app/src/pages/factory/standing.ts', 'server/src/modules/factory/standing.ts'],
   ['app/src/pages/workspace/countedAs.ts', 'server/src/modules/workspace/countedAs.ts'],
   ['app/src/pages/workspace/documents/chartValues.json', 'server/src/modules/documents/chartValues.json'],
-  ['app/src/pages/workspace/documents/documentAccess.json', 'server/src/modules/workspace/documentAccess.json'],
   ['app/src/pages/workspace/documents/documentLanguage.ts', 'server/src/modules/documents/documentLanguage.ts'],
   ['app/src/pages/workspace/documents/docxText.ts', 'server/src/modules/documents/docxText.ts'],
 ]
