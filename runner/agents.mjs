@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
+import { probeGrok } from './grok-account.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
@@ -93,6 +94,7 @@ const claudeEnv = () => ({
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+  grok: { name: 'Grok Build', defaultModel: null, probe: probeGrok },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -298,6 +300,7 @@ export function agentFolderProblem(agent, command = agent) {
   if (process.platform === 'win32') return null
   const found = folderProblem(agent)
   if (found) return found
+  if (AGENTS[agent].probe) return null
   const place = agent === 'codex' && leganInCodexPlace()
   if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or ${givesFolder(place)}` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
@@ -308,9 +311,10 @@ export function agentFolderProblem(agent, command = agent) {
 }
 
 export async function probeAgents(commands, scratch) {
-  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck }]) => {
+  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe }]) => {
     if (!commands[id]) return null
     await mkdir(scratch, { recursive: true })
+    if (probe) return ownProbe({ id, name, model: defaultModel }, await probe({ command: commands[id], scratch }))
     const [versionOut, sandbox, signedOut] = await Promise.all([
       quiet(commands[id], ['--version']),
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
@@ -325,8 +329,17 @@ export async function probeAgents(commands, scratch) {
   return agents.filter(Boolean)
 }
 
+function ownProbe(agent, found) {
+  if (!found) return null
+  const { models = [], problem, ...seen } = found
+  const known = models.filter(name => MODEL.test(name)).slice(0, MAX_MODELS)
+  const wrong = agentFolderProblem(agent.id)?.problem ?? problem
+  return { ...agent, ...seen, ...(wrong && { problem: wrong }), ...(known.length && { models: known }) }
+}
+
 export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
-  return Promise.all(agents.map(async ({ models: _old, ...agent }) => {
+  return Promise.all(agents.map(async ({ models: old, ...agent }) => {
+    if (AGENTS[agent.id].probe) return { ...agent, ...(old && { models: old }) }
     const models = agent.ownProvider ? [] : await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
     return { ...agent, ...(models.length && { models }) }
   }))
