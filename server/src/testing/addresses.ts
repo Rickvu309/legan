@@ -217,7 +217,7 @@ export async function eachForItsOwn({ first, second, platform }: Two, group: str
   for (const word of words) assert.ok(first.heard.some(answer => wordsOf(answer).includes(word)), `${word} was never heard`)
 }
 
-export async function listening({ app }: Two, who: Person, path: string, act: () => Promise<unknown>, until: string): Promise<string> {
+export async function listening({ app }: Two, who: Person, path: string, act: () => Promise<unknown>, until: string, mayEnd = false): Promise<string> {
   const stop = new AbortController()
   const res = await app.request(`/api${path}`, { headers: who.headers, signal: stop.signal })
   assert.equal(res.status, 200)
@@ -229,12 +229,13 @@ export async function listening({ app }: Two, who: Person, path: string, act: ()
   try {
     const read = async () => {
       const { done, value } = await reader.read()
-      assert.ok(!done, `${path} ended before ${until}: ${said}`)
-      said += decoder.decode(value, { stream: true })
+      assert.ok(!done || mayEnd, `${path} ended before ${until}: ${said}`)
+      if (value) said += decoder.decode(value, { stream: true })
+      return !done
     }
     await read()
     await act()
-    while (!said.includes(until)) await read()
+    while (!said.includes(until) && (await read()));
     return said
   } finally {
     clearTimeout(late)
