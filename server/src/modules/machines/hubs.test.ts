@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Hub, HubReport, HubWanted } from '../../../../shared/index.ts'
-import { newId, startModules, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
+import { newId, startModules, type AccountId, type MachineId, type Module, type Platform, type Tx } from '../../platform/index.ts'
 import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -919,6 +919,15 @@ async function limiting(t: TestContext, ...guests: NonNullable<HubReport['guests
   return { ...ctx, limit, says, waits, guest }
 }
 
+type Limiting = Awaited<ReturnType<typeof limiting>>
+
+async function desktopAgain(ctx: Limiting): Promise<Paired> {
+  const { code } = await ctx.computers.createPairingCode(ctx.owner.accountId)
+  const res = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  return res.body as Paired
+}
+
 test('a limit set in the app waits for the hub, and is the hub’s own once the hub has written it', async t => {
   const ctx = await limiting(t, ANNA, BEN)
   const { rev } = await ctx.wanted(ctx.desktop)
@@ -1142,4 +1151,246 @@ test('a computer that left before its first count came keeps its place in the we
     const { callers } = body as { callers: { id: string; machine: string | null; name: string | null }[] }
     assert.deepEqual(callers.map(({ machine, name }) => [machine, name]).toSorted(), [[ctx.laptop.machineId, 'Laptop'], [null, null]].toSorted(), how)
   }
+})
+
+async function waitingFor(t: TestContext, what: 'a removal' | 'a limit' | 'a removal and a limit') {
+  const ctx = await limiting(t, ANNA, BEN)
+  if (what !== 'a limit') assert.equal((await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`, ctx.owner.headers)).status, 204)
+  if (what !== 'a removal') assert.equal((await ctx.limit(BEN.id, { limit: DAILY })).status, 204)
+  const waitsOn = async (machine: Paired) => {
+    const { removed, limits } = await ctx.wanted(machine)
+    return { removed, limits }
+  }
+  const waiting = await waitsOn(ctx.desktop)
+  assert.deepEqual([waiting.removed?.length, waiting.limits?.length], [what === 'a limit' ? undefined : 1, what === 'a removal' ? undefined : 1])
+  const pairedAgain = async (accountId = ctx.owner.accountId, person = accountId) => {
+    const { code } = await ctx.computers.createPairingCode(accountId, person)
+    const res = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    const again = res.body as Paired & { sameAccount: boolean }
+    assert.notEqual(again.machineId, ctx.desktop.machineId)
+    return again
+  }
+  const guestsOn = async (machine: Paired) => (await ctx.shown()).find(({ id }) => id === machine.machineId)?.guests?.map(guest => [guest.id, guest.removed, guest.wanted?.limit])
+  const shownWaiting = [[ANNA.id, what !== 'a limit', undefined], [BEN.id, false, what === 'a removal' ? undefined : DAILY]]
+  return { ...ctx, waiting, waitsOn, pairedAgain, guestsOn, shownWaiting }
+}
+
+for (const what of ['a removal', 'a limit', 'a removal and a limit'] as const) {
+  test(`${what} that waits for a hub reaches it when its computer is paired again, and ends once the hub has taken it`, async t => {
+    const ctx = await waitingFor(t, what)
+    const again = await ctx.pairedAgain()
+    assert.equal(again.sameAccount, true)
+    assert.deepEqual(await ctx.waitsOn(again), ctx.waiting)
+    await ctx.poll(again, { rev: null, state: report({ guests: [ANNA, BEN] }) })
+    assert.deepEqual(await ctx.waitsOn(again), ctx.waiting)
+    const change = ctx.waiting.limits?.[0]?.change
+    const ben = change ? { ...BEN, limit: DAILY, change } : BEN
+    await ctx.poll(again, { rev: null, state: report({ guests: what === 'a limit' ? [ANNA, ben] : [ben] }) })
+    assert.deepEqual(await ctx.waitsOn(again), { removed: undefined, limits: undefined })
+  })
+
+  test(`${what} that waits stays when the first report after pairing again names no teammates`, async t => {
+    const ctx = await waitingFor(t, what)
+    const again = await ctx.pairedAgain()
+    for (const state of [null, report()]) {
+      await ctx.poll(again, { rev: null, state })
+      assert.deepEqual(await ctx.waitsOn(again), ctx.waiting)
+    }
+  })
+
+  test(`${what} that waits is on the page of the computer paired again, also before its first report`, async t => {
+    const ctx = await waitingFor(t, what)
+    assert.deepEqual(await ctx.guestsOn(ctx.desktop), ctx.shownWaiting)
+    const again = await ctx.pairedAgain()
+    assert.deepEqual([await ctx.guestsOn(ctx.desktop), await ctx.guestsOn(again)], [undefined, ctx.shownWaiting])
+    await ctx.poll(again, { rev: null, state: report({ guests: [ANNA, BEN] }) })
+    assert.deepEqual(await ctx.guestsOn(again), ctx.shownWaiting)
+  })
+}
+
+test('what waits for a hub reaches it also when the answers to several pairings got lost', async t => {
+  const ctx = await waitingFor(t, 'a removal and a limit')
+  await ctx.pairedAgain()
+  await ctx.pairedAgain()
+  assert.deepEqual(await ctx.waitsOn(await ctx.pairedAgain()), ctx.waiting)
+})
+
+for (const [who, places] of [['by another account', (own: AccountId, other: AccountId) => [other, other]], ['for another person of the workspace', (own: AccountId, other: AccountId) => [own, other]]] as const) {
+  test(`nothing that waits for a hub goes along when its computer is paired ${who}`, async t => {
+    const ctx = await waitingFor(t, 'a removal and a limit')
+    const other = await testSignIn(ctx.app, ctx.platform)
+    const [account, person] = places(ctx.owner.accountId, other.accountId)
+    const again = await ctx.pairedAgain(account, person)
+    assert.equal(again.sameAccount, false)
+    assert.deepEqual(await ctx.waitsOn(again), { removed: undefined, limits: undefined })
+    assert.equal(await ctx.guestsOn(again), undefined)
+    for (const guests of [undefined, [ANNA, BEN]]) {
+      await ctx.poll(again, { rev: null, state: report({ ...(guests && { guests }) }) })
+      assert.deepEqual(await ctx.waitsOn(again), { removed: undefined, limits: undefined })
+    }
+  })
+}
+
+test('the server moves what waits to the new mark when the first report after pairing again names the earlier one', async t => {
+  const ctx = await waitingFor(t, 'a removal and a limit')
+  const again = await ctx.pairedAgain()
+  await ctx.poll(again, { rev: null, state: report({ guests: [{ ...ANNA, id: 'guest_anna_new', before: [ANNA.id] }, { ...BEN, id: 'guest_ben_new', before: [BEN.id] }] }) })
+  assert.deepEqual(await ctx.waitsOn(again), { removed: ['guest_anna_new'], limits: ctx.waiting.limits?.map(one => ({ ...one, guest: 'guest_ben_new' })) })
+})
+
+for (const { whose, removed, limited } of [
+  { whose: 'two teammates', removed: 'guest_anna_new', limited: 'guest_ben_new' },
+  { whose: 'one teammate who had both marks', removed: 'guest_both_new', limited: 'guest_both_new' },
+]) {
+  test(`a removal and a limit that wait under earlier marks each reach the current mark once, with the first report after pairing again: ${whose}`, async t => {
+    const ctx = await waitingFor(t, 'a removal and a limit')
+    const again = await ctx.pairedAgain()
+    assert.deepEqual(await ctx.waitsOn(again), ctx.waiting)
+    const isOne = removed === limited
+    const ben = { ...BEN, id: limited, before: isOne ? [ANNA.id, BEN.id] : [BEN.id] }
+    const guests = isOne ? [ben] : [{ ...ANNA, id: removed, before: [ANNA.id] }, ben]
+    const moved = { removed: [removed], limits: ctx.waiting.limits?.map(one => ({ ...one, guest: limited })) }
+    const onThePage = isOne ? [[limited, true, DAILY]] : [[removed, true, undefined], [limited, false, DAILY]]
+    const kept = async () => (await ctx.platform.db.query('select machine_id, removed, limits from machines_hubs where machine_id = any($1)', [[ctx.desktop.machineId, again.machineId]])).rows
+    for (let i = 0; i < 2; i++) {
+      await ctx.poll(again, { rev: null, state: report({ guests }) })
+      assert.deepEqual(await ctx.waitsOn(again), moved)
+      assert.deepEqual(await kept(), [{ machine_id: again.machineId, ...moved }])
+      assert.equal((await ctx.only()).id, again.machineId)
+      assert.deepEqual(await ctx.guestsOn(again), onThePage)
+    }
+    const change = ctx.waiting.limits![0]!.change
+    await ctx.poll(again, { rev: null, state: report({ guests: isOne ? [] : [{ ...ben, limit: DAILY, change }] }) })
+    assert.deepEqual(await kept(), [{ machine_id: again.machineId, removed: [], limits: [] }])
+    assert.deepEqual(await ctx.guestsOn(again), isOne ? [] : [[limited, false, undefined]])
+  })
+}
+
+test('a computer paired again is no hub to choose before its first report, and keeps which computer an ended use belonged to', async t => {
+  const ctx = await limiting(t, ANNA)
+  const id = await ctx.joined()
+  assert.equal((await ctx.stop()).status, 204)
+  const again = (await ctx.send('POST', '/runner/pair', {}, { code: (await ctx.computers.createPairingCode(ctx.owner.accountId)).code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token })).body as Paired
+  await refused(ctx.press(ctx.laptop, again), 'computer_too_old', /Desktop/)
+  assert.equal((await ctx.wanted(ctx.laptop)).join, null)
+  await ctx.poll(again, { rev: null, state: report({ guests: [ANNA] }) })
+  assert.equal((await ctx.press(ctx.laptop, again)).status, 200)
+  assert.deepEqual((await ctx.platform.db.query('select ended from machines_hubs where machine_id = $1', [again.machineId])).rows, [{ ended: { [id]: ctx.laptop.machineId } }])
+})
+
+async function oneBehindTheOther({ db }: Pick<Platform, 'db'>, first: () => Promise<unknown>, holdsAfter: string, second: () => Promise<unknown>, waitsIn: string) {
+  const { tx } = db
+  const gate = Promise.withResolvers<void>()
+  let isHeld = false
+  db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx.call(db, inner => fn({
+    afterCommit: inner.afterCommit,
+    query: (async (sql: string, params?: unknown[]) => {
+      const result = await inner.query(sql, params)
+      if (!isHeld && sql.includes(holdsAfter)) {
+        isHeld = true
+        await gate.promise
+      }
+      return result
+    }) as typeof inner.query,
+  }))) as typeof tx
+  const started: Promise<unknown>[] = []
+  try {
+    started.push(first())
+    await until(() => isHeld, 'the first one to hold the computer')
+    started.push(second())
+    await until(async () => (await db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and position($1 in query) > 0", [waitsIn])).rowCount > 0, 'the other one to wait for it')
+  } finally {
+    isHeld = true
+    gate.resolve()
+    await Promise.allSettled(started)
+    db.tx = tx
+  }
+  await Promise.all(started)
+}
+
+const PRESS_HOLDS = 'for no key update'
+
+for (const ahead of ['the press', 'the pairing'] as const) {
+  test(`a teammate removed while the hub’s computer is paired again stays removed: ${ahead} comes first`, async t => {
+    const ctx = await limiting(t, ANNA, BEN)
+    const { code } = await ctx.computers.createPairingCode(ctx.owner.accountId)
+    const pairHolds = 'where token_hash = $1 for update'
+    let pressed: Reply | undefined
+    let paired: Reply | undefined
+    const press = async () => void (pressed = await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`, ctx.owner.headers))
+    const pair = async () => void (paired = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token }))
+    await (ahead === 'the press' ? oneBehindTheOther(ctx.platform, press, PRESS_HOLDS, pair, 'order by revoked_at is null, id for update') : oneBehindTheOther(ctx.platform, pair, pairHolds, press, PRESS_HOLDS))
+    assert.deepEqual([pressed?.status, paired?.status], [204, 200])
+    assert.deepEqual((await ctx.wanted(paired?.body as Paired)).removed, [ANNA.id])
+  })
+}
+
+test('a press on the page from before the pairing reaches the computer paired again, for its own person', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  const { code } = await ctx.computers.createPairingCode(ctx.owner.accountId)
+  const again = (await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: ctx.desktop.token })).body as Paired
+  const path = `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`
+  const other = await testSignIn(ctx.app, ctx.platform)
+  assert.equal((await ctx.send('DELETE', path, other.headers)).status, 404)
+  assert.equal((await ctx.limit(BEN.id, { limit: DAILY })).status, 204)
+  assert.equal((await ctx.send('DELETE', path, ctx.owner.headers)).status, 204)
+  const { removed, limits } = await ctx.wanted(again)
+  assert.deepEqual([removed, limits?.map(({ guest, limit }) => [guest, limit])], [[ANNA.id], [[BEN.id, DAILY]]])
+  await ctx.computers.revoke(ctx.owner.accountId, again.machineId)
+  assert.equal((await ctx.send('DELETE', path, ctx.owner.headers)).status, 404)
+})
+
+for (const { when, unknown } of [
+  { when: 'the hub is off', unknown: async ({ poll, desktop }: Limiting) => { await poll(desktop, { rev: null, state: null }); return desktop } },
+  { when: 'a hub that is off is paired again', unknown: async (ctx: Limiting) => { await ctx.joined(); await ctx.poll(ctx.desktop, { rev: null, state: null }); return desktopAgain(ctx) } },
+  { when: 'a computer paired again reports before its hub listens', unknown: async (ctx: Limiting) => { const again = await desktopAgain(ctx); await ctx.poll(again, { rev: null, state: null }); return again } },
+]) {
+  test(`a teammate is said to be removed or limited once that is noted: ${when}`, async t => {
+    const ctx = await limiting(t, ANNA, BEN)
+    const now = await unknown(ctx)
+    const remove = () => ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`, ctx.owner.headers)
+    for (const { status, code } of [await remove(), await ctx.limit(BEN.id, { limit: DAILY })]) assert.deepEqual([status, code], [503, 'hub_list_unknown'])
+    assert.deepEqual(await ctx.wanted(now).then(({ removed, limits }) => [removed, limits]), [undefined, undefined])
+    await ctx.poll(now, { rev: null, state: report({ guests: [ANNA, BEN] }) })
+    for (let i = 0; i < 2; i++) assert.equal((await remove()).status, 204)
+    assert.deepEqual((await ctx.wanted(now)).removed, [ANNA.id])
+    await ctx.poll(now, { rev: null, state: null })
+    assert.equal((await remove()).status, 204)
+  })
+}
+
+test('while the hub’s list is unknown, every mark that a report may hold is said to be unknown, and an id that no report may hold is nobody', async t => {
+  const ids = ['guest_a', 'guest_-_', `guest_${'a'.repeat(64)}`, randomUUID(), `guest_${'a'.repeat(65)}`, 'guest_', 'guest_é', 'guest_a b', 'Guest_a', randomUUID().slice(1), 'nonsense']
+  const ctx = await limiting(t, ...ids.map(id => ({ ...ANNA, id })))
+  const taken = (await ctx.only()).guests?.map(({ id }) => id) ?? []
+  assert.deepEqual(taken, ids.slice(0, 4))
+  await ctx.poll(ctx.desktop, { rev: null, state: null })
+  for (const id of ids) {
+    const removed = await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${encodeURIComponent(id)}`, ctx.owner.headers)
+    const limited = await ctx.limit(encodeURIComponent(id), { limit: DAILY })
+    assert.deepEqual([removed.status, removed.code, limited.status, limited.code], taken.includes(id) ? [503, 'hub_list_unknown', 503, 'hub_list_unknown'] : [204, undefined, 404, 'hub_guest_gone'], id)
+  }
+})
+
+test('a press on any earlier entry reaches the computer paired again three times, and a circle of entries ends', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  const entries = [ctx.desktop]
+  while (entries.length < 4) {
+    const { code } = await ctx.computers.createPairingCode(ctx.owner.accountId)
+    const next = (await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: entries.at(-1)!.token })).body as Paired
+    await ctx.poll(next, { rev: null, state: report({ guests: [ANNA, BEN] }) })
+    entries.push(next)
+  }
+  const [first, second, third, last] = entries.map(({ machineId }) => machineId)
+  const point = (from: string | undefined, to: string | undefined) => ctx.platform.db.query('update machines_computers set replaced_by = $2 where id = $1', [from, to])
+  await point(first, second)
+  await point(second, third)
+  const press = (entry: string | undefined, guest: string) => ctx.send('DELETE', `/machines/${entry}/hub/guests/${guest}`, ctx.owner.headers)
+  assert.equal((await press(first, ANNA.id)).status, 204)
+  assert.equal((await press(third, BEN.id)).status, 204)
+  assert.deepEqual((await ctx.wanted(entries[3]!)).removed, [ANNA.id, BEN.id])
+  await ctx.computers.revoke(ctx.owner.accountId, last as MachineId)
+  await point(third, first)
+  assert.equal((await press(first, ANNA.id)).status, 404)
 })

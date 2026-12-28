@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { Hub, HubLimit, HubUsageWeek, HubUse } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
@@ -60,7 +60,7 @@ async function joinWith(home: string, code: string) {
   assert.equal((await once(child, 'close'))[0], 0, said)
 }
 
-test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, goes on when the limit ends, joins again before the owner removes the name, and is refused after a removal that waited while the hub’s computer was away', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
+async function hubWithTeammate(t: TestContext) {
   let opened: { runs: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -137,20 +137,23 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
       child.on('close', () => children.delete(child))
       return { child, said: async () => { assert.equal((await once(child, 'close'))[0], 0, output); return said } }
     }
-    const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
-    await legan(['pair', code, '--server', at(server), '--name', name]).said()
     const home = join(own, 'home')
-    const { machineId } = JSON.parse(readFileSync(join(home, 'runner.json'), 'utf8')) as { machineId: string }
+    const pair = async () => {
+      const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+      await legan(['pair', code, '--server', at(server), '--name', name]).said()
+      return (JSON.parse(readFileSync(join(home, 'runner.json'), 'utf8')) as { machineId: string }).machineId
+    }
+    const machineId = await pair()
     let running = legan(['start']).child
+    const shown = async <Shown extends object>(collection: string) => (await records.list(browser.accountId, collection)).flatMap(({ data }) => (data ? [data as Shown] : []))
+    const begin = () => { running = legan(['start']).child }
     const connectAgain = async (meanwhile: () => Promise<void>) => {
       await stop(running)
       await meanwhile()
-      const next = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
-      await legan(['pair', next.code, '--server', at(server), '--name', name]).said()
-      running = legan(['start']).child
+      await pair()
+      begin()
     }
-    const shown = async <Shown extends object>(collection: string) => (await records.list(browser.accountId, collection)).flatMap(({ data }) => (data ? [data as Shown] : []))
-    return { browser, home, machineId, legan, shown, connectAgain, again: async () => { await stop(running); running = legan(['start']).child } }
+    return { browser, home, machineId, legan, shown, pair, begin, connectAgain, rest: () => stop(running), again: async () => { await stop(running); begin() } }
   }
   const [desktop, laptop] = [await computer('Desktop', '127.0.0.2'), await computer('Laptop', '127.0.0.1')]
 
@@ -164,13 +167,23 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   const use = async () => (await laptop.shown<HubUse>('hubUses'))[0]
   await until(async () => (await hub())?.on, 'the hub')
 
-  const [code] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', 'Lan']).said()) ?? []
-  assert.ok(code, output)
-  await joinWith(laptop.home, code)
-  const { key, join: mark } = JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string }
+  const joins = async (name: string) => {
+    const [code] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', name]).said()) ?? []
+    assert.ok(code, output)
+    await joinWith(laptop.home, code)
+    return { code, ...(JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string }) }
+  }
+  const { code, key, join: mark } = await joins('Lan')
   assert.deepEqual(await until(async () => (await use())?.state === 'answers' && use(), 'the teammate’s own account to know the hub'), { machine: laptop.machineId, mark, name: 'Tuấn', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], limited: null })
   const { lastUsedAt: _, ...first } = await until(guest, 'the owner to see the teammate')
   assert.deepEqual(first, { id: mark, by: 'code', name: 'Lan', computer: 'computer-8', limit: null, used: null, reached: false, removed: false })
+  return { app, platform, handle, heard, asked, desktop, laptop, hub, guest, use, joins, code, key, mark, until, output: () => output }
+}
+
+const ON_LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
+
+test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, goes on when the limit ends, joins again before the owner removes the name, and is refused after a removal that waited while the hub’s computer was away', ON_LINUX, async t => {
+  const { app, platform, handle, heard, asked, desktop, laptop, hub, guest, use, code, key, mark, until, output } = await hubWithTeammate(t)
 
   let sent = 0
   const start = async (pick: object = { pick: { source: `claude/hub/${mark}` } }) => {
@@ -189,10 +202,10 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   const unchosen = await start({})
   const offered = await until(async () => { const run = await now(unchosen); return run?.queuedReason ? run : null }, 'the work without a choice to wait')
   assert.match(offered.queuedReason ?? '', /Tuấn’s hub is used only when you choose it/)
-  assert.equal((await ended(await start())).state, 'done', output)
+  assert.equal((await ended(await start())).state, 'done', output())
   assert.deepEqual([(await now(unchosen))?.state, asked.length], ['queued', 1])
   await limit({ tokens: { max: 2 * TOKENS, per: 'week' }, requests: null })
-  assert.equal((await ended(await start())).state, 'done', output)
+  assert.equal((await ended(await start())).state, 'done', output())
   const reached = await until(async () => { const one = await guest(); return one?.reached && one }, 'the owner to see that the limit is reached')
   assert.equal(reached.used?.tokens, 2 * TOKENS)
 
@@ -207,7 +220,7 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
 
   await limit(null)
   await laptop.again()
-  assert.equal((await ended(waiting)).state, 'done', output)
+  assert.equal((await ended(waiting)).state, 'done', output())
   assert.equal(asked.length, 3)
 
   const ofHub = async (method: string, path: string) => {
@@ -220,7 +233,7 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   await until(async () => (await counted()).length, 'the hub’s counts with the name')
   assert.deepEqual(await counted(), [[mark, 'Lan', false]])
   const [secondCode] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', 'Lan again']).said()) ?? []
-  assert.ok(secondCode, output)
+  assert.ok(secondCode, output())
   await joinWith(laptop.home, secondCode)
   const { key: secondKey, join: secondMark } = JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string }
   assert.notEqual(secondMark, mark)
@@ -237,7 +250,7 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   const more: { key: string; join: string; address: string; code: string }[] = []
   for (const name of ['Lan third', 'Lan fourth']) {
     const [invitation] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', name]).said()) ?? []
-    assert.ok(invitation, output)
+    assert.ok(invitation, output())
     await joinWith(laptop.home, invitation)
     const entry = { ...(JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string; address: string }), code: invitation }
     more.push(entry)
@@ -260,5 +273,28 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   const stored = await Promise.all(tables.map(async ({ name }) => JSON.stringify((await platform.db.query(`select to_jsonb(r) as row from ${name} r`)).rows)))
   assert.ok(stored.some(text => text.includes(mark)))
   for (const secret of [key, secondKey, PROVIDER_KEY, code, secondCode, ...more.flatMap(one => [one.key, one.code])]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
-  assert.ok(!output.includes(key) && !output.includes(secondKey) && !output.includes(PROVIDER_KEY) && more.every(one => !output.includes(one.key)))
+  assert.ok(!output().includes(key) && !output().includes(secondKey) && !output().includes(PROVIDER_KEY) && more.every(one => !output().includes(one.key)))
 })
+
+for (const what of ['removal', 'limit'] as const) for (const joinedAgain of [false, true]) {
+  test(`a ${what} that waits while the hub’s computer is paired again reaches ${joinedAgain ? 'the teammate who joined again meanwhile' : 'the teammate'}`, ON_LINUX, async t => {
+    const { app, desktop, hub, joins, mark, until } = await hubWithTeammate(t)
+    await desktop.rest()
+    const limit = { tokens: { max: 2 * TOKENS, per: 'week' }, requests: null }
+    const res = await app.request(`/api/machines/${desktop.machineId}/hub/guests/${mark}${what === 'limit' ? '/limit' : ''}`, { method: what === 'limit' ? 'PUT' : 'DELETE', headers: desktop.browser.headers, ...(what === 'limit' && { body: JSON.stringify({ limit }) }) })
+    assert.equal(res.status, 204, await res.text())
+    const last = joinedAgain ? (await joins('Lan again')).join : mark
+    assert.equal(last !== mark, joinedAgain)
+    const machineId = await desktop.pair()
+    assert.notEqual(machineId, desktop.machineId)
+    desktop.begin()
+    const settled = await until(async () => {
+      const now = await hub()
+      const [one, ...more] = now?.guests ?? []
+      if (now?.machine !== machineId || !now.guests || more.length) return null
+      return what === 'removal' ? !one && now : one?.id === last && !one.wanted && one.limit && now
+    }, `the hub to take the ${what}`)
+    assert.deepEqual(settled.guests?.map(one => [one.id, one.removed, one.limit]), what === 'removal' ? [] : [[last, false, limit]])
+    if (what === 'removal') assert.ok((JSON.parse(readFileSync(join(desktop.home, 'hub', 'forgotten.json'), 'utf8')) as { joins: string[] }).joins.includes(last))
+  })
+}
