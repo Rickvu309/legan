@@ -356,16 +356,18 @@ test('prebuilt story shards receive the locked accessibility checker from the bu
   const [build, rest] = workflow.split('\n  storybook:\n')[1].split('\n  stories:\n')
   const job = rest.split('\n  parity:\n')[0]
   assert.match(build, /run: exec node ci\/run.mjs storybook[\s\S]+cp -RL app\/node_modules\/axe-core app\/storybook-static\/ci-axe-core[\s\S]+actions\/upload-artifact/)
+  assert.match(job, /needs: changes\n/)
   assert.match(job, /cache-scope: none\s+browser: 'true'/)
-  assert.match(job, /actions\/download-artifact[\s\S]+mv app\/storybook-static\/ci-axe-core app\/node_modules\/axe-core[\s\S]+node ci\/run.mjs stories --shard .+ --no-build/)
+  assert.match(job, /node ci\/storybook-ready\.mjs[\s\S]+actions\/download-artifact[\s\S]+mv app\/storybook-static\/ci-axe-core app\/node_modules\/axe-core[\s\S]+node ci\/run.mjs stories --shard .+ --no-build/)
 })
 
 test('the prebuilt parity job runs the same checker with only Node and Chromium', () => {
   const read = file => readFileSync(join(repo, file), 'utf8')
   const workflow = read('.github/workflows/ci.yml')
   const job = workflow.split('\n  parity:\n')[1].split('\n\n  ')[0]
+  assert.match(job, /needs: changes\n/)
   assert.match(job, /cache-scope: none\s+browser: 'true'/)
-  assert.match(job, /node ci\/run\.mjs parity --shard .+ --no-build/)
+  assert.match(job, /node ci\/storybook-ready\.mjs[\s\S]+node ci\/run\.mjs parity --shard .+ --no-build/)
   const command = JSON.parse(read('app/package.json')).scripts['check:parity']
   assert.ok(read('ci/run.mjs').includes("inApp('check:parity', `" + command))
 })
