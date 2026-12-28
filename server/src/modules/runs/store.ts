@@ -1575,12 +1575,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   const settingsOf = async (accountId: AccountId, tx?: Tx): Promise<Settings> => ({ settings: (await records.get(accountId, 'settings', 'computer', tx ? { tx } : {}))?.data ?? null })
 
-  async function chooserFacts(q: Queryable, accountId: AccountId, computers: readonly Computer[], { settings }: Settings, found?: SignIns): Promise<Known> {
-    const signIns = found ?? await machines.signIns(q, accountId)
+  async function chooserFacts(q: Queryable, accountId: AccountId, listed: readonly Computer[], { settings }: Settings, found?: SignIns): Promise<Known> {
+    const { state, uses } = await machines.hubs.others(q, accountId)
+    const refresh = uses.some(use => !listed.some(c => c.id === use.machine_id))
+    const computers = refresh ? await machines.list(accountId, q) : listed
+    const signIns = found && !refresh ? found : await machines.signIns(q, accountId)
     const own = machines.sources(computers, signIns)
     return {
       ...own,
-      places: [...own.places, ...await machines.hubs.places(q, accountId, computers), ...await machines.addresses.places(q, accountId, computers)],
+      places: [...own.places, ...await machines.hubs.places(q, accountId, computers, uses), ...await machines.addresses.places(q, accountId, computers)],
       settings,
       blocked: new Map(computers.flatMap(c => (Object.keys(AGENT_NAMES) as Agent[]).filter(agent => !holdsRuns(agent, c, triesWindows(accountId))).map(agent =>
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
@@ -1588,7 +1591,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),
-      ...await machines.hubs.others(q, accountId),
+      ...state,
     }
   }
 

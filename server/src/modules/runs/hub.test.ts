@@ -1425,3 +1425,38 @@ test('work started from a page that was opened before a hub’s computer was con
   const run = await s.start({ pick: { source: s.HUB, machine: s.laptop.machineId } })
   assert.equal((await s.stored(run.id))?.source, HUB)
 })
+
+for (const during of ['start', 'sweep', 'another person’s chat']) test(`a hub choice goes by the computer’s owner, also after it is paired again (${during})`, async () => {
+  const s = await guestBench(true, SIGNED_IN)
+  const { accountId } = s.person
+  const other = during === 'another person’s chat'
+  const owner = other ? newAccount() : accountId
+  await ownedBy(s.platform.db, s.laptop.machineId, owner)
+  await s.computer('Desk', SIGNED_IN.accounts)
+  await s.beat({ state: 'silent' })
+  await s.set({ routes: { chat: { agent: 'claude', source: MIRAS, model: null } } })
+  const waiting = during === 'sweep' && await s.start()
+  if (waiting) assert.equal(waiting.queuedCause, 'hub_off')
+  const { code } = await s.machines.createPairingCode(accountId, owner)
+  const list = s.machines.list
+  let paired = false
+  s.machines.list = async (...args) => {
+    const computers = await list(...args)
+    s.machines.list = list
+    const res = await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: s.laptop.token } })
+    assert.ok(res.ok)
+    paired = true
+    return computers
+  }
+  if (waiting) {
+    await s.runs.sweep()
+    const messages = await s.platform.outbox.waiting<RunWaiting>(WAITING_TOPICS)
+    assert.equal(messages.some(one => one.runId === waiting.id && one.gone), false)
+    assert.notEqual((await s.run(waiting.id)).queuedCause, 'source_gone')
+  } else {
+    const run = await s.start()
+    assert.equal(run.choice?.source, other ? SHARED : MIRAS)
+    if (other) assert.equal(run.queuedReason, null)
+  }
+  assert.ok(paired)
+})
