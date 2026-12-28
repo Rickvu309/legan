@@ -486,5 +486,8 @@ test('a list shows a few points in their order, or one line when there is no roo
   assert.equal(checkList({ ran: false }, { unchecked: true, room: 4000 }), '')
   assert.equal(checkList(missed, { unchecked: false, room: 4000 }), '\n\nThe check didn’t run. Compare the file with your sources before sending.\n\nCheck before sending:\n- One?\n  Lease.pdf')
   assert.equal(checkList(missed, { unchecked: true, room: 4000 }), '\n\nCheck before sending:\n- One?\n  Lease.pdf')
+  const all = { ran: false as const, entries }
+  const least = checkList(all, { unchecked: false, room: 0 }).length
+  for (let room = least; room < 400; room++) assert.ok(checkList(all, { unchecked: false, room }).length <= room, `${room}`)
   assert.equal(checkList(missed, { unchecked: false, room: 60 }), '\n\nThe check didn’t run. Compare the file with your sources before sending.\n\nCheck before sending: 1 point in Legan.')
 })
