@@ -135,7 +135,11 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   if (steps.some(step => step.had && step.id === null)) return 'gone'
   const rows = await askedIn(tx, steps.flatMap(step => (step.unhanded ? [] : step.id ?? [])))
   if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
-  if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
+  for (const row of rows) {
+    const refs = madeOf(row).map(id => ({ id, at: row.at }))
+    const closed = await records.closedRefs(accountId, refs, { tx, includeDeletedDocuments: 'ifAllDeleted' })
+    if (closed.length) throw new Error('What this work was started from can’t be read now.')
+  }
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
   return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
 }
