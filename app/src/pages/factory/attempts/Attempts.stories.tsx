@@ -238,7 +238,7 @@ const saysPlan = async (one: Awaited<ReturnType<typeof card>>) => {
 }
 
 export const WaitsForThePlan: Story = {
-  ...held('reset', new Date(Date.now() + 3_600_000).toISOString()),
+  ...held('reset', new Date(nowMs() + 3_600_000).toISOString()),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
