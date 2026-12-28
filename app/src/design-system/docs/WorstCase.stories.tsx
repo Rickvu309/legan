@@ -392,6 +392,9 @@ const EveryClamp = ({ name }: { name: string }) => (
 const clampsOf = (canvasElement: HTMLElement, text: string) => waitFor(() => {
   const found = within(canvasElement).getAllByText(text)
   expect(found.map(el => Number(getComputedStyle(el).webkitLineClamp))).toEqual(Object.values(CLAMPED))
+  for (const [i, part] of Object.keys(CLAMPED).entries()) {
+    expect(found[i]!.checkVisibility({ contentVisibilityAuto: true }), `${part}: ready for measurement`).toBe(true)
+  }
   return Object.keys(CLAMPED).map((part, i) => [part, found[i]!] as const)
 })
 
@@ -423,7 +426,9 @@ export const ClampedAccents: Story = {
         await expect(isCut(name), `${what}: is it cut`).toBe(cut)
         const lines = cut ? Number(webkitLineClamp) : 1
         const line = lineHeight === 'normal' ? NaN : parseFloat(lineHeight)
-        await expect(Math.abs(name.getBoundingClientRect().height - parseFloat(paddingTop) - line * lines), `${what}: nothing shows under its last line`).toBeLessThan(1)
+        const height = name.getBoundingClientRect().height
+        const expected = parseFloat(paddingTop) + line * lines
+        await expect(Math.abs(height - expected), `${what}: height ${height}px, expected ${expected}px including padding`).toBeLessThan(1)
         const place = () => [firstLineOf(name), ...[...name.parentElement!.children].filter(el => el !== name).map(boxOf), boxOf(name.parentElement!), boxOf(name.parentElement!.parentElement!)].join(', ')
         const now = place()
         name.style.paddingTop = '0px'
