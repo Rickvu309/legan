@@ -79,7 +79,7 @@ export const REVOKED_CHANNEL: string = 'machines_revoked'
 export const LOOK: string = 'look:'
 export const CHECK: string = 'check:'
 
-export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
+export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>): Store {
   const { db, clock } = platform
 
   const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin) })
@@ -142,18 +142,18 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         const sameAccount = !!linked && linked.account_id === accountId && linked.owner === owner
         const neverReported = async (id: MachineId) => (await tx.query<EarlierRow>(
           `select ${EARLIER} from machines_computers
-           where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null and last_seen_at is null for update`,
+           where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and last_seen_at is null for update`,
           [id, accountId, owner],
         )).rows[0]
         const earlier = linked && linked.revoked && sameAccount && linked.replaced_by ? await neverReported(linked.replaced_by) : linked
-        if (earlier && !earlier.revoked) {
+        if (earlier) {
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
           if (sameAccount) {
-            await takeOver(tx, before, { accountId, machineId, name: input.name })
-            await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
+            await (earlier.revoked ? comeBack : takeOver)(tx, before, { accountId, machineId, name: input.name })
+            if (!earlier.revoked) await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
             await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
           }
-          await drop(tx, before, () => onRevoked(before.machineId))
+          if (!earlier.revoked) await drop(tx, before, () => onRevoked(before.machineId))
         }
         await mirror.reconcile(tx, machineId)
         return { sameAccount }
