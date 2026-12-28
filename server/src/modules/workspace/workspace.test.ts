@@ -462,6 +462,20 @@ async function until(check: () => boolean, ms = 5000) {
   }
 }
 
+for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses']) {
+  test(`a repeated browser change to ${collection} gets the same server_owned refusal as a new change`, async () => {
+    ws.policy(collection, { owner: 'machines', serverOwned: true })
+    const a = account()
+    const change = by('machines', put(collection, 'one', { name: 'Desk' }))
+    assert.deepEqual(statuses(await ws.mutate(a, 'server:machines', [change])), ['applied'])
+    const [fresh] = await ws.mutate(a, 'browser', [{ ...change, mutationId: mid() }])
+    assert.ok(fresh?.status === 'refused' && fresh.reason === 'server_owned')
+    assert.ok(!('record' in fresh))
+    const repeated = await ws.mutate(a, 'browser', [change])
+    assert.deepEqual(repeated, [{ ...fresh, mutationId: change.mutationId }])
+  })
+}
+
 test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
   ws.policy('serverRuns', { owner: 'runs', serverOwned: true })
   const a = account()
