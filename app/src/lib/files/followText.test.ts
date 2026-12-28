@@ -29,7 +29,9 @@ test('the text of an uploaded file is written into the records that hold the fil
     return { status: 'ok', lines: [{ text: 'a' }, { text: 'b' }], truncated: true }
   }
   const read = { text: 'ok', lineCount: 2, truncated: true }
-  assert.deepEqual(await Promise.all([followText('file_1'), followText('file_1')]), [read, read])
+  const first = followText('file_1')
+  assert.equal(followText('file_1'), first)
+  assert.deepEqual(await first, read)
   assert.equal(asked, 1)
   const { issues, projects } = getState()
   assert.deepEqual(issues[0]?.files, [{ ...waiting('file_1'), ...read }, waiting('file_2')])
@@ -107,4 +109,16 @@ test('reading a source twice shares the answer and leaves projects and issues un
   await Promise.all([read(), read()])
   assert.equal((await read())?.text, 'unread')
   assert.deepEqual([asked, projects === getState().projects, issues === getState().issues], [1, true, true])
+})
+
+test('a source read belongs to the session that asked for it', async () => {
+  records()
+  const late = Promise.withResolvers<Record<string, unknown>>()
+  files.text = () => late.promise
+  const old = followText('late', { readOnly: true })
+  update({ session: { ...getState().session } })
+  files.text = async () => ({ status: 'ok' })
+  const current = followText('late', { readOnly: true })
+  late.resolve({ status: 'unread' })
+  assert.deepEqual([await old, (await current)?.text, knownText('late')?.text], [null, 'ok', 'ok'])
 })
