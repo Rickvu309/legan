@@ -117,6 +117,21 @@ export const LongDescription: Story = {
   },
 }
 
+const flags = '🇻🇳'.repeat(40)
+const flagDescription: Ask = { ...description, mine: { description: `Option A ${flags}` }, theirs: { title: 'Choose a banner', description: `Option B ${flags}` } }
+
+export const LongDescriptionWithFlags: Story = {
+  render: () => <Page asks={[flagDescription]} />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+    const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+    const row = await dialog.findByText(/Option B/)
+    await waitFor(() => expect(row).toBeVisible())
+    const shown = '🇻🇳'.repeat(32)
+    await expect(row).toHaveTextContent(`Now “Option B ${shown}…” Yours was “Option A ${shown}…”`)
+  },
+}
+
 export const OneNewerDescription: Story = {
   render: () => <Page asks={[description]} />,
   play: async ({ canvasElement }) => {
