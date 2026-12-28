@@ -7,12 +7,19 @@ function validAccess(value: unknown): value is Access {
   return value === 'open' || value === 'invite' || value === 'private'
 }
 
-export function teamPlace(data: unknown): { access: Access; members: readonly string[] } | null {
+const isPerson = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+
+export function leadOf(data: object): string | null {
+  const lead = 'lead' in data ? data.lead : null
+  return isPerson(lead) ? lead : null
+}
+
+export function teamPlace(data: unknown): { access: Access; members: readonly string[]; lead: string | null } | null {
   if (!data || typeof data !== 'object' || Array.isArray(data) || !('members' in data)) return null
   const { members } = data
-  if (!Array.isArray(members) || !members.every(id => typeof id === 'string' && id.trim().length > 0)) return null
+  if (!Array.isArray(members) || !members.every(isPerson)) return null
   const access = 'access' in data ? data.access : 'open'
-  return validAccess(access) ? { access, members } : null
+  return validAccess(access) ? { access, members, lead: leadOf(data) } : null
 }
 
 export function teamAccessWrite(stored: Data | null, sent: Data, mayChangeAccess: boolean): { access?: Access } | null {

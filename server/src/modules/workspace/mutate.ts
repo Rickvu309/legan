@@ -439,6 +439,7 @@ export async function applyBatch(
     const lastData = async () => earlier().at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
     const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, m, policy) : { m, erased: null }
     const listed = origin === 'browser' && !closed && asksForMembers(again.m) ? await withMembers(again.m, {
+      workspace: accountId,
       isLive: !!current && !current.deleted,
       stored: async () => (current?.deleted ? lastData() : current?.data ?? null),
       past: async () => (current ? past(['members']) : []),

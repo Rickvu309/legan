@@ -3,7 +3,7 @@ import type { DocAccessRole, PersonRole } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { roleOf } from './access.ts'
-import { teamPlace } from './teamAccess.ts'
+import { leadOf, teamPlace } from './teamAccess.ts'
 import type { Reader } from './index.ts'
 
 type Reading = {
@@ -14,8 +14,8 @@ type Reading = {
 
 const id = z.string().min(1)
 const members = z.array(id)
-const project = z.object({ team: id.nullish(), members: members.optional() })
-  .refine(value => value.team !== undefined || value.members !== undefined)
+const project = z.object({ team: id.nullish(), members: members.optional(), lead: z.unknown().optional() })
+  .refine(value => value.team !== undefined || value.members !== undefined || leadOf(value) !== null)
 const document = z.object({
   owner: id.nullish(),
   visibility: z.string().optional(),
@@ -25,7 +25,10 @@ const document = z.object({
   access: z.array(z.object({ person: id.nullish(), role: z.enum(['Owner', 'Can edit', 'Can view']) })).optional(),
 })
 
-const projectPlace = (data: unknown) => project.safeParse(data).data ?? null
+export function projectPlace(data: unknown): { team: string | null | undefined; members: readonly string[]; lead: string | null } | null {
+  const place = project.safeParse(data).data
+  return place ? { team: place.team, members: place.members ?? [], lead: leadOf(place) } : null
+}
 export type DocumentPlace = z.infer<typeof document>
 const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
 
@@ -36,15 +39,15 @@ export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Read
 }
 
 export function placesOf(workspace: Reader['workspace']) {
-  const people = (stored: readonly string[] = []): string[] => [...new Set(stored.map(one => personIn(workspace, one)))].toSorted()
+  const people = (place: { members: readonly string[]; lead: string | null }): string[] => [...new Set([...place.members, ...(place.lead === null ? [] : [place.lead])].map(one => personIn(workspace, one)))].toSorted()
   return {
     teams(data: unknown) {
       const place = teamPlace(data)
-      return place && { access: place.access, members: people(place.members) }
+      return place && { access: place.access, members: people(place) }
     },
     projects(data: unknown) {
       const place = projectPlace(data)
-      return place && { team: place.team, members: people(place.members) }
+      return place && { team: place.team, members: people(place) }
     },
     documents(data: unknown): DocumentPlace | null {
       const place = documentPlace(data)
