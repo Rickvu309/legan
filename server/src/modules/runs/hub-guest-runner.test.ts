@@ -60,7 +60,7 @@ async function joinWith(home: string, code: string) {
   assert.equal((await once(child, 'close'))[0], 0, said)
 }
 
-test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, goes on when the limit ends, and joins again before the owner removes the name', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
+test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, goes on when the limit ends, joins again before the owner removes the name, and is refused after a removal that waited while the hub’s computer was away', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
   let opened: { runs: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -142,8 +142,15 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
     const home = join(own, 'home')
     const { machineId } = JSON.parse(readFileSync(join(home, 'runner.json'), 'utf8')) as { machineId: string }
     let running = legan(['start']).child
+    const connectAgain = async (meanwhile: () => Promise<void>) => {
+      await stop(running)
+      await meanwhile()
+      const next = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+      await legan(['pair', next.code, '--server', at(server), '--name', name]).said()
+      running = legan(['start']).child
+    }
     const shown = async <Shown extends object>(collection: string) => (await records.list(browser.accountId, collection)).flatMap(({ data }) => (data ? [data as Shown] : []))
-    return { browser, home, machineId, legan, shown, again: async () => { await stop(running); running = legan(['start']).child } }
+    return { browser, home, machineId, legan, shown, connectAgain, again: async () => { await stop(running); running = legan(['start']).child } }
   }
   const [desktop, laptop] = [await computer('Desktop', '127.0.0.2'), await computer('Laptop', '127.0.0.1')]
 
@@ -227,9 +234,31 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   assert.deepEqual(await ofHub('GET', 'former'), { status: 200, body: { guests: [] } })
   assert.deepEqual(await counted(), [[mark, null, true]])
 
+  const more: { key: string; join: string; address: string; code: string }[] = []
+  for (const name of ['Lan third', 'Lan fourth']) {
+    const [invitation] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', name]).said()) ?? []
+    assert.ok(invitation, output)
+    await joinWith(laptop.home, invitation)
+    const entry = { ...(JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string; address: string }), code: invitation }
+    more.push(entry)
+    await until(async () => (await guest())?.id === entry.join, `the owner to see ${name}`)
+  }
+  const [third, fourth] = more
+  assert.ok(third && fourth && third.join !== fourth.join)
+  const asTeammate = async () => (await fetch(`http://${fourth.address}/hub/me`, { headers: { authorization: `Bearer ${fourth.key}` } })).status
+  assert.equal(await asTeammate(), 200)
+  await desktop.connectAgain(async () => {
+    assert.equal((await ofHub('DELETE', `guests/${third.join}`)).status, 204)
+    assert.equal((await app.request(`/api/machines/${desktop.machineId}`, { method: 'DELETE', headers: desktop.browser.headers })).status, 204)
+    assert.equal(await hub(), undefined)
+  })
+  await until(async () => (await hub())?.guests?.length === 0, 'the hub to carry out the removal that waited')
+  assert.notEqual((await hub())?.machine, desktop.machineId)
+  assert.equal(await asTeammate(), 401, 'the hub refuses the teammate')
+
   const { rows: tables } = await platform.db.query<{ name: string }>("select tablename as name from pg_tables where schemaname = 'public'")
   const stored = await Promise.all(tables.map(async ({ name }) => JSON.stringify((await platform.db.query(`select to_jsonb(r) as row from ${name} r`)).rows)))
   assert.ok(stored.some(text => text.includes(mark)))
-  for (const secret of [key, secondKey, PROVIDER_KEY, code, secondCode]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
-  assert.ok(!output.includes(key) && !output.includes(secondKey) && !output.includes(PROVIDER_KEY))
+  for (const secret of [key, secondKey, PROVIDER_KEY, code, secondCode, ...more.flatMap(one => [one.key, one.code])]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
+  assert.ok(!output.includes(key) && !output.includes(secondKey) && !output.includes(PROVIDER_KEY) && more.every(one => !output.includes(one.key)))
 })

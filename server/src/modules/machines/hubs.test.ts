@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Hub, HubReport, HubWanted } from '../../../../shared/index.ts'
-import type { AccountId, MachineId, Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
+import { newId, startModules, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
+import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -618,6 +618,225 @@ test('a removal in the app waits for the hub until the hub no longer lists the t
   assert.deepEqual((await ctx.only()).guests, [seenOf(BEN)])
   await ctx.poll(desktop, { rev, state: report({ guests: [] }) })
   assert.deepEqual((await ctx.only()).guests, [])
+})
+
+async function removedMeanwhile(t: TestContext, waits = true) {
+  const ctx = await setup(t)
+  const { desktop, owner, platform } = ctx
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [ANNA, BEN] }))
+  if (waits) assert.equal((await ctx.send('DELETE', `/machines/${desktop.machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
+  assert.equal((await ctx.send('PUT', `/machines/${desktop.machineId}/hub/guests/${BEN.id}/limit`, owner.headers, { limit: { tokens: null, requests: 2 } })).status, 204)
+  const gone = async (machine: Paired) => assert.equal((await ctx.send('DELETE', `/machines/${machine.machineId}`, owner.headers)).status, 204)
+  await gone(desktop)
+  const again = async (before = desktop, account = owner.accountId, person = account) => {
+    const { code } = await ctx.computers.createPairingCode(account, person)
+    const res = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: before.token })
+    assert.equal(res.status, 200)
+    return res.body as Paired & { sameAccount: boolean }
+  }
+  const kept = async () => (await platform.db.query<Record<string, unknown>>('select * from machines_hubs where machine_id <> $1', [ctx.laptop.machineId])).rows
+  const lists = (machine: Paired, guests: HubReport['guests'] = [ANNA, BEN]) => ctx.poll(machine, { rev: null, state: report({ guests }) })
+  return { ...ctx, gone, again, kept, lists }
+}
+
+test('a removal that waits is carried out when the removed computer of the hub is connected again', async t => {
+  const ctx = await removedMeanwhile(t)
+  const { desktop, owner, kept, lists } = ctx
+  assert.deepEqual(await ctx.shown(), [])
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, account_id: owner.accountId, answering: false, report: null, shown: null, removed: [ANNA.id], limits: [], ended: {}, let_in: [] }])
+
+  const next = await ctx.again()
+  assert.equal(next.sameAccount, true)
+  assert.deepEqual((await ctx.wanted(next)).removed, [ANNA.id])
+  assert.equal((await lists(next)).hub, (await ctx.wanted(next)).rev)
+  const wanted = await ctx.wanted(next)
+  assert.deepEqual([wanted.removed, wanted.limits], [[ANNA.id], undefined])
+  const page = await ctx.only()
+  assert.deepEqual([page.id, page.guests], [next.machineId, [seenOf(ANNA, { removed: true }), seenOf(BEN)]])
+
+  await lists(next, [BEN])
+  assert.equal((await ctx.wanted(next)).removed, undefined)
+  assert.deepEqual((await kept()).map(row => [row['machine_id'], row['removed']]), [[next.machineId, []]])
+})
+
+test('the mark is gone after the first report when the hub already ended the access itself', async t => {
+  const ctx = await removedMeanwhile(t)
+  const next = await ctx.again()
+  assert.deepEqual((await ctx.kept()).map(row => [row['machine_id'], row['removed']]), [[next.machineId, [ANNA.id]]])
+  await ctx.lists(next, [BEN])
+  assert.equal((await ctx.wanted(next)).removed, undefined)
+  const kept = await ctx.kept()
+  assert.deepEqual(kept.map(row => [row['machine_id'], row['removed']]), [[next.machineId, []]])
+  assert.ok(!JSON.stringify(kept).includes(ANNA.id))
+  assert.deepEqual((await ctx.only()).guests, [seenOf(BEN)])
+})
+
+test('a removal that waits goes along through an entry that never reported, also when that one is removed too', async t => {
+  const ctx = await removedMeanwhile(t)
+  const lost = await ctx.again()
+  const second = await ctx.again()
+  assert.deepEqual([(await ctx.wanted(second)).removed, (await ctx.computers.list(ctx.owner.accountId)).some(({ id }) => id === lost.machineId)], [[ANNA.id], false])
+  await ctx.gone(second)
+  const third = await ctx.again()
+  await ctx.lists(third)
+  assert.deepEqual((await ctx.wanted(third)).removed, [ANNA.id])
+  await ctx.gone(third)
+  const fourth = await ctx.again(third)
+  assert.deepEqual((await ctx.wanted(fourth)).removed, [ANNA.id])
+})
+
+test('a removal that waits stays with a computer that is connected again and says that it is no hub', async t => {
+  const ctx = await removedMeanwhile(t)
+  const first = await ctx.again()
+  await ctx.lists(first)
+  const next = await ctx.again(first)
+  for (let i = 0; i < 2; i++) await ctx.poll(next, { rev: null, state: null })
+  assert.deepEqual([await ctx.shown(), (await ctx.wanted(next)).removed], [[], [ANNA.id]])
+  await ctx.lists(next)
+  assert.deepEqual([(await ctx.wanted(next)).removed, (await ctx.only()).guests], [[ANNA.id], [seenOf(ANNA, { removed: true }), seenOf(BEN)]])
+})
+
+test('another account and another owner take over no removal that waits', async t => {
+  const ctx = await removedMeanwhile(t)
+  for (const [account, person] of [[newId('acct'), undefined], [ctx.owner.accountId, newId('acct')]] as const) {
+    const other = await ctx.again(ctx.desktop, account, person)
+    await ctx.lists(other)
+    assert.deepEqual([other.sameAccount, (await ctx.wanted(other)).removed], [false, undefined])
+  }
+  assert.deepEqual((await ctx.kept()).filter(row => row['machine_id'] === ctx.desktop.machineId).map(row => row['removed']), [[ANNA.id]])
+})
+
+test('nothing of a removed hub is kept when no removal waits', async t => {
+  const ctx = await removedMeanwhile(t, false)
+  assert.deepEqual(await ctx.kept(), [])
+  const next = await ctx.again()
+  await ctx.lists(next)
+  const { removed, limits } = await ctx.wanted(next)
+  assert.deepEqual([removed, limits, (await ctx.only()).guests], [undefined, undefined, [seenOf(ANNA), seenOf(BEN)]])
+})
+
+test('a page of the removed entry reaches the hub that is connected again, for its own person', async t => {
+  const ctx = await removedMeanwhile(t, false)
+  const { desktop, owner } = ctx
+  const press = async (headers = owner.headers) => {
+    const removal = await ctx.send('DELETE', `/machines/${desktop.machineId}/hub/guests/${ANNA.id}`, headers)
+    const limit = await ctx.send('PUT', `/machines/${desktop.machineId}/hub/guests/${BEN.id}/limit`, headers, { limit: { tokens: null, requests: 3 } })
+    return [removal, limit].map(({ status, code }) => code ?? status)
+  }
+  const NOT_FOUND = ['computer_not_found', 'computer_not_found']
+  assert.deepEqual(await press(), NOT_FOUND)
+  for (const [account, person] of [[newId('acct'), undefined], [owner.accountId, newId('acct')]] as const) {
+    const other = await ctx.again(desktop, account, person)
+    await ctx.lists(other)
+    assert.deepEqual(await press(), NOT_FOUND)
+    assert.deepEqual([(await ctx.wanted(other)).removed, (await ctx.wanted(other)).limits], [undefined, undefined])
+  }
+  const next = await ctx.again()
+  await ctx.lists(next)
+  assert.deepEqual(await press((await testSignIn(ctx.app, ctx.platform)).headers), NOT_FOUND)
+  assert.deepEqual(await press(), [204, 204])
+  const { removed, limits } = await ctx.wanted(next)
+  assert.deepEqual([removed, limits?.map(({ guest, limit }) => [guest, limit])], [[ANNA.id], [[BEN.id, { tokens: null, requests: 3 }]]])
+})
+
+test('a removed computer that is connected again runs with the usual limit of jobs', async t => {
+  const ctx = await removedMeanwhile(t, false)
+  const { owner } = ctx
+  const state = async () => (await ctx.computers.list(owner.accountId)).filter(({ name }) => name === 'Desktop').map(({ id, pausedAt, atOnce }) => [id, pausedAt !== null, atOnce])
+  const next = await ctx.again()
+  assert.equal((await ctx.send('PUT', `/machines/${next.machineId}/paused`, owner.headers, { paused: true })).status, 200)
+  assert.equal((await ctx.send('PUT', `/machines/${next.machineId}/at-once`, owner.headers, { atOnce: 1 })).status, 200)
+  assert.deepEqual(await state(), [[next.machineId, true, 1]])
+  await ctx.gone(next)
+  const last = await ctx.again(next)
+  assert.deepEqual(await state(), [[last.machineId, false, 2]])
+})
+
+test('erasing an account takes the removals that waited at a removed hub', async t => {
+  const { platform, owner, kept } = await removedMeanwhile(t)
+  const own = await testPlatform({ database: platform.database, start: platform.clock.now() })
+  t.after(() => own.close())
+  const handles = startModules([identity, workspace, machines], own)
+  const whole = { db: own.db, log: own.log, files: platform.files }
+  assert.equal((await kept()).length, 1)
+  await eraseAccount(whole, handles, owner.accountId, { settleMs: 0, stopMs: 0 })
+  assert.deepEqual([await countAccount(whole, handles, owner.accountId), await kept()], [{ rows: {}, rawMails: 0 }, []])
+})
+
+const OLD = 'guest_anna-first'
+
+async function joinedAgain(t: TestContext, guests: HubReport['guests']) {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const lists = (now: HubReport['guests']) => ctx.poll(ctx.desktop, { rev: null, state: report({ guests: now }) })
+  await lists([{ ...ANNA, id: OLD }])
+  assert.deepEqual((await ctx.only()).guests, [seenOf({ ...ANNA, id: OLD })])
+  await lists(guests)
+  const remove = (id = OLD, headers = ctx.owner.headers) => ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${id}`, headers)
+  const removed = async () => (await ctx.wanted(ctx.desktop)).removed
+  return { ...ctx, lists, remove, removed }
+}
+
+test('a removal with an earlier mark goes to the access that the teammate has now', async t => {
+  const ctx = await joinedAgain(t, [{ ...ANNA, before: ['guest_anna-zero', OLD] }, { ...BEN, before: ['guest_ben-first'] }])
+  assert.equal((await ctx.send('PUT', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}/limit`, ctx.owner.headers, { limit: { tokens: null, requests: 2 } })).status, 204)
+  for (let i = 0; i < 2; i++) assert.equal((await ctx.remove()).status, 204)
+  const { removed, limits } = await ctx.wanted(ctx.desktop)
+  assert.deepEqual([removed, limits], [[ANNA.id], undefined])
+  assert.deepEqual((await ctx.only()).guests, [seenOf(ANNA, { removed: true }), seenOf(BEN)])
+  await ctx.lists([BEN])
+  assert.deepEqual([await ctx.removed(), (await ctx.only()).guests], [undefined, [seenOf(BEN)]])
+})
+
+test('a removal with an earlier mark goes to each access that came from it, and to no other', async t => {
+  const second = { ...ANNA, id: 'guest_anna-second', computer: 'annas-desktop', before: [OLD] }
+  const ctx = await joinedAgain(t, [{ ...ANNA, before: [OLD] }, BEN, second])
+  assert.equal((await ctx.remove(second.id)).status, 204)
+  assert.deepEqual(await ctx.removed(), [second.id])
+  assert.equal((await ctx.remove()).status, 204)
+  assert.deepEqual(await ctx.removed(), [second.id, ANNA.id])
+  assert.deepEqual((await ctx.only()).guests?.map(({ id, removed }) => [id, removed]), [[ANNA.id, true], [BEN.id, false], [second.id, true]])
+})
+
+test('a removal with a mark that the hub lists ends that access alone', async t => {
+  const ctx = await joinedAgain(t, [{ ...ANNA, id: OLD }, { ...ANNA, before: [OLD] }])
+  assert.equal((await ctx.remove()).status, 204)
+  assert.deepEqual(await ctx.removed(), [OLD])
+})
+
+test('while the hub’s list isn’t shown, a removal with a mark that Legan can’t place changes nothing and says so', async t => {
+  const guests = [{ ...ANNA, before: [OLD] }, BEN]
+  const ctx = await joinedAgain(t, guests)
+  const told = async (id: string) => { const { status, code } = await ctx.remove(id); return [status, code] }
+  await ctx.poll(ctx.desktop, { rev: null, state: null })
+  for (const id of [OLD, 'guest_nobody', ANNA.id]) assert.deepEqual(await told(id), [503, 'hub_list_unknown'], id)
+  assert.equal(await ctx.removed(), undefined)
+
+  await ctx.lists(guests)
+  ctx.use({ mode: 'list', accounts: new Set() })
+  for (let i = 0; i < 2; i++) assert.deepEqual(await told(BEN.id), [204, undefined])
+  for (const id of [OLD, 'guest_nobody']) assert.deepEqual(await told(id), [503, 'hub_list_unknown'], id)
+  assert.deepEqual(await told('nonsense'), [204, undefined])
+  assert.deepEqual(await ctx.removed(), [BEN.id])
+
+  ctx.use({ mode: 'on' })
+  await ctx.lists(guests)
+  assert.deepEqual([await told(OLD), await ctx.removed()], [[204, undefined], [BEN.id, ANNA.id]])
+})
+
+test('a removal with a mark that nobody knows changes nothing', async t => {
+  const ctx = await joinedAgain(t, [{ ...ANNA, before: [OLD] }, BEN])
+  for (const id of ['guest_nobody', 'nonsense', 'constructor']) assert.equal((await ctx.remove(id)).status, 204, id)
+  assert.equal(await ctx.removed(), undefined)
+})
+
+test('an earlier mark of a teammate let in by command, or of another account’s hub, ends no access', async t => {
+  const ctx = await joinedAgain(t, [{ ...ANNA, by: 'command' as const, before: [OLD] }, BEN])
+  await refused(ctx.remove(), 'hub_guest_by_command', /legan hub forget/)
+  await ctx.lists([{ ...ANNA, before: [OLD] }, BEN])
+  await refused(ctx.remove(OLD, (await testSignIn(ctx.app, ctx.platform)).headers), 'computer_not_found', /not in your account/)
+  assert.equal(await ctx.removed(), undefined)
 })
 
 test('a hub that waits hears of a removal at once, and only its own account can remove', async t => {
