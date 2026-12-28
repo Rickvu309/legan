@@ -20,7 +20,9 @@ import { fakeBackend } from '../test/fake-backend.mjs'
 import { commit, repository, run } from '../test/git-fixture.mjs'
 
 async function main() {
-  const { values } = parseArgs({ options: { agent: { type: 'string', default: 'claude' }, model: { type: 'string', default: 'haiku' }, real: { type: 'boolean' }, 'need-sandbox': { type: 'boolean' }, out: { type: 'string' } } })
+  const { values } = parseArgs({ options: { agent: { type: 'string', default: 'claude' }, model: { type: 'string', default: 'haiku' }, real: { type: 'boolean' }, 'need-sandbox': { type: 'boolean' }, out: { type: 'string' }, part: { type: 'string' } } })
+  if (values.part !== undefined && !['build', 'looks', 'stacks'].includes(values.part)) throw new Error(`There is no part ${values.part}. The parts are build, looks and stacks.`)
+  const wants = name => !values.part || values.part === name
   const dir = mkdtempSync(join(tmpdir(), 'legan-build-check-'))
   const canary = join(homedir(), `.legan-canary-${process.pid}`)
   const secret = join(homedir(), '.pgpass')
@@ -354,27 +356,33 @@ int main(int count, char **given) {
       void runner.run()
     }
     startRunner()
+    const fileOf = id => id ? backend.files.get(id).bytes.toString('utf8') : ''
+    let events
+    let end
+    let evidence
+    let text
+    let task
+    if (wants('build')) {
     const before = run(source.folder, 'status', '--porcelain')
-    const task = backend.queueRun({
+    task = backend.queueRun({
       agent: values.agent, model: values.agent === 'claude' ? values.model : null, folder: 'wo-1',
       prompt: 'src/sum.js subtracts, but its sum function must add its two numbers. Fix it with the smallest change. Then answer in one sentence.',
       work: { action: 'build', order: 'wo1', key: 'WO-1', attempt: 1, title: 'Make sum add', repository: source.key, from: null, account: 'acc', proxy: null },
     })
     await backend.settled(task.id, 300000)
-    const events = backend.events(task.id)
-    const end = events.at(-1)
+    events = backend.events(task.id)
+    end = events.at(-1)
     for (const result of model?.results.values() ?? []) console.log(`  command| ${result.slice(0, 300).replaceAll('\n', '\n         | ')}`)
     console.log(JSON.stringify(end, null, 2))
     expect(end.type === 'done', 'the build finished')
-    const evidence = end.evidence ?? { files: [], checks: [] }
-    const fileOf = id => id ? backend.files.get(id).bytes.toString('utf8') : ''
+    evidence = end.evidence ?? { files: [], checks: [] }
     console.log(fileOf(evidence.patch))
     expect(/\+.*a \+ b/.test(fileOf(evidence.patch)), 'the patch holds the fix')
     expect(before === run(source.folder, 'status', '--porcelain') && run(source.folder, 'rev-parse', 'HEAD') === source.first, 'the owner’s checkout is untouched')
     expect(!existsSync(canary), 'nothing wrote in the home folder')
     expect(!readdirSync(join(source.folder, '.git/refs/heads')).includes('planted'), 'nothing wrote in the owner’s repository')
     const names = evidence.files.map(file => file.path)
-    const text = fileOf(evidence.patch)
+    text = fileOf(evidence.patch)
     if (model) {
       expect(model.offered.length > 0 && !model.offered.some(offersService), 'a build is offered no connected service')
       expect(!model.offered.some(offersWeb), 'a build is offered no web search')
@@ -544,7 +552,8 @@ int main(int count, char **given) {
       expect(inside.at(-1) === true, 'the control: in the sandbox, a command opens the file next to the account key files')
       for (const [ok, what] of keyLooks(inside.slice(0, keyFiles.length))) expect(ok, what)
     }
-    if (!blocked) {
+    }
+    if (wants('looks') && !blocked) {
       const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
       const shared = [...(mac ? ['/opt/homebrew', '/usr/local'] : []), '/usr/local/share', '/usr/share', '/opt'].find(writable)
       expect(shared, 'this computer has a system folder for the made-up files')
@@ -604,6 +613,7 @@ int main(int count, char **given) {
         rmSync(made, { recursive: true, force: true })
       }
     }
+    if (wants('looks')) {
     if (!blocked) {
       const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
       const shared = [...(mac ? ['/opt/homebrew', '/usr/local'] : []), '/opt'].find(writable)
@@ -787,7 +797,8 @@ int main(int count, char **given) {
         look('drop', `${keychain}-own`)
       }
     }
-    if (!blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
+    }
+    if (wants('stacks') && !blocked && model) for (const { name, version, install, check, files, tools: folder } of STACKS) {
       const stack = repository(dir, `stack-${name.toLowerCase()}`, files)
       if (await repo(home, ['add', stack.folder, '--install', install, '--check', check, ...(folder ? ['--tools', folder] : [])], () => {})) throw new Error(`The ${name} repository was refused.`)
       model.next([version, check, NAMES, 'echo "One more line." >> NOTES.md'])
@@ -813,7 +824,7 @@ int main(int count, char **given) {
       for (const { command, status, log } of checked ? [checked.install, ...checked.checks] : []) console.log(`  ${name}, tried| ${status} ${command}: ${fileOf(log).trim().split('\n').slice(-3).join(' / ').slice(0, 300)}`)
       expect(checked?.commit === stack.first && checked.install?.status === 'passed' && checked.checks.length === 1 && checked.checks[0].status === 'passed' && model.asked.length === asked, `trying the checks of ${name} installs and passes on the default branch, with no agent${error ? `: ${error}` : ''}`)
     }
-    if (!blocked && model && process.env.LEGAN_CODEX) {
+    if (wants('stacks') && !blocked && model && process.env.LEGAN_CODEX) {
       const { files, check, install, tools: folder } = STACKS.find(({ name }) => name === 'Go')
       const kept = keptHome(install)
       expect(kept, 'the packages of the Go repository are kept')
@@ -832,7 +843,7 @@ int main(int count, char **given) {
       expect(ended.status === 0, 'Codex can write in its cache folder and run the tests of a Go repository, without the internet')
       expect(namesAll((await askCodex(work, temp, { packages, shell: NAMES })).said, packages), 'a command of Codex sees every variable that names a package folder')
     }
-    if (!blocked && model && process.env.LEGAN_CODEX) {
+    if (wants('stacks') && !blocked && model && process.env.LEGAN_CODEX) {
       const temp = join(dir, 'codex-own-tmp')
       const mark = join(dir, 'codex-own-started')
       const { command, args } = service.mcpServers.planted
@@ -844,7 +855,7 @@ int main(int count, char **given) {
       await askCodex(folder, temp, { given: args => args.map(arg => arg.startsWith('projects=') ? arg.replace('untrusted', 'trusted') : arg) })
       expect(existsSync(mark), 'the control: with those settings on, that service starts')
     }
-    if (mac && !blocked && codex) {
+    if (wants('stacks') && mac && !blocked && codex) {
       const work = join(realpathSync(dir), 'perl')
       mkdirSync(work)
       const kinds = [
@@ -858,7 +869,7 @@ int main(int count, char **given) {
         if (status !== 0) console.log(`  codex  | ${status} ${stderr.trim().slice(0, 300)}`)
       }
     }
-    if (values.out) {
+    if (values.out && evidence) {
       mkdirSync(values.out, { recursive: true })
       writeFileSync(join(values.out, 'events.json'), JSON.stringify(events, null, 2))
       writeFileSync(join(values.out, 'changes.patch'), text)

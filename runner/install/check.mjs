@@ -122,8 +122,8 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
-const GROUPS = ['service', 'build', 'sources']
-const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], sources: ['sources'], rest: ['service', 'sources'] }
+const GROUPS = ['service', 'build', 'looks', 'stacks', 'escape', 'sources']
+const PARTS = { service: ['service'], programs: ['build', 'looks', 'stacks', 'escape', 'sources'], build: ['build'], looks: ['looks'], stacks: ['stacks'], escape: ['escape'], sources: ['sources'], rest: ['service', 'sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -462,14 +462,28 @@ async function main() {
         assert.equal(copied.status, 0, copied.stdout + copied.stderr)
         return join(place, 'node_modules/@openai/codex/bin/codex.js')
       }
-      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
+      const programEnv = async () => {
         await installPrograms()
-        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex'), LEGAN_LENT_CODEX: lentCodex() }
-        const faults = [
-          faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
-          faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),
-        ]
-        assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
+        return { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex'), LEGAN_LENT_CODEX: lentCodex() }
+      }
+      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
+        const fault = faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox', '--part', 'build'], env: await programEnv() })
+        assert.equal(fault, null, 'a build could leave its folder, or could not work inside it')
+      })
+      group = 'looks'
+      await step('the sandbox keeps a build out of the files and the keychain around it', async () => {
+        const fault = faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox', '--part', 'looks'], env: await programEnv() })
+        assert.equal(fault, null, 'a build could read a file or a keychain entry outside its folder')
+      })
+      group = 'stacks'
+      await step('a normal repository installs online and passes its tests offline', async () => {
+        const fault = faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox', '--part', 'stacks'], env: await programEnv() })
+        assert.equal(fault, null, 'a normal repository could not install, or its tests could not run offline')
+      })
+      group = 'escape'
+      await step('a build cannot escape its folder', async () => {
+        const fault = faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.')
+        assert.equal(fault, null, 'a build could leave its folder')
       })
       group = 'sources'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
