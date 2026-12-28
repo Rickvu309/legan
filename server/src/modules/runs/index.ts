@@ -24,6 +24,7 @@ import {
   FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
   ISSUES_GONE_TOPIC,
+  SOURCE_MOVED_TOPIC,
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
@@ -36,6 +37,7 @@ import {
   type FilesLooked,
   type HubMoved,
   type IssuesGone,
+  type SourceMoved,
   type IncomingEvent,
   type Material,
   type Standing,
@@ -302,10 +304,12 @@ export const runs: Module<RunsHandle> = {
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
+    computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
     computers.onReplaced((tx, before, after) => store.computerReplaced(tx, before, after))
     platform.outbox.on<HubMoved>(HUB_MOVED_TOPIC, ({ payload }) => store.hubMoved(payload))
     records.onIssuesDeleted((tx, accountId, issues) => store.issuesDeleted(tx, accountId, issues))
     platform.outbox.on<IssuesGone>(ISSUES_GONE_TOPIC, ({ payload }) => store.issuesGone(payload))
+    platform.outbox.on<SourceMoved>(SOURCE_MOVED_TOPIC, ({ payload }) => store.sourceMoved(payload))
     platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
     platform.outbox.on<FilesLooked>(FILES_LOOKED_TOPIC, ({ payload }) => store.filesLooked(payload))
 

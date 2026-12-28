@@ -23,6 +23,7 @@ export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
+  requireReader(c: Context<Env>): Promise<{ workspace: AccountId; person: AccountId }>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -563,6 +564,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    async requireReader(c) {
+      const person = await requireAccount(c)
+      return { workspace: person, person }
+    },
     connection: rules.connection,
     testSignIn,
     account: accountById,
