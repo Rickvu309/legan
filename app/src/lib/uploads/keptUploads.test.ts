@@ -17,12 +17,12 @@ beforeEach(() => {
   scriptFiles(null)
 })
 
-test('files move with a new issue to its next team and replace what that team held', () => {
+test('files move with a new issue to its next team, beside the files that team held', () => {
   putBackFiles('issue:eng', [file('stock.csv')])
   putBackFiles('issue:ops', [file('old.csv')])
   moveFiles(filesKey('issue:eng'), filesKey('issue:ops'))
   assert.equal(saved('issue:eng'), '')
-  assert.deepEqual(listed('issue:ops'), [['stock.csv', 'ready']])
+  assert.deepEqual(listed('issue:ops'), [['old.csv', 'ready'], ['stock.csv', 'ready']])
 })
 
 test('an upload that ends after the move lands in the team it moved to', () => {
