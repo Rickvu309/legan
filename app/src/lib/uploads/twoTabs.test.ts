@@ -618,3 +618,21 @@ for (const from of ['issue:ops', 'issue:hr'] as const) test(`two tabs moving to 
   const again = await open(browser)
   assert.deepEqual([shown(again, from), picker(again, stays).ready], [[], [file('report')]])
 })
+
+for (const action of ['send', 'remove']) test(`after a ${action} in one team, the other team’s file can move back to the original team`, async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:hr')
+  await settle()
+  const ops = picker(one, 'issue:ops')
+  if (action === 'send') ops.clear(ops.ready)
+  else ops.remove('report')
+  await settle()
+  const hr = picker(two, 'issue:hr')
+  assert.deepEqual(hr.ready, [file('report')])
+  hr.moveTo('issue:eng')
+  const ready = picker(two, 'issue:eng').ready
+  await settle()
+  assert.deepEqual([ready, await reloaded(browser, 'issue:eng')], [[file('report')], ['report ready']])
+})

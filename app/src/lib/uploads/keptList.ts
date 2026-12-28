@@ -98,7 +98,10 @@ export function moveFiles(from: DraftKey, to: DraftKey): void {
   const files = filesIn(from).filter(file => file.error !== UNFINISHED)
   changeFiles(from, () => [], undefined, true)
   for (const file of files) cameFrom.set(file.key, [...(cameFrom.get(file.key) ?? []), from])
-  for (const file of files) if (file.state === 'uploading') movedTo.set(file.key, to)
+  for (const file of files) {
+    if (file.state === 'uploading') movedTo.set(file.key, to)
+    if (file.state === 'ready') takenAway.returnTo(to, file.key)
+  }
   changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))])
 }
 
