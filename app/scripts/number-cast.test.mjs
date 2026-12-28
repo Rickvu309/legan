@@ -17,7 +17,7 @@ function run(root) {
   return JSON.parse(out).findings.map(f => `${f.file}:${f.line}`)
 }
 
-test('text cast to a number is refused, and every other cast passes', () => {
+test('`as unknown as number` is refused, and a cast to a list or from a number passes', () => {
   const root = mkdtempSync(join(tmpdir(), 'legan-cast-'))
   try {
     for (const dir of ['scripts', 'src/pages/demo', ...['components', 'layout', 'overlays', 'templates', 'icons'].map(d => 'src/design-system/' + d)]) mkdirSync(join(root, dir), { recursive: true })
@@ -37,6 +37,6 @@ test('text cast to a number is refused, and every other cast passes', () => {
   }
 })
 
-test('no code of the app casts text to a number', () => {
+test('no code of the app uses `as unknown as number`', () => {
   assert.deepEqual(run(APP), [])
 })
