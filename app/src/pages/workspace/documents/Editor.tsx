@@ -939,7 +939,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
           <div className="ws-slash-list" ref={slashList} id={slashId} role="listbox" aria-label="Insert">
             {slashItems.map((s, k) => (
               <div key={s.id} id={`${slashId}-${s.id}`} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
-                onMouseDown={() => { pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseEnter={() => setSlash(sl => ({ ...sl, i: k }) as Slash)}>
+                onMouseDown={() => { pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseMove={e => { if (k !== slashActive && (e.movementX || e.movementY)) setSlash(sl => ({ ...sl, i: k }) as Slash) }}>
                 <Icon name={s.icon} size={s.icon === 'vessel' ? 18 : s.icon.startsWith('ed') ? 14 : undefined} />{s.label}
               </div>
             ))}
