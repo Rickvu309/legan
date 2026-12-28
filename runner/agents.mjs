@@ -99,18 +99,26 @@ const claudeEnv = () => ({
 const GROK_READS = ['read_file', 'list_dir', 'grep', 'todo_write']
 const GROK_WRITES = ['search_replace', 'write']
 
-export function grokArgs({ model, sessionId, newSession, closed = false, web = true }) {
+export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [] }) {
   const searches = web && !closed
   return [
     '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
     '--tools', [...GROK_READS, ...(closed ? [] : GROK_WRITES), ...(searches ? ['web_search'] : [])].join(','),
-    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []),
+    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []), ...fence,
   ]
 }
 
-const grokReach = async ({ command, cwd, web, closed, signal }) => ({ newSession: randomUUID(), ...await openGrokHome({ command, cwd, web: web && !closed, closed, signal }) })
+async function grokReach({ command, cwd, web, closed, signal }) {
+  const { env, args: fence, close } = await openGrokHome({ command, cwd, web: web && !closed, closed, signal })
+  return { newSession: randomUUID(), env, fence, close }
+}
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, reasonOf: message => grokReason(message, { source }) })
+
+const GROK_UNHELD = {
+  words: /^(?:warning: Deny rule .* matches no path|Error: --deny )/m,
+  failure: { error: 'Legan can’t keep Grok Build inside the folder of its work on this computer, so it stopped it. Choose another agent.', reason: 'sandbox_unavailable' },
+}
 
 const grokAnswer = ({ text, parse, reach, sessionId }) => {
   const whole = parse.whole(keptAnswer(reach.env?.GROK_HOME, sessionId))
@@ -120,7 +128,7 @@ const grokAnswer = ({ text, parse, reach, sessionId }) => {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, answerOf: grokAnswer, stopSignal: 'SIGINT', endsAfterFailure: true },
+  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, answerOf: grokAnswer, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
