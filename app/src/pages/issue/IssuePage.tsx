@@ -66,7 +66,7 @@ type Seek = { comment?: string | undefined; stepping?: boolean | undefined }
 
 type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
 
-type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
+type CommentProps = { c: FeedItem; issueId: string; team: Issue['team']; isPrivate: boolean; fromOutside: boolean; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
@@ -721,7 +721,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
         {files.input}
       </>}>
       {feed.filter(a => showsActivity(a, sessions, threads.started)).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} day={day} />
+        ? <Comment key={a.id} c={a} issueId={id} team={issue.team} isPrivate={!canAgentRead(issue)} fromOutside={isOutside(issue)} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
@@ -861,13 +861,11 @@ function DeletedToo({ issueId, comment }: { issueId: string; comment: string }) 
   return <>{replies > 0 && `Its ${replies === 1 ? 'reply is' : 'replies are'} deleted too. `}This can’t be undone.</>
 }
 
-const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
+const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const nameOf = usePersonName()
   const meId = useStore(s => s.session.me)
-  const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
-  const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
-  const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
+  const outside = isSaidByOther(c, fromOutside, meId)
   const session = useSessionOrPending(thread?.id)
   const replied = useStore(s => !!thread?.id && !!pendingOf(s, thread.id)?.tried?.some(attempt => attempt.added))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
