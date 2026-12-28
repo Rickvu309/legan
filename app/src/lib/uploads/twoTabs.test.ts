@@ -502,12 +502,13 @@ test('sending a comment preserves a file attached separately in the other tab', 
   assert.deepEqual(await reloaded(browser), ['other ready'])
 })
 
-test('a file sent from a new issue stays sent after a later move to the same team', async () => {
+for (const action of ['send', 'remove']) test(`the last copy of a file stays gone after a ${action}`, async () => {
   const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
   two.page.mute()
   picker(one, 'issue:eng').moveTo('issue:ops')
   await settle()
-  send(one, 'issue:ops')
+  if (action === 'send') send(one, 'issue:ops')
+  else remove(one, 'report', 'issue:ops')
   await settle()
   picker(two, 'issue:eng').moveTo('issue:ops')
   await settle()
@@ -555,7 +556,7 @@ for (const action of ['clear', 'move', 'dismiss']) test(`the upload stays with i
   assert.deepEqual([shown(one!, 'issue:eng'), await reloaded(browser, 'issue:eng')], [['slow ready'], ['slow ready']])
 })
 
-for (const action of ['send', 'remove']) test(`a move after another tab’s ${action} respects the destination’s earlier copy`, async () => {
+for (const action of ['send', 'remove']) test(`a saved file can move from eng to ops after a ${action} in ops`, async () => {
   const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
   two.page.mute()
   two.page.freeze(true)
@@ -570,7 +571,7 @@ for (const action of ['send', 'remove']) test(`a move after another tab’s ${ac
   await settle()
   two.page.close()
   const later = await open(browser)
-  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [[], []])
+  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [[], ['report ready']])
 })
 
 test('dismissing an unfinished upload after the owner closed lasts across reloads', async () => {
@@ -619,7 +620,7 @@ for (const from of ['issue:ops', 'issue:hr'] as const) test(`two tabs moving to 
   assert.deepEqual([shown(again, from), picker(again, stays).ready], [[], [file('report')]])
 })
 
-for (const action of ['send', 'remove']) test(`after a ${action} in one team, the other team’s file can move back to the original team`, async () => {
+for (const to of ['issue:eng', 'issue:ops'] as const) for (const action of ['send', 'remove']) test(`after a ${action} in ops, the file in hr can move back to ${to}`, async () => {
   const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
   picker(one, 'issue:eng').moveTo('issue:ops')
   await settle()
@@ -631,8 +632,12 @@ for (const action of ['send', 'remove']) test(`after a ${action} in one team, th
   await settle()
   const hr = picker(two, 'issue:hr')
   assert.deepEqual(hr.ready, [file('report')])
-  hr.moveTo('issue:eng')
-  const ready = picker(two, 'issue:eng').ready
+  hr.moveTo(to)
+  assert.deepEqual(picker(two, to).ready, [file('report')])
+  await browser.clock.run(400)
+  const later = await open(browser)
+  assert.deepEqual(shown(later, to), ['report ready'])
+  attach(two, 'extra', to)
   await settle()
-  assert.deepEqual([ready, await reloaded(browser, 'issue:eng')], [[file('report')], ['report ready']])
+  assert.deepEqual(await reloaded(browser, to), ['extra ready', 'report ready'])
 })

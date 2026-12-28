@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
-import { saveDraft, useDraft } from '../drafts.ts'
+import { type Arrival, saveDraft, useDraft } from '../drafts.ts'
 import { getState } from '../store.ts'
 import { fileGone } from './fileGone.ts'
 import { createTakenAway } from './takenAway.ts'
@@ -61,7 +61,7 @@ const filesOf = (key: DraftKey, saved: string): Upload[] => shown(saved, progres
 const filesIn = (key: DraftKey): Upload[] => filesOf(key, getState().composerDrafts?.[key] ?? '')
 const withoutProgress = (files: readonly Upload[]): Saved[] => files.map(({ progress: _progress, ...file }) => file)
 
-export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string, moving = false): void {
+export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string, move?: true | Arrival): void {
   const key = movedTo.get(file ?? '') ?? at
   const before = filesIn(key)
   const files = fn(before)
@@ -70,7 +70,8 @@ export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file
   if (JSON.stringify(was) === JSON.stringify(now)) return
   const saved = now.map(item => item.error === UNFINISHED ? { key: item.key, name: item.name, state: 'uploading' } : item)
   saveDraft(key, saved.length ? JSON.stringify(saved) : '', {
-    moving,
+    moving: move === true,
+    arrival: move === true ? undefined : move,
     taken: id => takenAway.has(key, id),
     dropUploads: before.filter(item => item.state === 'uploading' || (item.error === UNFINISHED && item.key === file)).map(item => item.key),
   })
@@ -102,7 +103,9 @@ export function moveFiles(from: DraftKey, to: DraftKey): void {
     if (file.state === 'uploading') movedTo.set(file.key, to)
     if (file.state === 'ready') takenAway.returnTo(to, file.key)
   }
-  changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))])
+  changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))], undefined, {
+    from, keys: files.filter(file => file.state === 'ready').map(file => file.key),
+  })
 }
 
 export async function nameGone(key: DraftKey, saved: string): Promise<void> {

@@ -1,4 +1,4 @@
-import { fileEdits } from '../drafts.ts'
+import { type Arrival, fileEdits } from '../drafts.ts'
 import type { Data } from './records.ts'
 import type { DraftStorage } from './stored.ts'
 import { isData, keyOf, readDraft, readDrafts, same } from './stored.ts'
@@ -42,6 +42,8 @@ export function draftFiles(storage: DraftStorage, account: string) {
   const before = new Map<string, Map<string, Data>>()
   const taken = new Map<string, (key: string) => boolean>()
   const moved = new Map<string, Set<string>>()
+  const arrivals = new Map<string, Arrival>()
+  const live = new Map<string, Set<string>>()
   const removed = new Set<string>()
   return {
     change(id: string, old: unknown, after: Data) {
@@ -51,10 +53,15 @@ export function draftFiles(storage: DraftStorage, account: string) {
       if (!edit) return
       if (edit.moving) moved.set(id, new Set(files(old).keys()))
       else if (moved.has(id)) for (const key of files(after[id]).keys()) moved.get(id)!.delete(key)
+      if (edit.arrival) arrivals.set(id, edit.arrival)
       taken.set(id, edit.taken)
       droppable.set(id, new Set([...(droppable.get(id) ?? []), ...edit.dropUploads]))
     },
     prepare() {
+      for (const [id, { from, keys }] of arrivals) {
+        const source = files(read(from))
+        live.set(id, new Set(keys.filter(key => source.get(key)?.['state'] === 'ready')))
+      }
       for (const [id, was] of before) {
         if (!id.startsWith('issue:')) continue
         const stored = files(read(id))
@@ -81,7 +88,13 @@ export function draftFiles(storage: DraftStorage, account: string) {
       }
       for (const [key, file] of now) {
         const old = was.get(key)
-        if (skip?.(key) || same(old, file)) continue
+        if (skip?.(key)) continue
+        if (live.get(id)?.has(key)) {
+          retired.delete(key)
+          stored.set(key, file)
+          continue
+        }
+        if (same(old, file)) continue
         if (old && old['state'] !== 'uploading' && !stored.has(key)) continue
         if (!old && issue && (removed.has(key) || retired.has(key))) continue
         stored.set(key, file)
@@ -90,6 +103,8 @@ export function draftFiles(storage: DraftStorage, account: string) {
       return stored.size ? JSON.stringify([...stored.values()]) : undefined
     },
     saved(id: string) {
+      arrivals.delete(id)
+      live.delete(id)
       moved.delete(id)
       droppable.delete(id)
       taken.delete(id)
