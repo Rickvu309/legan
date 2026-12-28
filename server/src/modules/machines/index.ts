@@ -22,7 +22,7 @@ import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
 import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
-import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
@@ -91,6 +91,7 @@ export type MachinesHandle = {
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
+  onJoining(handler: JoiningHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
@@ -119,6 +120,7 @@ export function setPollHold(platform: Platform, holdMs: number, beatMs = POLL_BE
 const pairBody = z.object({ code: z.string().max(32), name: text(100), os: text(100), previousToken: z.string().max(200).optional() })
 
 const pauseBody = z.object({ paused: z.boolean() })
+const sameBody = z.object({ earlier: z.string(), same: z.boolean() })
 const atOnceBody = z.object({ atOnce: z.number().int().min(1).max(4) })
 
 function bearer(c: Context<Env>): string | null {
@@ -139,14 +141,15 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
-    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
-    records.policy('hubs', { owner: 'machines', serverOwned: true })
-    records.policy('aiSources', { owner: 'machines', serverOwned: true })
-    records.policy('hubUses', { owner: 'machines', serverOwned: true })
+    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
+    const joiningHandlers: JoiningHandler[] = []
     let switchedOff = neverOn
     let buildGate = neverOn
     const context: PartContext = {
@@ -185,6 +188,14 @@ export const machines: Module<MachinesHandle> = {
       },
       async (tx, before, after) => {
         for (const part of parts) await part.returned?.(tx, before, after)
+      },
+      async (tx, machine, turnOn) => {
+        for (const part of parts) await part.settled?.(tx, machine, turnOn)
+      },
+      async (tx, joining) => {
+        await hubs.lock(tx, joining.from)
+        for (const handler of joiningHandlers) if ((await handler(tx, joining)).busy) return { busy: true }
+        return { busy: false }
       },
     )
     platform.every(SWEEP_EVERY_MS, () => {
@@ -333,6 +344,10 @@ export const machines: Module<MachinesHandle> = {
 
     return {
       erase: {
+        lockFirst: [
+          "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for update',
+        ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
@@ -400,6 +415,7 @@ export const machines: Module<MachinesHandle> = {
       tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
       onReplaced: replaced => void replacedHandlers.push(replaced),
+      onJoining: joining => void joiningHandlers.push(joining),
       workSwitch(read) {
         switchedOff = read
       },
@@ -436,6 +452,15 @@ export const machines: Module<MachinesHandle> = {
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
           return c.json({ computer: forPage(computer) })
+        })
+        app.post('/machines/:id/same', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const machineId = parseId('mach', c.req.param('id'))
+          const { earlier, same } = sameBody.parse(await c.req.json())
+          const answer = !machineId ? 'gone' : same ? await store.joins(accountId, machineId, earlier, endHeld) : (await store.differs(accountId, machineId, earlier)) ? 'differs' : 'gone'
+          if (answer === 'gone') throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (answer === 'busy') throw new HttpError(409, 'computer_busy', 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.')
+          return c.body(null, 204)
         })
         app.post('/machines/:id/look', async c => {
           const accountId = await accounts.requireAccount(c)

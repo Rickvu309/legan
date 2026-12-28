@@ -8,7 +8,7 @@ import { counts, daysOf, inRange, LEDGER, MAX_KEPT_PER_DAY, tooMany, WEEK_DAYS, 
 import { GUEST, strangerName } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
-import { ownComputer } from './store.ts'
+import { computerOwner, ownComputer } from './store.ts'
 
 const COLLECTION = 'hubUses'
 const MAX_FORMS = 6
@@ -51,8 +51,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
   const { db, clock, log } = platform
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: UseRow | null) {
-    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId }
-    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', data: shown(next) } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId } as const
+    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, accountId, machineId), data: shown(next) } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.hub_use_mirror_refused', { machineId, status: result.status })
   }
 
@@ -121,7 +121,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     },
     async replaced(tx, before, after) {
       const { rows } = await tx.query<UseRow>(
-        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3 returning ${USE_COLUMNS}`,
+        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3
+           and not exists (select 1 from machines_hub_uses own where own.machine_id = $2) returning ${USE_COLUMNS}`,
         [before.machineId, after.machineId, after.accountId],
       )
       if (!rows[0]) return

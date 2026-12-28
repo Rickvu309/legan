@@ -3,9 +3,10 @@ import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
 import { presentEntry } from './entries.ts'
+import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
-import type { ChangeHandler, MachineRef, Part } from './parts.ts'
+import { holdLater, type ChangeHandler, type JoiningHandler, type MachineRef, type Part } from './parts.ts'
 import type { Report } from './poll.ts'
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
@@ -13,6 +14,7 @@ const CODE_LENGTH = 8
 const CODE_TTL_MS = 10 * 60_000
 const PAIR_FAILURE_LIMIT = 10
 const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
+const AT_ONCE = 2
 const TOKEN_PREFIX = 'lgn_'
 
 export type ComputerAgent = SharedComputer['agents'][number]
@@ -26,7 +28,11 @@ export type PairInput = { code: string; name: string; os: string; previousToken?
 type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean; replaced_by: MachineId | null }
 
 const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked, replaced_by'
-const ONE_PAIRING = "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || account_id, 0)) from machines_computers where token_hash = $1"
+const ONE_ACCOUNT = "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || $1, 0))"
+const BOTH_ACCOUNTS = `select pg_advisory_xact_lock(key) from (
+  select distinct hashtextextended('machines:pair:' || account_id, 0) as key from (
+    select account_id from machines_pairing_codes where code_hash = $1 union all select account_id from machines_computers where token_hash = $2) named
+  order by key) ordered`
 const ALL_ENTRIES = `with linked as (select id, replaced_by from machines_computers where token_hash = $1)
   select 1 from machines_computers where id in (
     select id from linked union select replaced_by from linked
@@ -61,12 +67,20 @@ export type Store = {
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<{ pairedAgain: boolean } | null>
+  differs(accountId: AccountId, machineId: MachineId, earlier: string): Promise<boolean>
+  joins(accountId: AccountId, machineId: MachineId, earlier: string, onRevoked: (machineId: MachineId) => void): Promise<'joined' | 'busy' | 'gone'>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<{ owner: AccountId; open: boolean } | null>
   hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub?: MachineId | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
+}
+
+export async function computerOwner(q: Queryable, accountId: AccountId, machineId: MachineId): Promise<AccountId> {
+  const { rows } = await q.query<{ owner: AccountId }>('select coalesce(owner_id, account_id) as owner from machines_computers where account_id = $1 and id = $2', [accountId, machineId])
+  if (!rows[0]) throw new Error('The computer needs an owner.')
+  return rows[0].owner
 }
 
 export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string, linked = false): Promise<MachineId | null> {
@@ -80,17 +94,46 @@ export const REVOKED_CHANNEL: string = 'machines_revoked'
 export const LOOK: string = 'look:'
 export const CHECK: string = 'check:'
 
-export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>): Store {
+export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>, settled: NonNullable<Part['settled']>, joining: JoiningHandler): Store {
   const { db, clock } = platform
 
   const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin) })
 
   const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
 
+  async function settle(tx: Tx, machineId: MachineId, turnOn: boolean) {
+    const { rows } = await tx.query<{ id: MachineId; name: string; account_id: AccountId }>('update machines_computers set same_as = null where id = $1 returning id, name, account_id', [machineId])
+    for (const { id, name, account_id: accountId } of rows) await settled(tx, { accountId, machineId: id, name }, turnOn)
+    await mirror.reconcile(tx, machineId)
+    if (!turnOn) return
+    const { rows: later } = await tx.query<{ id: MachineId; name: string; account_id: AccountId }>('select id, name, account_id from machines_computers where id = any($1) order by id', [await holdLater(tx, machineId)])
+    for (const { id, name, account_id: accountId } of later) {
+      await settled(tx, { accountId, machineId: id, name }, true)
+      await mirror.reconcile(tx, id)
+    }
+  }
+
+  async function settleLater(tx: Tx, earlier: MachineId, turnOn: boolean, pairedBefore: Date | null = null) {
+    const { rows } = await tx.query<{ id: MachineId }>('select id from machines_computers where same_as = $1 and revoked_at is null and ($2::timestamptz is null or created_at <= $2) order by id for no key update', [earlier, pairedBefore])
+    for (const { id } of rows) await settle(tx, id, turnOn)
+  }
+
+  async function sameNamed(tx: Tx, accountId: AccountId, machineId: MachineId, name: string): Promise<MachineId | null> {
+    const { rows } = await tx.query<{ id: MachineId }>(
+      `select id from machines_computers
+       where account_id = $1 and coalesce(owner_id, account_id) = $1 and id <> $2 and name = $3 and revoked_at is null and last_seen_at is not null
+       order by last_seen_at > $4, last_seen_at desc, id desc limit 1 for no key update`,
+      [accountId, machineId, name, new Date(clock.now().getTime() - OFFLINE_AFTER_MS)],
+    )
+    return rows[0]?.id ?? null
+  }
+
   async function drop(tx: Tx, machine: MachineRef, onRevoked: () => void) {
-    await tx.query('update machines_computers set revoked_at = $2 where id = $1', [machine.machineId, clock.now()])
+    await tx.query('update machines_computers set revoked_at = $2, same_as = null where id = $1', [machine.machineId, clock.now()])
+    await holdLater(tx, machine.machineId)
     await changed(tx, machine, 'revoked')
     await mirror.reconcile(tx, machine.machineId)
+    await settleLater(tx, machine.machineId, false)
     await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, machine.machineId])
     tx.afterCommit(onRevoked)
   }
@@ -124,10 +167,12 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       const token = newToken()
       const machineId = newId('mach', now.getTime())
       const paired = await db.tx(async tx => {
-        if (input.previousToken) for (const lock of [ONE_PAIRING, ALL_ENTRIES]) await tx.query(lock, [sha256(input.previousToken)])
+        const [given, previous] = [sha256(normalizeCode(input.code)), input.previousToken ? sha256(input.previousToken) : null]
+        await tx.query(BOTH_ACCOUNTS, [given, previous])
+        if (previous) await tx.query(ALL_ENTRIES, [previous])
         const used = await tx.query<{ account_id: AccountId; owner: AccountId }>(
           'update machines_pairing_codes set used_at = $2 where code_hash = $1 and used_at is null and expires_at > $2 returning account_id, coalesce(owner_id, account_id) as owner',
-          [sha256(normalizeCode(input.code)), now],
+          [given, now],
         )
         const code = used.rows[0]
         if (!code) return null
@@ -136,9 +181,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
           'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
           [machineId, accountId, owner, input.name, input.os, sha256(token), now],
         )
-        const linked = input.previousToken && (await tx.query<EarlierRow>(
+        const linked = previous && (await tx.query<EarlierRow>(
           `select ${EARLIER} from machines_computers where token_hash = $1 for update`,
-          [sha256(input.previousToken)],
+          [previous],
         )).rows[0]
         const sameAccount = !!linked && linked.account_id === accountId && linked.owner === owner
         const neverReported = async (id: MachineId) => (await tx.query<EarlierRow>(
@@ -149,13 +194,17 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         const earlier = linked && linked.revoked && sameAccount && linked.replaced_by ? await neverReported(linked.replaced_by) : linked
         if (earlier) {
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
+          if (!earlier.revoked) await holdLater(tx, before.machineId)
           if (sameAccount) {
             await (earlier.revoked ? comeBack : takeOver)(tx, before, { accountId, machineId, name: input.name })
-            if (!earlier.revoked) await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
+            if (!earlier.revoked) await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once, same_as = was.same_as from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
             await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
+            if (!earlier.revoked) await settleLater(tx, before.machineId, true)
           }
           if (!earlier.revoked) await drop(tx, before, () => onRevoked(before.machineId))
         }
+        const same = linked || owner !== accountId ? null : await sameNamed(tx, accountId, machineId, input.name)
+        if (same) await tx.query('update machines_computers set same_as = $2 where id = $1', [machineId, same])
         await mirror.reconcile(tx, machineId)
         return { sameAccount }
       })
@@ -184,6 +233,8 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         )
         const row = rows[0]
         if (!row) return false
+        await holdLater(tx, machineId)
+        await settleLater(tx, machineId, true, new Date(clock.now().getTime() - OFFLINE_AFTER_MS))
         await reported(tx, { accountId: row.account_id, machineId, name: row.name }, report)
         await mirror.reconcile(tx, machineId)
         return true
@@ -220,6 +271,48 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       })
     },
 
+    async differs(accountId: AccountId, machineId: MachineId, earlier: string): Promise<boolean> {
+      return db.tx(async tx => {
+        const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and same_as = $3 and revoked_at is null for no key update', [accountId, machineId, earlier])
+        if (!rowCount) return false
+        await holdLater(tx, machineId)
+        await settle(tx, machineId, true)
+        return true
+      })
+    },
+
+    async joins(accountId: AccountId, machineId: MachineId, earlier: string, onRevoked: (machineId: MachineId) => void) {
+      return db.tx(async tx => {
+        await tx.query(ONE_ACCOUNT, [accountId])
+        const { rows } = await tx.query<{ id: MachineId; name: string; same_as: MachineId | null; last_seen_at: Date | null }>(
+          'select id, name, same_as, last_seen_at from machines_computers where account_id = $1 and revoked_at is null order by id for update',
+          [accountId],
+        )
+        const now = rows.find(row => row.id === machineId)
+        const was = rows.find(row => row.id === earlier)
+        if (!now || !was || now.same_as !== was.id || freshness(was.last_seen_at, clock.now()).status === 'online') return 'gone'
+        const { rows: twice } = await tx.query<{ id: string; kept: string }>(
+          `select n.id, o.id as kept from machines_accounts n join machines_accounts o on o.agent = n.agent where n.machine_id = $1 and o.machine_id = $2
+           union all select n.id, o.id from machines_sources n join machines_sources o on o.local_id = n.local_id where n.machine_id = $1 and o.machine_id = $2`,
+          [machineId, was.id],
+        )
+        const { busy } = await joining(tx, { accountId, from: was.id, to: machineId, kept: new Map(twice.map(({ id, kept }) => [id, kept])) })
+        if (busy) return 'busy'
+        const before = { accountId, machineId: was.id, name: was.name }
+        await takeOver(tx, before, { accountId, machineId, name: now.name })
+        await tx.query(
+          `update machines_computers entry set paused_at = coalesce(entry.paused_at, was.paused_at), at_once = case when entry.at_once = $3 then was.at_once else entry.at_once end, same_as = was.same_as
+           from machines_computers was where entry.id = $2 and was.id = $1`,
+          [was.id, machineId, AT_ONCE],
+        )
+        if (!was.same_as) await settled(tx, { accountId, machineId, name: now.name }, false)
+        await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [was.id, machineId, accountId])
+        await drop(tx, before, () => onRevoked(was.id))
+        await mirror.reconcile(tx, machineId)
+        return 'joined'
+      })
+    },
+
     async setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null> {
       return db.tx(async tx => {
         const { rows } = await tx.query<ListedRow>(
@@ -228,6 +321,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         )
         const row = rows[0]
         if (!row || (row.paused_at !== null) === paused) return row ? toComputer(row) : null
+        await holdLater(tx, machineId)
         const next = { ...row, paused_at: paused ? clock.now() : null }
         await tx.query('update machines_computers set paused_at = $2 where id = $1', [machineId, next.paused_at])
         await changed(tx, { accountId, machineId, name: row.name }, paused ? 'paused' : 'resumed')
@@ -252,6 +346,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         )
         const row = rows[0]
         if (!row) return null
+        await holdLater(tx, machineId)
         await changed(tx, { accountId, machineId, name: row.name }, 'limit')
         await mirror.reconcile(tx, machineId)
         return toComputer(row)
