@@ -2,13 +2,14 @@ import type { Readable } from 'node:stream'
 import type { AccountId, FileId, Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
-import { fileRoutes } from './routes.ts'
+import { fileRoutes, readingRoutes } from './routes.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, isGone, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
 
 export type FilesHandle = {
+  readingRoutes(app: Parameters<typeof readingRoutes>[0], path: string, allows: NonNullable<Parameters<typeof readingRoutes>[4]>): void
   limits: { answerMs: number }
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
@@ -46,6 +47,7 @@ export const files: Module<FilesHandle> = {
       isGone,
       text: store.text,
       remove: store.remove,
+      readingRoutes: (app, path, allows) => readingRoutes(app, store, c => accounts.requireAccount(c), path, allows),
       routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
     }
   },

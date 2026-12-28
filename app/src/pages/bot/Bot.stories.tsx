@@ -923,3 +923,64 @@ export const LoadFailed: Story = {
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('button', { name: 'Try again' })).toBeVisible() },
 }
 export const NowFailed: Story = show(() => ({ ...scripted({ work: needs() }), needs: () => Promise.reject(new TypeError('offline')) }))
+
+export const AnswerFile: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), text: 'Here is the plan.', content: { files: [{ name: 'Plan.pdf', fileId: 'plan' }] } }),
+    entry({ at: at(9, 11), author: 'person', text: 'Thank you.' }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    const file = within(canvasElement).getByRole('button', { name: 'Plan.pdf' })
+    await userEvent.pointer([{ keys: '[TouchA]', target: file }])
+    await screen.findByRole('dialog', { name: 'Plan.pdf' })
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(file).toHaveFocus())
+    await expect(file.closest('article')).not.toHaveAttribute('data-shown')
+  },
+}
+
+export const SameNameFiles: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), author: 'person', text: 'Compare these.', content: { files: ['one', 'two'].map(fileId => ({ fileId, name: 'Plan.pdf' })) } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    const files = within(canvasElement).getAllByRole('button', { name: 'Plan.pdf' })
+    await expect(files).toHaveLength(2)
+    files[0]!.focus()
+    for (const [i, key] of ['{Enter}', ' '].entries()) {
+      if (i) await userEvent.tab()
+      await expect(files[i]).toHaveFocus()
+      await userEvent.keyboard(key)
+      const dialog = await screen.findByRole('dialog', { name: 'Plan.pdf' })
+      await expect(dialog.querySelector('#file-view-text-' + ['one', 'two'][i])).toBeInTheDocument()
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(files[i]).toHaveFocus())
+    }
+  },
+}
+
+export const NamesOnly: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), content: { files: [{ name: 'Photo.jpg' }] } }),
+    entry({ at: at(9, 11), kind: 'card', subkind: 'mail', channel: 'email', content: { subject: 'Plan', files: ['Plan.pdf', { name: 'Notes.txt' }] } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    for (const name of ['Photo.jpg', 'Plan.pdf', 'Notes.txt']) await expect(within(canvasElement).getByText(name).closest('button, a')).toBeNull()
+  },
+}
+
+export const SentMailFile: Story = {
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), kind: 'card', subkind: 'mail', channel: 'email', content: { subject: 'Plan', files: [{ name: 'Plan.pdf', fileId: 'plan' }] } }),
+  ] })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 1)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Plan.pdf' }))
+    await screen.findByRole('dialog', { name: 'Plan.pdf' })
+    await userEvent.keyboard('{Escape}')
+  },
+}
