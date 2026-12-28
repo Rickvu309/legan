@@ -75,13 +75,13 @@ type Reading = { tx?: Queryable }
 export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
-  snapshot(accountId: AccountId): Promise<Snapshot>
+  snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
-  changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
+  changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -150,13 +150,13 @@ export const workspace: Module<WorkspaceHandle> = {
         }))
       },
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
-      snapshot: accountId => readSnapshot(platform.db, accountId),
+      snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
       everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
-      changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
+      changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {

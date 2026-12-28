@@ -48,19 +48,19 @@ function matchesEtag(header: string | undefined, seq: number): boolean {
   return false
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, connection }: Pick<IdentityHandle, 'requireAccount' | 'connection'>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection'>) {
   app.get('/sync/snapshot', async c => {
-    const accountId = await requireAccount(c)
+    const { workspace: accountId, person } = await requireReader(c)
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
     const after = afterParam !== undefined && afterParam !== '' ? cursor(afterParam) : null
     if (ifNoneMatch || after !== null) {
-      const latestSeq = await readLatestSeq(platform.db, accountId)
+      const latestSeq = await readLatestSeq(platform.db, accountId, person)
       if ((ifNoneMatch && matchesEtag(ifNoneMatch, latestSeq)) || (after !== null && after === latestSeq)) {
         return c.body(null, 304, { etag: etagOf(latestSeq), 'cache-control': 'no-store' })
       }
     }
-    const snapshot = await ws.snapshot(accountId)
+    const snapshot = await ws.snapshot(accountId, person)
     c.header('cache-control', 'no-store')
     c.header('etag', etagOf(snapshot.seq))
     return c.json(snapshot)
@@ -101,11 +101,11 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   })
 
   app.get('/sync/stream', async c => {
-    const accountId = await requireAccount(c)
+    const { workspace: accountId, person } = await requireReader(c)
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'))
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person)
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }

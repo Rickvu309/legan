@@ -6,6 +6,7 @@ import { serve } from '@hono/node-server'
 import { createApp, migrate, Secret, type AccountId, type Module } from '../../platform/index.ts'
 import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { changeStream } from './stream.ts'
 import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 async function boot(database?: string) {
@@ -167,6 +168,29 @@ test('the stream replays from the cursor, then follows, with the right headers a
   assert.deepEqual(s.changes().map(c => c.id), ['i-2', 'i-3', 'i-4'])
   for (const e of s.events.filter(x => x.event === 'change')) assert.equal(e.id, String((JSON.parse(e.data ?? '') as Change).seq))
   await s.cancel()
+})
+
+test('a stream asks for the reader’s newest number until it is ready', async () => {
+  const a = await testSignIn(app, platform)
+  const reads: boolean[] = []
+  const stream = reader(changeStream({
+    subscribe: main.ws.subscribe,
+    async changesSince(...args) {
+      const page = await main.ws.changesSince(...args)
+      assert.equal(page.resync, false)
+      reads.push(page.visibleSeq !== undefined)
+      return page
+    },
+  }, a.accountId, 0, { shutdown: platform.shutdown }, platform.log, a.accountId))
+  try {
+    await stream.until(() => stream.events.some(e => e.event === 'ready'))
+    assert.deepEqual(reads, [true])
+    await send(a.headers, [put('projects', 'later', { name: 'Later' })])
+    await stream.until(() => stream.changes().length === 1)
+    assert.ok(reads.length >= 2 && reads.slice(1).every(asked => !asked))
+  } finally {
+    await stream.cancel()
+  }
 })
 
 test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats nor skips', async () => {

@@ -1368,3 +1368,26 @@ test('a computer record keeps its person on repeats, deletion and return', async
   const { rows } = await platform.db.query('select person from workspace_changes where account_id = $1 order by seq', [a])
   assert.deepEqual(rows, [{ person }, { person }, { person }])
 })
+
+test('the stream gives each person the changes to their own computers and the number of the newest one', async () => {
+  const a = account()
+  const person = account()
+  const write = async (id: string, owner: AccountId) => {
+    const [result] = await ws.mutate(a, 'server:machines', [{ ...by('machines', put('computers', id, { name: id })), person: owner }])
+    assert.ok(result?.status === 'applied')
+    return result.seq
+  }
+  const first = await write('one', person)
+  await write('two', a)
+  const third = await write('three', person)
+  const last = await write('four', a)
+  const page = async (cursor: number) => {
+    const result = await ws.changesSince(a, cursor, { limit: 1, person, visibleSeq: true })
+    assert.equal(result.resync, false)
+    return [result.seq, result.visibleSeq, result.more, result.changes.map(change => change.seq)]
+  }
+  assert.deepEqual(await page(0), [first, third, true, [first]])
+  assert.deepEqual(await page(first), [last, third, false, [third]])
+  assert.deepEqual(await page(third), [last, third, false, []])
+  assert.deepEqual(await page(last), [last, third, false, []])
+})

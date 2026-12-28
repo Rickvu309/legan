@@ -68,7 +68,7 @@ async function setup(t: TestContext) {
     db.tx = tx
     assert.equal((await send(given, previousToken)).status, 400)
   }
-  const shown = async () => (await records.snapshot(accountId)).records
+  const shown = async (person?: AccountId) => (await records.snapshot(accountId, person)).records
   const listed = async () => (await hub.list(accountId)).map(({ id }) => id as string).toSorted()
   const choices = async () => (await shown())
     .filter(r => r.collection === 'agentAccounts' || r.collection === 'aiSources')
@@ -591,6 +591,9 @@ test('a colleague’s computer stays on the colleague’s list when it is paired
   const s = await setup(t)
   const owner = newId('acct')
   const check = async () => {
+    const mine = await s.shown(owner)
+    assert.deepEqual(mine, await s.shown())
+    assert.ok(mine.some(r => r.collection === 'computers' && r.data?.['name'] === 'Studio'))
     for (const path of ['/machines', '/machines/targets', '/sync/snapshot']) {
       const response = await s.call('GET', path, s.headers)
       assert.equal(response.status, 200)
