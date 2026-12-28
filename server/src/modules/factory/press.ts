@@ -13,6 +13,8 @@ import { isLastFinished, stopPresses } from './unwanted.ts'
 
 const pressBody = z.object({ requestId, install: z.string().min(1).max(2000).nullable().default(null) })
 
+export const BUILD_REMOVED = 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.'
+
 const TOO_LATE = { reason: 'too_late', error: 'You decided before the results came, so they don’t count.' }
 
 const sessionOf = (attempt: string): string => `press-${createHash('sha256').update(attempt).digest('hex').slice(0, 24)}`
@@ -52,7 +54,7 @@ export function createPresses(factory: Factory): Lane {
     if (!install && evidence.again?.install?.status === 'passed') throw new HttpError(409, 'install_again', 'These results are from newly installed packages. Install again and run every check.')
     const { machine } = await machines.followed(tx, accountId, person, attempt.target)
     const block = await machines.checksBlock(tx, accountId, person, { machine, repository, built: true })
-    if (block) throw new HttpError(409, block.reason, block.text)
+    if (block) throw new HttpError(409, block.reason, block.reason === machines.removed.reason ? BUILD_REMOVED : block.text)
     const started = await runs.start(accountId, {
       startedBy: person,
       sessionId: sessionOf(id), requestId: `press:${id}:${request}`, message: install ? 'Install again and run the checks' : 'Run the online checks', machineId: machine as MachineId,
