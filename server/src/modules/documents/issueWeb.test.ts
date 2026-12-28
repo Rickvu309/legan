@@ -272,3 +272,22 @@ test('new words from someone else end the permission on an issue', async t => {
   assert.ok(!(await s.read())?.web)
   assert.equal((await s.work({ issueId }, {})).spec.web, false)
 })
+
+test('work on an issue goes without the web once the permission has ended', async t => {
+  const s = await setup()
+  await s.issue(issueId, { outside: true })
+  await s.allow()
+  const { origins } = s.files
+  let ended = false
+  t.mock.method(s.files, 'origins', async (...asked: Parameters<typeof origins>) => {
+    if (!ended) {
+      ended = true
+      await s.records.markOutside(s.accountId, 'server:channels', { mutationId: 'channels:meanwhile', id: issueId })
+    }
+    return origins(...asked)
+  })
+  const { spec } = await s.work({ issueId }, {})
+  assert.ok(ended)
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  assert.ok(!(await s.read())?.web)
+})

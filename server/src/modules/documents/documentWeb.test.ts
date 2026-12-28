@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { createPictures } from './pictures.ts'
 import { png } from './pictures.testkit.ts'
+import { createStore } from './store.ts'
 import { BODY, outsideSetup, p, REPORT, SLIDES, TAB_A, TAB_B } from './testing/documents.ts'
 
 const documentId = 'doc-1'
@@ -303,4 +305,79 @@ test('a document whose issue is private or deleted works without the web, whatev
   const [gone] = await s.sync(s.browser, [{ mutationId: 'gone', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
   assert.equal(gone?.status, 'applied')
   assert.deepEqual(await s.reach(), ['outside', false])
+})
+
+test('the permission stays in a chat that is only about its document', async () => {
+  const s = await setup()
+  await s.marked()
+  assert.deepEqual(await s.reach({ sessionId: 'ses-a' }), ['outside', false])
+  await s.allow()
+  assert.deepEqual(await s.reach({ sessionId: 'ses-a' }), ['outside', true])
+  assert.deepEqual(await s.reach({ sessionId: 'ses-a' }), ['outside', true])
+})
+
+test('a chat about two documents works without the web, and a new chat about the allowed one uses it', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.newDocument(s.browser, 'doc-b', { title: 'Another brief', body: BODY, outside: true })
+  assert.deepEqual(await s.reach({ sessionId: 'ses-b', documentId: 'doc-b' }), ['outside', false])
+  assert.deepEqual(await s.reach({ sessionId: 'ses-b' }), ['outside', false])
+  assert.deepEqual(await s.reach({ sessionId: 'ses-new' }), ['outside', true])
+})
+
+test('a chat that began with a file from a channel works without the web', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const file = await s.files.put(s.accountId, { name: 'brief.txt', body: new TextEncoder().encode('Their words'), source: 'channel' })
+  await s.work({ sessionId: 'ses-file', inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] }, {})
+  assert.deepEqual(await s.reach({ sessionId: 'ses-file' }), ['outside', false])
+})
+
+test('a chat that wrote a document from a channel’s file works without the web, and a new chat about the document uses it', async () => {
+  const s = await setup()
+  const file = await s.files.put(s.accountId, { name: 'brief.txt', body: new TextEncoder().encode('Their words'), source: 'channel' })
+  const { run } = await s.work({ sessionId: 'ses-made', inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] })
+  const made = `doc-${run.id}`
+  assert.equal(await s.markOf(made), true)
+  assert.equal((await s.call(s.browser, 'POST', `/api/documents/${made}/web`, { requestId: 'made', allowed: true, seen: 1 })).status, 200)
+  assert.deepEqual(await s.reach({ sessionId: 'ses-made', documentId: made }), ['outside', false])
+  assert.deepEqual(await s.reach({ documentId: made }), ['outside', true])
+})
+
+test('work in a project uses the web only when it is the document’s own project', async () => {
+  const s = await setup()
+  const made = await s.sync(s.browser, ['p-own', 'p-other'].map(id => ({ mutationId: id, collection: 'projects', id, op: 'put', data: { name: id } })))
+  assert.deepEqual(made.map(({ status }) => status), ['applied', 'applied'])
+  await s.marked()
+  await s.allow()
+  assert.deepEqual(await s.reach({ projectId: 'p-other' }), ['outside', false])
+  assert.equal(await s.change('patch', { project: 'p-own' }), 'applied')
+  assert.deepEqual(await s.reach({ projectId: 'p-other', sessionId: 'ses-project' }), ['outside', false])
+  assert.deepEqual(await s.reach({ sessionId: 'ses-project' }), ['outside', false])
+  assert.deepEqual(await s.reach({ projectId: 'p-own' }), ['outside', true])
+  assert.deepEqual(await s.reach(), ['outside', true])
+})
+
+test('the permission counts while the document is marked', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.platform.db.tx(tx => s.records.unmarkInPlace(tx, s.accountId, 'documents', async () => [documentId]))
+  assert.deepEqual(await s.webOf(), s.web)
+  const file = await s.files.put(s.accountId, { name: 'brief.txt', body: new TextEncoder().encode('Their words'), source: 'channel' })
+  assert.deepEqual(await s.reach({ inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] }), ['outside', false])
+})
+
+test('a change by another person ends the permission', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  const store = createStore(s.platform, s.records, async () => false, async () => [], createPictures(s.files))
+  const saveAs = async (by: string, body: unknown) => (await store.save(s.accountId, documentId, by, { requestId: randomUUID(), baseRev: (await s.doc(s.accountId, documentId)).rev, body })).status
+  assert.equal(await saveAs(s.accountId, TAB_A), 'saved')
+  assert.deepEqual(await s.webOf(), s.web)
+  assert.equal(await saveAs('another-person', TAB_B), 'saved')
+  assert.equal(await s.webOf(), null)
 })
