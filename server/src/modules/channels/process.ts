@@ -155,13 +155,23 @@ export function createProcessor({ platform, conversation, records, stored, work,
   }
 
   async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[], isAgain: boolean, tx: Tx) {
-    const before = isAgain ? await records.get<string>(claim.accountId, 'activity', `act-${claim.id}`, { tx }) : null
-    const isOther = before?.data && before.data['issue'] === itemId && before.data['text'] !== m.text
+    const attach = attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name }))
+    const outside = m.origin !== 'own'
+    const id = `act-${claim.id}`
+    const before = isAgain ? await records.get<string>(claim.accountId, 'activity', id, { tx }) : null
+    if (before?.data?.['issue'] === itemId && before.data['kind'] === 'comment') {
+      if (before.data['text'] === m.text) return
+      const changed = await records.changedByOthers(claim.accountId, origin, 'activity', id, ['text'], { tx })
+      if (changed.has('text')) return
+      const { status } = await records.setActivityWords(claim.accountId, origin, { mutationId: `${claim.mutationId}:activity:${itemId}:${before.rev}`, id, baseRev: before.rev, words: { text: m.text, attach, outside } }, { tx })
+      if (status === 'conflict') throw new Error('The comment changed while its words were being replaced.')
+      return
+    }
     await records.addActivity(claim.accountId, origin, {
-      mutationId: `${claim.mutationId}:activity:${itemId}${isOther ? `:${before.rev}` : ''}`,
-      id: `act-${claim.id}`,
+      mutationId: `${claim.mutationId}:activity:${itemId}`,
+      id,
       replaces: true,
-      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach: attached.map(a => ({ fileId: a.fileId, path: a.path, name: a.name })), ...(!m.bare && { unsent: true as const }), outside: m.origin !== 'own', source: { kind: m.channel, from: m.from, name: m.name } },
+      entry: { issue: itemId, kind: 'comment', who: null, text: m.text, at: claim.receivedAt.toISOString(), replies: [], attach, ...(!m.bare && { unsent: true as const }), outside, source: { kind: m.channel, from: m.from, name: m.name } },
     }, { tx })
   }
 
