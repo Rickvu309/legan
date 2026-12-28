@@ -289,7 +289,7 @@ async function besideCodex() {
   assert.equal(first?.id, talk.id)
   await finish(first!)
   const refused = async (reason: string, more: Partial<StartInput> = {}) => {
-    const run = await s.runs.start(accountId, { sessionId: 'ses-new', message: 'Go on', issueId: 'MKT-1', ...more })
+    const run = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-new', message: 'Go on', issueId: 'MKT-1', ...more })
     assert.deepEqual([run.agent, run.choice?.reason], ['codex', reason])
     const ended = await s.runs.get(accountId, run.id)
     assert.deepEqual([ended?.state, ended?.reason], ['failed', 'not_held'])

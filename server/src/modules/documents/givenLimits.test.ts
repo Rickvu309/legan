@@ -48,7 +48,7 @@ async function setup(t: TestContext) {
   }
   const start = async (more: Partial<Parameters<RunsHandle['start']>[1]> = {}, running: string[] = []) => {
     const { sources = ['doc-rules'] } = more
-    const run = await h.runs.start(accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
+    const run = await h.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
     return { run, spec: await claim(running) }
   }
   const post = async (path: string, sent: Record<string, unknown>): Promise<{ run: RunView; spec: RunSpec }> => {

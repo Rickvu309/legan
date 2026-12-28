@@ -102,7 +102,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const at = platform.clock.now().toISOString()
     const attempt = `${order}:${n}`
     const work = { action: 'build' as const, order, key, attempt: n, title: 'Add the reminder job', repository: REPO, from: null, account: account.id, proxy: null }
-    const run = await runner.start(accountId, { sessionId: `wo-${order}`, requestId: `attempt:${attempt}`, projectId: 'portal', title: `${key} Add the reminder job`, message: `Attempt ${n}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId, work })
+    const run = await runner.start(accountId, { startedBy: accountId, sessionId: `wo-${order}`, requestId: `attempt:${attempt}`, projectId: 'portal', title: `${key} Add the reminder job`, message: `Attempt ${n}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId, work })
     await write('workAttempts', attempt, {
       id: attempt, order, project: 'portal', n, run: run.id, session: `wo-${order}`, state: 'queued', title: 'Add the reminder job', criteria: [], checks: [], repository: REPO, target: { machine: machineId, machineName: 'Desk', agent: 'claude', model: 'haiku', account: account.id },
       reason: null, review: null, startedAt: at, endedAt: null,
@@ -204,7 +204,7 @@ test('a pull request that could not be opened is told as not delivered, unless t
     await s.report(spec, done(n))
     await s.settle()
     const delivery = await s.runner.start(s.accountId, {
-      sessionId: 'wo-wor_1', requestId: 'deliver:1', projectId: 'portal', title: 'WO-1 Add the reminder job', message: 'Deliver', agent: 'claude', machineId: s.machineId,
+      startedBy: s.accountId, sessionId: 'wo-wor_1', requestId: 'deliver:1', projectId: 'portal', title: 'WO-1 Add the reminder job', message: 'Deliver', agent: 'claude', machineId: s.machineId,
       work: { action: 'deliver', order: 'wor_1', key: 'WO-1', attempt: n, repository: REPO, branch: `legan/wo-1-attempt-${n}`, base: 'main', head: HEAD, title: 'Add the reminder job', body: '', pullRequest: null },
     })
     const sending = await s.claim()

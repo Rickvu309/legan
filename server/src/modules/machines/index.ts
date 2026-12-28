@@ -7,7 +7,7 @@ import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
 import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
-import { checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
+import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
@@ -75,11 +75,13 @@ export type MachinesHandle = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
-  mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
-  target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
-  checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
+  removed: WorkBlock
+  ownComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
+  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk): Promise<TargetAnswer>
+  checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
   onReplaced(handler: NonNullable<Part['replaced']>): void
@@ -354,25 +356,27 @@ export const machines: Module<MachinesHandle> = {
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
       behind: (account, known) => hubIn(account) ?? known.find(one => one.id === account.split('/')[0])?.machine ?? null,
       async holdAll(tx, accountId, machineIds) {
-        await store.hold(tx, accountId, machineIds)
+        await store.hold(tx, accountId, 'account', machineIds)
         await hubPlaces.holdAll(tx, accountId, machineIds)
       },
-      async target(tx, accountId, ask) {
+      removed: REMOVED,
+      ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
+      async target(tx, accountId, person, ask) {
         if (isHubKey(ask.account)) {
-          const computers = await store.hold(tx, accountId, [ask.machine, hubIn(ask.account) ?? ''])
+          const computers = await store.hold(tx, accountId, person, [ask.machine, hubIn(ask.account) ?? ''], parseId('mach', hubIn(ask.account) ?? ''))
           const caller = computers.find(c => c.id === ask.machine)
           const join = caller ? await hubPlaces.hold(tx, accountId, caller.id) : null
           return hubTargetFor(ask, computers, await hubPlaces.places(tx, accountId, computers), join?.hub === hubIn(ask.account) ? join : null)
         }
-        if (ownSourceId(ask.account)) return ownSources.target(tx, accountId, ask, await store.hold(tx, accountId, [ask.machine]))
+        if (ownSourceId(ask.account)) return ownSources.target(tx, accountId, ask, await store.hold(tx, accountId, person, [ask.machine]))
         const found = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         const machine = found?.data?.machine
-        const computers = await store.hold(tx, accountId, machine ? [ask.machine, machine] : [ask.machine])
+        const computers = await store.hold(tx, accountId, person, machine ? [ask.machine, machine] : [ask.machine])
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
         return targetFor(ask, computers, now ? accountOf(now) : null)
       },
-      async checksBlock(tx, accountId, { machine, repository, built = false }) {
-        const [computer] = await store.hold(tx, accountId, [machine])
+      async checksBlock(tx, accountId, person, { machine, repository, built = false }) {
+        const [computer] = await store.hold(tx, accountId, person, [machine])
         return checksBlock(computer ?? null, repository, built)
       },
       tooOldFor,

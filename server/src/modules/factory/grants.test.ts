@@ -51,7 +51,7 @@ async function bench(t: TestContext) {
   const disconnect = () => send('DELETE', '/runner/accounts/claude', { authorization: `Bearer ${token}` })
   const build = (accountId: AccountId, attempt: number, account: string) =>
     h.runs.start(accountId, {
-      sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId,
+      startedBy: accountId, sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId,
       work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Add the job', repository: REPO, from: null, account, proxy: null },
     })
   const now = async (id: RunSpec['id']) => h.runs.get(person.accountId, id)

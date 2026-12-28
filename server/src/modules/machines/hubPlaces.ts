@@ -70,7 +70,18 @@ async function joinsOf(q: Queryable, accountId: AccountId, callers: readonly str
 
 export type HeldHub = { join: string; name: string; hub: string; guest?: true }
 
-export type OthersHubs = { left: ReadonlyMap<string, string>; guests: (source: string | null) => boolean; ended: (source: string | null) => boolean }
+type HubState = { left: ReadonlyMap<string, string>; guests: (source: string | null) => boolean; ended: (source: string | null) => boolean }
+
+export type OthersHubs = HubState & { forComputers(ids: ReadonlySet<string>): HubState }
+
+function stateOf(uses: readonly UseRow[]): HubState {
+  const used = new Set(uses.filter(({ state }) => state !== 'refused').map(({ mark }) => mark))
+  return {
+    left: new Map(uses.filter(({ mark }) => !used.has(mark)).flatMap(use => THROUGH_A_HUB.map(agent => [hubKey(agent, use.mark), labelOf(use)] as const))),
+    guests: isGuestKey,
+    ended: source => source !== null && isGuestKey(source) && !used.has(hubIn(source) ?? ''),
+  }
+}
 
 export type HubPlaces = {
   open(accountId: AccountId): boolean
@@ -86,14 +97,13 @@ export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: 
   open,
   places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
   async others(q, accountId) {
-    if (!open(accountId)) return { left: new Map(), guests: isGuestKey, ended: () => false }
-    const uses = await usesOf(q, accountId, null, '')
-    const used = new Set(uses.filter(({ state }) => state !== 'refused').map(({ mark }) => mark))
-    return {
-      left: new Map(uses.filter(({ mark }) => !used.has(mark)).flatMap(use => THROUGH_A_HUB.map(agent => [hubKey(agent, use.mark), labelOf(use)] as const))),
-      guests: isGuestKey,
-      ended: source => source !== null && isGuestKey(source) && !used.has(hubIn(source) ?? ''),
+    if (!open(accountId)) {
+      const closed = { left: new Map<string, string>(), guests: isGuestKey, ended: () => false }
+      return { ...closed, forComputers: () => closed }
     }
+    const uses = await usesOf(q, accountId, null, '')
+    const all = stateOf(uses)
+    return { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) }
   },
   async hold(tx, accountId, machineId) {
     if (!open(accountId)) return null
