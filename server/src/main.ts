@@ -1,4 +1,3 @@
-import { modules } from './modules.ts'
 import { runServer } from './platform/index.ts'
 
-await runServer(modules, process.env)
+await runServer(import('./modules.ts').then(entry => entry.modules), process.env)
