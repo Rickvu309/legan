@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { within } from './clock.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { main } from '../cli.mjs'
 import { setup, sleep, types, WIDE } from './harness.mjs'
@@ -72,7 +73,7 @@ for (const [name, answer] of Object.entries(ANSWERS)) {
     await backend.until(() => backend.machines.get(config.machineId).polls > polls, WIDE, 'a poll after it')
     assert.ok(lines.some(line => line.startsWith("Couldn't poll") && line.includes(`(${answer.status})`)), lines.join('\n'))
     backend.revoke()
-    assert.equal(await ended, 'revoked')
+    assert.equal(await within(WIDE, ended, 'the runner to stop after its token was revoked'), 'revoked')
   })
 }
 
@@ -193,7 +194,7 @@ test('a server from before signed answers still gives work, takes its result and
   backend.loseLease(lost.id)
   await backend.until(() => lost.refused > 0, WIDE, 'the lost lease')
   backend.revoke()
-  assert.equal(await ended, 'revoked')
+  assert.equal(await within(WIDE, ended, 'the runner to stop after its token was revoked'), 'revoked')
 })
 
 test('pairing through a sign-in page keeps the connection this computer has', async t => {

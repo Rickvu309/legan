@@ -3,6 +3,7 @@ import { readdirSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import type { AccountId } from '../../platform/index.ts'
 import { deleteOldText, startDeleting } from './retention.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
@@ -371,12 +372,15 @@ async function holdRow(s: Setup, id: string): Promise<() => Promise<void>> {
   const done = s.platform.db.tx(async tx => {
     await tx.query('select 1 from channels_inbound where id = $1 for update', [id])
     held.resolve()
-    await release.promise
+    await waitFor(`the test to release inbound row ${id}`, release.promise)
   })
-  await held.promise
+  await waitFor(`the copy to lock inbound row ${id}`, held.promise, { during: done }).catch(error => {
+    release.resolve()
+    throw error
+  })
   return () => {
     release.resolve()
-    return done
+    return waitFor(`the copy to unlock inbound row ${id}`, done)
   }
 }
 
