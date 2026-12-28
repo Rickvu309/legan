@@ -70,12 +70,13 @@ export const WideLines: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const lines = canvasElement.querySelector<HTMLElement>('.cblock-pre')!
+    await waitFor(() => expect(c.getByRole('group', { name: 'Code' })).toBe(lines))
     lines.focus()
     await expect(lines).toHaveFocus()
-    lines.blur()
-    await waitFor(() => expect(c.getByRole('group', { name: 'Code' })).toHaveAttribute('tabindex', '0'))
-    c.getByTestId('box').style.width = '1200px'
-    c.getByTestId('box').parentElement!.style.width = '1200px'
+    const box = c.getByTestId('box')
+    box.style.width = '1200px'
     await waitFor(() => expect(lines).not.toHaveAttribute('tabindex'))
+    box.style.width = '280px'
+    await waitFor(() => expect(lines).toHaveAttribute('tabindex', '0'))
   },
 }

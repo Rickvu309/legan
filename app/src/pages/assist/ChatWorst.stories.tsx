@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { Textarea } from '../../design-system/index.ts'
 import type { AgentSession, ChatMessage, Doc, SessionActivity } from '../../../../shared/index.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { update } from '../../lib/store.ts'
@@ -54,6 +56,25 @@ export const FileNames: Story = {
     for (const row of rows) await namesStay(row)
     const wide = rows.at(-1)!.querySelectorAll('.reslink')
     await expect(wide[0]!.getBoundingClientRect().height, 'a note with room stays beside the name').toBe(wide[5]!.getBoundingClientRect().height)
+  },
+}
+
+function TwoThreads() {
+  const [files, setFiles] = useState(FILES.slice(0, 1))
+  return <>
+    <Textarea aria-label="Reply to the first thread" />
+    <div data-testid="second"><WorkFiles files={files} onRemove={() => setFiles([])} /><Textarea aria-label="Reply to the second thread" disabled /></div>
+  </>
+}
+export const RemovedWhileWorking: Story = {
+  name: 'Removing a file while Legan works keeps the keyboard in its own thread',
+  render: () => <TwoThreads />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    c.getByRole('button', { name: 'Remove a.pdf' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.queryByRole('button', { name: 'Remove a.pdf' })).toBeNull())
+    await waitFor(() => expect(c.getByTestId('second')).toHaveFocus())
   },
 }
 
