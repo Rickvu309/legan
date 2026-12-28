@@ -8,6 +8,9 @@ import { BODY, outsideSetup, p, REPORT, SLIDES, TAB_A, TAB_B } from './testing/d
 
 const documentId = 'doc-1'
 const address = `/api/documents/${documentId}/web`
+const NO_WEB = 'You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow'
+const NOT_USED = [`${NO_WEB} and say in your answer that the web was not used.`]
+const NEW_CHAT = [`${NO_WEB}, say in your answer that the web was not used, and tell the person directly: “This chat works without the web. To use the web, open the document in Legan and start a new chat from there.”`]
 
 async function setup() {
   const s = await outsideSetup()
@@ -32,8 +35,9 @@ async function setup() {
     const { spec } = await s.work({ documentId, ...more }, {})
     return [spec.mode, spec.web]
   }
+  const told = async (more: Parameters<typeof s.work>[0] = {}) => (await s.work({ documentId, ...more }, {})).spec.prompt.split('\n').filter(line => line.startsWith('You cannot use the web'))
   const web = { by: s.accountId, at: s.platform.clock.now().toISOString() }
-  return { ...s, read, webOf, change, newest, answer, allow, marked, keep, restore, reach, web }
+  return { ...s, read, webOf, change, newest, answer, allow, marked, keep, restore, reach, told, web }
 }
 
 test('work on a marked document without an issue uses the web after the person allowed it, and not before', async () => {
@@ -380,4 +384,36 @@ test('a change by another person ends the permission', async () => {
   assert.deepEqual(await s.webOf(), s.web)
   assert.equal(await saveAs('another-person', TAB_B), 'saved')
   assert.equal(await s.webOf(), null)
+})
+
+test('a chat that wrote the document tells the person to start a new chat from the document, once the web is allowed there', async () => {
+  const s = await setup()
+  const file = await s.files.put(s.accountId, { name: 'brief.txt', body: new TextEncoder().encode('Their words'), source: 'channel' })
+  const { run } = await s.work({ sessionId: 'ses-made', inputs: [{ fileId: file.id, path: 'inputs/brief.txt' }] })
+  const made = `doc-${run.id}`
+  assert.deepEqual(await s.told({ sessionId: 'ses-made', documentId: made }), NOT_USED)
+  assert.equal((await s.call(s.browser, 'POST', `/api/documents/${made}/web`, { requestId: 'made', allowed: true, seen: 1 })).status, 200)
+  assert.deepEqual(await s.told({ sessionId: 'ses-made', documentId: made }), NEW_CHAT)
+  assert.deepEqual(await s.told({ documentId: made }), [])
+})
+
+test('a chat that is also about another document or project tells the person the same', async () => {
+  const s = await setup()
+  await s.sync(s.browser, [{ mutationId: 'p-other', collection: 'projects', id: 'p-other', op: 'put', data: { name: 'Other' } }])
+  await s.marked()
+  await s.allow()
+  await s.newDocument(s.browser, 'doc-b', { title: 'Another brief', body: BODY, outside: true })
+  assert.deepEqual(await s.told({ sessionId: 'ses-b', documentId: 'doc-b' }), NOT_USED)
+  assert.deepEqual(await s.told({ sessionId: 'ses-b' }), NEW_CHAT)
+  assert.deepEqual(await s.told({ projectId: 'p-other' }), NEW_CHAT)
+})
+
+test('a chat that began on the document uses the web once it is allowed', async () => {
+  const s = await setup()
+  await s.marked()
+  assert.deepEqual(await s.told({ sessionId: 'ses-a' }), NOT_USED)
+  await s.allow()
+  assert.deepEqual(await s.told({ sessionId: 'ses-a' }), [])
+  assert.equal(await s.answer(false), 200)
+  assert.deepEqual(await s.told({ sessionId: 'ses-a' }), NOT_USED)
 })

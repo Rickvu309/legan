@@ -2260,7 +2260,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
     const answerOf = (record: WorkspaceRecord | null | undefined) => webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder) }
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && !!webFor({ issue_id: null, document_id: input.documentId, project_id: null }, [], holder, records.isOutside) }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -2401,7 +2401,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         instructions,
         context: added?.context ?? null,
         ...(factory && { limit: FACTORY_CHARS }),
-        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null } : null,
+        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
       })
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
