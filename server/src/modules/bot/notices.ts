@@ -9,6 +9,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allowReading, change, changeBody, enrol, keyOf, less, lessText, lockPerson, noteTakesOver, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
 import { createDailyNote } from './dailyNote.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
+import { endsItsSend, type DropRest } from './ending.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
 import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
@@ -57,6 +58,7 @@ type Deps = {
   reach(): Reach | null
   begun(): Begun | null
   speak(): Speak | null
+  dropRest(): DropRest | null
 }
 
 export type Notices = {
@@ -97,7 +99,7 @@ async function isKnown(tx: Tx, accountId: AccountId, fact: string): Promise<bool
 const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): Promise<Date | null> =>
   (await tx.query<{ at: Date }>('select at from bot_notice_told where account_id = $1 and at > $3 and starts_with(fact, $2) order by at desc limit 1', [accountId, lossesOf(need), since])).rows[0]?.at ?? null
 
-export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak }: Deps): Notices {
+export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak, dropRest }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const isSilent = () => !config.bot.notices
@@ -160,7 +162,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
   const dueNow = async (accountId: AccountId): Promise<string[]> => (await needs.list(accountId)).flatMap(need => (need.reason === 'due' ? [need.id] : []))
 
-  const dailyNote = createDailyNote({ platform, isSilent, records, work, needs: readable, dueNow, stops, reached, begun, speak, openLine, askZone })
+  const dailyNote = createDailyNote({ platform, isSilent, records, work, needs: readable, dueNow, stops, reached, begun, speak, dropRest, openLine, askZone })
 
   async function tell(accountId: AccountId, runId: RunId): Promise<void> {
     const run = await work.get(accountId, runId)
@@ -201,7 +203,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     await db.query('insert into bot_notice_signals (run_id, account_id, look_at) values ($1, $2, $3) on conflict (run_id) do update set look_at = excluded.look_at', [runId, accountId, after(SETTLE_MS)])
   })
 
-  outbox.on<Send>(SEND_TOPIC, async ({ payload: { accountId, key, needId, runId, state, about } }) => {
+  outbox.on<Send>(SEND_TOPIC, endsItsSend(async ({ payload: { accountId, key, needId, runId, state, about } }) => {
     const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product']; retry: boolean }>(
       "select id, subkind as kind, channel, text, item_id, content ? 'retry' as retry, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
       [accountId, key, APP],
@@ -214,7 +216,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
     await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
-  })
+  }, ({ key }) => [key], dropRest))
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
     if (!(await here(accountId))) return false
