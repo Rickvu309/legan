@@ -110,16 +110,18 @@ export async function agreeingIn(tx: Tx, turnId: string, question: string): Prom
 const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string })[]> =>
   (await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [[...new Set(ids)]])).rows
 
+const ANSWER_STANDS = `(q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))`
+
 export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
   const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
-    `select s.had_proposal as had, q.id, s.unhanded from bot_steps s
+    `select s.had_proposal as had, q.id, s.unhanded or not ${ANSWER_STANDS} as unhanded from bot_steps s
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
      where s.account_id = $1 and s.state = 'taken' and exists (
        select 1 from bot_step_entries b join bot_entries m on m.id = b.entry_id where b.step_id = s.id and m.account_id = $1 and m.key = any($2))`,
     [accountId, keys],
   )
   if (steps.some(step => step.had && step.id === null)) return 'gone'
-  const rows = await askedIn(tx, steps.flatMap(step => step.id ?? []))
+  const rows = await askedIn(tx, steps.flatMap(step => (step.unhanded ? [] : step.id ?? [])))
   if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
@@ -133,7 +135,7 @@ export async function standing(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
     `select m.key, s.had_proposal as had, q.id
      from bot_entries m join bot_step_entries b on b.entry_id = m.id join bot_steps s on s.id = b.step_id and s.account_id = $1
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
-       and (q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))
+       and ${ANSWER_STANDS}
      where m.account_id = $1 and m.key = any($2) and s.state = 'taken'`,
     [accountId, works.flatMap(work => work.keys)],
   )
@@ -164,7 +166,7 @@ type Agreed = Asked & { text: string; opened: readonly string[] }
 async function agreedProposals(q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<Agreed[]> {
   return (await q.query<Agreed>(
     `select q.text, q.at, ${notedIn('q')}, t.opened from bot_entries q join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id
-     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and q.id in (
+     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and ${ANSWER_STANDS} and q.id in (
        select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
        where s.account_id = $1 and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
      order by q.at, q.seq`,

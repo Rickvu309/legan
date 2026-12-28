@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { talking } from './testing/talking.ts'
+import { createUndo } from './undo.ts'
+
+const A = 'Add a page on apples'
+const B = 'Add a page on pears'
+const C = 'Add a page on plums'
+const YES = 'Yes'
+const PAGE = 'Make it one page'
+const OFFER = 'I would cut the first rule.'
+
+async function waiting(t: TestContext, texts = [A, B], app = false) {
+  const c = await talking(t)
+  const { clock, db } = c.platform
+  await c.asked('Write a memo')
+  await c.settle()
+  const [first] = await c.work()
+  assert.ok(first)
+  const { claim } = c.computer
+  const busy: string[] = [first.id]
+  c.computer.claim = running => claim([...busy, ...(running ?? [])])
+  clock.advance(5000)
+  if (texts.includes(YES)) {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules1', op: 'put', data: { title: 'Rules', body: [{ type: 'p', text: 'Open at eight.' }] } }])
+    await c.write('Read my rules and suggest a cut')
+    const ask = await c.turn()
+    assert.match(await ask.use('read_work', { id: 'doc-rules1' }), /Open at eight/)
+    await ask.done(`${OFFER}\nLEGAN_ASKS: Is that fine?`)
+    await c.settle()
+    clock.advance(1000)
+  }
+  for (const [i, text] of texts.entries()) {
+    if (!app) await c.write(text)
+    else {
+      clock.advance(1000)
+      const seen = (await c.entries()).at(-1)?.id ?? null
+      assert.equal((await c.app.request('/api/channels/app/messages', { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: `message-${i}`, text, files: [], seen }) })).status, 201)
+    }
+  }
+  const turn = await c.turn()
+  const ids = turn.ids.slice(-texts.length)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: ids }), texts.includes(YES) ? /goes with it/ : /^Noted\./)
+  await turn.done()
+  await c.settle()
+  const rows = async () => (await db.query<{ id: string; waits_for: string | null; joined_to: string | null }>("select id, waits_for, joined_to from channels_inbound where kind = 'step' order by seq")).rows.slice(-texts.length)
+  const comments = async () => (await c.records.list<string>(c.accountId, 'activity')).filter(row => row.data?.['kind'] === 'comment' && row.data['source'])
+  const words = async () => (await comments()).map(row => row.data?.['text']).toSorted()
+  assert.deepEqual(await words(), [texts.join('\n\n')])
+  assert.equal((await rows())[0]?.waits_for, 'ISS-1')
+  const remove = async (text: string) => {
+    const entry = (await c.entries()).find(one => one.text === text)
+    assert.ok(entry)
+    assert.ok((await c.app.request(`/api/bot/entries/${entry.id}`, { method: 'DELETE', headers: c.headers })).ok)
+  }
+  const finish = async () => {
+    await c.computer.finish(first, 'The memo.')
+    busy.length = 0
+    await c.settle()
+    return c.work()
+  }
+  const started = async (message: string) => {
+    const runs = await finish()
+    assert.equal(runs.length, 1)
+    const run = runs[0]!
+    assert.ok(run.prompt.includes(message))
+    const view = await c.s.runs.get(c.accountId, run.id)
+    assert.equal(view?.message, message)
+    return { run, view }
+  }
+  return { ...c, rows, comments, words, remove, finish, started }
+}
+
+for (const app of [false, true]) for (const gone of [A, B]) test(`on ${app ? 'the page' : 'Telegram'} only the ${gone === A ? 'second' : 'first'} message starts and both stay on the issue`, async t => {
+  const c = await waiting(t, [A, B], app)
+  await c.remove(gone)
+  const kept = gone === A ? B : A
+  const { run } = await c.started(kept)
+  assert.doesNotMatch(run.prompt.split(kept).at(-1) ?? '', new RegExp(gone))
+  assert.deepEqual(await c.words(), [A, B])
+  for (const { data } of await c.comments()) {
+    assert.equal(data?.['unsent'], data?.['text'] === gone ? true : null)
+    assert.equal(data?.['run'] ?? null, data?.['text'] === gone ? null : run.id)
+  }
+})
+
+for (const order of [[A, B], [B, A]]) test(`both messages stay on the issue and neither starts when the ${order[0] === A ? 'first' : 'second'} goes first`, async t => {
+  const c = await waiting(t)
+  for (const text of order) await c.remove(text)
+  assert.deepEqual(await c.finish(), [])
+  assert.deepEqual(await c.words(), [A, B])
+})
+
+test('the second of three messages takes the third along', async t => {
+  const c = await waiting(t, [A, B, C])
+  await c.remove(A)
+  const [, second, third] = await c.rows()
+  assert.equal(third?.joined_to, second?.id)
+  const rest = [B, C].join('\n\n')
+  await c.started(rest)
+  assert.deepEqual(await c.words(), [A, rest])
+})
+
+for (const gone of [YES, PAGE]) test(`a proposal and its document ${gone === YES ? 'stay behind with the deleted yes' : 'go with the remaining yes'}`, async t => {
+  const c = await waiting(t, [YES, PAGE])
+  await c.remove(gone)
+  const { run, view } = await c.started(gone === YES ? PAGE : YES)
+  assert.equal(run.prompt.includes(OFFER), gone !== YES)
+  assert.deepEqual(view?.sources, gone === YES ? [] : ['doc-rules1'])
+  assert.deepEqual(view?.chosen, gone === YES ? [] : ['doc-rules1'])
+  assert.deepEqual(await c.words(), [PAGE, YES])
+})
+
+test('a full day leaves the shared comment and no waiting work', async t => {
+  const c = await waiting(t)
+  const day = c.platform.clock.now().toISOString().slice(0, 10)
+  assert.ok((await c.app.request(`/api/bot/days/${day}?zone=UTC`, { method: 'DELETE', headers: c.headers })).ok)
+  assert.deepEqual(await c.finish(), [])
+  assert.deepEqual(await c.words(), [[A, B].join('\n\n')])
+})
+
+test('a shared request starts once and stays together after it starts', async t => {
+  const c = await waiting(t)
+  const message = [A, B].join('\n\n')
+  const { run } = await c.started(message)
+  await c.remove(A)
+  assert.deepEqual(await c.words(), [message])
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+})
+
+for (const gone of [A, B]) test(`the person’s edit stays on the first comment when the ${gone === A ? 'first' : 'second'} message goes`, async t => {
+  const c = await waiting(t)
+  const edited = 'Use a table instead.'
+  const id = (await c.comments())[0]!.id
+  await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'edit', collection: 'activity', id, op: 'patch', data: { text: edited, edited: true } }])
+  await c.remove(gone)
+  await c.started(gone === A ? B : edited)
+  assert.deepEqual(await c.words(), gone === A ? [B, edited] : [edited])
+})
+
+test('a reply and reaction added during deletion stay on the original comment', async t => {
+  const c = await waiting(t)
+  const id = (await c.comments())[0]!.id
+  const replies = [{ id: 'r-1', text: 'Friday is fine', at: c.platform.clock.now().toISOString(), who: 'them', time: 'now' }]
+  const reactions = { up: ['them'] }
+  const { setActivityWords } = c.records
+  c.records.setActivityWords = async (...args) => {
+    c.records.setActivityWords = setActivityWords
+    await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'reply', collection: 'activity', id, op: 'patch', data: { replies, reactions } }])
+    return setActivityWords(...args)
+  }
+  await c.remove(A)
+  await c.started(B)
+  const data = (await c.comments()).find(row => row.id === id)?.data
+  assert.deepEqual([data?.['text'], data?.['replies'], data?.['reactions']], [A, replies, reactions])
+})
+
+test('the stop command ends the waiting of the remaining message', async t => {
+  const c = await waiting(t)
+  await c.remove(A)
+  await c.write('/stop')
+  await c.settle()
+  assert.ok((await c.rows()).every(row => !row.waits_for))
+  assert.deepEqual(await c.words(), [A, B])
+})
+
+test('the button goes with the answer and undo can still stop the remaining message by its key', async t => {
+  const c = await waiting(t)
+  const button = (await c.entries()).findLast(entry => entry.content['undo'])
+  assert.ok(button)
+  await c.remove(A)
+  assert.ok(!(await c.entries()).some(entry => entry.id === button.id))
+  const key = (await c.rows())[1]!.id
+  const undo = createUndo({ ...c.platform, conversation: c.conversation, channels: { of: () => assert.fail(), all: () => [] }, records: c.records, work: c.runs })
+  const done = await c.platform.db.tx(tx => undo(tx, c.accountId, [{ keys: [key], item: 'ISS-1' }]))
+  assert.deepEqual(done?.map(one => [one.is, one.message]), [['stopped', 'off']])
+  assert.deepEqual(await c.finish(), [])
+  assert.deepEqual(await c.words(), [A])
+})

@@ -1,5 +1,6 @@
 import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
+import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
 import { goneKey, noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
 import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
@@ -47,10 +48,68 @@ async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[
   await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
 }
 
-const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys, unsent) => {
+type Records = Pick<WorkspaceHandle, 'get' | 'changedByOthers' | 'setActivityWords' | 'addActivity'>
+type Waiting = { id: InboundId; head: InboundId; issue: string; gone: boolean; channel: string; payload: unknown; received: Date }
+
+async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[], channels: Channels, records: Records) {
+  const { rows } = await tx.query<Waiting>(
+    `select m.id, h.id as head, h.waits_for as issue, m.id = any($2) as gone, m.channel, m.payload, m.received_at as received
+     from channels_inbound h join channels_inbound m on m.account_id = h.account_id and m.album = h.album and (m.id = h.id or m.joined_to = h.id)
+     where h.account_id = $1 and h.kind = 'step' and h.status = 'processed' and h.waits_for is not null and h.run_id is null and h.step is null and not h.wordless
+       and h.album in (select album from channels_inbound where account_id = $1 and id = any($2) and kind = 'step')
+       and m.text_deleted_at is null and m.status = 'processed' and m.run_id is null and m.step is null
+     order by h.seq, m.id = h.id desc, m.seq`,
+    [accountId, keys],
+  )
+  const origin = 'server:channels'
+  for (const group of Map.groupBy(rows, row => row.head).values()) {
+    const first = group[0]!
+    const kept = group.filter(row => !row.gone)
+    const gone = group.filter(row => row.gone)
+    if (!kept.length || !gone.length || first.id !== first.head) continue
+    const remaining = kept[0]!
+    const other = first.gone ? kept : gone
+    const next = other[0]!
+    const { issue, channel } = first
+    const read = async (part: Waiting[]) => {
+      const { id, received, payload } = part[0]!
+      const { message } = await channels.of(channel).adapter.read({ id, accountId, channel, kind: 'step', continuesItemId: issue, mutationId: `channels:${id}`, receivedAt: received, payload, album: part.slice(1).map(row => row.payload), claimToken: '', attempt: 1 })
+      return message
+    }
+    const id = `act-${first.id}`
+    const own = await read(first.gone ? gone : kept)
+    for (;;) {
+      const before = await records.get<string>(accountId, 'activity', id, { tx })
+      if (before?.data?.['issue'] !== issue || before.data['kind'] !== 'comment' || !before.data['unsent'] || before.data['run']) break
+      const edited = (await records.changedByOthers(accountId, origin, 'activity', id, ['text'], { tx })).has('text')
+      if (!edited) {
+        const result = await records.setActivityWords(accountId, origin, { mutationId: `channels:${first.id}:split:${before.rev}`, id, baseRev: before.rev, words: { text: own.text, attach: [], outside: own.origin !== 'own' } }, { tx })
+        if (result.status === 'conflict') continue
+        if (result.status !== 'applied') throw new Error('The waiting comment could not be updated.')
+      }
+      if (!edited || first.gone) {
+        const m = await read(other)
+        const added = await records.addActivity(accountId, origin, {
+          mutationId: `channels:${next.id}:separate`, id: `act-${next.id}`,
+          entry: { issue, kind: 'comment', who: null, text: m.text, at: next.received.toISOString(), replies: [], attach: [], unsent: true, outside: m.origin !== 'own', source: { kind: channel, from: m.from, name: m.name } },
+        }, { tx })
+        if (added.status !== 'applied') throw new Error('The separate comment could not be saved.')
+      }
+      await tx.query(
+        `update channels_inbound set joined_to = case when id <> $2 and id = any($3) then $2 end,
+           waits_for = case when id = $2 then $4 end where id = any($1)`,
+        [group.map(row => row.id), remaining.id, kept.map(row => row.id), issue],
+      )
+      break
+    }
+  }
+}
+
+const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>, channels: Channels, records?: Records): Sent['forget'] => async (tx, accountId, keys, unsent) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
   await lockInbound(tx, accountId, which)
+  if (which && records) await splitWaiting(tx, accountId, which, channels, records)
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `with ended as (update channels_inbound set waits_for = null, step = null, claim_token = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
@@ -74,7 +133,7 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   )
 }
 
-export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channels: Channels): Sent => ({
+export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channels: Channels, records?: Records): Sent => ({
   async about(tx, accountId, keys) {
     const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
@@ -84,5 +143,5 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
     ]
   },
   lock: (tx, accountId) => lockInbound(tx, accountId, null),
-  forget: forgetting(platform),
+  forget: forgetting(platform, channels, records),
 })
