@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { hash, randomUUID } from 'node:crypto'
-import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { hash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanFiles } from '../clean-files.mjs'
 
 export const summary = 'no file brings back the old seed persona, so the public repo names made-up people only'
 export const fix = 'write the seed persona from app/src/data/seed.ts (Tuấn Đỗ at Kestrel Co, kestrel.example) or another made-up person with a reserved domain such as example.com.'
@@ -71,33 +72,10 @@ const isFile = path => {
   }
 }
 
-function cleanFiles(root, persona) {
-  const dir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trimEnd()
-  const path = join(dir, 'legan-persona.json')
-  const version = hash('sha256', JSON.stringify([process.version, process.versions.unicode, persona.longest, [...persona.digests], readFileSync(import.meta.filename, 'utf8')]))
-  const checksum = keys => digest(JSON.stringify([version, keys]))
-  const clean = new Set()
-  let previous = new Set()
-  try {
-    const saved = JSON.parse(readFileSync(path, 'utf8'))
-    if (Array.isArray(saved.clean) && saved.checksum === checksum(saved.clean)) previous = new Set(saved.clean)
-  } catch {}
-  const save = () => {
-    const keys = [...clean]
-    const temp = `${path}.${randomUUID()}`
-    try {
-      writeFileSync(temp, JSON.stringify({ checksum: checksum(keys), clean: keys }), { mode: 0o600, flag: 'wx' })
-      renameSync(temp, path)
-    } catch {
-      try { unlinkSync(temp) } catch {}
-    }
-  }
-  return { clean, previous, save }
-}
-
 export function check({ root, persona = OLD_PERSONA, reuse = process.env.LEGAN_REUSE_PERSONA === '1' && !process.env.CI }) {
   const allowed = new Set()
-  const cache = reuse ? cleanFiles(root, persona) : null
+  const version = hash('sha256', JSON.stringify([process.version, process.versions.unicode, persona.longest, [...persona.digests], readFileSync(import.meta.filename, 'utf8')]))
+  const cache = reuse ? cleanFiles(root, 'legan-persona.json', version) : null
   const problems = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
     .filter(file => file && !/(^|\/)node_modules(\/|$)/.test(file) && isFile(join(root, file)))
     .flatMap(file => {

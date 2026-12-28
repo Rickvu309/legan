@@ -73,12 +73,21 @@ export function reasonRefusal(label) {
   ].join('\n')
 }
 
-function alive(pid) {
+export function processAlive(pid, { denied = true } = {}) {
   try {
     process.kill(pid, 0)
-    return true
   } catch (error) {
-    return error.code === 'EPERM'
+    return denied && error.code === 'EPERM'
+  }
+  if (process.platform !== 'linux') return true
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const [state] = fields
+    const threads = fields[17]
+    return state !== 'X' && !(state === 'Z' && threads === '1')
+  } catch {
+    return true
   }
 }
 
@@ -97,7 +106,7 @@ function read(path) {
 }
 
 function stale(path, slot) {
-  if (Number.isInteger(slot.pid)) return !alive(slot.pid)
+  if (Number.isInteger(slot.pid)) return !processAlive(slot.pid)
   try {
     return Date.now() - statSync(path).mtimeMs > UNWRITTEN_MS
   } catch {
@@ -155,14 +164,14 @@ function take(dir, capacity, record) {
 const records = (dir, pattern) => readdirSync(dir).filter(name => pattern.test(name)).sort().map(name => ({ path: join(dir, name), ...read(join(dir, name)) }))
 
 function holders(dir) {
-  return records(dir, SLOT).filter(slot => Number.isInteger(slot.pid) && alive(slot.pid))
+  return records(dir, SLOT).filter(slot => Number.isInteger(slot.pid) && processAlive(slot.pid))
 }
 
 function heldAbove(env) {
   const path = env[HELD]
   if (!path) return false
   const slot = read(path)
-  return Boolean(slot && Number.isInteger(slot.pid) && alive(slot.pid))
+  return Boolean(slot && Number.isInteger(slot.pid) && processAlive(slot.pid))
 }
 
 function worktreeOf(cwd) {
@@ -241,7 +250,7 @@ export function sweep(env = process.env, say = line => console.error(line), { tm
       continue
     }
     if (!record.stack || Date.now() - record.start <= idleMs) continue
-    if (Number.isInteger(record.owner) && alive(record.owner)) continue
+    if (Number.isInteger(record.owner) && processAlive(record.owner)) continue
     const unusedMs = record.touched ? Date.now() - lastTouch(record.touched) : null
     if (unusedMs !== null && unusedMs < IN_USE_MS) continue
     const why = `up ${duration(Date.now() - record.start)}${unusedMs === null ? '' : `, unused for ${duration(unusedMs)},`} with its agent gone`

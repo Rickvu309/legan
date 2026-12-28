@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, utime
 import { connect } from 'node:net'
 import { join, resolve } from 'node:path'
 import { mailbox } from '../../acceptance/local.mjs'
-import { ownerOf } from '../../../app/scripts/heavy-slot.mjs'
+import { ownerOf, processAlive } from '../../../app/scripts/heavy-slot.mjs'
 import { sizeOf, tail } from './logs.mjs'
 import { processesUnder } from '../../verify/core/homes.mjs'
 import { commandOf } from '../../verify/core/runs.mjs'
@@ -78,14 +78,7 @@ function descendants(roots) {
   return [...found]
 }
 
-const alive = pid => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+const alive = pid => processAlive(pid, { denied: false })
 
 const portOpen = port => new Promise(answer => {
   const socket = connect(port, '127.0.0.1')

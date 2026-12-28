@@ -20,6 +20,7 @@ import { fakeAgent } from './fake-agents.mjs'
 import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const CI_ONLY = ciOnly(POSIX)
@@ -284,7 +285,7 @@ for (const system of ['linux', 'darwin']) {
     writeFileSync(cli, 'setInterval(() => {}, 1000)')
     const hubs = []
     for (let i = 0; i < 2; i++) {
-      const child = spawn(process.execPath, [cli, 'hub', 'service'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      const child = spawn(process.execPath, [cli, 'hub', 'service'], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       hubs.push(await recordOf(child.pid))
@@ -324,7 +325,7 @@ for (const system of ['linux', 'darwin']) {
       writeFileSync(join(folder, 'runner/current/cli.mjs'), 'setInterval(() => {}, 1000)')
     }
     const hubIn = async (folder, args = ['hub', 'service']) => {
-      const child = spawn(process.execPath, [`${folder}/runner/current/cli.mjs`, ...args], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      const child = spawn(process.execPath, [`${folder}/runner/current/cli.mjs`, ...args], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       return { child, record: await recordOf(child.pid) }
@@ -367,7 +368,7 @@ for (const system of ['linux', 'darwin']) {
     const run = async from => {
       const cli = join(from, 'runner/current/cli.mjs')
       writeFileSync(cli, 'setInterval(() => {}, 1000)')
-      const child = spawn(process.execPath, [cli, ...options.command ?? ['hub', 'service']], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      const child = spawn(process.execPath, [cli, ...options.command ?? ['hub', 'service']], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       return child.pid
@@ -446,7 +447,7 @@ for (const system of ['linux', 'darwin']) {
     const cli = join(here.home.home, 'runner/current/cli.mjs')
     writeFileSync(cli, 'setInterval(() => {}, 1000)')
     for (const [command, known] of [['status', false], ['service', true], ['background', true]]) {
-      const child = spawn(process.execPath, [cli, 'hub', command], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      const child = spawn(process.execPath, [cli, 'hub', command], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
       t.after(() => child.kill('SIGKILL'))
       await once(child, 'spawn')
       here.store.setLive({ pid: child.pid, started: 1, address: null })
@@ -531,7 +532,7 @@ test('a terminal that can’t reach systemd changes nothing about a hub that run
 test('a service that starts again is stopped by its own manager, and only what no manager holds is ended here', POSIX, async t => {
   const here = computer(t)
   await here.make().start()
-  const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => { console.log("ended"); process.exit() }); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => { console.log("ended"); process.exit() }); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   await once(child.stdout, 'data')
   here.store.setLive({ pid: child.pid, started: await bornAt(child.pid), address: null })
@@ -563,7 +564,7 @@ test('without a service manager the hub gets a loop of its own, and a copy that 
 })
 
 test('only the process that was written down is ended, never another that has its number now', POSIX, async t => {
-  const [child, other] = [1, 2].map(() => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } }))
+  const [child, other] = [1, 2].map(() => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } }))
   t.after(() => { for (const one of [child, other]) one.kill('SIGKILL') })
   const started = await bornAt(child.pid)
   assert.ok(Math.abs(started - Date.now() / 1000) < 60)
@@ -576,7 +577,7 @@ test('only the process that was written down is ended, never another that has it
 })
 
 test('one hub knows another, whatever the clock does, also one of the version before', POSIX, async t => {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   const { store } = computer(t)
   store.setLive({ ...await recordOf(child.pid), address: null })
@@ -592,7 +593,7 @@ test('one hub knows another, whatever the clock does, also one of the version be
 })
 
 const stubborn = async (t, onTerm) => {
-  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => { ${onTerm} }); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => { ${onTerm} }); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   await once(child.stdout, 'data')
   return child
@@ -768,7 +769,7 @@ test('the loop starts a hub that crashed again, and ends with its hub', POSIX, a
     await hubLoop({ home: { home: ${JSON.stringify(home.home)} }, store: hubStore({ home: ${JSON.stringify(home.home)}, ensure() {} }), log: () => {}, againMs: 50 })`
   home.writeConfig({ server: 'http://localhost', token: 'x' })
   const tailscale = fakeAgent(join(home.home, '..', 'tools'), 'stand-in', `console.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: ['127.0.0.1'] } }))})`)
-  const loop = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit', env: { ...process.env, LEGAN_HOME: home.home, LEGAN_TAILSCALE: tailscale, NODE_OPTIONS: WITH_ME } })
+  const loop = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit', env: { ...process.env, LEGAN_HOME: home.home, LEGAN_TAILSCALE: tailscale, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => loop.kill('SIGKILL'))
   await eventually(() => store.live(), 'the first hub')
   const { pid } = store.live()
