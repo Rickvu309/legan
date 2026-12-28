@@ -137,7 +137,7 @@ export const EarlierCopiesStaySeparate: Story = {
   play: async () => {
     const older = await notice(earlier())
     const newer = await notice(earlier(later))
-    await copyFrom(within(older.parentElement!).getByRole('button', { name: copy }), draft, 'Text copied')
+    await copyFrom(within(older.closest<HTMLElement>('.toast')!).getByRole('button', { name: copy }), draft, 'Text copied')
     await userEvent.click(await action(discard))
     await waitFor(() => expect(screen.queryByText('Text copied')).toBeNull())
     const { storage } = server
@@ -220,7 +220,7 @@ export const LongTitleAndReasonFit: Story = {
   render: page({ own: true, name: longTitle, why: longReason }),
   play: async () => {
     const message = await notice(`“${longTitle}” wasn’t saved. ${longReason}`)
-    const box = message.parentElement!
+    const box = message.closest<HTMLElement>('.toast')!
     await seen(await action(discard))
     const fits = () => waitFor(() => {
       const bounds = box.getBoundingClientRect()
