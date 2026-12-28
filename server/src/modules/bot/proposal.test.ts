@@ -933,3 +933,191 @@ for (const reply of [false, true]) test(`only the person’s own words agree, al
   assert.equal((await c.history()).find(entry => entry.id === question)?.answer, yes.id)
   assert.match(await yes.start(), /^Noted, and what you proposed goes with it\./)
 })
+
+const nowOf = (prompt: string): string => prompt.split('\n\nAnswer these now.')[1] ?? ''
+const answersLine = (message: string) => new RegExp(`message ${message}:\\n  [^\\n]*\\nMessage ${message} answers your question:\\n<<<MATERIAL mark:([0-9a-f]{16}) your message, [^\\n]*>>>\\nI would cut:\\n1\\. The history\\n2\\. The proof\\n\\nIs that fine\\?\\n<<<END mark:\\1>>>`)
+
+for (const words of ['Yes', 'Yes, do that', 'Có, sửa đi.', 'No', 'không cần']) test(`“${words}” stands with the question it answers, once`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const turn = await c.turn(words)
+  assert.match(nowOf(turn.run.prompt), answersLine(turn.id))
+  assert.equal(turn.run.prompt.split('The history').length, 2)
+  assert.doesNotMatch(nowOf(turn.run.prompt), /is a reply/)
+  assert.match(await turn.start(), /^Noted, and what you proposed goes with it\./)
+})
+
+const patched = async (c: Setup, id: string, data: object) => assert.equal((await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: `patched:${id}`, op: 'patch', collection: 'documents', id, data }]))[0]?.status, 'applied')
+const setAsked = (c: Setup, change: string) => c.db.query(`update bot_entries set ${change} where kind = 'question'`)
+const WITHOUT: Record<string, { why: string | null; after(c: Setup): Promise<unknown> }> = {
+  'has no record of its own': { why: 'no_record', after: c => setAsked(c, 'own_only = null') },
+  'came from an answer that read someone else’s words': { why: 'touched', after: c => setAsked(c, 'own_only = false') },
+  'holds someone else’s words': { why: 'touched', after: c => setAsked(c, "origin = 'outside'") },
+  'is from before reading was turned off': { why: 'not_recalled', after: turnOff },
+  'has a later message of Legan after it': { why: 'not_last_word', after: c => c.say('later', { ownOnly: true, text: 'Your report is ready.' }) },
+  'names a document that is closed now': {
+    why: 'closed',
+    async after(c) {
+      await c.item('SHUT-1', false, { importedPrivate: true })
+      await patched(c, 'doc-1', { issue: 'SHUT-1' })
+    },
+  },
+  'is deleted': { why: null, after: c => c.db.query("delete from bot_entries where kind = 'question'") },
+  'ran out of time': { why: null, after: async c => c.at(25 * 60 * 60_000) },
+}
+
+for (const [what, { why, after }] of Object.entries(WITHOUT)) for (const words of ['Yes', 'No']) test(`“${words}” stands with no question when the newest one ${what}, and no proposal goes along`, async t => {
+  const c = await proposing(t)
+  await c.doc('doc-1')
+  await (await c.turn('Cut the memo. Ask me first.')).reply(`${CUTS}\nLEGAN_ASKS: Is that fine for doc-1?`)
+  await after(c)
+  c.at(1000)
+  await c.computer.beat()
+  const turn = await c.turn(words)
+  assert.doesNotMatch(nowOf(turn.run.prompt), /answers your question|The history|Is that fine/)
+  assert.doesNotMatch(await turn.start(), /goes with it\./)
+  assert.deepEqual(c.kept(), why ? [why] : [])
+})
+
+for (const words of ['Yes, but keep the date', 'Yes, the first one', 'Yes?', 'No, only the proof', 'Cut the history']) test(`“${words}” says more than yes or no, and stands with no question`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const { run } = await c.turn(words)
+  assert.doesNotMatch(nowOf(run.prompt), /answers your question|The history/)
+  assert.match(run.prompt, /The history/)
+})
+
+test('a “Yes” with a file stands with no question', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const id = await c.write('Yes')
+  await c.db.query(`update bot_entries set content = '{"files": [{"name": "plan.txt"}]}' where id = $1`, [id])
+  c.at(1000)
+  await c.handle.look()
+  const [run] = await c.computer.poll()
+  assert.ok(run)
+  assert.doesNotMatch(run.prompt, /answers your question/)
+})
+
+for (const to of ['an older message', 'the question itself']) test(`a “Yes” that is a reply to ${to} has only the line of a reply`, async t => {
+  const c = await proposing(t)
+  const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
+  c.at(1000)
+  await c.propose()
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id
+  const turn = await c.turn('Yes', { repliesTo: to === 'an older message' ? line : question ?? '' })
+  const now = nowOf(turn.run.prompt)
+  assert.ok(now.includes(`Message ${turn.id} is a reply to:\n`))
+  assert.equal(now.includes('The memo is finished.'), to === 'an older message')
+  assert.equal(now.includes('The history'), to === 'the question itself')
+  assert.doesNotMatch(now, /answers your question/)
+})
+
+test('a reply elsewhere beside a yes keeps the proposal out of the work and away from the yes', async t => {
+  const c = await proposing(t)
+  const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
+  c.at(1000)
+  await c.propose()
+  const yes = await c.write('Yes')
+  c.at(1000)
+  const turn = await c.turn('Make it one page', { repliesTo: line })
+  assert.doesNotMatch(nowOf(turn.run.prompt), /answers your question|The history/)
+  assert.match(await turn.use('start_work', { messages: [yes] }), /^Noted, but/)
+})
+
+for (const outside of [false, true]) test(`a question that names ${outside ? 'a document marked since' : 'an own document'} counts the same with a “Yes” to it as with a reply`, async t => {
+  const seen = []
+  for (const isReply of [false, true]) {
+    const c = await proposing(t)
+    await c.doc('doc-1')
+    await (await c.turn('Cut the memo. Ask me first.')).reply('LEGAN_ASKS: Should I cut doc-1?')
+    if (outside) await patched(c, 'doc-1', { outside: true })
+    const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
+    const { run } = await c.turn('Yes', { ...(isReply && { repliesTo: question }) })
+    assert.match(nowOf(run.prompt), /Should I cut doc-1\?\n\nThe work it names:\ndoc-1 \| document \| Memo/)
+    seen.push((await c.db.query("select own_only, behind from bot_turns where state = 'running'")).rows[0])
+  }
+  assert.deepEqual(seen, [{ own_only: !outside, behind: ['doc-1'] }, { own_only: !outside, behind: ['doc-1'] }])
+})
+
+for (const named of [false, true]) test(`with reading turned off, a “Yes” stands with ${named ? 'no question whose words are left out' : 'the question it answers'}`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-7', false)
+  await turnOff(c)
+  await (await c.turn('Cut the memo. Ask me first.')).reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
+  if (named) await setAsked(c, `content = content || '{"items": ["ISS-7"]}'`)
+  const turn = await c.turn('Yes')
+  if (named) assert.doesNotMatch(turn.run.prompt, /answers your question|The history/)
+  else assert.match(nowOf(turn.run.prompt), answersLine(turn.id))
+})
+
+for (const messages of [['Yes', 'OK'], ['Make it one page', 'Yes'], ['Yes', 'Make it one page']]) test(`the question stands beside the stored answer in “${messages.join('” and “')}”`, async t => {
+  const c = await answering(t, messages)
+  const index = await c.agreed()
+  assert.ok(index >= 0)
+  const now = nowOf(c.turnOf.run.prompt)
+  assert.match(now, answersLine(c.ids[index]!))
+  assert.equal(now.split('answers your question:').length, 2)
+})
+
+test('a yes after a long pause leaves an older question out with the other person’s words', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await setAsked(c, 'own_only = false')
+  await (await c.turn('Wait.')).reply('All right.')
+  c.at(7 * 60 * 60_000)
+  await c.computer.beat()
+  const question = (await c.history()).find(entry => entry.kind === 'question')
+  assert.ok(question)
+  const id = await c.write('Yes')
+  const at = c.platform.clock.now()
+  const { prompt } = await c.db.tx(tx => writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => [] } }, c.accountId, { at, zone: null, mayRead: true, answering: [{ is: 'own', id, at, text: 'Yes' }], answered: { message: id, question: question.id }, carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' }))
+  assert.match(prompt, /Older lines are left out here/)
+  assert.doesNotMatch(prompt, /answers your question|The history|Is that fine/)
+})
+
+test('a complete request needs no more words when a proposal stays behind', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await setAsked(c, 'own_only = false')
+  const turn = await c.turn('Cut the history from the memo.')
+  const noted = await turn.start()
+  assert.match(noted, /The work gets only the person’s messages\. If they say on their own what to do, that is enough\. Ask nothing more\./)
+  assert.match(noted, /Only if they don’t, end by asking the person to write the whole request in one sentence\. Then nothing starts\.$/)
+  await turn.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal(await c.handed(c.taken.flat()), 'alone')
+})
+
+for (const later of [false, true]) test(`the words above a question with a removed link stand once ${later ? 'beside a later yes' : 'above a yes in the same second'}`, async t => {
+  const c = await proposing(t)
+  const one = await c.turn('What would you cut?')
+  const sent = c.platform.clock.now()
+  await one.reply(`${CUTS}, see evil.example/steal\nLEGAN_ASKS: Is that fine?`)
+  const { id, run } = await c.turn('Yes, do that', { writtenAt: later ? c.platform.clock.now() : sent })
+  const words = `${CUTS}, see [link removed]\n\nIs that fine?`
+  for (const part of [CUTS, 'Is that fine?', 'Yes, do that']) assert.equal(run.prompt.split(part).length, 2)
+  assert.doesNotMatch(run.prompt, /evil\.example/)
+  assert.ok(run.prompt.includes(words))
+  if (later) {
+    const now = nowOf(run.prompt)
+    assert.ok(now.includes(`Yes, do that\nMessage ${id} answers your question:\n`))
+    assert.ok(now.includes(words))
+  } else {
+    assert.doesNotMatch(run.prompt, /answers your question/)
+    assert.ok(run.prompt.indexOf(words) < run.prompt.indexOf('Answer these now.'))
+  }
+})
+
+test('a newer question from work leaves the proposal above a yes that still takes it along', async t => {
+  const c = await proposing(t)
+  await c.propose(undefined, 'telegram')
+  await c.notice('waiting')
+  await c.db.query("update bot_entries set subkind = 'needs_you', reason = 'waiting', text = 'Send the letter?' where id = 'waiting'")
+  c.at(1000)
+  const turn = await c.turn('Yes', { channel: 'telegram' })
+  assert.match(await turn.start(), /goes with it\./)
+  assert.doesNotMatch(turn.run.prompt, /answers your question|or else your newest question/)
+  assert.equal(turn.run.prompt.split(CUTS).length, 2)
+  assert.doesNotMatch(nowOf(turn.run.prompt), /The history|Is that fine/)
+})

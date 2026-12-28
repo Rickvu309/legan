@@ -130,7 +130,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return rows[0]?.channel ?? null
   })
 
-  const sent = createSent(platform, channels)
+  const sent = createSent(platform, channels, records)
 
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
     (await db.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, key])).rowCount > 0

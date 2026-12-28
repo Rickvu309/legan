@@ -3,7 +3,7 @@ import { after, test } from 'node:test'
 import { migrate, newId, type AccountId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
-import { workspace, type Mutation, type MutationResult } from './index.ts'
+import { workspace, WORKSPACE_LIMITS, type Mutation, type MutationResult } from './index.ts'
 
 const platform = await testPlatform()
 after(() => platform.close())
@@ -30,6 +30,28 @@ async function begin(...members: string[]) {
 }
 
 for (const collection of BOTH) {
+  test(`${collection}: the same people belong after changes sent together or separately`, async () => {
+    const together = await begin('me')
+    const separate = await begin('me')
+    const changes = [
+      write('patch', collection, 'one', { members: ['me', 'an'] }),
+      write('patch', collection, 'one', { members: ['me'] }),
+      write('delete', collection, 'one'),
+      write('put', collection, 'one', { members: ['me', 'an', 'bo'] }),
+    ]
+    assert.deepEqual(await send(together, ...changes), changes.map(() => 'applied'))
+    for (const mutation of changes) assert.deepEqual(await send(separate, mutation), ['applied'])
+    assert.deepEqual(await inIt(together, collection), ['me', 'bo'])
+    assert.deepEqual(await inIt(separate, collection), await inIt(together, collection))
+  })
+
+  test(`${collection}: a refused edit keeps the original record`, async () => {
+    const account = await begin('me')
+    const before = await ws.get(account, collection, 'one')
+    assert.deepEqual(await send(account, write('patch', collection, 'one', { description: 'x'.repeat(WORKSPACE_LIMITS.recordBytes) })), ['too_large'])
+    assert.deepEqual(await ws.get(account, collection, 'one'), before)
+  })
+
   test(`${collection}: a page that says nothing about what it saw can take someone out and add someone new`, async () => {
     const account = await begin('me', 'an')
     assert.deepEqual(await send(account, write('patch', collection, 'one', { members: ['me'], lead: 'me' })), ['applied'])

@@ -33,6 +33,7 @@ type Step = { id: string; unhanded: boolean; turn_id: string; item_id: string | 
 type Place = { turnId: string; channel: string; belongsTo: string | null }
 
 export type Steps = {
+  plainAnswer(tx: Tx, accountId: AccountId, turnId: string, answering: readonly { id: string; text: string }[]): Promise<{ message: string; question: string } | null>
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[]): Promise<string>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
   drop(tx: Tx, accountId: AccountId, turnId: string): Promise<Dropped[]>
@@ -57,7 +58,7 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
 
 type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_recalled' | 'not_last_word' | 'other_message' | 'closed' | null }
 
-type Answered = Proposal & { isLast: boolean; text: string | null; opened: string[] }
+type Answered = Proposal & { answer: string; isLast: boolean; text: string | null; opened: string[] }
 
 type Asked = Noted & { text: string | null; at: Date }
 
@@ -76,7 +77,7 @@ const NOT_LAST_WORD = `(exists (select 1 from bot_turn_entries w join bot_entrie
 
 async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Answered | null> {
   const { rows } = await tx.query<Answered & Asked>(
-    `select q.id, q.text, q.at, ${notedIn('q')}, case
+    `select q.id, q.answer, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
        when not ${stillRecalled('q')} then 'not_recalled'
@@ -110,16 +111,18 @@ export async function agreeingIn(tx: Tx, turnId: string, question: string): Prom
 const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string })[]> =>
   (await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [[...new Set(ids)]])).rows
 
+const ANSWER_STANDS = `(q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))`
+
 export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
   const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
-    `select s.had_proposal as had, q.id, s.unhanded from bot_steps s
+    `select s.had_proposal as had, q.id, s.unhanded or not ${ANSWER_STANDS} as unhanded from bot_steps s
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
      where s.account_id = $1 and s.state = 'taken' and exists (
        select 1 from bot_step_entries b join bot_entries m on m.id = b.entry_id where b.step_id = s.id and m.account_id = $1 and m.key = any($2))`,
     [accountId, keys],
   )
   if (steps.some(step => step.had && step.id === null)) return 'gone'
-  const rows = await askedIn(tx, steps.flatMap(step => step.id ?? []))
+  const rows = await askedIn(tx, steps.flatMap(step => (step.unhanded ? [] : step.id ?? [])))
   if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
@@ -133,7 +136,7 @@ export async function standing(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
     `select m.key, s.had_proposal as had, q.id
      from bot_entries m join bot_step_entries b on b.entry_id = m.id join bot_steps s on s.id = b.step_id and s.account_id = $1
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
-       and (q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))
+       and ${ANSWER_STANDS}
      where m.account_id = $1 and m.key = any($2) and s.state = 'taken'`,
     [accountId, works.flatMap(work => work.keys)],
   )
@@ -164,7 +167,7 @@ type Agreed = Asked & { text: string; opened: readonly string[] }
 async function agreedProposals(q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<Agreed[]> {
   return (await q.query<Agreed>(
     `select q.text, q.at, ${notedIn('q')}, t.opened from bot_entries q join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id
-     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and q.id in (
+     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and ${ANSWER_STANDS} and q.id in (
        select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
        where s.account_id = $1 and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
      order by q.at, q.seq`,
@@ -368,7 +371,23 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     await tx.query("update bot_steps set state = 'asked' where id = any($1)", [steps.map(step => step.id)])
   }
 
+  async function proposalIn(tx: Tx, accountId: AccountId, turnId: string) {
+    const last = await proposalFor(records, tx, accountId, turnId)
+    const said = await pointsAt(tx, turnId)
+    const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
+    return { last, said, elsewhere }
+  }
+
   return {
+    async plainAnswer(tx, accountId, turnId, answering) {
+      const plain = answering.filter(({ text }) => onlyAgrees(text) || givenIn(text) === 'no')
+      if (!plain.length) return null
+      const { last, elsewhere } = await proposalIn(tx, accountId, turnId)
+      if (!last || last.why || elsewhere.length || !plain.some(({ id }) => id === last.answer)) return null
+      if (!(await atHand(tx, turnId)).includes(last.answer)) return null
+      return { message: last.answer, question: last.id }
+    },
+
     async propose(tx, accountId, turnId, item, messages) {
       const wanted = [...new Set(messages)]
       const hand = await atHand(tx, turnId)
@@ -378,9 +397,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
         throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. For new work, call start_work. To go on with older work, look for its item with find_work if you can, or ask the person which one they mean.`)
       }
-      const last = await proposalFor(records, tx, accountId, turnId)
-      const said = await pointsAt(tx, turnId)
-      const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
+      const { last, said, elsewhere } = await proposalIn(tx, accountId, turnId)
       const isTied = item !== null && !!last?.isLast && !elsewhere.length && wanted.every(id => said.some(message => message.id === id && message.agrees))
       if (isTied && last.why) {
         log.info('bot.proposal_kept_back', { turnId, accountId, why: last.why })
@@ -412,7 +429,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       if (!proposal) return `Noted. ${alone}`
       if (handed) return `Noted, and what you proposed goes with it. ${alone}`
-      return `Noted, but what you proposed can’t go with it. The work gets only the person’s messages. If those don’t say on their own what to do, end your answer by asking the person to write the whole request in one sentence, and nothing starts. If they do: ${told}`
+      return `Noted, but what you proposed can’t go with it. The work gets only the person’s messages. If they say on their own what to do, that is enough. Ask nothing more. ${told} Only if they don’t, end by asking the person to write the whole request in one sentence. Then nothing starts.`
     },
 
     async settle(tx, accountId, place, held) {
