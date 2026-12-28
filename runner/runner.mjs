@@ -1206,6 +1206,7 @@ export function createRunner({
       }
       const began = performance.now()
       const cut = new AbortController()
+      const from = api.at()
       let asked = null
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
@@ -1223,14 +1224,14 @@ export function createRunner({
         if (error instanceof Revoked) return revoke()
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
-        if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
+        if (attempt === 0) log(`Couldn't poll ${from}: ${error.message} Trying again.`)
         await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
       } finally {
         polling = null
       }
       wellSince ??= steady()
-      if (attempt > 0) log(`Polling ${api.origin} again.`)
+      if (attempt > 0) log(`Polling ${api.at()} again.`)
       attempt = 0
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         try {
