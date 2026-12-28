@@ -293,31 +293,51 @@ test('with a modal dialog open a control step takes the one in the dialog, says 
   assert.match(nowhere.text, /no dialog named "New team" on screen after 1500 ms to look in/)
 })
 
-test('server new and wait run settled look only at what this drive made, and a live drive says when it cannot tell the agent', async t => {
-  const site = await fakeSite({ old: ['Stock note'] })
-  const cookieFile = join(out, 'cookie-new')
+const slowDrive = async (t, name, old = []) => {
+  const site = await fakeSite({ old })
+  const cookieFile = join(out, `cookie-${name}`)
   writeFileSync(cookieFile, SECRET, { mode: 0o600 })
   t.after(() => site.close())
-  const run = (...steps) => drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /notes', ...steps])
+  return (...steps) => drive(['--site', site.origin, '--cookie-file', cookieFile, '--slug', 's', '--timeout', '1000', 'go /notes', ...steps])
+}
+
+test('slow drive: stale server new ignores an older issue', async t => {
+  const run = await slowDrive(t, 'stale', ['Stock note'])
   const stale = await run('server issues has Stock note', 'server new issues has Stock note')
   assert.equal(stale.code, 1, stale.text)
   assert.match(stale.text, /ok {3}server issues has Stock note \| 1 of 1 issues hold it; one is old0/)
   assert.match(stale.text, /FAIL server new issues has Stock note\n\s+timed out after 1000 ms waiting for the server's new issues to hold "Stock note"; 0 live new issues/)
+})
+
+test('slow drive: made a saved issue is new to this drive', async t => {
+  const run = await slowDrive(t, 'made', ['Stock note'])
   const made = await run('fill textbox Title = [stand-in:report] Stock note', 'click button Save version', 'server new issues has Stock note', 'server issues has Stock note', 'server new issues has no Other note')
   assert.equal(made.code, 0, made.text)
   assert.match(made.text, /ok {3}server new issues has Stock note \| 1 of 1 new issues hold it; one is i1/)
   assert.match(made.text, /ok {3}server issues has Stock note \| 2 of 2 issues hold it; one is old0/)
   const tagged = JSON.parse(readFileSync(join(made.text.match(/passed: (\S+)\/steps\.json/)[1], 'meta.json'), 'utf8'))
   assert.deepEqual(tagged.fakes, ['agent'])
+})
+
+test('slow drive: idle wait run settled ignores an older run', async t => {
+  const run = await slowDrive(t, 'idle', ['Stock note'])
   const idle = await run('wait run settled')
   assert.equal(idle.code, 1, idle.text)
   assert.match(idle.text, /FAIL wait run settled\n\s+no new run was started since the drive began; 1 older runs left alone/)
-  const proofOf = text => readFileSync(join(text.match(/failed: (\S+)\/steps\.json/)[1], 'proof.md'), 'utf8')
-  assert.match(proofOf(idle.text), /driver from `[0-9a-f]{7}`( with uncommitted changes)?, agent unknown\./)
+  const proof = readFileSync(join(idle.text.match(/failed: (\S+)\/steps\.json/)[1], 'proof.md'), 'utf8')
+  assert.match(proof, /driver from `[0-9a-f]{7}`( with uncommitted changes)?, agent unknown\./)
+})
+
+test('slow drive: started wait run settled sees the run this drive started', async t => {
+  const run = await slowDrive(t, 'started', ['Stock note'])
   const started = await run('click button Start run', 'wait run settled', 'wait run settled')
   assert.equal(started.code, 1, started.text)
   assert.match(started.text, /ok {3}wait run settled \| run run-\d+ done/)
   assert.match(started.text, /FAIL wait run settled\n\s+no new run was started since the last wait run settled/)
+})
+
+test('slow drive: agent a live drive says when it cannot tell the agent', async t => {
+  const run = await slowDrive(t, 'agent', ['Stock note'])
   const agent = await run('agent-started with model sonnet')
   assert.match(agent.text, /FAIL agent-started with model sonnet\n\s+agent-started on a live site reads the log of the runner that connect-computer paired in this drive; run connect-computer first/)
 })
