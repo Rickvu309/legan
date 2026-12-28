@@ -164,7 +164,7 @@ test('a document that the work changed comes back once, as a Word file, and one 
   const { s, accountId, computer, write, claimed } = await chatting(t)
   await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
   const { start } = s.runs
-  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'] }))
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'], chosen: ['doc-rules'] }))
   const work = async (text: string, files: { path: string; content: string }[]) => {
     await write('/new Open at nine')
     s.telegramCalls.length = 0
@@ -185,7 +185,7 @@ test('a changed document that can’t be read, or that was deleted during the wo
   const { s, accountId, computer, write, claimed } = await chatting(t)
   await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
   const { start } = s.runs
-  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'] }))
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'], chosen: ['doc-rules'] }))
   const work = async (content: string, during?: () => Promise<unknown>) => {
     await write('/new Open at nine')
     s.telegramCalls.length = 0

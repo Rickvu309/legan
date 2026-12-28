@@ -27,7 +27,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { agreedDocuments, agreedTitle, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { agreedDocuments, agreedTitle, changeableDocuments, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -70,6 +70,7 @@ export type BotHandle = {
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   endsItsSend: typeof endsItsSend
   agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
+  changeableDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[] | null>
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
 
@@ -212,6 +213,7 @@ export const bot: Module<BotHandle> = {
       endsItsSend,
       areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
       agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
+      changeableDocuments: (accountId, keys) => changeableDocuments(records, db, accountId, keys),
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)

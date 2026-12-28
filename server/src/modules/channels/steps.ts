@@ -75,7 +75,7 @@ type Begun = Started & { refused?: string; causes?: string[] }
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedDocuments'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedDocuments' | 'changeableDocuments'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -230,11 +230,12 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     let run: RunView | null = null
     const held = await whenHeld(accountId)
     const sources = await conversation.agreedDocuments(accountId, ids)
+    const chosen = await conversation.changeableDocuments(accountId, ids)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
           const isBuild = !!(await work.get(accountId, latest.runId as RunView['id']))?.work
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources, ...(chosen && { chosen }) })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -250,6 +251,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
         whenHeld: held,
         kind: 'message',
         sources,
+        ...(chosen && { chosen }),
         startedFrom,
         inputs,
       })

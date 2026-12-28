@@ -75,7 +75,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -370,6 +370,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
+        ...(input.chosen && { chosen: input.chosen }),
         inputs,
         retry: false,
         previous: null,
@@ -410,6 +411,8 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: input.sources ?? [],
+        ...(input.chosen && { chosen: input.chosen }),
+        stillChosen: run.chosen,
         inputs,
         retry: false,
         previous: run.id,
@@ -451,6 +454,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
+        stillChosen: run.chosen,
         inputs: await store.ownFiles(accountId, run.id),
         quote: await store.quoteOf(accountId, run.id),
         retry: run.state !== 'done',
@@ -629,6 +633,7 @@ export const runs: Module<RunsHandle> = {
             model: body.model ?? null,
             machineId: body.machineId ?? null,
             sources: body.sources ?? [],
+            chosen: 'by the person in the app',
             inputs,
             factory: body.factory ?? null,
             tool: body.tool ?? null,
@@ -669,7 +674,7 @@ export const runs: Module<RunsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json({ run: await answer(accountId, runParam(c), { ...body, inputs }) })
+          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs }) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)

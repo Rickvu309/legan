@@ -1,3 +1,4 @@
+import { nfc } from '../../platform/whole.ts'
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
@@ -173,6 +174,58 @@ async function agreedProposals(q: Queryable, accountId: AccountId, keys: readonl
 
 export async function agreedDocuments(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<string[]> {
   return documentsIn(records, q, accountId, await agreedProposals(q, accountId, keys))
+}
+
+const DOCUMENT_ID = /^(?:doc|deck|sample)-/
+
+const sameLetters = (text: string): string => nfc(text).toLowerCase()
+
+const ENDS_IN_WORD = /[\p{L}\p{N}]$/u
+const STARTS_AS_WORD = /^[\p{L}\p{N}]/u
+
+const isWhole = (text: string, from: number, to: number): boolean => !ENDS_IN_WORD.test(text.slice(Math.max(0, from - 2), from)) && !STARTS_AS_WORD.test(text.slice(to, to + 2))
+
+function withoutTitle(text: string, title: string): string {
+  let kept = ''
+  let done = 0
+  for (let at = text.indexOf(title); at >= 0; ) {
+    const end = at + title.length
+    const whole = isWhole(text, at, end)
+    if (whole) {
+      kept += `${text.slice(done, at)}\n`
+      done = end
+    }
+    at = text.indexOf(title, whole ? end : at + 1)
+  }
+  return done ? kept + text.slice(done) : text
+}
+
+export function titlesNamed(text: string, titles: readonly string[]): ReadonlySet<string> {
+  const found = new Set<string>()
+  let left = oneLine(sameLetters(text))
+  for (const title of [...new Set(titles)].filter(Boolean).toSorted((a, b) => b.length - a.length)) {
+    const without = withoutTitle(left, title)
+    if (without === left) continue
+    found.add(title)
+    left = without
+  }
+  return found
+}
+
+export async function changeableDocuments(records: Pick<WorkspaceHandle, 'list' | 'known'>, q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<string[] | null> {
+  const rows = await agreedProposals(q, accountId, keys)
+  if (!rows.length) return null
+  const going = await documentsIn(records, q, accountId, rows)
+  if (!going.length) return []
+  const text = rows.map(row => row.text).join('\n')
+  const byId = idsIn(text).filter(id => DOCUMENT_ID.test(id))
+  const agreed = new Set([...rows.flatMap(row => row.opened), ...(byId.length ? await records.known(accountId, byId, { tx: q }) : [])])
+  if (agreed.size === 1) return going
+  const listed = await records.list(accountId, 'documents', { fields: ['title'], tx: q })
+  const titles = new Map(listed.map(({ id, data }) => [id, sameLetters(safeTitle(String(data?.['title'] ?? '')))]))
+  const named = titlesNamed(text, [...titles.values()])
+  const only = (title: string | undefined): boolean => title !== undefined && named.has(title) && [...agreed].filter(id => titles.get(id) === title).length === 1
+  return going.filter(id => byId.includes(id) || only(titles.get(id)))
 }
 
 async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, rows: readonly Pick<Agreed, 'text' | 'opened'>[]): Promise<string[]> {
