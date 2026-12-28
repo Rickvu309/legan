@@ -2,6 +2,7 @@ import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { endsItsSend, type DropRest } from './ending.ts'
 import type { Kind } from './controls.ts'
 import { isClosedNow, madeThen, MOST_BEHIND, notedIn, type Noted } from './hidden.ts'
 import type { Behind } from './needs.ts'
@@ -10,7 +11,7 @@ import { CANT_SEND, firstWords, QUESTION_DROPPED } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
-export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
+export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; titled?: readonly string[]; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; again?: () => Promise<string>; open?: string | null; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type About = { subject: string; kind: StopKind | null }
 
@@ -30,7 +31,7 @@ type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: 
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, dropRest: () => DropRest | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   const tell = async (asked: Asked, cut = false): Promise<void> => {
@@ -67,10 +68,10 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
       return
     }
     const went = await speak()?.({ ...spoken, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
-    if (went === 'cut') await tell(asked, true)
+    if (went === 'cut' && !unasked) await tell(asked, true)
   }
 
-  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))
+  outbox.on<Asked>(SAY_TOPIC, endsItsSend(({ payload }) => tell(payload), ({ key }) => [key], dropRest), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
     async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {

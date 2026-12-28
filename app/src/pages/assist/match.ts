@@ -38,7 +38,7 @@ type SearchOptions = { found?: Finding | null | undefined; type?: string; done?:
 
 type Part = { t: string; hit?: boolean | undefined }
 
-type Texted = { type?: string; text?: string; rows?: string[][] }
+type Texted = { type?: string; text?: string; alt?: string; rows?: string[][] }
 
 type ListedSession = AgentSession & { updatedAt?: string; message?: unknown }
 
@@ -112,7 +112,7 @@ const newest = (list: readonly (number | null | undefined)[]): number => list.fi
 const known = (v: number): number | null => (v === Infinity ? null : v)
 
 const written = (b: Texted | null | undefined) => typeof b?.text === 'string' && b.text.trim()
-const bodyLines = (body: readonly Texted[] | undefined): string[] => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(', ')) : written(b) ? b.text!.split('\n') : []))
+const bodyLines = (body: readonly Texted[] | undefined): string[] => (body ?? []).flatMap(b => (b.type === 'table' ? (b.rows ?? []).map(r => r.join(', ')) : b.type === 'picture' ? (b.alt?.trim() ? [b.alt] : []) : written(b) ? b.text!.split('\n') : []))
 const slideLines = (slides: Doc['slides']): string[] => (slides ?? []).flatMap(sl => [sl.title, sl.body, ...(sl.columns ?? []).flatMap(c => [c.heading, c.text]), ...(sl.table?.rows ?? []).map(r => r.join(', '))]).filter((line): line is string => typeof line === 'string' && !!line.trim())
 const sinceStamp = (...stamps: unknown[]): number | null => {
   const at = Math.max(0, ...stamps.filter((x): x is string => typeof x === 'string' && ISO.test(x)).map(Date.parse))

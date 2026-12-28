@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { MARK, OTHER, account, bench } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
-import { turnOutcome, type Clean, type TurnOutcome } from './turn.ts'
+import { cleanPage, turnOutcome, writtenIn, type Clean, type TurnOutcome } from './turn.ts'
 
 const NEW_LEGAN = { version: '1.0.0' }
 
@@ -187,4 +187,20 @@ test('a page of a turn stays open until its answer begins, and closes once the t
   assert.deepEqual(await page(), [['started'], true])
   clean = null
   assert.deepEqual(await page(), [[], false])
+})
+
+test('what a page is searched for is exactly what is cleaned in it, also deep inside an event', () => {
+  const at = '2026-12-16T10:00:00.000Z'
+  const page = [
+    { seq: 2, type: 'step', at, data: { id: 's1', title: 'read_work', input: { rows: [['Office rules:\ndoc-1', 7, null]] } } },
+    { seq: 3, type: 'textDelta', at, data: { id: 't1', text: 'rules' } },
+  ]
+  const before = [{ seq: 1, type: 'textDelta', at, data: { id: 't1', text: 'Office ' } }]
+  const cleaned: string[] = []
+  cleanPage(page, before, text => {
+    cleaned.push(text)
+    return text
+  })
+  assert.equal(writtenIn(page, before), ['Office rules', 's1', 'read_work', 'Office rules:\ndoc-1'].join('\n'))
+  assert.deepEqual(cleaned.toSorted(), ['Office rules', 's1', 'read_work', 'Office rules:\ndoc-1'].toSorted())
 })

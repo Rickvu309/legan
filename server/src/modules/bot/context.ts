@@ -15,6 +15,7 @@ import { idsIn } from './words.ts'
 const RECENT = 100
 const CARDS = 20
 const MOST_VERSIONS = 300
+const PAUSE_MS = 6 * 60 * 60_000
 
 type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: string | null; items: string[] | null; behind: string[] | null; text: string | null; at: Date; own_only: boolean | null; notice: Kind | null }
 
@@ -24,6 +25,25 @@ async function begunHere(tx: Tx, accountId: AccountId): Promise<(id: string) => 
   const { rows } = await tx.query<{ id: string }>("select distinct item_id as id from bot_entries where account_id = $1 and author = 'person' and origin = 'own' and item_id is not null", [accountId])
   const begun = new Set(rows.map(row => row.id))
   return id => begun.has(id)
+}
+
+async function lastPause(tx: Tx, accountId: AccountId, latest: readonly Row[], answering: ReadonlySet<string>): Promise<Date | null> {
+  const places = [...answering].map(id => latest.findIndex(row => row.id === id))
+  if (places.includes(-1)) return null
+  const own = latest.slice(Math.max(0, ...places)).filter(row => row.author === 'person' && row.origin === 'own')
+  for (const [i, next] of own.entries()) {
+    const last = own[i + 1]
+    if (!last || next.at.getTime() - last.at.getTime() < PAUSE_MS) continue
+    const { rows } = await tx.query<{ since: Date; answers: boolean }>(
+      `select since, exists (select 1 from bot_entries q where q.account_id = $1 and q.kind = 'question' and q.answer = any($4) and q.at <= since) as answers from (
+         select greatest($3::timestamptz, max(greatest(a.at, a.sent_at))) as since from bot_entries a where a.account_id = $1 and a.author = 'legan' and a.key like 'turn:%' and split_part(a.key, ':', 2) in (
+           select turn_id from bot_turn_entries where entry_id = $2 union all select id from bot_turns where account_id = $1 and $2 = any(carried))) as pause`,
+      [accountId, last.id, last.at, [...answering]],
+    )
+    const [pause] = rows
+    if (pause && next.at.getTime() - pause.since.getTime() >= PAUSE_MS) return pause.answers ? null : pause.since
+  }
+  return null
 }
 
 export async function messagesOf(db: Queryable, turnId: string): Promise<Own[]> {
@@ -95,6 +115,7 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
     const named = [row.item_id ?? [], row.items ?? []].flat()
     return { ...row, item_id: row.item_id !== null && isShown(row.item_id) ? row.item_id : null, items: row.items?.filter(isShown) ?? null, text: row.origin === 'legan' && !named.every(isShown) ? null : row.text }
   })
+  const pause = await lastPause(tx, accountId, latest, answering)
   const cards = new Set<string>()
   const listed = (turn.now?.needs ?? []).filter(need => turn.mayRead || (need.issue && isShown(need.issue)))
   const inReply = new Map(all.filter(row => turn.mayRead && targets.has(row.id) && row.author === 'legan' && row.origin !== 'outside').map(row => [row, idsIn(row.text ?? '')]))
@@ -158,6 +179,7 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   const rowOf = new Map<RepliedTo, Row>()
   const shown = new Map<string, Past>()
   let allOwn = true
+  let isShortened = false
   for (const row of all) {
     if (answering.has(row.id)) continue
     const isRepliedTo = targets.has(row.id)
@@ -166,6 +188,10 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
       cards.add(row.item_id)
     }
     const { past, own } = judged(row)
+    if (!own && !isRepliedTo && pause && row.at <= pause) {
+      isShortened = true
+      continue
+    }
     allOwn &&= own
     if (!past) continue
     rowOf.set(past, row)
@@ -178,7 +204,7 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   const replies = new Map(replying.map(({ id, to }): [string, RepliedTo] => [id, answering.has(to) ? { is: 'message', id: to } : shown.get(to) ?? { is: 'left out' }]))
   const { rowCount: strangeFacts } = await tx.query("select 1 from bot_facts f join bot_entries e on e.id = f.entry_id where f.account_id = $1 and (e.author <> 'person' or e.origin <> 'own') limit 1", [accountId])
   const { rowCount: ownWords } = await tx.query("select 1 from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own'", [accountId, [...answering]])
-  const { prompt, shown: seen } = buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), newestLeftOut, found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark)
+  const { prompt, shown: seen } = buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), newestLeftOut, isShortened, found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark)
   for (const past of seen) for (const id of madeOf(rowOf.get(past)!, past)) behind.add(id)
   return {
     behind: await records.withOrigins(accountId, [...behind], { tx }),

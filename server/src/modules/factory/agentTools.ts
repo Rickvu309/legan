@@ -31,7 +31,7 @@ const why = z.string().trim().min(1).max(1000).describe('One sentence for the pe
 const criteria = z.array(z.string().trim().min(1).max(2000)).max(100)
 const filled = z.string().trim().min(1).max(5000)
 
-const FORMAT = 'Markdown: #, ## and ### headings, paragraphs, one-level lists, - [ ] tasks, > quotes, tables, code fences, bold, italic and links. No images. Don’t repeat the title as a heading.'
+const FORMAT = 'Markdown: #, ## and ### headings, paragraphs, one-level lists, - [ ] tasks, > quotes, tables, code fences, bold, italic and links. A line with only [Picture: what it shows] is a picture of the person, and [Picture 2: what it shows] is a second one with the same words: keep, move or remove that line, with its number, but you can’t add one. No other images. Don’t repeat the title as a heading.'
 
 const SHAPES = {
   read_record: z.strictObject({ key: key.describe('For example REQ-3, BP-1, WO-12, TC-2, FB-7 or THM-1.') }),

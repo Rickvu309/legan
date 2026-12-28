@@ -75,7 +75,7 @@ export function onlyAgrees(text: string): boolean {
   return AGREES.test(said) && !/[?？]/u.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
 }
 
-const LINE_SIGN = /^\s*(?:#{1,6}\s+|>\s*|(?:[-*•]|\d{1,3}[.)])\s+)+/
+export const LINE_SIGN = /^\s*(?:#{1,6}\s+|>\s*|(?:[-*•]|\d{1,3}[.)])\s+)+/
 const MARKED = /(\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1/g
 
 export function firstLine(text: string): string {

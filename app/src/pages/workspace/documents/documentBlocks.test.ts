@@ -60,7 +60,7 @@ test('Layout and Word get heading levels, quotes, callouts, code and marks as th
   ] as Block[] }
   const { blocks } = documentContent(doc, { workspace: { name: 'W' }, issues: [], documents: [] })
   assert.deepEqual(blocks.map(b => b.type), ['title', 'h1', 'h', 'h3', 'p', 'quote', 'callout', 'code', 'p'])
-  assert.ok(blocks.every(b => pageSetup(houseLook).types[b.type]))
+  assert.ok(blocks.every(b => b.type !== 'picture' && pageSetup(houseLook).types[b.type]))
   assert.equal(toHtml(blocks[4]!.runs!), 'Ship <b>today</b>')
   assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
 })

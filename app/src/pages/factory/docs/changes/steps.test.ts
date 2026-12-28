@@ -51,3 +51,9 @@ test('the next document is the first one below with suggestions, then from the t
   assert.equal(nextWaiting(records, 'c', new Map([['a', 1]]))?.id, 'a')
   assert.equal(nextWaiting(records, 'a', new Map([['a', 1]])), null)
 })
+
+test('a suggested change to a picture is read out with what it shows', () => {
+  const without = (alt: string): SuggestedChange => ({ ...gone, part: 'body', before: { id: 'pic', type: 'picture', file: 'file_1', alt, width: 4, height: 3 }, after: null, follows: null })
+  assert.equal(readOut(without('The hall'), 0, 1), '1 of 1. Removes the picture: The hall')
+  assert.equal(readOut(without(''), 0, 1), '1 of 1. Removes the picture: no description yet')
+})

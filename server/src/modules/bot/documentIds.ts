@@ -28,6 +28,8 @@ const LETTER = /[\p{L}\p{N}]/u
 const LETTER_BEFORE = /[\p{L}\p{N}]$/u
 const LETTER_AFTER = /^[\p{L}\p{N}]/u
 const OPEN_GROUP = /^[^\n]{0,300}(?:doc|deck|sample)-[^\n]{0,300}$/
+const beginningsOf = (word: string): string[] => Array.from(word, (_, at) => word.slice(0, at + 1))
+const MAY_BECOME_ID = new RegExp(`^\\s*(?:${KIND}){0,3}${PATH}(?:${['doc-', 'deck-', 'sample-', '/document/', 'document/', 'tài liệu', 'mã', 'id'].flatMap(beginningsOf).join('|')})?$`, 'iu')
 const OPEN_ID = /(?<![A-Za-z\d-])(?:doc|deck|sample)-/
 
 export const MOST_IDS = 100
@@ -41,9 +43,13 @@ const TRIES = 50
 
 type Titles = ReadonlyMap<string, string | null>
 
-type Named = { title: string; said: RegExp; next: RegExp }
+type Named = { title: string; said: RegExp; next: RegExp; inBrackets: RegExp }
 
 export type ShowText = (text: string) => string
+
+export type Wording = { show: ShowText; titled: string[] }
+
+export type WordingOf = (accountId: AccountId, said: readonly string[], q?: Queryable) => Promise<Wording>
 
 export type Shown = (accountId: AccountId, said: readonly string[], q?: Queryable) => Promise<ShowText>
 
@@ -184,10 +190,15 @@ function named(text: string, isKnown: (id: string) => boolean, namedAs: (id: str
     const known = namedAs(id)
     if (known) {
       const said = out.isAfterTitle() ? null : known.said.exec(out.end())
-      const next = said ? null : known.next.exec(grouped.slice(from, from + known.title.length + 21))
+      const after = said ? '' : grouped.slice(from, from + known.title.length + 21)
+      const inBrackets = known.inBrackets.exec(after)
+      const next = inBrackets ? null : known.next.exec(after)
       if (said) out.cut(said.index + (said[1] ?? '').length)
       else if (next) from += next[0].length
-      else out.add(known.title, true)
+      else {
+        out.add(known.title, true)
+        from += inBrackets?.[0].length ?? 0
+      }
     } else if (ENDS_IN_KIND.test(out.end())) out.cut(out.end().trimEnd().length)
     else {
       unnamed ??= isVietnamese(text.slice(0, LANGUAGE_CHARS).replace(LOOKS_LIKE_ONE, '')) ? 'một tài liệu' : 'a document'
@@ -208,6 +219,7 @@ function showing(titles: Titles): ShowText {
       title,
       said: new RegExp(`((?<![\\p{L}\\p{N}])${escaped(title)}${CLOSES})${JOINS}$`, 'iu'),
       next: new RegExp(`^${JOINS}(?=${OPENS}${escaped(title)}(?![\\p{L}\\p{N}]))`, 'iu'),
+      inBrackets: new RegExp(`^[ \\t]*[([][“"‘'*_\`]*${escaped(title)}[”"’'*_\`]*[)\\]]`, 'iu'),
     }
     names.set(title, known)
     return known
@@ -233,7 +245,7 @@ export const withoutDocumentIds = (text: string, titles: Titles): string => show
 export function beforeOpenId(text: string): string {
   const before = (at: number) => text.slice(0, at).replace(/(?<![ \t])[ \t]+$/, '')
   const opens = Math.max(...['(', ')', '[', ']'].map(sign => text.lastIndexOf(sign)))
-  if ((text[opens] === '(' || text[opens] === '[') && text.length - opens <= GROUP_CHARS + 1 && OPEN_GROUP.test(text.slice(opens + 1))) return before(opens)
+  if ((text[opens] === '(' || text[opens] === '[') && text.length - opens <= GROUP_CHARS + 1 && [OPEN_GROUP, MAY_BECOME_ID].some(form => form.test(text.slice(opens + 1)))) return before(opens)
   let run = text.length
   while (run > 0 && /[\w-]/.test(text.charAt(run - 1))) run--
   const id = text.slice(run).search(OPEN_ID)
@@ -242,14 +254,18 @@ export function beforeOpenId(text: string): string {
   return before(at - (new RegExp(`${PATH}$`).exec(text.slice(Math.max(0, at - 11), at))?.[0].length ?? 0))
 }
 
-export function createShown(db: Queryable, records: Pick<WorkspaceHandle, 'known' | 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments'>, documents: Pick<DocumentsHandle, 'unjudged'>): Shown {
+export function createWording(db: Queryable, records: Pick<WorkspaceHandle, 'known' | 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments'>, documents: Pick<DocumentsHandle, 'unjudged'>): WordingOf {
   return async (accountId, said, q = db) => {
     const maybe = [...new Set(said.flatMap(text => [...idsIn(text).ids]))]
-    if (!maybe.length) return text => text
+    if (!maybe.length) return { show: text => text, titled: [] }
     const known = await records.known(accountId, maybe, { tx: q })
     const readable = await readableDocuments({ records, documents }, q, accountId, known, { fields: ['title'], tx: q })
     const titles = new Map<string, string | null>([...maybe.filter(id => MADE_BY_LEGAN.test(id)), ...known].map(id => [id, null]))
     for (const { doc } of readable) titles.set(doc.id, safeTitle(doc.title ?? '') || null)
-    return showing(titles)
+    return { show: showing(titles), titled: [...titles].flatMap(([id, title]) => (title ? [id] : [])) }
   }
 }
+
+export const shownBy = (wordingOf: WordingOf): Shown => async (...asked) => (await wordingOf(...asked)).show
+
+export const createShown = (...from: Parameters<typeof createWording>): Shown => shownBy(createWording(...from))

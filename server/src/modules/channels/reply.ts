@@ -7,7 +7,7 @@ import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
-import { goneKey, noticeKey, replyKey, waitingKey } from './keys.ts'
+import { goneKey, keyOfNotice, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import { asksForPdf } from './pdf.ts'
 import type { Notice } from './process.ts'
@@ -447,7 +447,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.refused ? 'refused' : n.late ? 'late' : null)
+    const key = keyOfNotice(n)
     const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'

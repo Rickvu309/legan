@@ -16,10 +16,11 @@ const KEPT = 0.8
 const bare = (text: string) => text.replaceAll('\u200b', '')
 const flat = (text: string) => text.replace(/[\n\u200b]/g, '')
 
-export const isWhole = (block: Block): boolean => block.type === 'code' || block.type === 'table' || block.type === 'issue' || block.type === 'doc'
+export const isWhole = (block: Block): boolean => block.type === 'code' || block.type === 'table' || block.type === 'picture' || block.type === 'issue' || block.type === 'doc'
 
 export function plainText(block: Block): string {
   if (block.type === 'table') return block.rows.map(row => row.join('\t')).join('\n')
+  if (block.type === 'picture') return bare(block.alt).trim() || 'Picture'
   return 'text' in block ? bare(block.text ?? '') : ''
 }
 
