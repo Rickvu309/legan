@@ -103,10 +103,12 @@ export function createTests(factory: Factory): Lane {
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
           const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] }, { steps: input.steps })
-          const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C) =>
-            (await records.list(accountId, collection, { tx })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
-          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints')).filter(each => each.project === result.project)) : []
-          const blockedBy = requirement ? unmergedFor(requirement.id, (await known('workOrders')).filter(each => each.project === result.project), await known('workDeliveries')) : []
+          const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C, options?: { ids?: readonly string[]; fields?: readonly string[] }) =>
+            (await records.list(accountId, collection, { tx, ...options })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
+          const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints', { fields: ['project', 'approved', 'archivedAt'] })).filter(each => each.project === result.project)) : []
+          const projectOrders = requirement ? (await known('workOrders', { fields: ['project', 'stage', 'latestDelivery', 'pins'] })).filter(each => each.project === result.project) : []
+          const deliveryIds = projectOrders.flatMap(each => each.latestDelivery ?? [])
+          const blockedBy = requirement && deliveryIds.length ? unmergedFor(requirement.id, projectOrders, await known('workDeliveries', { ids: deliveryIds, fields: ['pullRequest'] })) : []
           return link(await createWorkOrderIn(factory, tx, accountId, { ...words, type: 'fix', project: result.project, repository: input.repository, blueprint: another ? null : blueprint?.id, blockedBy }))
         })
         return c.json(made)

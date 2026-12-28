@@ -4,6 +4,7 @@ import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, Rec
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { byId } from '../kit/byId.ts'
 import { byText } from '../kit/byText.ts'
 import { dayText, listPath, recordPath } from '../kit/kinds.ts'
 import { copyRecordLink, recordMenu } from '../kit/recordMenu.ts'
@@ -50,48 +51,81 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   const control = useListView('testCases', project.id, FIRST)
   const { view, set, filter, passes } = control
   const [picked, setPicked] = useState<string[]>([])
+  const requirementsById = useMemo(() => byId(requirements), [requirements])
   const rows = useMemo(() => cases.map((one): Row => {
-    const requirement = requirements.find(each => each.id === one.requirement)
+    const requirement = one.requirement ? requirementsById.get(one.requirement) : undefined
     const last = lastOf(one)
     const again = readyAgain(last.result, orders)
     const waiting = waitingFor(last.result, orders)
     return { ...one, last, again, waiting, requirementTitle: requirement?.title ?? '', criterionText: criterionText(requirement?.criteria ?? [], one.criterion) ?? '', state: again ? 'again' : waiting ? 'waiting' : awaitsConfirm(last) ? 'confirm' : countsAs(last) }
-  }), [cases, requirements, lastOf, orders])
-  const shown = rows
+  }), [cases, requirementsById, lastOf, orders])
+  const shown = useMemo(() => rows
     .filter(row => (!view.search.trim() || matches(view.search, row.title, row.key, row.requirementTitle, row.criterionText)) && passes('last', [row.state]) && passes('requirement', [row.requirement]) && passes('labels', row.labels.length ? row.labels : ['none']))
-    .toSorted((a, b) => (SORTS[view.sort.key] ?? SORTS['key']!)(a, b) * (view.sort.dir === 'desc' ? -1 : 1))
+    .toSorted((a, b) => (SORTS[view.sort.key] ?? SORTS['key']!)(a, b) * (view.sort.dir === 'desc' ? -1 : 1)), [rows, view.search, view.sort.key, view.sort.dir, passes])
   const columns = useMemo(() => ([
     { key: 'name', label: 'Name', sortable: true, fit: row => [row.title, KEY], render: row => <CellText trail={row.key}>{row.title}</CellText> },
     { key: 'requirement', label: 'Requirement', width: 200, sortable: true, foldBelow: 760, fit: row => [row.requirementTitle], render: row => row.requirementTitle ? <CellText>{row.requirementTitle}</CellText> : <span className="tst-dim">None</span>,
       menu: row => ({ label: 'Requirement', search: true, items: requirementItems(requirements, row.requirement, link => editRecord('testCases', row.id, link)) }) },
     { key: 'criterion', label: 'Criterion', width: 188, minWidth: 160, sortable: true, foldBelow: 900, fit: row => [row.criterionText || 'All of it'], render: row => row.criterionText ? <CellText>{row.criterionText}</CellText> : <span className="tst-dim">{row.requirement ? 'All of it' : ''}</span>,
-      menu: row => row.requirement ? { label: 'Criterion', items: criterionItems(requirements.find(one => one.id === row.requirement), row.criterion, criterion => editRecord('testCases', row.id, { criterion, ...(!criterion && { also: null }) })) } : null },
+      menu: row => row.requirement ? { label: 'Criterion', items: criterionItems(requirementsById.get(row.requirement), row.criterion, criterion => editRecord('testCases', row.id, { criterion, ...(!criterion && { also: null }) })) } : null },
     { key: 'labels', label: 'Labels', width: 170, foldBelow: 1040, fit: row => [labels.filter(one => row.labels.includes(one.id)).map(one => one.name).join(' '), CHIP * row.labels.length], render: row => <Labels ids={row.labels} /> },
     { key: 'last', label: 'Last result', width: 160, minWidth: 124, sortable: true, render: row => <Standing last={row.last} again={row.again} waiting={row.waiting} never={results.case(row.id).length ? undefined : <span className="tst-dim">Never tested</span>} /> },
     { key: 'updated', label: 'Updated', width: 88, sortable: true, foldBelow: 860, render: row => <span className="tst-dim">{dayText(row.updatedAt ?? row.createdAt)}</span> },
-  ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, labels, results, view.group])
+  ] satisfies RecordTableColumn<Row>[] as RecordTableColumn<Row>[]).filter(column => column.key !== 'requirement' || view.group !== 'requirement'), [requirements, requirementsById, labels, results, view.group])
 
-  const groups = view.group === 'requirement'
-    ? [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }].map(group => ({ ...group, rows: shown.filter(row => (row.requirementTitle ? row.requirement : 'none') === group.id) }))
-    : view.group === 'last' ? ORDER.map(state => ({ id: state, label: shownLabel(state), rows: shown.filter(row => row.state === state) })) : null
-  const filled = groups?.filter(group => group.rows.length).map(group => ({
-    ...group, rows: view.closed.includes(group.id) ? [] : group.rows, count: group.rows.length, keepEmpty: true, open: !view.closed.includes(group.id),
-    onToggle: () => set({ closed: view.closed.includes(group.id) ? view.closed.filter(id => id !== group.id) : [...view.closed, group.id] }),
-  }))
-  const inOrder = (groups?.flatMap(group => group.rows) ?? shown).map(row => row.key)
+  const groups = useMemo(() => {
+    if (view.group === 'requirement') {
+      const buckets = new Map<string, Row[]>()
+      for (const row of shown) {
+        const key = row.requirementTitle && row.requirement ? row.requirement : 'none'
+        const bucket = buckets.get(key)
+        if (bucket) bucket.push(row)
+        else buckets.set(key, [row])
+      }
+      return [...requirements.map(one => ({ id: one.id, label: one.title, rows: buckets.get(one.id) ?? [] })), { id: 'none', label: NO_REQUIREMENT, rows: buckets.get('none') ?? [] }]
+    }
+    if (view.group === 'last') {
+      const buckets = new Map<Row['state'], Row[]>()
+      for (const row of shown) {
+        const bucket = buckets.get(row.state)
+        if (bucket) bucket.push(row)
+        else buckets.set(row.state, [row])
+      }
+      return ORDER.map(state => ({ id: state, label: shownLabel(state), rows: buckets.get(state) ?? [] }))
+    }
+    return null
+  }, [view.group, shown, requirements])
+  const lastCounts = useMemo(() => {
+    const counts = new Map<Row['state'], number>()
+    for (const row of rows) counts.set(row.state, (counts.get(row.state) ?? 0) + 1)
+    return counts
+  }, [rows])
+  const filled = useMemo(() => {
+    if (!groups) return null
+    const closed = new Set(view.closed)
+    return groups.filter(group => group.rows.length).map(group => ({
+      ...group, rows: closed.has(group.id) ? [] : group.rows, count: group.rows.length, keepEmpty: true, open: !closed.has(group.id),
+      onToggle: () => set({ closed: closed.has(group.id) ? view.closed.filter(id => id !== group.id) : [...view.closed, group.id] }),
+    }))
+  }, [groups, view.closed, set])
+  const inOrder = useMemo(() => (groups?.flatMap(group => group.rows) ?? shown).map(row => row.key), [groups, shown])
   const at = open ? inOrder.indexOf(open) : -1
   const back = () => navigate(listPath('testCase', project.id))
   const step = (by: number) => { const next = inOrder[at + by]; if (at >= 0 && next) navigate(recordPath('testCase', next), { replace: true }) }
   useHotkey('j', () => step(1), { enabled: !!open })
   useHotkey('k', () => step(-1), { enabled: !!open })
-  const menuOf = (testCase: TestCase, open = false) => recordMenu({
-    kind: 'testCase', record: testCase, open, archive: testCase.archivedAt ? null : () => archiveRecord('testCase', testCase),
-    own: [
-      { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [testCase.id] }) },
-      ...requirements.filter(one => one.id === testCase.requirement).map(one => ({ id: 'requirement', label: `Open ${one.key}`, icon: 'facRequirements', onSelect: () => navigate(recordPath('requirement', one.key)) })),
-    ],
-  })
-  const chosen = shown.filter(row => picked.includes(row.id))
+  const menuOf = (testCase: TestCase, open = false) => {
+    const requirement = testCase.requirement ? requirementsById.get(testCase.requirement) : undefined
+    return recordMenu({
+      kind: 'testCase', record: testCase, open, archive: testCase.archivedAt ? null : () => archiveRecord('testCase', testCase),
+      own: [
+        { id: 'run', label: 'Start a test run', icon: 'tstRuns', onSelect: () => openNewTestRun({ project: project.id, cases: [testCase.id] }) },
+        ...(requirement ? [{ id: 'requirement', label: `Open ${requirement.key}`, icon: 'facRequirements', onSelect: () => navigate(recordPath('requirement', requirement.key)) }] : []),
+      ],
+    })
+  }
+  const pickedSet = useMemo(() => new Set(picked), [picked])
+  const chosen = useMemo(() => shown.filter(row => pickedSet.has(row.id)), [shown, pickedSet])
   const archive = () => {
     const ids = chosen.map(row => row.id)
     for (const id of ids) editRecord('testCases', id, { archivedAt: nowISO() })
@@ -112,7 +146,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
             options: [{ id: 'key', label: 'ID' }, { id: 'name', label: 'Name' }, { id: 'requirement', label: 'Requirement' }, { id: 'last', label: 'Last result' }, { id: 'updated', label: 'Updated' }] },
         ]}
         filters={[
-          filter('last', 'Last result', ORDER.map(state => ({ id: state, label: shownLabel(state), count: rows.filter(row => row.state === state).length })), 'facTests'),
+          filter('last', 'Last result', ORDER.map(state => ({ id: state, label: shownLabel(state), count: lastCounts.get(state) ?? 0 })), 'facTests'),
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />

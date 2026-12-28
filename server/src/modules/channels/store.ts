@@ -89,6 +89,8 @@ export const sendBegan = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query('select 1 from channels_sends where key = $1', [key])).rowCount > 0
 
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+export const lockRawFiles = (tx: Tx, keys: readonly string[]) =>
+  tx.query('select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select unnest($1::text[]) as k order by k) locked', [keys])
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }
 
