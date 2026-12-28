@@ -2405,6 +2405,13 @@ export const DeckPresentNotesLines: Story = {
     await userEvent.keyboard('{ArrowRight}')
     await waitFor(async () => expect((await speakerNotes()).querySelector('p')!.innerText).toBe(NEXT_NOTES))
     await expect((await speakerNotes()).scrollTop, 'the next notes start at their first line').toBe(0)
+    const stage = screen.getByRole('dialog', { name: 'Presenting' })
+    ;(await speakerNotes()).focus()
+    await userEvent.keyboard('n')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Speaker notes' })).toBeNull())
+    await expect(stage, 'N in the notes hides them and gives the focus back to the show').toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(stage.querySelector('.dk-present-count')).toHaveTextContent('3 / 5'))
   },
 }
 const PRESENT_NOTES = 'pages--deck-present-notes-still'

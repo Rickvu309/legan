@@ -572,7 +572,10 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(at - 1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
     else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1) }
-    else if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey) setNotes(v => !v)
+    else if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey) {
+      if (from.closest('.dk-present-notes')) root.current!.focus()
+      setNotes(v => !v)
+    }
   }
   const slide = slides[at]
 
