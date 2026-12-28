@@ -31,7 +31,9 @@ function placesOf<T extends Placed>(records: readonly T[]) {
     const parent = up(one)
     const holder = parent && !circles(parent) ? parent.id : null
     holders.set(one.id, holder)
-    under.set(holder, [...under.get(holder) ?? [], one])
+    const group = under.get(holder)
+    if (group) group.push(one)
+    else under.set(holder, [one])
   }
   for (const group of under.values()) group.sort(byPlace)
   const within = (id: string): T[] => (under.get(id) ?? []).flatMap(one => [one, ...within(one.id)])
