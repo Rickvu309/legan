@@ -85,6 +85,10 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
   return {
     async session() {
       const answer = await call('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
+      try {
+        const current = answer.ok ? (answer.data as { account?: { id?: string } } | null)?.account?.id : answer.status === 401 ? null : undefined
+        if (Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some(key => key?.startsWith('legan.exit.'))) await (await import('./leaveHere.ts')).recover(localStorage, current)
+      } catch {}
       if (answer.status === 401) void finishLogout()
       return answer
     },

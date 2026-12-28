@@ -1267,3 +1267,40 @@ for (const [name, how] of Object.entries({
   const { mark, asked } = await cameBack(how)
   assert.deepEqual([mark !== null, asked], [true, []])
 })
+
+test('a logout uses only the draft values in the chosen list', async () => {
+  const site = storageOf(drafts({ work: 'First', 'comment:1': 'Same' }))
+  const { ask } = keptPage(site)
+  const first = await ask({ type: 'list', account: ME }) as { look: number }
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second', 'comment:1': 'Same', 'comment:2': 'New' } }))
+  await ask({ type: 'list', account: ME })
+  await ask({ type: 'forget', account: ME, look: first.look })
+  assert.deepEqual(texts(site), { work: 'Second', 'comment:2': 'New' })
+})
+
+test('an expired list keeps the drafts and workspace', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site)
+  const first = await kept.ask({ type: 'list', account: ME }) as { look: number }
+  for (let i = 0; i < 10; i++) await kept.ask({ type: 'list', account: ME })
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, look: first.look }), { gone: [], left: true })
+  assert.deepEqual([texts(site), kept.cleared()], [{ work: 'First' }, 0])
+})
+
+test('an earlier page keeps the draft when its two lists disagree', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site)
+  await kept.ask({ type: 'list', account: ME })
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second' } }))
+  await kept.ask({ type: 'list', account: ME })
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME }), { gone: [], left: true })
+  assert.deepEqual(texts(site), { work: 'Second' })
+})
+
+test('a logout leaves the workspace with the tab that holds it', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site, { held: [`legan.drafts.changes.${ME}.open`] })
+  const first = await kept.ask({ type: 'list', account: ME }) as { look: number }
+  await kept.ask({ type: 'forget', account: ME, look: first.look })
+  assert.deepEqual([texts(site), kept.cleared()], [{}, 0])
+})

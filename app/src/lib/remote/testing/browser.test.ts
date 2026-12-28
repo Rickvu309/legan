@@ -153,6 +153,7 @@ class Device {
 }
 
 export class Browser {
+  opening?: string
   private devices = new Map<string, Device>()
   at(origin: string): Device {
     if (!this.devices.has(origin)) this.devices.set(origin, new Device())
@@ -511,7 +512,7 @@ export class Page {
     }
     if (this.kind === 'hub') {
       const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
-      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
+      this.hub = leaveHub({ account: ACCOUNT, signIn: this.browser.opening, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
       this.hub.warm()
       this.started = true
       return

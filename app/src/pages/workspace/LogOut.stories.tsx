@@ -15,7 +15,7 @@ const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunter
 const HEBREW = 'שליחת החשבונית ללקוח!'
 const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
 
-function Page({ state, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
+function Page({ state, changed = false, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; changed?: boolean; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
   useState(() => {
     const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
     update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' } } as unknown as Partial<AppState>)
@@ -25,7 +25,7 @@ function Page({ state, count = 3, from = 0, unsaved, reachable = true, titles = 
       { collection: 'messages', id: 'ses-1', stuck: true },
       ...issues.slice(1).map(issue => ({ collection: 'issues', id: issue.id, stuck: false })),
     ].slice(from, count)
-    update({ leaving: { state, reachable, left, ...(endsWithPage && { endsWithPage }) } })
+    update({ leaving: { state, reachable, left, changed, ...(endsWithPage && { endsWithPage }) } })
   })
   return (
     <OverlayHost>
@@ -71,6 +71,16 @@ export const Asking: Story = {
     await expect(within(dialog).getByText('A message to Legan')).toBeVisible()
     await expect(within(dialog).getByRole('button', { name: 'Log out and lose them' })).toBeVisible()
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Stay logged in' })).toHaveFocus())
+  },
+}
+
+export const ChangedDraft: Story = {
+  render: () => <Page state="asking" changed unsaved={[{ collection: 'unsent', id: 'comment:ADV-12', stuck: true }]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '1 draft isn’t sent yet' })
+    await waitFor(() => expect(within(dialog).getByText(/Some of your text changed/)).toBeVisible())
+    await expect(within(dialog).getByText(/Some of your text changed/).closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+    await expect(within(dialog).getByRole('button', { name: 'Log out and lose it' })).toBeVisible()
   },
 }
 

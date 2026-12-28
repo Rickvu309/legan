@@ -3,6 +3,7 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
+import { createAuthApi } from './auth.ts'
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
@@ -16,7 +17,7 @@ import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
-import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
+import { EXIT, keysOf, LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
@@ -234,6 +235,10 @@ export async function startRemote({
     if (!refusedAtStart(res?.status ?? 0) || attempt >= START_RETRIES.length) break
     await pause(START_RETRIES[attempt] ?? 0)
   }
+  const recover = async (current?: string | null) => {
+    if (storage && keysOf(storage).some(key => key.startsWith(EXIT))) await (await leavePart()).recover(storage, current)
+  }
+  if (res?.status !== 200) await recover(res?.status === 401 ? null : undefined).catch(() => {})
   if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
     await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
@@ -243,6 +248,7 @@ export async function startRemote({
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
+  await recover(account.id).catch(() => {})
   pageAccount = account.id
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
   for (const name of [`${PLACE}${account.id}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`]) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
@@ -379,6 +385,8 @@ export async function startRemote({
     if (status === 'stopped') tabs?.stop()
   })
 
+  let cancelExit: (() => void) | null = null
+  let hereDrafts: ReturnType<typeof import('./leaveHere.ts').leaveHere> | undefined
   let counted: import('./onDevice.ts').Kept[] = []
   const out = async (late = false) => {
     if (wiped) return
@@ -386,7 +394,14 @@ export async function startRemote({
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
+    if (answer.signIn !== undefined) {
+      part?.endDrafts()
+      if (cancelExit) {
+        const [kept] = await Promise.all([hereDrafts?.forget().catch(() => true), cleared(), ...nextDoors.map(door => door.forget(true))])
+        cancelExit()
+        if (kept || nextDoors.some(door => door.leftBehind())) createAuthApi().behind()
+      } else createAuthApi().behind()
+    } else await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
   }
@@ -490,6 +505,16 @@ export async function startRemote({
       const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
       return m.together(mine(m, true), onDevice, tabs.left())
     },
+    review: answer.signIn === undefined ? undefined : shown => {
+      const current = storage ? m.leaveHere(storage, account.id) : undefined
+      const version = JSON.stringify([current?.found, nextDoors.map(door => door.review(!!shown))])
+      if (shown && current) {
+        hereDrafts = current
+        const visible = new Set(shown.filter(item => !item.at && !item.app).map(item => JSON.stringify([item.collection, item.id])))
+        current.found.splice(0, current.found.length, ...current.found.filter(row => row.items.length && row.items.every(item => visible.has(JSON.stringify([item.collection, item.id])))))
+      }
+      return version
+    },
     online: () => currentSaveState().online,
     watch: fn => {
       const offs = [heardFrom(fn), tabs.onChange(fn)]
@@ -513,20 +538,19 @@ export async function startRemote({
         await markHere()
         void copy?.clear().catch(() => {})
       }
+      if (answer.signIn !== undefined) cancelExit = await m.prepareExit(storage, account.id, answer.signIn, hereDrafts)
       const mark = crypto.randomUUID()
       logout = answer.signIn === undefined ? `${LOGOUT}?by=${mark}` : `${LOGOUT}?ended`
       const ended = await m.endSession({
         ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json', ...(answer.signIn === undefined ? { [LEAVING]: mark } : { 'x-legan-page-session': answer.signIn }) }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },
         onSignedOut: fn => { heardSignedOut = fn },
-        out: async gone => {
-          if (named && tabs.leads()) await markHere()
-          return outUnlessLate(gone)
-        },
+        out: outUnlessLate,
         failed: onSignOutFailed,
         alone: tabs.alone,
       })
       if (ended === true) return true
+      if (ended !== 'unreachable') cancelExit?.()
       if (!named) for (const door of nextDoors) void door.mark(false)
       agreed = false
       const led = tabs.leads()

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { printOf } from './stored.ts'
-import { Browser } from './testing/browser.test.ts'
+import { Browser, KEPT_WITH_ONE_MEMORY } from './testing/browser.test.ts'
 import { NAMES } from './owners.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -428,4 +428,35 @@ for (const [place, origin] of Object.entries({ 'legan.app': SITE, Task: TASK, 't
   const { browser, page } = await leaveWith(origin, { [key]: 'Ask' })
   await browser.clock.run(5000)
   assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', told, 1, { [key]: 'Ask' }])
+})
+
+for (const origin of [SITE, TASK]) test(`Choose asks again when a listed draft at ${origin} changes`, async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  put(browser, origin, { work: 'First' })
+  const page = await hub(browser)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.equal(page.leaving?.state, 'asking')
+  put(browser, origin, { work: 'Second' })
+  page.lose()
+  await browser.clock.run(3000)
+  assert.deepEqual([browser.sessionsEnded, page.leaving?.changed], [0, true])
+  page.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.sessionsEnded, browser.left(origin)], [1, []])
+})
+
+test('Choose keeps text at an earlier address that has no matching list', async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  browser.keptCode = KEPT_WITH_ONE_MEMORY
+  put(browser, TASK, { work: 'Keep this' })
+  const page = await hub(browser)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.equal(page.leaving?.state, 'asking')
+  page.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.sessionsEnded, page.behind, browser.at(TASK).storage.has(KEY)], [1, true, true])
 })

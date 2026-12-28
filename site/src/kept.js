@@ -28,7 +28,7 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
-  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { handed: new Map(), looks: new Map(), agreed: new Map() }).get(asker)
+  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { handed: new Map(), looks: new Map(), exits: new Map(), earlier: new Map(), answered: new Set(), agreed: new Map() }).get(asker)
   const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, words]) => words.some(word => parts[2] === word || parts[2].startsWith(`${word}:`)))?.[0]) || REST
   const belongsTo = app => parts => !app || ownerOf(parts) === app
 
@@ -119,10 +119,10 @@
 
   const STORES = ['one', 'changes', 'documents']
 
-  function unreadable(account) {
+  function unreadable(account, exact = false) {
     const one = ownKey(account, '', '').slice(0, -1)
     const documents = `${PREFIX}documents.${account}`
-    const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: printOf(value) })
+    const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: exact ? JSON.stringify(value) : printOf(value) })
     return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
       const saved = parsed(name)
       const whole = [part(name, localStorage.getItem(name))]
@@ -146,7 +146,7 @@
 
   const tellUnread = (account, handed) => {
     const found = unreadable(account)
-    for (const { place, print } of found) handed.set(`${account}\n${place}`, print)
+    for (const { place, print } of unreadable(account, true)) handed.set(`${account}\n${place}`, print)
     const beyond = isBeyond(account)
     return found.length || beyond ? { unread: true, unreadable: found, beyond } : {}
   }
@@ -224,7 +224,7 @@
     return done
   }) : work())
 
-  const nowThere = account => new Map([...listed(account, []).map(({ place, value }) => [place, value]), ...unreadable(account).map(({ place, print }) => [place, print])])
+  const nowThere = account => new Map([...listed(account, []).map(({ place, value }) => [place, value]), ...unreadable(account, true).map(({ place, print }) => [place, print])])
 
   function remove(account, places, handed) {
     const now = nowThere(account)
@@ -311,6 +311,24 @@
     hold('tab', `${PREFIX}changes.${account}.${tab}`, {})
   }
 
+  function snapshot(account, drafts, memory, store) {
+    const handed = new Map(drafts.map(({ place, value }) => [`${account}\n${place}`, value]))
+    const unread = tellUnread(account, handed)
+    for (const [key, value] of handed) memory.handed.set(key, value)
+    const prior = memory.answered.delete(account) ? undefined : memory.earlier.get(account)
+    const matches = prior === undefined || (prior && prior.size === handed.size && [...prior].every(([key, value]) => handed.get(key) === value))
+    memory.earlier.set(account, matches ? handed : null)
+    store.set(++looks, { account, handed })
+    if (store.size > MOST_LOOKS) store.delete(store.keys().next().value)
+    return { drafts, look: looks, ...unread }
+  }
+
+  function consent(memory, account, look) {
+    if (look === undefined) return memory.earlier.get(account)
+    const seen = memory.exits.get(look) ?? memory.looks.get(look)
+    return seen?.account === account ? seen.handed : null
+  }
+
   const VISITS = {
     async visit({ account, tab }, _memory, origin) {
       if (!navigator.locks || typeof tab !== 'string' || !/^[\d-]+$/.test(tab)) return null
@@ -335,11 +353,11 @@
       return {}
     },
     async all({ account }, memory) {
-      const drafts = listed(account, [])
-      for (const { place, value } of drafts) memory.handed.set(`${account}\n${place}`, value)
-      return { drafts, ...tellUnread(account, memory.handed) }
+      return snapshot(account, listed(account, []), memory, memory.exits)
     },
-    async mark({ account, on, places = [] }, { handed }) {
+    async mark({ account, on, places = [], look }, memory) {
+      const handed = consent(memory, account, look)
+      if (!handed) return { left: true }
       const unnamed = [...nowThere(account)].some(([place, value]) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
       if (on === true && !unnamed) localStorage.setItem(LEFT + account, String(Date.now()))
       else if (on !== true && (on === false || unnamed)) localStorage.removeItem(LEFT + account)
@@ -362,12 +380,7 @@
       const open = await locksOf(account)
       const wanted = belongsTo(app)
       const drafts = listed(account, open, wanted)
-      const handed = new Map(drafts.map(({ place, value }) => [`${account}\n${place}`, value]))
-      const unread = tellUnread(account, handed)
-      for (const [key, value] of handed) memory.handed.set(key, value)
-      memory.looks.set(++looks, handed)
-      if (memory.looks.size > MOST_LOOKS) memory.looks.delete(memory.looks.keys().next().value)
-      return { drafts, held: heldBack(account, open, wanted), look: looks, ...unread }
+      return { ...snapshot(account, drafts, memory, memory.looks), held: heldBack(account, open, wanted) }
     },
     async 'came-back'({ account }) {
       const mark = markOf(account)
@@ -376,7 +389,7 @@
       return {}
     },
     async confirm({ account, places, look }, memory) {
-      const handed = look === undefined ? new Map(memory.handed) : memory.looks.get(look) ?? new Map()
+      const handed = look === undefined ? new Map(memory.handed) : memory.looks.get(look)?.handed ?? new Map()
       memory.looks.delete(look)
       const gone = await removeQuietly(account, places, handed)
       const later = places.filter(place => !gone.includes(place))
@@ -384,11 +397,14 @@
       if (!APP_LIVES_HERE && (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone }
     },
-    async forget({ account, places }, { handed }) {
+    async forget({ account, places, look }, memory) {
+      const handed = consent(memory, account, look)
+      if (!handed && (look !== undefined || places?.length !== 0)) return { gone: [], left: true }
+      if (look === undefined) memory.answered.add(account)
       localStorage.removeItem(CHOICE + account)
       if (!APPS) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed))
-      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+      if ((look === undefined && !APP_LIVES_HERE) || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }
     },
   }

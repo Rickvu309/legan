@@ -9,8 +9,10 @@ import type { Kept } from './onDevice.ts'
 import { isStarted, joined, startedAs, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
+export { endDrafts } from './drafts.ts'
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
 export { createTabs } from './tabs.ts'
+export { leaveHere, prepareExit, recover } from './leaveHere.ts'
 export { nextDoor, withNextDoors } from './nextDoor.ts'
 
 type Leaving = NonNullable<AppState['leaving']>
@@ -23,6 +25,7 @@ type Known = Pick<AppState, 'askedChanges' | 'composerDrafts' | 'pendingWork' | 
 
 export type LeaveOptions = {
   flush(): Promise<unknown>
+  review?: ((shown?: Unsaved[]) => string) | undefined
   unsaved(): Unsaved[]
   online(): boolean
   watch(fn: () => void): () => void
@@ -125,9 +128,11 @@ export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], 
 
 type Run = { done: Promise<boolean>; answer: (left: boolean) => void; off: (() => void)[]; asked: boolean; ending: boolean; halted: boolean; heard: boolean; calm: boolean; ready: boolean; yes: Set<string>; stop?: () => void }
 
-export function createLeave({ flush, unsaved, online, watch, show, end, close: closeUp, open = () => {}, stayed = () => {}, later = laterTimer, limit = ASK_AFTER_MS, settle = SETTLE_MS }: LeaveOptions) {
+export function createLeave({ flush, review, unsaved, online, watch, show, end, close: closeUp, open = () => {}, stayed = () => {}, later = laterTimer, limit = ASK_AFTER_MS, settle = SETTLE_MS }: LeaveOptions) {
   let run: Run | null = null
 
+  let version: string | undefined
+  let changed = false
   let shown = ''
   let named: Unsaved[] | null = null
 
@@ -136,6 +141,8 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     run = null
     for (const off of ended?.off ?? []) off()
     if (!left) {
+      changed = false
+      version = undefined
       shown = ''
       named = null
       show(null)
@@ -158,8 +165,10 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
   }
 
   function say(next: Leaving) {
+    if (changed && next.state === 'asking') next.changed = true
     const text = JSON.stringify(next)
     if (text === shown) return
+    if (next.state === 'asking' && !run?.calm) version = review?.(next.left)
     shown = text
     named = next.left
     show(next)
@@ -183,13 +192,20 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     if (run !== now) return run ? undefined : open()
     if (now.ending) return
     now.calm = false
-    if (!rest().length) return void finish()
+    const more = rest()
+    if (version === undefined && !more.length) review?.([])
+    if (version !== undefined && version !== review?.()) {
+      changed = true
+      now.asked = true
+      now.yes.clear()
+      version = undefined
+    } else if (!more.length) return void finish()
     open()
     look()
   }
 
   function look() {
-    if (!run || run.ending || run.halted) return
+    if (!run || run.ending || run.halted || (review && run.calm)) return
     const left = run.ready ? rest() : [...rest(), { collection: 'device', id: 'drafts', stuck: false }]
     if (!left.length) {
       if (!run.calm) void closeThenFinish(run)
