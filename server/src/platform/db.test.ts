@@ -2,20 +2,14 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { Secret } from './config.ts'
 import { createDb, DatabaseTimeout, type Queryable } from './db.ts'
-import { proxied, TEST_CONNECT_MS, testPlatform, type TestPlatform } from './testing/index.ts'
+import { proxied, TEST_CONNECT_MS, testPlatform, waitFor, type TestPlatform } from './testing/index.ts'
 
 function inbox() {
   const got: Array<string | null> = []
-  let wake: (() => void) | null = null
   return {
     got,
-    push: (payload: string | null) => {
-      got.push(payload)
-      wake?.()
-    },
-    async next(count: number) {
-      while (got.length < count) await new Promise<void>(resolve => (wake = resolve))
-    },
+    push: (payload: string | null) => void got.push(payload),
+    next: (count: number) => waitFor(`notification ${count} on platform_test_wake`, () => got.length >= count, { seen: () => JSON.stringify(got) }),
   }
 }
 
@@ -49,7 +43,7 @@ test('a listener whose connection dies reconnects, says it may have missed some,
   const box = inbox()
   const stop = await platform.db.listen('platform_test_wake', box.push)
 
-  await platform.db.query("select pg_terminate_backend(pid) from pg_stat_activity where query = 'listen platform_test_wake'")
+  await platform.db.query("select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query = 'listen platform_test_wake'")
   await box.next(1)
   assert.deepEqual(box.got, [null])
   await platform.db.query("select pg_notify('platform_test_wake', 'after')")
@@ -174,8 +168,10 @@ test('closing while a listener is still connecting leaves no connection behind, 
 async function cutOff(platform: TestPlatform, tx: Queryable) {
   const { rows } = await tx.query<{ pid: number }>('select pg_backend_pid() as pid')
   const pid = rows[0]?.pid
-  await platform.db.query('select pg_terminate_backend($1)', [pid])
-  while ((await platform.db.query('select 1 from pg_stat_activity where pid = $1', [pid])).rowCount) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.ok(pid)
+  const ended = await platform.db.query<{ stopped: boolean }>('select pg_terminate_backend($1) as stopped', [pid])
+  assert.equal(ended.rows[0]?.stopped, true, `could not terminate backend ${pid}`)
+  await waitFor(`backend ${pid} to exit`, async () => (await platform.db.query('select 1 from pg_stat_activity where pid = $1', [pid])).rowCount === 0, { seen: () => 'backend still in pg_stat_activity' })
   await new Promise(resolve => setTimeout(resolve, 50))
 }
 
@@ -205,7 +201,7 @@ for (const [when, lose] of Object.entries(losses)) {
       await tx.query("insert into kept values ('first')")
       await lose(platform, tx)
       return 'done'
-    }))
+    }), /terminating connection due to administrator command|Connection terminated|not queryable/)
 
     assert.equal(hooks, 0)
     assert.deepEqual((await platform.db.query('select name from kept')).rows, [])
