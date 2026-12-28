@@ -1,11 +1,11 @@
 import {
-  AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
-  ImageRun, Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
+  AlignmentType, BorderStyle, ConcreteHyperlink, Document, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
+  ImageRun, Paragraph, ShadingType, TextRun, type IContext, type ISectionOptions, type Table,
 } from 'docx'
 import JSZip from 'jszip'
 import { blockRuns, isWebHref, type Run } from './inline.ts'
 import { clean, HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
-import { createTables, MONO, type TableColors, type Tables } from './docxTable.ts'
+import { createTables, LINK, MONO, targetOf, type TableColors, type Tables } from './docxTable.ts'
 import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
@@ -18,7 +18,22 @@ const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const INDENT = 360
 const LIST_TYPES = new Set(['li', 'ol', 'check'])
 
-type Child = TextRun | ExternalHyperlink
+class WebLink extends ConcreteHyperlink {
+  readonly target: string
+
+  constructor(href: string, runs: TextRun[], id: string) {
+    const { target, anchor } = targetOf(href)
+    super(runs, id, anchor ?? undefined, href)
+    this.target = target
+  }
+
+  override prepForXml(context: IContext) {
+    context.viewWrapper.Relationships.addRelationship(this.linkId, LINK, this.target, 'External')
+    return super.prepForXml(context)
+  }
+}
+
+type Child = TextRun | WebLink
 type Colors = TableColors & {
   body: string
   title: string
@@ -46,14 +61,16 @@ function textRuns(text: string, marks: Omit<Run, 'text'> = {}, style?: string): 
   }))
 }
 
-function childrenOf(runs: Run[]): Child[] {
-  return runs.flatMap<Child>(r => {
-    if (r.href && isWebHref(r.href)) return [new ExternalHyperlink({ link: r.href, children: textRuns(r.text, r, 'Hyperlink') })]
+function inlineFor() {
+  let links = 0
+  return (b: { text: string; html?: string | undefined }) => blockRuns(b).flatMap<Child>(r => {
+    if (r.href && isWebHref(r.href)) {
+      const children = textRuns(r.text, r, 'Hyperlink')
+      return [new WebLink(r.href, children, `Link${++links}`)]
+    }
     return textRuns(r.text, r)
   })
 }
-
-const inline = (b: { text: string; html?: string | undefined }) => childrenOf(blockRuns(b))
 
 const TWIPS_PER_PIXEL = 15
 const PICTURE_PAGE = 0.8
@@ -84,7 +101,7 @@ function createPictures() {
   }
 }
 
-type Parts = { tables: Tables; pictures: ReturnType<typeof createPictures> }
+type Parts = { inline: ReturnType<typeof inlineFor>; tables: Tables; pictures: ReturnType<typeof createPictures> }
 
 function picture({ alt, width, height, image, left }: DrawnPicture, options: BodyOptions, { markOf }: Parts['pictures']): Paragraph[] {
   const says = clean(alt).trim()
@@ -105,6 +122,7 @@ function picture({ alt, width, height, image, left }: DrawnPicture, options: Bod
 type BodyOptions = { column: number; height: number; firstLine: number; colors: Colors }
 
 function body(blocks: DocumentBody, options: BodyOptions, parts: Parts): (Paragraph | Table)[] {
+  const { inline } = parts
   let list = 0
   return blocks.flatMap((b, i) => {
     const spacing = LIST_TYPES.has(blocks[i + 1]?.type ?? '') ? { after: 60 } : {}
@@ -194,7 +212,7 @@ function runningHeader(look: Look, title: string): Paragraph {
   return new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { after: 0 }, children: [new TextRun({ text: title, font: look.font, size: 16, color: look.body.colors.caption })] })
 }
 
-function openingOfPage(look: Look, title: string, facts: DocumentBody, project: string): Paragraph[] {
+function openingOfPage(look: Look, title: string, facts: DocumentBody, project: string, inline: Parts['inline']): Paragraph[] {
   const lines = [...facts.map(b => ('text' in b ? inline({ text: b.text ?? '', html: 'html' in b ? b.html : undefined }) : [])), ...(project ? [textRuns(project)] : [])]
   const rule = { style: BorderStyle.SINGLE, size: 8, color: look.body.colors.rule, space: 8 }
   return [
@@ -224,7 +242,7 @@ function sections(document: ExportableDocument, look: Look, layout: Layout | nul
     properties: { page, titlePage: true },
     headers: { default: new Header({ children: [runningHeader(look, title)] }), first: new Header({ children: [] }) },
     footers: { default: footer(), first: footer() },
-    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project), ...body(rest, look.body, parts)],
+    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project, parts.inline), ...body(rest, look.body, parts)],
   }]
 }
 
@@ -298,7 +316,7 @@ function build(document: ExportableDocument, parts: Parts): Document {
 }
 
 export async function exportDocx(document: ExportableDocument, options: ExportOptions = {}): Promise<ExportedFile> {
-  const parts: Parts = { tables: createTables(), pictures: createPictures() }
+  const parts: Parts = { inline: inlineFor(), tables: createTables(), pictures: createPictures() }
   const zip = await JSZip.loadAsync(await Packer.toBuffer(build(document, parts)))
   await parts.tables.putInto(zip)
   await parts.pictures.putInto(zip)
