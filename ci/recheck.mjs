@@ -33,10 +33,11 @@ const api = (...args) => {
   return r.stdout ? JSON.parse(r.stdout) : null
 }
 
+const pullRequest = pr => api(`repos/{owner}/{repo}/pulls/${pr}`)
 const newestRun = sha => api(`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=1`).workflow_runs[0] ?? null
 const jobsOf = run => api(`repos/{owner}/{repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`).jobs
 
-export async function recheck(sha, { read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), wait = () => sleep(WAIT_MS), rounds = WAIT_ROUNDS, out = console.log } = {}) {
+export async function recheck(sha, { pr, current = pullRequest, read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), wait = () => sleep(WAIT_MS), rounds = WAIT_ROUNDS, out = console.log } = {}) {
   let run = read(sha)
   for (let round = 0; run && run.status !== 'completed' && round < rounds; round += 1) {
     const early = settled(run, jobs(run))
@@ -48,17 +49,23 @@ export async function recheck(sha, { read = newestRun, jobs = jobsOf, rerun = ru
     await wait()
     run = read(sha)
   }
-  const verdict = decide(run, run?.status === 'completed' ? jobs(run) : [])
+  let verdict = decide(run, run?.status === 'completed' ? jobs(run) : [])
+  if (verdict.rerun) {
+    const pull = current(pr)
+    if (pull.state !== 'open' || pull.head.sha !== sha) {
+      verdict = { rerun: false, line: `Skipping ci run ${run.id} because the pull request closed or its tip changed.` }
+    }
+  }
   out(verdict.line)
   if (verdict.rerun) rerun(run)
   return verdict
 }
 
 if (import.meta.main) {
-  const sha = process.env.HEAD_SHA
-  if (!sha) {
-    console.log('::error::Set HEAD_SHA to the pull request head commit.')
+  const { HEAD_SHA: sha, PR: pr } = process.env
+  if (!sha || !pr) {
+    console.log('::error::Set PR and HEAD_SHA to the pull request number and head commit.')
     process.exit(2)
   }
-  await recheck(sha)
+  await recheck(sha, { pr })
 }

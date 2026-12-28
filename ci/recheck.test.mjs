@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { decide, recheck, settled } from './recheck.mjs'
 
 const failed = { id: 7, status: 'completed', conclusion: 'failure' }
@@ -21,11 +22,96 @@ test('a run also red on a lane, red on no description job, green or missing is l
   assert.equal(decide({ ...failed, status: 'in_progress' }, []).rerun, false)
 })
 
+const open = { state: 'open', head: { sha: 'abc' } }
+const newer = { state: 'open', head: { sha: 'def' } }
+const running = { ...failed, status: 'in_progress', conclusion: null }
+
+async function edit(options = {}) {
+  const reruns = []
+  const verdict = await recheck('abc', {
+    pr: 3,
+    current: number => {
+      assert.equal(number, 3)
+      return open
+    },
+    read: () => failed,
+    jobs: () => jobs(['pr-body', 'ci']),
+    wait: () => assert.fail('unexpected wait'),
+    out: () => {},
+    ...options,
+    rerun: run => reruns.push(run.id),
+  })
+  assert.equal(verdict.rerun, reruns.length === 1)
+  return reruns
+}
+
+test('an edit repeats the failed check on the open pull request’s current tip', async () => {
+  assert.deepEqual(await edit(), [7])
+})
+
+test('an earlier edit leaves the newer tip’s run alone', async () => {
+  const latest = { ...failed, head_sha: 'def', id: 8 }
+  assert.deepEqual(await edit({ current: () => newer, read: sha => sha === 'abc' ? failed : latest }), [])
+})
+
+test('an earlier edit leaves the old run alone while the newer tip awaits its first run', async () => {
+  assert.deepEqual(await edit({ current: () => newer, read: sha => sha === 'abc' ? failed : null }), [])
+})
+
+test('a push during the job lookup ends the recheck before the repeat', async () => {
+  let pull = open
+  assert.deepEqual(await edit({
+    current: () => pull,
+    jobs: () => {
+      pull = newer
+      return jobs(['pr-body', 'ci'])
+    },
+  }), [])
+  assert.equal(pull, newer)
+})
+
+test('a closed pull request leaves its run alone', async () => {
+  assert.deepEqual(await edit({ current: () => ({ ...open, state: 'closed' }) }), [])
+})
+
+function slot(event, sha, attempt, number) {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const group = workflow.match(/^concurrency:\n  group: (.+)$/m)[1]
+  const github = {
+    event_name: event,
+    event: { pull_request: number ? { number, head: { sha } } : {} },
+    sha: number ? 'merge-' + sha : sha,
+    run_attempt: String(attempt),
+    ref_name: 'main',
+  }
+  const format = (pattern, ...values) => pattern.replace(/\{(\d+)\}/g, (_, i) => values[i])
+  return group.replace(/\$\{\{ (.+?) \}\}/g, (_, expression) => runInNewContext(expression, { github, format }))
+}
+
+test('first attempts share a slot per pull request and repeats share a separate slot per tip', () => {
+  const first = slot('pull_request', 'abc', 1, 3)
+  const next = slot('pull_request', 'def', 1, 3)
+  const repeat = slot('pull_request', 'abc', 2, 3)
+  assert.equal(first, next)
+  assert.notEqual(repeat, next)
+  assert.equal(repeat, slot('pull_request', 'abc', 3, 3))
+  assert.notEqual(repeat, slot('pull_request', 'def', 2, 3))
+  assert.notEqual(first, slot('pull_request', 'abc', 1, 4))
+  assert.notEqual(repeat, slot('pull_request', 'abc', 2, 4))
+})
+
+test('main pushes and merge queue runs keep their existing slots', () => {
+  assert.equal(slot('push', 'abc', 1), 'ci-push-main')
+  assert.equal(slot('push', 'abc', 2), 'ci-push-abc-attempt-2')
+  assert.equal(slot('merge_group', 'abc', 1), 'ci-merge_group-abc')
+  assert.equal(slot('merge_group', 'abc', 2), 'ci-merge_group-abc')
+})
+
 test('an edit made while ci runs waits for the run to finish, then reruns it once', async () => {
   const states = [{ ...failed, status: 'in_progress' }, { ...failed, status: 'queued' }, failed]
   const reruns = []
   const lines = []
-  const verdict = await recheck('abc', { read: () => states.shift(), jobs: () => jobs(['title', 'ci']), rerun: run => reruns.push(run.id), wait: async () => {}, out: line => lines.push(line) })
+  const verdict = await recheck('abc', { pr: 3, current: () => open, read: () => states.shift(), jobs: () => jobs(['title', 'ci']), rerun: run => reruns.push(run.id), wait: async () => {}, out: line => lines.push(line) })
   assert.equal(verdict.rerun, true)
   assert.deepEqual(reruns, [7])
   assert.equal(lines.filter(line => line.includes('still running')).length, 2)
@@ -34,13 +120,12 @@ test('an edit made while ci runs waits for the run to finish, then reruns it onc
 test('a run that outlasts the wait is not rerun', async () => {
   const reruns = []
   let waits = 0
-  const verdict = await recheck('abc', { read: () => ({ ...failed, status: 'in_progress' }), jobs: () => jobs(['title']), rerun: run => reruns.push(run), wait: async () => { waits += 1 }, rounds: 3, out: () => {} })
+  const verdict = await recheck('abc', { pr: 3, current: () => open, read: () => ({ ...failed, status: 'in_progress' }), jobs: () => jobs(['title']), rerun: run => reruns.push(run), wait: async () => { waits += 1 }, rounds: 3, out: () => {} })
   assert.equal(verdict.rerun, false)
   assert.deepEqual(reruns, [])
   assert.equal(waits, 3)
 })
 
-const running = { ...failed, status: 'in_progress', conclusion: null }
 const during = states => Object.entries(states).map(([name, conclusion]) => ({ name, conclusion }))
 
 test('while ci runs, the wait ends as soon as no end of the run can be rerun for the title or body', async () => {
@@ -50,7 +135,7 @@ test('while ci runs, the wait ends as soon as no end of the run can be rerun for
     [{ title: null, 'pr-body': null, 'journeys (group-1)': 'cancelled' }, 'ci run 7 is still running and has already failed on journeys (group-1). Fix that and push: the new run checks the title and body again.'],
   ]) {
     const lines = []
-    const verdict = await recheck('abc', { read: () => running, jobs: () => during(states), rerun: () => assert.fail('nothing is rerun'), wait: () => assert.fail('nothing is waited for'), out: text => lines.push(text) })
+    const verdict = await recheck('abc', { pr: 3, current: () => open, read: () => running, jobs: () => during(states), rerun: () => assert.fail('nothing is rerun'), wait: () => assert.fail('nothing is waited for'), out: text => lines.push(text) })
     assert.equal(verdict.rerun, false)
     assert.deepEqual(lines, [line])
   }
@@ -78,6 +163,8 @@ test('the description workflow reruns only on a title or body edit, with the lea
   assert.match(workflow, /pull_request:\n {4}types: \[edited\]/)
   assert.match(workflow, /if: github\.event\.changes\.title \|\| github\.event\.changes\.body/)
   assert.match(workflow, /actions: write/)
+  assert.match(workflow, /pull-requests: read/)
+  assert.ok(workflow.includes('PR: ${{ github.event.pull_request.number }}'))
   assert.doesNotMatch(workflow, /contents: write|pull-requests: write/)
   assert.match(workflow, /run: node ci\/recheck\.mjs/)
 })
