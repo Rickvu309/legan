@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askedText, promptTitle, splitQuote, titledBy, withQuote } from './quote.ts'
+import { askedText, promptTitle, splitQuote, withQuote } from './quote.ts'
+import { titledBy } from './titledBy.ts'
 
 const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nReturns fell.' }
 

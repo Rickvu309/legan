@@ -432,3 +432,11 @@ test('a stream reads its events, opens again after a refused connection, and sta
   t.mock.timers.tick(60_000)
   assert.deepEqual([opened.length, opened[1]!.closed], [2, true])
 })
+
+test('a conversation preview reads and downloads through its own entry even while the issue reads the same file', async () => {
+  const { fetch, calls } = recorder(() => json(200, { status: 'ok', lines: [] }))
+  const { files } = createApi({ fetch })
+  await Promise.all([files.text('file_1'), files.text('file_1', { entry: 'ent_2' })])
+  assert.deepEqual(calls.map(call => call.url), ['/api/files/file_1/text', '/api/bot/entries/ent_2/files/file_1/text'])
+  assert.equal(files.downloadUrl('file_1', 'ent_2'), '/api/bot/entries/ent_2/files/file_1')
+})

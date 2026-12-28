@@ -58,7 +58,7 @@ function messages({ composerDrafts, pendingWork, pendingReplies }: Known): Unsav
     const [, start, reply] = found
     const work = start ? pendingWork?.[start] : null
     if (work?.sent) return []
-    const going = start ? !!work && !work.error && !work.stoppedAt : /^(sending|stopping)$/.test(pendingReplies?.[reply!]?.state ?? '')
+    const going = start ? !!work && !work.error && !work.stoppedAt && !('waitingForFirst' in work && work.waitingForFirst) : /^(sending|stopping)$/.test(pendingReplies?.[reply!]?.state ?? '')
     return [{ collection: 'messages', id: (start ?? reply)!, stuck: !going }]
   })
 }
