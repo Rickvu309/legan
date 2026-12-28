@@ -42,8 +42,8 @@ const copies = (name: string, path: string): Story => ({
   },
 })
 
-export const CopyFromProject = copies('Make a copy in a project’s list opens a new issue with the same fields', PROJECT)
-export const CopyFromTeam = copies('Make a copy in a team’s list opens a new issue with the same fields', '/team/mkt/issues')
+export const CopyFromProject = copies('Make a copy in a project’s list opens a new issue with the same title, status and project', PROJECT)
+export const CopyFromTeam = copies('Make a copy in a team’s list opens a new issue with the same title, status and project', '/team/mkt/issues')
 
 const deletes = (name: string, path: string): Story => ({
   ...page(path),

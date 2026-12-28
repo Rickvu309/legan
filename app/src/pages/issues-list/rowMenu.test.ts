@@ -83,7 +83,7 @@ test('Delete in the row menu removes the chosen issues, tells the list after tha
   assert.deepEqual(listed(), ['ISS-1', 'ISS-2', 'ISS-3'])
 })
 
-test('Delete asks first when Legan works on the issue, and stops the work before it deletes', async () => {
+test('Delete asks first when Legan works on the issue, and a yes stops the work and deletes the issue', async () => {
   seen.busy = ['ISS-1']
   const left = choose('delete', ['ISS-1'])
   assert.deepEqual(listed(), ['ISS-1', 'ISS-2', 'ISS-3'])
