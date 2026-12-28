@@ -45,3 +45,17 @@ test('editing known modules preserves the position and visibility of newer modul
   assert.deepEqual(saved.order, ['documents', 'reports', 'agents', 'requirements', 'blueprints', 'work-orders', 'tests', 'feedback', 'plans'])
   assert.deepEqual(saved.hidden.toSorted(), ['feedback', 'reports'])
 })
+
+test('hiding the first two movable modules leaves every other module in its group', () => {
+  const order = ['tests', 'feedback', 'agents', 'documents', 'requirements', 'blueprints', 'work-orders']
+  const hidden = ['tests', 'feedback']
+  const before = moduleOrder(modules, { order, hidden: [] })
+  const after = moduleOrder(modules, { order, hidden })
+  assert.deepEqual(after.visible, before.visible.filter(one => !hidden.includes(one.id)))
+})
+
+test('a malformed list or a hidden module missing from the order leaves new modules visible', () => {
+  assert.deepEqual(moduleOrder(modules, JSON.parse('{"order":"tests","hidden":["tests"]}')).visible, modules)
+  assert.deepEqual(moduleOrder(modules, JSON.parse('{"order":["agents"],"hidden":"agents"}')).visible, modules)
+  assert.deepEqual(moduleOrder(modules, { order: ['agents'], hidden: ['tests'] }).visible, modules)
+})

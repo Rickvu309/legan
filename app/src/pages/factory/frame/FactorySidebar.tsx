@@ -7,6 +7,7 @@ import { SIDEBARS } from '../../../shell/home.ts'
 import { thingsIn, waitingIn, type HomeRow } from '../home/home.ts'
 import { FoundSpecs, PLAIN_VIEW, SpecFilter } from '../docs/tree/FoundSpecs.tsx'
 import { ModuleMenu } from './ModuleMenu.tsx'
+import { moduleOrder } from './moduleOrder.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
 import { modulePath, spoken, TASK_APP, TASK_NAME, type ModuleId } from './paths.ts'
 import { NeedsYou } from './NeedsYou.tsx'
@@ -35,10 +36,14 @@ type SidebarProps = {
 
 export function FactorySidebar({ project, module, current, waiting, running, main, entering, onMain, onOpen, onLink, modules = MODULES }: SidebarProps) {
   const list = useRef<HTMLDivElement>(null)
+  const { visible } = moduleOrder(modules, project.factoryModules)
   const active = modules.find(one => one.id === module)
   const Aside = main || (active?.listsInPage && !current) ? undefined : active?.Aside
   const drilled = !!Aside
-  useLayoutEffect(() => { if (main) list.current?.parentElement?.querySelector<HTMLElement>('.nav-item[aria-current="page"]')?.focus() }, [main])
+  useLayoutEffect(() => {
+    const side = list.current?.parentElement
+    if (main) (side?.querySelector<HTMLElement>('.nav-item[aria-current="page"]') ?? side?.querySelector<HTMLElement>('.fac-above .nav-item'))?.focus()
+  }, [main])
   useLayoutEffect(() => {
     if (entering.current !== module) return
     entering.current = null
@@ -84,22 +89,22 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
         {specs && <IconButton ref={opener} kind="secondary" icon="filter" label="View and filter" aria-expanded={filtering} pressed={changed} onClick={() => setFiltering(!filtering)} />}
       </div>
       <div className="fac-above">
-        {modules.filter(one => one.group === 'top').map(link)}
+        {visible.filter(one => one.group === 'top').map(link)}
         <NeedsYou project={project.id} rows={waiting} nameOf={id => modules.find(one => one.id === id)?.label} />
       </div>
-      {drilled && active && <ModuleMenu modules={modules} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
+      {drilled && active && <ModuleMenu modules={visible} current={active} running={running} waiting={thingsIn(waiting)} onNeeds={() => document.querySelector<HTMLElement>('.fac-needs')?.click()} onOpen={onOpen} onBack={onMain} />}
       {specs && filtering && <SpecFilter view={view} onChange={setView} onClose={closeFilter} />}
       <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} data-escape-passes={drilled || undefined} onKeyDownCapture={leaveByArrow}>
         {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
-            <div className="fac-nav">{modules.filter(one => one.group === 'start').map(link)}</div>
-            <div className="fac-nav">{modules.filter(one => one.group === 'work').map(link)}</div>
+            <div className="fac-nav">{visible.filter(one => one.group === 'start').map(link)}</div>
+            <div className="fac-nav">{visible.filter(one => one.group === 'work').map(link)}</div>
           </nav>
         )}
       </div>
       <div className="fac-below">
         {!drilled && <div>
-          {modules.filter(one => one.group === 'setup').map(link)}
+          {visible.filter(one => one.group === 'setup').map(link)}
           <SidebarItem icon="openOut" to={TASK_APP}>{TASK_NAME}</SidebarItem>
         </div>}
         <AccountBar />
