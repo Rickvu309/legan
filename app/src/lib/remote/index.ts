@@ -182,7 +182,7 @@ const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHtt
 
 function initialsOf(name: string): string {
   const words = name.split(/\s+/).filter(Boolean)
-  return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1]?.[0] : '')).toUpperCase() || 'ME'
+  return (([...words[0] ?? ''][0] ?? '') + (words.length > 1 ? [...words[words.length - 1]!][0] : '')).toUpperCase() || 'ME'
 }
 
 function nameFrom(email: unknown): string {

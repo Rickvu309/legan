@@ -62,7 +62,7 @@ export const LongTeamOnAPhone: Story = {
   ...inFrame('pages-settings-worst-case--long-team', 360, 'Teams with a long name on a phone'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-settings-worst-case--long-team', found => found.querySelector('.s-table')?.textContent.includes(LONG))
-    const name = [...doc.querySelectorAll<HTMLElement>('.s-table .s-cell-title span')].find(part => part.textContent === LONG)!
+    const name = [...doc.querySelectorAll<HTMLElement>('.s-table .s-cell-title span')].findLast(part => part.textContent === LONG)!
     await expect(name.scrollWidth, 'the whole name is on the screen').toBeLessThanOrEqual(name.clientWidth)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
   },
