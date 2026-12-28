@@ -9,7 +9,7 @@ const { workOrders, workAttempts, requirements, blueprints, factoryRevisions } =
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
   every: { requirements, orders: changes.orders ?? workOrders, testRuns: [] }, lessons: [],
   project: 'invoices', requirements, blueprints, orders: workOrders, attempts: workAttempts, deliveries: [], revisions: factoryRevisions,
-  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
+  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], runs: [], chats: [], documents: [], ...changes,
 })
 const session = (id: string, state: AgentSession['runs'][number]['state'], last: AgentSession['activities'][number]['type']): AgentSession => ({
   id, issue: null, document: null, project: 'invoices', title: id, agent: 'claude', createdAt: '2027-01-02T00:00:00Z', plan: null, sessionId: null,

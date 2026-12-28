@@ -93,19 +93,21 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   }
   await conversation.lookAtNotices()
 
-  let attempts = 0
-  const starts = async () => {
+  const attempts = new Map<number, number>()
+  const starts = async (place = 1) => {
+    const [order, key] = [`wor_${place}`, `WO-${place}`]
     platform.clock.advance(1000)
-    const n = ++attempts
+    const n = (attempts.get(place) ?? 0) + 1
+    attempts.set(place, n)
     const at = platform.clock.now().toISOString()
-    const attempt = `wor_1:${n}`
-    const work = { action: 'build' as const, order: 'wor_1', key: 'WO-1', attempt: n, title: 'Add the reminder job', repository: REPO, from: null, account: account.id, proxy: null }
-    const run = await runner.start(accountId, { sessionId: 'wo-wor_1', requestId: `attempt:${attempt}`, projectId: 'portal', title: 'WO-1 Add the reminder job', message: `Attempt ${n}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId, work })
+    const attempt = `${order}:${n}`
+    const work = { action: 'build' as const, order, key, attempt: n, title: 'Add the reminder job', repository: REPO, from: null, account: account.id, proxy: null }
+    const run = await runner.start(accountId, { sessionId: `wo-${order}`, requestId: `attempt:${attempt}`, projectId: 'portal', title: `${key} Add the reminder job`, message: `Attempt ${n}`, prompt: 'Build it.', agent: 'claude', model: 'haiku', machineId, work })
     await write('workAttempts', attempt, {
-      id: attempt, order: 'wor_1', project: 'portal', n, run: run.id, session: 'wo-wor_1', state: 'queued', title: 'Add the reminder job', criteria: [], checks: [], repository: REPO, target: { machine: machineId, machineName: 'Desk', agent: 'claude', model: 'haiku', account: account.id },
+      id: attempt, order, project: 'portal', n, run: run.id, session: `wo-${order}`, state: 'queued', title: 'Add the reminder job', criteria: [], checks: [], repository: REPO, target: { machine: machineId, machineName: 'Desk', agent: 'claude', model: 'haiku', account: account.id },
       reason: null, review: null, startedAt: at, endedAt: null,
     })
-    await write('workOrders', 'wor_1', { id: 'wor_1', ready: true, project: 'portal', key: 'WO-1', title: 'Add the reminder job', stage: 'queued', readyAt: at, canceledAt: null, latestAttempt: attempt, latestDelivery: null, acceptedAttempt: null, attempts: n, blockedBy: [], createdAt: at, updatedAt: at })
+    await write('workOrders', order, { id: order, ready: true, project: 'portal', key, title: 'Add the reminder job', stage: 'queued', readyAt: at, canceledAt: null, latestAttempt: attempt, latestDelivery: null, acceptedAttempt: null, attempts: n, blockedBy: [], createdAt: at, updatedAt: at })
     await platform.outbox.drain()
     return { run, n }
   }
@@ -312,4 +314,20 @@ test('trying the checks tells nothing, whether they ran or could not, and a buil
   await s.settle()
   assert.deepEqual(s.said, [`Legan: WO-1 Add the reminder job did not finish: The disk is full.${LINK}`])
   assert.deepEqual((await s.notices()).map(one => one.subkind), ['failed'])
+})
+
+test('ten builds of which one stops at the plan’s limit give one notice, and the nine that wait for the plan give none', async t => {
+  const s = await atFactory(t)
+  s.runner.buildHold(async (_q, _accountId, { waiting, limited }) => new Map(limited.length ? waiting.map(({ run }) => [run, 'Waiting for the account’s limit to reset.']) : []), new Set([s.accountId]))
+  await s.send(`/machines/${s.machineId}/at-once`, { atOnce: 1 }, 'PUT')
+  const made = []
+  for (let place = 1; place <= 10; place++) made.push((await s.starts(place)).run.id)
+  await s.report(await s.claim(), { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit' })
+  for (let i = 0; i < 5; i++) await s.runner.sweep()
+  const causes = await Promise.all(made.slice(1).map(async id => (await s.runner.get(s.accountId, id))?.queuedCause))
+  assert.deepEqual(causes, Array(9).fill('plan_limit'))
+  await s.settle()
+  await s.settle()
+  assert.deepEqual((await s.notices()).map(one => one.text), ['WO-1 Add the reminder job did not finish: Usage limit reached.'])
+  assert.equal(s.said.length, 1)
 })

@@ -10,7 +10,7 @@ import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
 import { agentRun, fixTestResult, recordTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
-import { leaveLine, lookAtLine, press, stopAll } from './press/standIn.ts'
+import { goOn, leaveLine, lookAtLine, press, stopAll } from './press/standIn.ts'
 import { checkAttempt, decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 import { tryChecks } from './target/standIn.ts'
 import { decideSuggestions, undoSuggestions } from './suggest/standIn.ts'
@@ -173,6 +173,7 @@ const standIns = {
   press: ({ requestId, ...ask }) => once(requestId, () => press(ask)),
   stopAll: (project, { requestId }) => once(requestId, () => stopAll(project)),
   leaveLine: (id, { requestId }) => once(requestId, () => leaveLine(orderById(id))),
+  goOn: (hold, { requestId }) => once(requestId, () => goOn(hold)),
   attempt: id => once(uid('read'), () => attemptContent(id)),
   reviewAttempt: (id, input) => once(input.requestId, () => reviewAttempt(id, input)),
   decideProposal: (id, decision, { requestId }) => once(requestId, () => decideProposal(id, decision)),

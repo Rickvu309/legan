@@ -70,7 +70,7 @@ const keptPick = async (builds: HeldBuilds, order: WorkOrder, repository: string
 }
 
 export function createOrderPresses(factory: Factory): Lane {
-  const { requireAccount, platform, records, runs, store, orders, buildGate, starts } = factory
+  const { requireAccount, platform, records, runs, store, orders, buildGate, starts, holds } = factory
   const { db, clock, log } = platform
   const joined = createJoined()
 
@@ -130,7 +130,7 @@ export function createOrderPresses(factory: Factory): Lane {
         const { order, repository } = await parts.orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf(parts, tx, accountId, order))
         if (!why) {
-          await parts.starts.start(tx, accountId, id, asStart(pick), prepared.get(id), builds)
+          await parts.starts.start(tx, accountId, id, asStart(pick), prepared.get(id), { builds, press: pressed.id })
           return null
         }
         const own = await keptPick(builds, order, repository, pick)
@@ -196,7 +196,7 @@ export function createOrderPresses(factory: Factory): Lane {
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared)
+        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared, { press: pressId })
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
@@ -269,6 +269,7 @@ export function createOrderPresses(factory: Factory): Lane {
     if (looking) return
     looking = true
     try {
+      await holds.free().catch((error: unknown) => log.warn('factory.holds_not_looked_at', { error }))
       const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
       const open = new Set(rows.map(one => one.id))
       for (const key of lookedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) lookedAt.delete(key)

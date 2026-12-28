@@ -83,7 +83,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, builds?: HeldBuilds): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -94,7 +94,7 @@ const refusalOf = (error: unknown): HttpError => {
   throw error
 }
 
-export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts'>): Starts {
+export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts' | 'holds'>): Starts {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -158,7 +158,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const start: Starts['start'] = async (tx, accountId, id, asked, prepared, builds = oneBuild({ runs, machines }, tx, accountId)) => {
+  const start: Starts['start'] = async (tx, accountId, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -199,7 +199,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
-    await tx.query('insert into factory_attempts (account_id, id, body) values ($1, $2, $3)', [accountId, attempt.id, JSON.stringify(body)])
+    await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
     await orders.record(tx, accountId, { attempt })
     return attempt
   }
@@ -215,8 +215,8 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
     const run = await runs.buildOf(tx, accountId, { order, attempt: n })
     if (!attempt || !run) return null
-    const { said: _earlier, ...facts } = attempt
-    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }) } })
+    const { said: _earlier, hold, ...facts } = attempt
+    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
     return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
   }
 

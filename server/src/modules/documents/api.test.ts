@@ -934,6 +934,18 @@ test('a document and an older version of it export as PDF, with their own words,
   assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
 })
 
+test('an older version with too many table cells is refused as a PDF even after the table is removed', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const rows = Array.from({ length: 401 }, () => Array.from({ length: 50 }, () => '1'))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: [{ type: 'table', id: 't', rows }] })
+  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_A, newVersion: true })
+  assert.equal((await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')).status, 200)
+  await assert.rejects(s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'), {
+    status: 422, code: 'document_too_large', message: 'This document is too large to download. Split it into two documents.',
+  })
+})
+
 test('a document with an unusual page or title gives a PDF, and one that is too large is refused in words', { timeout: 60_000 }, async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

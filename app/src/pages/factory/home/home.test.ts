@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentChat, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Requirement, RunState, TestCase, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentRun, AgentSession, Blueprint, FactorySuggestion, Feedback, FeedbackTheme, GuidanceNote, Requirement, RunState, TestCase, TestResult, TestRun, TestStatus, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { data } from '../demo.ts'
 import { DEMO_BUILT } from '../kit/fleet.ts'
 import { buildingNow, buildsIn, leftOff, needsYou, starters, summary, thingsIn, tracks, waitingIn, type HomeFacts } from './home.ts'
@@ -15,7 +15,7 @@ const demo = {
 const facts = (changes: Partial<HomeFacts> = {}): HomeFacts => ({
   every: { requirements: changes.requirements ?? demo.requirements, orders: changes.orders ?? demo.workOrders, testRuns: changes.testRuns ?? [] }, lessons: [],
   project: 'invoices', requirements: demo.requirements, blueprints: demo.blueprints, orders: demo.workOrders, attempts: demo.workAttempts, deliveries: [], revisions: demo.factoryRevisions,
-  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...changes,
+  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], runs: [], chats: [], documents: [], ...changes,
 })
 const order = demo.workOrders[1]!
 
@@ -68,6 +68,13 @@ test('a running build names its computer and is not also waiting', () => {
   const now = facts({ orders: [running], blueprints: [] })
   assert.deepEqual(buildingNow(now).map(one => one.step), [`Building on ${DEMO_BUILT.machineName}`])
   assert.deepEqual(needsYou(now), [])
+})
+
+test('a build that waits for the plan says so, and one that waits for a computer says that', () => {
+  const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'queued', hold: { id: 'hld_1', waits: 'go_on', resetsAt: null } }
+  const orders: WorkOrder[] = [{ ...demo.workOrders[0]!, stage: 'queued', latestAttempt: attempt.id }]
+  const step = (queuedCause: AgentRun['queuedCause']) => buildingNow(facts({ orders, attempts: [attempt], runs: [{ id: attempt.run, state: 'queued', queuedCause } as AgentRun] })).map(one => one.step)
+  assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for the AI account'], ['Waiting for a computer'], ['Waiting for a computer']])
 })
 
 test('a requirement leads through its blueprint and work orders to the pull request', () => {
