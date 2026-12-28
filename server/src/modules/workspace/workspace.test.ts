@@ -463,10 +463,10 @@ async function until(check: () => boolean, ms = 5000) {
 }
 
 for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses']) {
+  ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
   test(`a repeated browser change to ${collection} gets the same server_owned refusal as a new change`, async () => {
-    ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const a = account()
-    const change = by('machines', put(collection, 'one', { name: 'Desk' }))
+    const change = { ...by('machines', put(collection, 'one', { name: 'Desk' })), person: a }
     assert.deepEqual(statuses(await ws.mutate(a, 'server:machines', [change])), ['applied'])
     const [fresh] = await ws.mutate(a, 'browser', [{ ...change, mutationId: mid() }])
     assert.ok(fresh?.status === 'refused' && fresh.reason === 'server_owned')
@@ -1319,4 +1319,46 @@ test('a deletion of issues is told once, inside its transaction, with whether ea
   await ws.mutate(accountId, 'browser', batch)
   await ws.mutate(accountId, 'browser', batch)
   assert.deepEqual(told, [[{ id: 'A', isPrivate: false }, { id: 'B', isPrivate: true }, { id: 'C', isPrivate: false }]])
+})
+
+test('a sign-in and an AI address keep their owner when moved and deleted', async () => {
+  const a = account()
+  for (const person of [a, account()]) {
+    for (const collection of ['agentAccounts', 'aiSources']) {
+      const id = mid()
+      const write = async (change: Mutation) => {
+        const results = await ws.mutate(a, 'server:machines', [by('machines', change)])
+        assert.deepEqual(statuses(results), ['applied'])
+      }
+      const check = async (deleted: boolean) => {
+        const keys = [a, collection, id]
+        const record = await platform.db.query('select person, deleted from workspace_records where account_id = $1 and collection = $2 and id = $3', keys)
+        const latest = await platform.db.query('select person, op from workspace_changes where account_id = $1 and collection = $2 and id = $3 order by seq desc limit 1', keys)
+        assert.deepEqual(record.rows, [{ person, deleted }], collection)
+        assert.deepEqual(latest.rows, [{ person, op: deleted ? 'delete' : 'put' }], collection)
+      }
+      await write({ ...put(collection, id, { machine: 'first' }), person })
+      await write({ ...put(collection, id, { machine: 'second' }), person })
+      await check(false)
+      await write(del(collection, id))
+      await check(true)
+    }
+  }
+})
+
+test('a computer record keeps its person on repeats, deletion and return', async () => {
+  const a = account()
+  const person = account()
+  const change = by('machines', put('computers', 'one', { name: 'Desk' }))
+  const write = (m: Mutation) => ws.mutate(a, 'server:machines', [m])
+  await assert.rejects(write(change), /person/)
+  assert.deepEqual(statuses(await write({ ...change, person })), ['applied'])
+  const other = { ...change, person: a }
+  assert.deepEqual(statuses(await write(other)), ['refused'])
+  assert.deepEqual(statuses(await write({ ...other, mutationId: 'machines:again' })), ['refused'])
+  assert.deepEqual(statuses(await write({ ...change, op: 'delete', mutationId: 'machines:gone' })), ['applied'])
+  assert.deepEqual(statuses(await write({ ...other, mutationId: 'machines:back' })), ['refused'])
+  assert.deepEqual(statuses(await write({ ...change, person, mutationId: 'machines:home' })), ['applied'])
+  const { rows } = await platform.db.query('select person from workspace_changes where account_id = $1 order by seq', [a])
+  assert.deepEqual(rows, [{ person }, { person }, { person }])
 })
