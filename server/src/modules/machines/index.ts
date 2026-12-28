@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent } from '../../platform/agents/agentList.ts'
+import { pageAgents, withKnownAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -429,14 +430,16 @@ export const machines: Module<MachinesHandle> = {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
-          return c.json({ computers: (await myComputers(accountId)).map(forPage), hubs: hubs.open(accountId) })
+          const page = pageAgents(c)
+          return c.json({ computers: (await myComputers(accountId)).map(computer => withKnownAgents(forPage(computer), page)), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
+          const page = pageAgents(c)
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([myComputers(accountId), records.list(accountId, 'agentAccounts')])
           const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
-          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine)) satisfies WorkTargets)
+          return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ agent }) => page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
         })
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)

@@ -247,8 +247,8 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     part,
     inUse,
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
-    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets): Promise<WorkTargets> {
-      return inUse(owner) ? withAddresses(answer, computers, await list(q, owner)) : answer
+    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
+      return inUse(owner) ? withAddresses(answer, computers, (await list(q, owner)).filter(({ agent }) => knows(agent))) : answer
     },
     async held(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<{ local: string; used: string } | null> {
       if (isBehind(version, SOURCES_FROM)) return null
