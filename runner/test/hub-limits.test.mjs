@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -96,7 +97,7 @@ async function world(t, { answer = answered, records = {}, limits = {}, before =
   }
   async function enter(name, from) {
     const { code, invitation } = newInvitation({ name, address: `${HUB}:${port}` })
-    store.saveInvitations([invitation])
+    store.addInvitation(invitation)
     store.saveHeard(moment())
     const key = newKey()
     const answer = await call(null, from, { path: '/hub/join', body: JSON.stringify({ secret: readCode(code).secret, hash: key.hash }) })
@@ -417,6 +418,105 @@ test('forget ends the limit, also of a person who had left', LINUX, async t => {
   assert.deepEqual(w.store.limits(), [])
   const again = await w.join('An', AN)
   assert.deepEqual(await statuses(again.ask, again.ask), [200, 200])
+})
+
+test('a person who joins again is told to Legan with their last five marks, and with none that was ended', LINUX, async t => {
+  const w = await world(t)
+  const { joins, guest } = await telling(t, w)
+  const marks = ['guest_an']
+  for (let time = 0; time < 7; time++) {
+    const { mark } = await w.join('An again', AN)
+    await eventually(() => guest(mark), 'the new mark')
+    assert.deepEqual(guest(mark).before, marks.toReversed().slice(0, 5))
+    assert.equal(marks.some(old => guest(old)), false)
+    marks.push(mark)
+  }
+  assert.equal('before' in guest('guest_bo'), false)
+  assert.equal((await w.run('forget', 'An again')).code, 0)
+  const { mark } = await w.join('An', AN)
+  await eventually(() => guest(mark), 'the person as a new one')
+  assert.equal('before' in guest(mark), false)
+  assert.equal(joins.facts().state.guests.length, 2)
+})
+
+for (const way of ['forget', 'removal in Legan']) test(`a fresh invitation starts a new list after ${way}`, LINUX, async t => {
+  const w = await world(t)
+  const first = await w.join('An', AN)
+  const second = await w.join('An', AN)
+  const entry = mark => w.store.guests().find(one => one.id === mark)
+  assert.equal(entry(second.mark).before[0], first.mark)
+  if (way === 'forget') assert.equal((await w.run('forget', 'An')).code, 0)
+  else {
+    const api = { hub: { wanted: async () => ({ rev: 'r1', callers: [], join: null, removed: [second.mark] }) } }
+    const joins = createHubJoin({ home: w.home, api, network: w.network, log() {} })
+    t.after(() => joins.close())
+    joins.heard('r1')
+    await eventually(() => w.store.forgotten().includes(second.mark))
+  }
+  const next = await w.join('An', AN)
+  assert.ok(entry(first.mark).left)
+  assert.equal(entry(next.mark).before, undefined)
+})
+
+test('a teammate on two devices keeps the other device’s limit and each hub keeps its own list', LINUX, async t => {
+  const w = await world(t)
+  const other = hubStore(legan(join(w.home.home, 'other')))
+  other.saveGuests(w.store.guests())
+  const desk = await w.join('Desk', AN_2)
+  w.store.saveLimit(desk.mark, perDay(TOKENS))
+  assert.equal((await desk.ask()).status, 200)
+  const old = await w.join('Bo', BO)
+  const current = await w.join('Bo', BO)
+  assert.equal((await w.run('forget', 'An')).code, 0)
+  assert.equal((await current.ask()).status, 200)
+  assert.equal((await desk.ask()).status, 429)
+  assert.equal(w.store.forgotten().includes(old.mark), false)
+  assert.equal(w.store.forgotten().includes(desk.mark), false)
+  assert.equal(other.forgotten().includes('guest_an'), false)
+  assert.deepEqual(other.guests().map(one => one.id), ['guest_an', 'guest_bo'])
+})
+
+test('the end of a person’s access covers the entries they had left, and another tagged device keeps its own', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-entries-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = hubStore(legan(dir))
+  const entry = (id, device) => ({ id, device, name: 'An', invite: `invite_${id}`, hash: newKey().hash })
+  const left = (id, device) => ({ ...entry(id, device), left: WEDNESDAY.toISOString() })
+  store.saveGuests([
+    left('guest_phone', { id: 'phone', user: '8' }),
+    left('guest_tagged', { id: 'shared', user: '8', tag: true }),
+    left('guest_previous', { id: 'old', user: '8', tag: true }),
+    left('guest_desk', { id: 'desk', user: '8', tag: true }),
+    { ...entry('guest_latest', { id: 'desk', user: '8' }), before: ['guest_previous'] },
+  ])
+  store.mark(['guest_latest'])
+  assert.deepEqual(store.forgotten().sort(), ['guest_desk', 'guest_latest', 'guest_phone', 'guest_previous'])
+})
+
+test('a command entry and a later invitation each have their own start', LINUX, async t => {
+  const w = await world(t)
+  const first = await w.join('An', AN)
+  assert.equal((await first.ask({ method: 'DELETE', path: '/hub/me' })).status, 200)
+  const command = (name, id) => ({ id: randomUUID(), name, computer: id.toLowerCase(), by: 'command', hash: newKey().hash, device: { id, user: '8' }, addedAt: new Date().toISOString() })
+  const desk = command('Desk', 'nAN')
+  const laptop = command('Laptop', 'nAN2')
+  w.store.changeGuests(entries => [...entries, desk, laptop])
+  assert.equal((await w.run('forget', 'Desk')).code, 0)
+  assert.equal(w.store.forgotten().includes(desk.id), true)
+  assert.equal(w.store.forgotten().includes(laptop.id), false)
+  const next = await w.join('An', AN)
+  assert.ok(w.store.guests().find(one => one.id === first.mark).left)
+  assert.equal(w.store.guests().find(one => one.id === next.mark).before, undefined)
+})
+
+test('the end of an access is recorded also while the guest list can’t be read', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-marks-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = hubStore(legan(dir))
+  store.saveGuests([])
+  writeFileSync(join(store.folder, 'guests.json'), '{')
+  store.mark(['guest_an'])
+  assert.deepEqual(store.forgotten(), ['guest_an'])
 })
 
 test('a removal in Legan ends the limit with the access', LINUX, async t => {

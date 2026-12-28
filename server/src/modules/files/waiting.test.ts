@@ -3,11 +3,14 @@ import { Readable } from 'node:stream'
 import { after, afterEach, test } from 'node:test'
 import { buffer } from 'node:stream/consumers'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { EXTRACT_LIMITS } from './extract.ts'
 import { files, type FilesHandle } from './index.ts'
+import { PDF_LIMITS } from './pdf.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS } from './store.ts'
 
 const { platform } = await testApp([identity, files])
@@ -85,6 +88,8 @@ function counted() {
   return { on, reads: (id: string) => opened.filter(one => one === id).length }
 }
 
+const accountOf = (key: string) => key.split('/')[0] ?? ''
+
 test('an upload is answered when the file is stored, also when it is sent again, and its text follows', async () => {
   const release = await busyReaders()
   const { on, reads } = counted()
@@ -120,6 +125,84 @@ test('a file that nobody asked for since its server stopped is read by the look 
     await look()
     assert.equal((await rowOf('never-tried.txt'))?.text_status, 'ok')
   }
+})
+
+test('a file waits for one file of another account, however many that account has waiting', async () => {
+  const release = await busyReaders()
+  const opened: string[] = []
+  const on = server({ open: key => (opened.push(accountOf(key)), platform.files.open(key)) })
+  const [many, one] = [newId('acct'), newId('acct')]
+  const own = await Promise.all(Array.from({ length: 8 }, (_, n) => waiting(on, many, `many-${n}.txt`)))
+  const small = await waiting(on, one, 'one.txt')
+  await release()
+  const texts = await Promise.all([...own, small].map(({ read }) => read))
+  assert.deepEqual(new Set(texts.map(text => text?.status)), new Set(['ok']))
+  assert.deepEqual([opened.length, opened.indexOf(one)], [9, 1])
+})
+
+setFlagsFromString('--expose-gc')
+const collect = runInNewContext('gc') as () => void
+const heldBytes = () => {
+  collect()
+  return process.memoryUsage().arrayBuffers
+}
+
+test('files that wait for a reader hold no bytes, and each of them is read once', async () => {
+  const release = await busyReaders()
+  const { on, reads } = counted()
+  const account = newId('acct')
+  const size = 1024 * 1024
+  const body = () => Readable.from((function* () {
+    for (let part = 0; part < 4; part++) yield Buffer.alloc(size / 4, `${'a'.repeat(1_023)}\n`)
+  })(), { objectMode: false })
+  const before = heldBytes()
+  const stored = await Promise.all(Array.from({ length: 10 }, (_, n) => on.put(account, { name: `held-${n}.txt`, body: body(), source: 'upload' })))
+  const texts = stored.map(({ id }) => on.text(account, id).then(text => [text?.status, text?.lines.length]))
+  await until(() => heldBytes() - before < 2 * size, 'the waiting files are held in memory')
+  assert.deepEqual(stored.map(({ id }) => reads(id)), stored.map(() => 0))
+  await release()
+  assert.deepEqual(await Promise.all(texts), stored.map(() => ['ok', 1_024]))
+  assert.deepEqual(stored.map(({ id }) => reads(id)), stored.map(() => 1))
+})
+
+function pdfWithoutText(pages: number): string {
+  const kids = Array.from({ length: pages }, (_, at) => `${at + 3} 0 R`)
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages} /Kids [${kids.join(' ')}] /MediaBox [0 0 200 200] >>`,
+    ...kids.map(() => '<< /Type /Page /Parent 2 0 R >>'),
+  ].map((object, at) => `${at + 1} 0 obj\n${object}\nendobj\n`)
+  let end = '%PDF-1.4\n'.length
+  const starts = objects.map(object => `${String((end += object.length) - object.length).padStart(10, '0')} 00000 n \n`)
+  return `%PDF-1.4\n${objects.join('')}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${starts.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${end}\n%%EOF\n`
+}
+
+test('a small file is read when one of two PDFs of another account is done, and before the third file of that account', async () => {
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  releases.push(...gates.map(({ resolve }) => resolve))
+  const opened: string[] = []
+  const on = server({
+    open(key) {
+      const gate = gates[opened.push(accountOf(key)) - 1]
+      const stored = platform.files.open(key)
+      return Readable.from((async function* () {
+        await gate?.promise
+        yield* stored
+      })(), { objectMode: false })
+    },
+  })
+  const [many, one] = [newId('acct'), newId('acct')]
+  const pdf = pdfWithoutText(PDF_LIMITS.pages + 40)
+  const pdfs = await Promise.all([1, 2].map(n => waiting(on, many, `pages-${n}.pdf`, pdf)))
+  await until(() => opened.length === 2, 'the PDFs are not being read')
+  const third = await waiting(on, many, 'third.txt')
+  const small = await waiting(on, one, 'small.txt')
+  gates[0]?.resolve()
+  assert.deepEqual((await small.read)?.lines, [{ text: 'small.txt' }])
+  gates[1]?.resolve()
+  assert.deepEqual((await third.read)?.lines, [{ text: 'third.txt' }])
+  assert.deepEqual(await Promise.all(pdfs.map(({ read }) => read)), pdfs.map(() => ({ status: 'none', lines: [], truncated: false })))
+  assert.deepEqual(opened, [many, many, one, many])
 })
 
 test('a file that waits longer than a claim lasts is read once, whoever asks for it meanwhile', async () => {
@@ -275,6 +358,42 @@ test('a file whose turn comes after the minute of its round is left to the next 
   await jobs.get(WAITING_EVERY_MS)?.()
   assert.equal((await rowOf('next-round.txt'))?.text_status, 'ok')
   assert.deepEqual([opened, (await on.text(account, id))?.lines], [1, [{ text: 'next round' }]])
+})
+
+test('a round that tries files again reads the files of two accounts side by side', async () => {
+  const jobs = new Map<number, () => unknown>()
+  const [first, second] = [newId('acct'), newId('acct')]
+  const { promise: free, resolve: release } = Promise.withResolvers<void>()
+  releases.push(release)
+  const opened: string[] = []
+  let isAway = true
+  const on = server({
+    open(key) {
+      if (isAway) return new Readable({ read() { this.destroy(new Error('no answer')) } })
+      opened.push(accountOf(key))
+      const stored = platform.files.open(key)
+      if (accountOf(key) === second) return stored
+      return Readable.from((async function* () {
+        await free
+        yield* stored
+      })(), { objectMode: false })
+    },
+  }, (ms, job) => void jobs.set(ms, job))
+  const due = []
+  for (const account of [first, first, second]) {
+    due.push({ account, ...(await putRead(on, account, 'due.txt', 'due')) })
+    platform.clock.advance(1)
+  }
+  assert.deepEqual(due.map(({ status }) => status), ['waiting', 'waiting', 'waiting'])
+  isAway = false
+  platform.clock.advance(60_000)
+  const round = jobs.get(WAITING_EVERY_MS)?.()
+  await until(() => opened.length === 2, 'the second account waits for the first')
+  assert.deepEqual(new Set(opened), new Set([first, second]))
+  release()
+  await round
+  assert.deepEqual(await Promise.all(due.map(async ({ account, id }) => (await on.meta(account, id))?.text.status)), ['ok', 'ok', 'ok'])
+  assert.deepEqual([opened.length, opened[2]], [3, first])
 })
 
 test('a store that sends nothing gives its reader free, and the file can be read later', async () => {

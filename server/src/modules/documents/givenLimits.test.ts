@@ -68,12 +68,13 @@ async function setup(t: TestContext) {
     await platform.outbox.drain()
     return res.status
   }
-  const upload = async (spec: RunSpec, saved: Record<string, string>) => {
+  const upload = async (spec: RunSpec, saved: Record<string, string>, draft = false) => {
     const ids: string[] = []
     for (const [path, text] of Object.entries(saved)) {
       const form = new FormData()
       form.set('leaseToken', spec.leaseToken)
       form.set('path', path)
+      if (draft) form.set('draft', '1')
       form.set('file', new Blob([text]), path)
       const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
       const { fileId } = (await res.json()) as { fileId?: string }
@@ -638,4 +639,26 @@ test('a late result of work whose computer went away does not write over what th
   await s.send(first.spec, { seq: 2, type: 'done', text: 'Done.', files: uploaded })
   await s.settleAgain(first.run.id, 'late')
   assert.equal(await s.textOf('doc-rules'), AFTER)
+})
+
+const ENDS: Record<string, (s: Ended, spec: RunSpec, changed: Record<string, string>) => Promise<unknown>> = {
+  'stopped with a draft that is not checked yet': async (s, spec, changed) => {
+    await s.upload(spec, changed, true)
+    await s.stop(spec.id)
+    await s.send(spec, stopped)
+  },
+  'failed with a draft that is not checked yet': async (s, spec, changed) => {
+    await s.upload(spec, changed, true)
+    await s.send(spec, FAILS)
+  },
+  'done with a result that is not checked': async (s, spec, changed) => s.send(spec, { type: 'done', text: 'Done.', files: await s.upload(spec, changed), unchecked: true }),
+}
+for (const [how, end] of Object.entries(ENDS)) test(`work changes no document when it is ${how}`, async t => {
+  const s = await setup(t)
+  const { run, spec } = await s.start()
+  await end(s, spec, { [RULES]: nine(await s.read(spec, RULES)) })
+  await s.settleAgain(run.id, 'late')
+  assert.equal(await s.textOf('doc-rules'), BEFORE)
+  assert.deepEqual(await s.history('doc-rules'), [])
+  assert.doesNotMatch(await s.said(), /updated “Shop rules”/)
 })

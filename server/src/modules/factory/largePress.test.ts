@@ -134,18 +134,19 @@ test('an order refused in the middle changes nothing for the ones after it', asy
   assert.deepEqual(await s.why(waits), { kind: 'not_merged', order: s.id })
 })
 
-test('an edit saved while the press runs is seen by every order after it, also when the first order is refused', async () => {
+test('an edit saved before a press holds its builds is seen by every order, also when the first order is refused', async () => {
   const s = await setupPresses()
   const draft = (await s.post<{ workOrder: { id: string } }>('/factory/work-orders', { project: 'portal', title: 'Not ready' })).body.workOrder.id
   for (const refused of [[], [draft]]) {
     const [first, edited, last] = await several(3, () => s.add())
     assert.ok(first && edited && last)
-    let steps = 0
+    let looks = 0
     const press = await beforeQuery(s, async sql => {
-      if (sql !== 'savepoint factory_press' || steps++ !== refused.length) return
-      const saved = await s.sync(s.person, { mutationId: `edit-${edited}`, collection: 'workOrders', id: edited, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Written during the press.' }] } })
+      if (sql !== 'savepoint runs_builds' || looks++) return
+      const saved = await s.sync(s.person, { mutationId: `edit-${edited}`, collection: 'workOrders', id: edited, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Written before the hold.' }] } })
       assert.equal(saved?.status, 'applied')
     }, async () => (await pressed(s, [...refused, first, edited, last])).press)
+    assert.equal(looks, 1)
     assert.deepEqual(press.started, [first, last])
     assert.deepEqual(press.refused.map(one => [one.order, one.reason]), [...refused.map(id => [id, 'work_order_draft']), [edited, 'work_order_changed']])
     assert.equal((await s.orderOf(edited)).data.attempts, 0)
@@ -175,6 +176,28 @@ test('an order is not built when another attempt was reviewed after its texts we
   assert.equal((await s.orderOf(id)).data.attempts, 2)
   assert.deepEqual((await pressed(s, [id])).press.started, [id])
   assert.equal((await s.attemptOf(id, 3))?.builtOn?.attempt, 2)
+})
+
+test('an edit sent while a press holds its builds waits for the press, is saved whole, and the builds keep the text from before', async () => {
+  const s = await setupPresses()
+  const orders = await several(3, () => s.add())
+  const [, edited] = orders
+  assert.ok(edited)
+  const before = (await s.orderOf(edited)).data.body
+  const body = [{ id: 'b1', type: 'p', text: 'Written while the press runs.' }]
+  let isSaved = false
+  let edit: ReturnType<Bench['sync']> | undefined
+  const savedAtTheEnd: boolean[] = []
+  const { press } = await beforeQuery(s, async sql => {
+    if (sql === 'savepoint factory_press') edit ??= s.sync(s.person, { mutationId: `edit-${edited}`, collection: 'workOrders', id: edited, op: 'patch', data: { body } }).finally(() => { isSaved = true })
+    if (sql.startsWith('insert into factory_requests')) savedAtTheEnd.push(isSaved)
+  }, () => pressed(s, orders))
+  assert.deepEqual(press.started, orders)
+  assert.deepEqual(savedAtTheEnd, [false])
+  assert.equal((await edit)?.status, 'applied')
+  assert.deepEqual((await s.orderOf(edited)).data.body, body)
+  const { rows: [kept] } = await s.platform.db.query<{ body: unknown }>('select body from factory_attempts where account_id = $1 and id = $2', [s.person.accountId, `${edited}:1`])
+  assert.deepEqual(kept?.body, before)
 })
 
 test('what a rolled back order wrote is not read again, and what a finished one wrote is', async () => {

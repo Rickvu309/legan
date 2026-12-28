@@ -186,6 +186,29 @@ export function hubStore(home, log = () => {}) {
       return null
     }
   }
+  function endingWith(ids) {
+    let entries
+    try {
+      entries = guests()
+    } catch {
+      return ids
+    }
+    const ending = new Set(ids)
+    const devices = new Set()
+    const users = new Set()
+    const before = new Set()
+    for (const one of entries) {
+      if (!ending.has(one.id)) continue
+      devices.add(one.device.id)
+      if (!one.device.tag) users.add(one.device.user)
+      for (const id of one.before ?? []) before.add(id)
+    }
+    for (const one of entries) {
+      if (!one.left || byCommand(one)) continue
+      if (devices.has(one.device.id) || (!one.device.tag && users.has(one.device.user)) || before.has(one.id)) ending.add(one.id)
+    }
+    return [...ending]
+  }
   function saveMarks(ids) {
     const [marks, kept] = [[...new Set([...forgotten().filter(id => !ids.includes(id)), ...ids])], listed()]
     const joins = kept ? [...marks.filter(id => !kept.has(id)).slice(-MOST_MARKS), ...marks.filter(id => kept.has(id))] : marks
@@ -193,7 +216,7 @@ export function hubStore(home, log = () => {}) {
     write('forgotten.json', { joins: [...joins, WITH_TEAMMATES], ...(isMoment(heard) && { heard }) })
     try { withoutLimits(ids) } catch {}
   }
-  const mark = (ids, options) => amongTeammates(() => saveMarks(ids), options)
+  const mark = (ids, options) => amongTeammates(() => saveMarks(endingWith(ids)), options)
   const callers = () => readList(path('callers.json'), 'callers')
   const saveCallers = callers => write('callers.json', { callers })
   const changeCallers = next => locked(() => saveCallers(next(callers())))
@@ -218,7 +241,7 @@ export function hubStore(home, log = () => {}) {
     end: ({ marks, allowed }) => locked(() => {
       if (marks.length) {
         begin()
-        saveMarks(marks)
+        saveMarks(endingWith(marks))
       }
       if (allowed.length) saveCallers(callers().filter(({ id }) => !allowed.includes(id)))
     }),

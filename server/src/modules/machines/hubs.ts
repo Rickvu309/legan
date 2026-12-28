@@ -20,6 +20,7 @@ const MAX_SEEN_LIMITS = 20
 const MAX_PAIRED_AGAIN = 20
 const MAX_ENDED = 100
 const MAX_BEFORE = 5
+const MAX_LET_IN = 500
 
 type JoinId = Id<'join'>
 type Shown = Omit<Hub, 'id'>
@@ -27,7 +28,7 @@ type JoinRow = { id: JoinId; account_id: AccountId; caller_id: MachineId; hub_id
 type Guest = NonNullable<HubReport['guests']>[number]
 type Change = NonNullable<HubWanted['limits']>[number]
 type Link = Pick<JoinRow, 'id' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'address'> & { caller: string; hub: string; hub_address: string | null }
-type Standing = { answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[] }
+type Standing = { answering: boolean | null; listed: boolean; report: HubReport | null; links: Link[]; removed: string[]; limits: Change[]; let_in: string[] }
 
 const refusalReason = z.enum(['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub'])
 
@@ -136,7 +137,7 @@ const removedNow = (guests: string, heirs: string) => `array(select id from (
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
-    `select m.id as machine_id, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce((
+    `select m.id as machine_id, h.answering, h.shown is not null as listed, h.report, coalesce(h.removed, '{}') as removed, coalesce(h.limits, '[]') as limits, coalesce(h.let_in, '{}') as let_in, coalesce((
        select jsonb_agg(jsonb_build_object('id', j.id, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
@@ -150,7 +151,7 @@ async function standings(db: Queryable, machineIds: readonly MachineId[]): Promi
   return new Map(rows.map(({ machine_id, ...each }) => [machine_id, each]))
 }
 
-const NOTHING: Standing = { answering: null, listed: false, report: null, links: [], removed: [], limits: [] }
+const NOTHING: Standing = { answering: null, listed: false, report: null, links: [], removed: [], limits: [], let_in: [] }
 
 const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> => (await standings(db, [machineId])).get(machineId) ?? NOTHING
 
@@ -207,8 +208,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
 
   const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, allowed(accountId, now ?? NOTHING))
 
-  function tell(machineId: MachineId, rev: string) {
+  function tell(machineId: MachineId, rev: string, from: 'report' | 'notice' = 'report') {
     for (const waiting of holding.get(machineId) ?? []) {
+      if (from === 'notice' && waiting.news !== null) continue
       waiting.news = rev === waiting.rev ? null : rev
       if (waiting.news) waiting.cut.abort()
     }
@@ -218,7 +220,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const waiting = [...holding].flatMap(([id, [first]]) => (first && (machineId === undefined || machineId === id) ? [{ id, accountId: first.accountId }] : []))
     if (!waiting.length) return
     const now = await standings(db, waiting.map(({ id }) => id))
-    for (const { id, accountId } of waiting) tell(id, wantedNow(accountId, id, now.get(id)).rev)
+    for (const { id, accountId } of waiting) tell(id, wantedNow(accountId, id, now.get(id)).rev, 'notice')
   }
 
   function hold(machineId: MachineId, accountId: AccountId, report: Report): HubHold {
@@ -426,9 +428,10 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       const waits = state?.guests ? waitingLimits(now.limits, state.guests, heirs) : now.limits
       tell(machineId, wantedNow(accountId, machineId, { ...now, removed: left, limits: waits }).rev)
       if (!open(accountId)) return ended(tx, machineId, now.removed.filter(id => !left.includes(id)), state?.guests ?? [], heirs)
-      if (now.answering === (state !== null) && isDeepStrictEqual(now.report, report) && (now.listed || !state)) return
+      const letIn = new Set(state?.guests?.flatMap(({ id, by }) => (by === 'command' && !now.let_in.includes(id) ? [id] : [])))
+      if (!letIn.size && now.answering === (state !== null) && isDeepStrictEqual(now.report, report) && (now.listed || !state)) return
       await tx.query(
-        `insert into machines_hubs (machine_id, account_id, answering, report) values ($1, $2, $3, $4)
+        `insert into machines_hubs (machine_id, account_id, answering, report, let_in) values ($1, $2, $3, $4, $7)
          on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
            removed = case when $5 then ${removedNow("excluded.report->'guests'", '$6')} else machines_hubs.removed end,
            limits = case when $5 then (select coalesce(jsonb_agg(one order by n), '[]') from (
@@ -436,8 +439,10 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
              from (select one, n, coalesce(case when jsonb_array_length($6::jsonb->(one->>'guest')) = 1 then $6::jsonb->(one->>'guest')->>0 end, one->>'guest') as guest from jsonb_array_elements(machines_hubs.limits) with ordinality each(one, n)) named
              order by guest, n desc) last
              where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest'))
-               and not excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest', 'change', one->'change'))) else machines_hubs.limits end`,
-        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs)],
+               and not excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest', 'change', one->'change'))) else machines_hubs.limits end,
+           let_in = case when cardinality(excluded.let_in) = 0 then machines_hubs.let_in else array(select id from (
+             select id, min(n) as n from unnest(machines_hubs.let_in || excluded.let_in) with ordinality each(id, n) group by id order by n desc limit $8) kept order by n) end`,
+        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs), [...letIn], MAX_LET_IN],
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))

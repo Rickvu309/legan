@@ -58,6 +58,7 @@ const undoBody = z.object({ requestId, decision: requestId })
 const UNREAD = { read: undefined }
 
 const isOpen = (item: { state: SuggestionState }) => item.state === 'open'
+const acceptedIn = ({ made, of, changes }: FactorySuggestion): string | null => made ?? (changes.some(change => change.state === 'accepted') ? of : null)
 const isSuggestionId = (id: string) => id.startsWith('sug_')
 const quoted = (text: string) => `“${text}”`
 
@@ -128,20 +129,20 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     return suggestion
   }
 
+  const listed = async (tx: Tx, accountId: AccountId): Promise<FactorySuggestion[]> =>
+    (await records.list(accountId, SUGGESTIONS, { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id } as FactorySuggestion] : []))
+
   const mine: Suggestions['mine'] = async (tx, { accountId, project, session }) =>
-    (await records.list(accountId, SUGGESTIONS, { tx }))
-      .flatMap(record => (record.data && !record.deleted ? [{ ...record.data, id: record.id } as FactorySuggestion] : []))
-      .filter(item => item.session === session && item.project === project)
+    (await listed(tx, accountId)).filter(item => item.session === session && item.project === project)
 
   const fresh = (place: Place, kind: FactoryKind, why: string): FactorySuggestion => ({
     id: newId('sug', platform.clock.now().getTime()), project: place.project, session: place.session, run: place.run, kind, of: null, why, state: 'open',
     changes: [], record: null, made: null, at: now(), updatedAt: now(), decidedAt: null,
   })
 
-  async function* ofRun(tx: Tx, accountId: AccountId, run: string): AsyncGenerator<{ suggestion: FactorySuggestion; names: NamedFile[] }> {
-    for (const { id, data, deleted } of await records.list(accountId, SUGGESTIONS, { tx })) {
-      if (!data || deleted || data.run !== run || data.kind !== 'blueprint' || data.state === 'withdrawn' || data.state === 'rejected') continue
-      const suggestion = { ...data, id } as FactorySuggestion
+  async function* ofRun(tx: Tx, accountId: AccountId, run: string, all: readonly FactorySuggestion[]): AsyncGenerator<{ suggestion: FactorySuggestion; names: NamedFile[] }> {
+    for (const suggestion of all) {
+      if (suggestion.run !== run || suggestion.kind !== 'blueprint' || suggestion.state === 'withdrawn' || suggestion.state === 'rejected') continue
       const record = suggestion.of ? await store.read(accountId, 'blueprints', suggestion.of, tx) : null
       const text = suggestion.record?.body ?? (record && withOpen(textOf(record.data as unknown as Record<string, unknown>), suggestion).body) ?? []
       const names = namedFiles(text)
@@ -167,7 +168,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
 
     async namedBy(tx, accountId, run) {
       const all = new Map<string, NameToFind>()
-      for await (const { names } of ofRun(tx, accountId, run)) {
+      for await (const { names } of ofRun(tx, accountId, run, await listed(tx, accountId))) {
         for (const { path, isNew } of names) all.set(path, { path, isNew: isNew || !!all.get(path)?.isNew })
         if (all.size >= MAX_LOOKED_UP) break
       }
@@ -176,15 +177,17 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
 
     async heardFiles(tx, accountId, run, { repository, commit, files }) {
       const told = new Map(files.map(file => [file.path, file.mark]))
-      for await (const { suggestion, names } of ofRun(tx, accountId, run)) {
+      const all = await listed(tx, accountId)
+      for await (const { suggestion, names } of ofRun(tx, accountId, run, all)) {
+        if (suggestion.read) continue
         const marked = names.flatMap(({ path, isNew, sure }) => {
           const mark = told.get(path)
           return mark && (sure || mark === 'there') ? [{ path, mark: mark === 'new' && !isNew ? ('not_found' as const) : mark }] : []
         })
         const read: FilesRead = { repository, commit, files: marked }
         await save(tx, accountId, { ...suggestion, read })
-        const accepted = suggestion.made ?? (suggestion.changes.some(change => change.state === 'accepted') ? suggestion.of : null)
-        if (accepted) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
+        const accepted = acceptedIn(suggestion)
+        if (accepted && !all.some(item => item.read && item.run > run && acceptedIn(item) === accepted)) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
       }
     },
 

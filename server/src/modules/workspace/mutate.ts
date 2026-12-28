@@ -91,7 +91,7 @@ function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[]
   return kept
 }
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -144,7 +144,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  if (Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
+  if (!takingOut && Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
   return { data: next }
 }
 
@@ -318,6 +318,7 @@ export async function applyBatch(
   sent: readonly Mutation[],
   writer: string | null,
   gone: Deleted = { issues: new Map(), people: new Set() },
+  purpose?: 'takeOut',
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
   const mutations = sent.map(withWholeText)
@@ -357,7 +358,7 @@ export async function applyBatch(
   }
 
   const inBatch = new Map<string, BatchEntry>()
-  const storedPasts = new Map<string, Awaited<ReturnType<typeof readPast>>>()
+  const storedPasts = new Map<string, ReturnType<typeof readPast>>()
   const dirtyRecords = new Map<string, { collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
   const pendingChanges: PendingChange[] = []
   const pendingMutations: PendingMutationRow[] = []
@@ -404,18 +405,24 @@ export async function applyBatch(
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
     const earlier = () => pendingChanges.flatMap(({ collection, id, appliedResult: { record } }) => (collection === m.collection && id === m.id && record.data ? [record.data] : []))
+    const past = async (fields: readonly string[]) => {
+      const asked = `${key}\0${fields.join('\0')}`
+      const stored = storedPasts.get(asked) ?? readPast(tx, accountId, m.collection, m.id, fields)
+      storedPasts.set(asked, stored)
+      return [...await stored, ...earlier()]
+    }
     const lastData = async () => earlier().at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
     const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, m, policy) : { m, erased: null }
     const listed = origin === 'browser' && !closed && asksForMembers(again.m) ? await withMembers(again.m, {
       isLive: !!current && !current.deleted,
       stored: async () => (current?.deleted ? lastData() : current?.data ?? null),
-      past: async () => (current ? [...await readPast(tx, accountId, m.collection, m.id, ['members']), ...earlier()] : []),
+      past: async () => (current ? past(['members']) : []),
       left: async people => {
         const left = await readLeft(tx, accountId, people)
         return people.filter(id => recordMap.get(recordKey(PEOPLE_COLLECTION, id))?.deleted ?? left.has(id))
       },
     }) : { m: again.m, staysOut: false }
-    const decided = closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased)
+    const decided = closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut')
     const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if ('outcome' in decision) {
       const outcome = decision.outcome
@@ -437,12 +444,7 @@ export async function applyBatch(
         const row = recordMap.get(recordKey(collection, id)) ?? await readOne(tx, accountId, collection, id)
         return row && !row.deleted ? row.data : null
       },
-      past: async fields => {
-        const asked = `${key}\0${fields.join('\0')}`
-        const stored = storedPasts.get(asked) ?? await readPast(tx, accountId, m.collection, m.id, fields)
-        storedPasts.set(asked, stored)
-        return [...stored, ...earlier()]
-      },
+      past,
     }) : decision.data
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
@@ -550,9 +552,9 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
 }
 
 async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, people: readonly string[]): Promise<void> {
-  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, members }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data: { members } }))
+  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, data }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data }))
   for (let at = 0; at < changes.length; at += LIMITS.mutationsPerBatch) {
-    const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace')
+    const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')
     if (results.some(({ status }) => status !== 'applied')) throw new Error('Someone who left the workspace could not be taken out of a team or a project.')
   }
 }

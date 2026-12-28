@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
+import type { RunSpec } from '../machines/index.ts'
 import { VERSIONS_COLLECTION, versionRecordId } from './versions.ts'
 import { BODY, DECK_JSON, headOf, liveDocuments, p, sessionOf, setup, SLIDES, startWork, TAB_A, TAB_B } from './testing/documents.ts'
 
@@ -96,6 +97,34 @@ test('Undo leaves out a document that was made while the issue was deleted and t
   assert.deepEqual(await s.change({ collection: 'documents', id: `doc-${first.id}`, op: 'delete' }), ['applied'])
   await undo()
   assert.deepEqual(await s.shown(), [null, []])
+})
+
+const PDF_OF_THE_DOCUMENT = 'If the person wants the document as a PDF, save only report.md and make no PDF of it yourself: Legan makes the PDF from the document. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one.'
+const PDF_OF_ANOTHER_FILE = 'A PDF of something else, such as a filled form, is a file like any other: save it.'
+const PDF_WITHOUT_A_CHANGE = 'If they want that PDF and you leave report.md as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan.'
+const PDF_RULES = [PDF_OF_THE_DOCUMENT, PDF_WITHOUT_A_CHANGE, 'Make no PDF of slides either, and do not promise one.', 'Make no PDF of the slides, and do not promise one.', PDF_OF_ANOTHER_FILE]
+const pdfRulesIn = (spec: RunSpec) => headOf(spec).split('\n').filter(line => PDF_RULES.includes(line))
+
+test('work on a new document, on one that is there and on slides is told once who makes the PDF of it', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const first = await startWork(s, browser, { sessionId: 'ses-pdf', title: 'Thị trường', message: 'Viết báo cáo thị trường, bản PDF' })
+  const written = await runner.claim()
+  assert.deepEqual(pdfRulesIn(written), [PDF_OF_THE_DOCUMENT, 'Make no PDF of slides either, and do not promise one.', PDF_OF_ANOTHER_FILE])
+  await runner.finish(written, { 'report.md': '# Thị trường văn phòng\n\nGiá thuê tăng.\n' })
+
+  await startWork(s, browser, { sessionId: 'ses-pdf', documentId: `doc-${first.id}`, message: 'Gửi bản PDF' })
+  const changed = await runner.claim()
+  assert.deepEqual(pdfRulesIn(changed), [PDF_OF_THE_DOCUMENT, PDF_OF_ANOTHER_FILE, 'Make no PDF of the slides, and do not promise one.'])
+  await runner.finish(changed, {})
+
+  const slides = await startWork(s, browser, { sessionId: 'ses-pdf-deck', title: 'Slide', message: 'Làm slide, bản PDF' })
+  await runner.finish(await runner.claim(), { 'deck.json': DECK_JSON })
+  await startWork(s, browser, { sessionId: 'ses-pdf-deck', documentId: `deck-${slides.id}`, message: 'Gửi bản PDF' })
+  const deck = await runner.claim()
+  assert.deepEqual(deck.inputs.map(i => i.path), ['deck.json'])
+  assert.deepEqual(pdfRulesIn(deck), ['Make no PDF of the slides, and do not promise one.', PDF_OF_ANOTHER_FILE, PDF_OF_THE_DOCUMENT])
 })
 
 test('in one conversation a report and then “make slides” makes a deck and keeps the report; each tab then edits its own document with the other to read', async () => {
