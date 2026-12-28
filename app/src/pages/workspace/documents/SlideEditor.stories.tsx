@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession, PaintedChart, PaintedSlide, SlideEdit } from '../../../../../shared/index.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, page, pageParameters } from '../../StoryPage.tsx'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { addPaintedDeck, editableDeck, paintedSample, serve } from '../../../lib/remote/testing/paintedDeck.ts'
@@ -318,6 +318,17 @@ export const TooLong: Story = {
   },
 }
 
+export const TooLongWhileEditing: Story = {
+  ...editPage('edit-long-open'),
+  play: async ({ canvasElement }) => {
+    const long = 'Revenue was under the budget for the fifth quarter in a row, and the gap is now more than half a million dollars, mostly from two late orders'
+    const { canvas } = await openAndType(canvasElement, long)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await userEvent.click(await canvas.findByRole('button', { name: /^Edit text: Revenue was under the budget/ }))
+    await expect(await canvas.findByRole('textbox', { name: 'Slide text' })).toHaveAccessibleDescription('Too long for its box')
+  },
+}
+
 const chart: PaintedChart = {
   node: third.html.match(/data-node="([^"]+:21)"/)![1]!, kind: 'column', categories: ['Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026', 'Q3 2026'],
   series: [{ name: 'Gross margin', values: [18.4, 18.9, 17.9, 19.6, 20.8] }, { name: 'Tonnes', values: [1250, 1300, null, 2000, 2050] }],
@@ -365,6 +376,112 @@ export const TitleOpen: Story = { ...editPage('edit-title-open'), decorators: [p
 export const ChartDataOpen: Story = { ...editPage('edit-chart-open', { more: (_, i) => (i === 2 ? { charts: [{ ...chart, series: chart.series.slice(0, 1) }] } : {}) }), decorators: [pressing(new RegExp(third.title.slice(0, 20)), /^Edit chart data$/)], play: async ({ canvas }) => { await expect(await canvas.findByRole('textbox', { name: 'Q3 2025, Gross margin' })).toHaveValue('18.4') } }
 
 export const ChartNumbersHeld: Story = { ...ChartNumbers, parameters: { held: true } }
+
+const months = Array.from({ length: 24 }, (_, i) => `Tháng ${i % 12 + 1} năm ${2025 + Math.floor(i / 12)}`)
+const longChart: PaintedChart = {
+  ...chart, categories: months, series: chart.series.map(({ name }, s) => ({ name, values: months.map((_, i) => (s + 1) * (i + 10)) })),
+}
+
+const shownIn = async (panel: Element, el: Element, what: string) => {
+  const box = panel.getBoundingClientRect(), at = el.getBoundingClientRect()
+  await expect(at.top, `${what} starts inside the panel`).toBeGreaterThanOrEqual(box.top - 1)
+  await expect(at.bottom, `${what} ends inside the panel`).toBeLessThanOrEqual(box.bottom + 1)
+}
+
+export const ManyChartNumbers: Story = {
+  ...editPage('edit-chart-many', { more: (_, i) => (i === 2 ? { charts: [longChart] } : {}) }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    const region = await canvas.findByRole('region', { name: 'Chart data' })
+    const panel = within(region)
+    const always = async () => {
+      for (const name of ['Cancel', 'Save']) await shownIn(region, panel.getByRole('button', { name }), name)
+      for (const name of ['Gross margin', 'Tonnes']) await shownIn(region, panel.getByRole('columnheader', { name }), name)
+    }
+    const last = panel.getByRole('textbox', { name: `${months.at(-1)}, Tonnes` })
+    last.focus()
+    await shownIn(region, last, 'the last number')
+    await always()
+    await userEvent.clear(last)
+    await userEvent.type(last, 'about 18')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await shownIn(region, await panel.findByRole('alert'), 'the reason it is not saved')
+    const first = panel.getByRole('textbox', { name: `${months[0]}, Tonnes` })
+    first.focus()
+    await always()
+    await expect(first.getBoundingClientRect().top, 'the names do not cover the first number').toBeGreaterThanOrEqual(panel.getByRole('columnheader', { name: 'Tonnes' }).getBoundingClientRect().bottom - 1)
+  },
+}
+
+const lastTonnes = `${months.at(-1)}, Tonnes`
+
+const namesAboveLast = async (root: HTMLElement, view: Window) => {
+  const region = await within(root).findByRole('region', { name: 'Chart data' })
+  const panel = within(region)
+  const last = panel.getByRole('textbox', { name: lastTonnes })
+  const names = ['Gross margin', 'Tonnes'].map(name => panel.getByRole('columnheader', { name }))
+  await shownIn(region, last, 'the last number')
+  for (const name of names) {
+    await shownIn(region, name, name.textContent)
+    await expect(name.getBoundingClientRect().bottom, 'the name is above the last number').toBeLessThanOrEqual(last.getBoundingClientRect().top + 1)
+  }
+  await expect(last.getBoundingClientRect().bottom, 'the last number is inside the window').toBeLessThanOrEqual(view.innerHeight)
+}
+
+export const ChartNumbersScrolled: Story = {
+  ...editPage('edit-chart-scrolled', { more: (_, i) => (i === 2 ? { charts: [longChart] } : {}) }),
+  name: 'Chart data scrolled to its last number',
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    within(await canvas.findByRole('region', { name: 'Chart data' })).getByRole('textbox', { name: lastTonnes }).focus()
+    await namesAboveLast(canvasElement, window)
+  },
+}
+
+const SCROLLED = 'pages-slide-editing--chart-numbers-scrolled'
+const LOW_WINDOW = 'Chart data in a window 640 px high'
+
+export const ChartNumbersInLowWindow: Story = {
+  render: () => <div role="group" aria-label={LOW_WINDOW} style={{ width: 960 }}><iframe title={LOW_WINDOW} src={`iframe.html?id=${SCROLLED}&viewMode=story`} style={{ display: 'block', width: 960, height: 640, border: 0 }} /></div>,
+  name: LOW_WINDOW + ', scrolled to its last number',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, SCROLLED, found => found.activeElement?.getAttribute('aria-label') === lastTonnes)
+    await namesAboveLast(doc.body, win)
+  },
+}
+
+export const ChartWithoutNames: Story = {
+  ...editPage('edit-chart-nameless', { more: (_, i) => (i === 2 ? { charts: [{ ...chart, categories: ['Q3 2025', '', 'Q1 2026', ' ', 'Q3 2026'], series: [{ name: '', values: [18.4, 18.9, 17.9, 19.6, 20.8] }] }] } : {}) }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    const fields = within(await canvas.findByRole('region', { name: 'Chart data' })).getAllByRole('textbox')
+    const names = ['Q3 2025', 'Point 2', 'Q1 2026', 'Point 4', 'Q3 2026']
+    await expect(fields).toHaveLength(names.length)
+    for (const [i, field] of fields.entries()) await expect(field).toHaveAccessibleName(names[i]!)
+  },
+}
+
+export const ChartLeftUnsaved: Story = {
+  ...editPage('edit-chart-left', { more: (_, i) => (i === 2 ? { charts: [chart] } : {}) }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    const region = await canvas.findByRole('region', { name: 'Chart data' })
+    const field = within(region).getByRole('textbox', { name: 'Q3 2025, Gross margin' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'about 18')
+    await userEvent.click(canvas.getByRole('option', { name: /^Slide 1: / }))
+    const show = await screen.findByRole('button', { name: 'Show' })
+    await expect(region, 'the numbers of slide 3 are not beside slide 1').not.toBeVisible()
+    await userEvent.click(show)
+    await waitFor(() => expect(region).toBeVisible())
+    await expect(field).toHaveValue('about 18')
+    await expect(sent).toHaveLength(0)
+  },
+}
 
 export const LeavingSaves: Story = {
   ...editPage('edit-leaving'),

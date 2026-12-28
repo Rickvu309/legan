@@ -20,8 +20,10 @@
 .se-over, .se-saving { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-0-5) var(--space-1-5); }
 .se-over { position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: min(0px, 100cqw - var(--se-at) - 150px); white-space: nowrap; pointer-events: none; }
 .se-beside .se-notice { padding: var(--space-2) var(--space-2-5); }
-.se-table { overflow-x: auto; }
+.se-chart[hidden] { display: none; }
+.se-table { min-height: 72px; overflow: auto; overscroll-behavior: contain; scroll-padding-top: var(--space-8); }
 .se-table table { border-collapse: separate; border-spacing: var(--space-1-5) var(--space-1); }
 .se-table th { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); text-align: start; }
+.se-table thead :is(th, td) { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .se-table thead th { text-align: end; }
 .se-table .input { width: max(112px, var(--amount)); text-align: end; font-feature-settings: var(--features-id); }
