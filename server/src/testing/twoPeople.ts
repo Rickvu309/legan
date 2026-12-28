@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { modules } from '../modules.ts'
 import { identity, type IdentityHandle } from '../modules/identity/index.ts'
+import { membersFor } from '../modules/identity/testing/members.ts'
 import { Secret, type AccountId, type Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, type TestPlatformOptions } from '../platform/testing/index.ts'
 import { asForNobody, listening, twoAccounts, type Ask, type Person } from './addresses.ts'
@@ -14,20 +15,14 @@ const standInMembers = (joined: Joined, workspaceOf = (person: AccountId) => joi
   migrations: NO_MIGRATIONS,
   start(_platform, use) {
     const handle = use(identity)
-    const { requireAccount, requireReader, membershipIn } = handle
+    const { requireAccount, requireReader } = handle
     Object.assign(handle, {
       requireAccount: async c => workspaceOf(await requireAccount(c)),
       async requireReader(c) {
         const { person } = await requireReader(c)
         return { workspace: workspaceOf(person), person }
       },
-      async membershipIn(tx, reader) {
-        const member = joined.get(reader.person)
-        if (member) return member.workspace === reader.workspace ? { role: member.role, sole: false } : null
-        const own = await membershipIn(tx, reader)
-        return own && { ...own, sole: own.sole && ![...joined.values()].some(({ workspace }) => workspace === reader.workspace) }
-      },
-    } satisfies Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'membershipIn'>)
+    } satisfies Pick<IdentityHandle, 'requireAccount' | 'requireReader'>)
     return {}
   },
 })
@@ -38,8 +33,11 @@ export async function oneWorkspace(options: TestPlatformOptions = {}) {
   const { first: owner, second: stranger, person, platform } = two
   platform.config.edgeSecret = new Secret('test-key')
   await owner.ok('POST', '/auth/workspace', { name: 'Kestrel', slug: 'kestrel' })
+  const members = membersFor(platform.db, owner.accountId)
+  await members.allowSeveral()
   const joins = async (name: string, role: 'Admin' | 'Member' | 'Guest') => {
     const who = await person(name)
+    await members.join(who.accountId, role)
     joined.set(who.accountId, { workspace: owner.accountId, role })
     return who
   }
