@@ -356,11 +356,12 @@
       return snapshot(account, listed(account, []), memory, memory.exits)
     },
     async mark({ account, on, places = [], look }, memory) {
+      if (on === false) { localStorage.removeItem(LEFT + account); return { left: isLeft(account) } }
       const handed = consent(memory, account, look)
       if (!handed) return { left: true }
       const unnamed = [...nowThere(account)].some(([place, value]) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
       if (on === true && !unnamed) localStorage.setItem(LEFT + account, String(Date.now()))
-      else if (on !== true && (on === false || unnamed)) localStorage.removeItem(LEFT + account)
+      else if (on !== true && unnamed) localStorage.removeItem(LEFT + account)
       return { left: localStorage.getItem(LEFT + account) === null && isLeft(account) }
     },
     async leave() {
@@ -402,7 +403,7 @@
       if (!handed && (look !== undefined || places?.length !== 0)) return { gone: [], left: true }
       if (look === undefined) memory.answered.add(account)
       localStorage.removeItem(CHOICE + account)
-      if (!APPS) localStorage.setItem(LEFT + account, '1')
+      if (!APPS && look === undefined) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed))
       if ((look === undefined && !APP_LIVES_HERE) || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }

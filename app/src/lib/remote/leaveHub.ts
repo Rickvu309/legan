@@ -108,6 +108,8 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
   const unsaved = () => together(here.items.map(item => labelled(item, REST)), [], sides.left())
 
   async function begin(): Promise<void> {
+    cancelExit?.()
+    cancelExit = null
     here = leaveHere(localStorage, account)
     const [who] = await Promise.all([Promise.race([session(), pause(CHECKED_WITHIN_MS)]), sides.begin(), addNew()])
     if (who === 'over') {
@@ -125,7 +127,7 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
     unsaved,
     online: () => navigator.onLine !== false,
     watch: sides.onChange,
-    show,
+    show: leaving => show(leaving?.state === 'offline' ? { ...leaving, pending: !!cancelExit && !!here.found.length } : leaving),
     end,
     close: async () => {
       await Promise.all(doors.map(door => door.check()))

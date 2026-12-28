@@ -1304,3 +1304,13 @@ test('a logout leaves the workspace with the tab that holds it', async () => {
   await kept.ask({ type: 'forget', account: ME, look: first.look })
   assert.deepEqual([texts(site), kept.cleared()], [{}, 0])
 })
+
+test('an edit kept at logout stays when another account opens the page', async () => {
+  const site = storageOf(drafts({ work: 'First', 'comment:1': 'Same' }))
+  const { ask } = keptPage(site)
+  const first = await ask({ type: 'list', account: ME }) as { look: number }
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second', 'comment:1': 'Same' } }))
+  await ask({ type: 'forget', account: ME, look: first.look })
+  await ask({ type: 'list', account: OTHER })
+  assert.deepEqual(texts(site), { work: 'Second' })
+})

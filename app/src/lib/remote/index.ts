@@ -160,11 +160,15 @@ let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> =
 
 let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
-const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
+let pendingExit: (() => void) | null = null
+const naming = <R extends { ok: boolean }>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
   if (!pageAccount) return send(url, init)
   const headers = new Headers(init.headers)
   headers.set(PAGE_ACCOUNT, pageAccount)
-  return send(url, { ...init, headers })
+  const pending = pendingExit
+  const reply = send(url, { ...init, headers })
+  if (pending) void reply.then(res => { if (res.ok && pendingExit === pending) pending() }, () => {})
+  return reply
 }
 const namingStream = (Source: StreamSourceClass): StreamSourceClass =>
   Source &&
@@ -210,6 +214,7 @@ export async function startRemote({
   channel = openChannel,
 }: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
+  pendingExit = null
   signingOut = null
   heardSignedOut = null
   sessionOver = null
@@ -381,6 +386,7 @@ export async function startRemote({
   sessionOver = goTo
   const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
+    if (status === 'live') pendingExit?.()
     if (status === 'signed-out') goToLogin()
     if (status === 'stopped') tabs?.stop()
   })
@@ -523,19 +529,16 @@ export async function startRemote({
     close: () => tabs.close().then(commit),
     open: tabs.open,
     stayed: () => { presses++; tabs.stay() },
-    show: leaving => update({ leaving: leaving?.state === 'offline' && client?.endsWithPage() ? { ...leaving, endsWithPage: true } : leaving }),
+    show: leaving => update({ leaving: leaving?.state === 'offline' ? { ...leaving, pending: !!pendingExit && !!hereDrafts?.found.length, endsWithPage: !!client?.endsWithPage() } : leaving }),
     end: async () => {
       if (!tabs.leads()) return outUnlessLate(true)
       agreed = true
       halted = null
       const named = answer.signIn !== undefined
-      const markHere = async () => {
+      if (!named) {
         markLeft(storage, account.id, true)
         marked = left()
         await Promise.all(nextDoors.map(door => door.mark(true)))
-      }
-      if (!named) {
-        await markHere()
         void copy?.clear().catch(() => {})
       }
       if (answer.signIn !== undefined) cancelExit = await m.prepareExit(storage, account.id, answer.signIn, hereDrafts)
@@ -551,6 +554,7 @@ export async function startRemote({
       })
       if (ended === true) return true
       if (ended !== 'unreachable') cancelExit?.()
+      else if (cancelExit) pendingExit = () => { cancelExit?.(); pendingExit = null }
       if (!named) for (const door of nextDoors) void door.mark(false)
       agreed = false
       const led = tabs.leads()
@@ -563,6 +567,7 @@ export async function startRemote({
   signOutNow = async step => {
     if (leaving) return false
     if (step === 'press') {
+      pendingExit?.()
       pressed = true
       void saver?.flushAll()
     }

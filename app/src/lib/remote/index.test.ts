@@ -1118,7 +1118,7 @@ test('logging out asks again for edited drafts and keeps edits made after confir
   }
 })
 
-for (const outcome of ['ended', 'returned', 'expired', 'full']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
+for (const outcome of ['ended', 'returned', 'expired', 'full', 'another', 'working']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
   fresh()
   const server = backend()
   const storage = memoryStorage()
@@ -1129,6 +1129,7 @@ for (const outcome of ['ended', 'returned', 'expired', 'full']) test(`the logout
   }
   const result = await startRemote({ storage, leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
     if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/workspace')) return response(200, { workspace: LINH })
     if (url.endsWith('/auth/sign-out')) {
       if (outcome === 'full') return response(204)
       throw new Error('Offline')
@@ -1150,26 +1151,31 @@ for (const outcome of ['ended', 'returned', 'expired', 'full']) test(`the logout
     assert.ok(key)
     const value = storage.getItem(key)!
     assert.match(value, /opening/)
+    if (outcome === 'working') {
+      await signOut('stay')
+      await saveWorkspace({ name: 'Linh Law' })
+      assert.equal(storage.getItem(key), null)
+    }
     assert.doesNotMatch(value, /Launch plan|Notes/)
     const work = 'legan.drafts.one.acct_1.composerDrafts.work'
     storage.setItem(work, storage.getItem(work)!.replace('Launch plan', 'New plan'))
     if (outcome === 'expired') storage.setItem(key, JSON.stringify({ ...JSON.parse(value), at: Date.now() - 7 * 86400000 }))
     const { recover } = await import('./leaveHere.ts')
     await recover(storage, undefined)
-    assert.equal(storage.getItem(key) === null, outcome === 'expired')
+    assert.equal(storage.getItem(key) === null, outcome === 'expired' || outcome === 'working')
     const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
     try {
       const { createAuthApi } = await import('./auth.ts')
-      await createAuthApi({ fetch: async () => new Response(JSON.stringify({ account: { id: 'acct_1' } }), { status: outcome === 'returned' ? 200 : 401 }) }).session()
+      await createAuthApi({ fetch: async () => new Response(JSON.stringify({ account: { id: outcome === 'another' ? 'acct_2' : 'acct_1' } }), { status: outcome === 'returned' || outcome === 'another' ? 200 : 401 }) }).session()
     } finally {
       if (before) Object.defineProperty(globalThis, 'localStorage', before)
       else Reflect.deleteProperty(globalThis, 'localStorage')
     }
     assert.equal(storage.getItem(key), null)
-    assert.deepEqual(mineIn(storage), outcome === 'ended' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
+    assert.deepEqual(mineIn(storage), outcome === 'ended' || outcome === 'another' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
   } finally {
-    await endPage()
+    if (outcome !== 'working') await endPage()
     clientOf(result).stop()
   }
 })

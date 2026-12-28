@@ -46,8 +46,13 @@ export async function recover(storage: DeviceStorage, current: string | null | u
     const text = storage.getItem(key)
     if (!text) continue
     try {
-      const { at, account, signIn, prints } = JSON.parse(text)
-      if (typeof signIn !== 'string' || typeof account !== 'string' || !Array.isArray(prints)) continue
+      let record
+      try { record = JSON.parse(text) } catch {}
+      const { at, account, signIn, prints } = record ?? {}
+      if (!Number.isFinite(at) || typeof signIn !== 'string' || typeof account !== 'string' || !Array.isArray(prints)) {
+        if (storage.getItem(key) === text) storage.removeItem(key)
+        continue
+      }
       if (Date.now() - at < WEEK && current !== account) {
         if (current === undefined) continue
         const here = leaveHere(storage, account)

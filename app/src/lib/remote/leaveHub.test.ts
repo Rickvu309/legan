@@ -460,3 +460,37 @@ test('Choose keeps text at an earlier address that has no matching list', async 
   await browser.clock.run(5000)
   assert.deepEqual([browser.sessionsEnded, page.behind, browser.at(TASK).storage.has(KEY)], [1, true, true])
 })
+
+for (const next of ['ended', 'returned', 'refused'] as const) test(`Choose checks the logout decision after OK when the next answer is ${next}`, async () => {
+  const browser = new Browser()
+  browser.opening = 'first'
+  put(browser, SITE, { work: 'Local' })
+  put(browser, TASK, { work: 'Other' })
+  const page = await hub(browser)
+  browser.net = path => path === '/auth/sign-out' ? { fail: next === 'ended' ? 'answer lost' : 'cut' } : null
+  void page.logOut()
+  await browser.clock.run(3000)
+  page.lose()
+  await browser.clock.run(12000)
+  const recorded = () => [...browser.at(SITE).storage.keys()].some(key => key.startsWith('legan.exit.'))
+  assert.deepEqual([page.leaving?.state, page.leaving?.pending, recorded()], ['offline', true, true])
+  page.stay()
+  await browser.clock.run(100)
+  assert.equal(recorded(), true)
+  if (next === 'refused') {
+    browser.net = path => path === '/auth/sign-out' ? { fail: 'refused' } : null
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.equal(recorded(), false)
+    page.lose()
+    await browser.clock.run(3000)
+    assert.equal(page.failures, 1)
+  }
+  await browser.signInPage()
+  await browser.clock.run(2000)
+  assert.equal(recorded(), false)
+  browser.over = true
+  await browser.signInPage()
+  await browser.clock.run(2000)
+  assert.deepEqual([browser.at(SITE).storage.has(KEY), browser.at(TASK).storage.has(KEY)], [next !== 'ended', true])
+})
