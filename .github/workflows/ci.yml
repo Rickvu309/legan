@@ -15,6 +15,7 @@ concurrency:
 
 env:
   PLAYWRIGHT: 1.65.0
+  CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
 
 jobs:
   changes:
@@ -88,6 +89,10 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=(changed); git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
           lanes=$(node ci/run.mjs "${mode[@]}" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: changes-failures
 
   static:
     name: static (${{ matrix.part }})
@@ -128,6 +133,10 @@ jobs:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
           LEGAN_CI_TESTS: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).tests) }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: static-${{ matrix.part }}-failures
 
   ui:
     name: ui (${{ matrix.part }})
@@ -139,8 +148,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [slow, rest]
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - *checkout-default
       - *clean-checkout
@@ -160,12 +167,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: ui-${{ matrix.part }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   storybook:
     needs: changes
@@ -199,6 +203,10 @@ jobs:
           path: app/storybook-static
           retention-days: 1
           if-no-files-found: error
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: storybook-failures
 
   stories:
     name: stories (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -207,7 +215,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
       LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}
       LEGAN_A11Y_CHECKS: ${{ github.event_name == 'push' && '1' || '' }}
     strategy:
@@ -278,12 +285,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: stories-${{ matrix.shard }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   parity:
     name: parity (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -292,7 +296,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
       LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}
     strategy:
       fail-fast: false
@@ -320,12 +323,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: parity-${{ matrix.shard }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   cli-unit:
     needs: changes
@@ -348,6 +348,10 @@ jobs:
           name: shaky-${{ github.job }}-${{ strategy.job-index }}
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: cli-unit-failures
 
   cli:
     needs: changes
@@ -370,6 +374,10 @@ jobs:
           name: shaky-${{ github.job }}-${{ strategy.job-index }}
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: cli-failures
 
   server:
     name: server (${{ matrix.part }})
@@ -419,6 +427,10 @@ jobs:
           name: shaky-${{ github.job }}-${{ strategy.job-index }}
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: server-${{ strategy.job-index }}-failures
 
   runner:
     name: runner (${{ matrix.part }})
@@ -466,6 +478,10 @@ jobs:
         with:
           path: runner-passed
           key: ${{ steps.passed.outputs.cache-primary-key }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: runner-${{ matrix.part }}-failures
 
   site:
     name: site (${{ matrix.part }})
@@ -477,8 +493,6 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.lanes).site }}
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - &checkout-history
         id: checkout
@@ -518,20 +532,15 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: site-${{ matrix.part }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   docs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'docs')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - *checkout-default
       - *clean-checkout
@@ -551,12 +560,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: docs-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   journeys:
     name: journeys (${{ matrix.group }})
@@ -592,6 +598,10 @@ jobs:
           path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: journeys-${{ matrix.group }}-failures
 
   factory:
     name: factory (${{ matrix.group }})
@@ -614,6 +624,10 @@ jobs:
       - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: factory-${{ matrix.group }}-failures
 
   image:
     needs: changes
@@ -649,6 +663,10 @@ jobs:
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: image-failures
 
   install:
     name: install (${{ matrix.os }}, ${{ matrix.part }})
@@ -713,6 +731,10 @@ jobs:
       - run: exec node ci/run.mjs install --only ${{ matrix.part }}
         env:
           LEGAN_CHECK_SUDO: '1'
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: install-${{ matrix.os }}-${{ matrix.part }}-failures
 
   windows:
     name: windows (${{ matrix.part }})
@@ -737,6 +759,10 @@ jobs:
           bun-version-file: .bun-version
           no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - run: node ci/run.mjs windows --shard ${{ matrix.part }}/${{ strategy.job-total }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: windows-${{ matrix.part }}-failures
 
   comments:
     runs-on: ubuntu-24.04
@@ -749,6 +775,10 @@ jobs:
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: comments-failures
 
   title:
     if: github.event_name == 'pull_request'
@@ -765,6 +795,9 @@ jobs:
         with: &title-options
           sparse-checkout: &title-sparse-checkout |
             ci/title.mjs
+            ci/fail-artifacts.mjs
+            ci/failing-lines.mjs
+            .github/actions/upload-failures/action.yml
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -787,6 +820,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: node ci/title.mjs "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: title-failures
 
   pr-body:
     if: github.event_name == 'pull_request'
@@ -805,7 +842,10 @@ jobs:
           sparse-checkout: &pr-body-sparse-checkout |
             ci/pr-body.mjs
             ci/diff.mjs
+            ci/fail-artifacts.mjs
+            ci/failing-lines.mjs
             .github/pull_request_template.md
+            .github/actions/upload-failures/action.yml
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -830,6 +870,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: pr-body-failures
 
   ci:
     if: always()
