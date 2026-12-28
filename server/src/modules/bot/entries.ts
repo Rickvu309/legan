@@ -26,7 +26,7 @@ type Said =
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null; apart?: boolean }
 
-export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null; unsent?: boolean }
 
 export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
 
@@ -207,6 +207,12 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
   )
   const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)
   if (!id) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  if (entry.unsent && !made.rowCount) {
+    await tx.query(
+      'update bot_entries set text = $2, content = $3, version = version + 1, changed_at = $4 where id = $1 and (text, content) is distinct from ($2, $3::jsonb)',
+      [id, 'text' in entry ? entry.text : null, JSON.stringify(content), entry.at],
+    )
+  }
   return id
 }
 

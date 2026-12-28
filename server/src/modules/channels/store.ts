@@ -57,7 +57,8 @@ export async function recordOnce({ db }: Pick<Platform, 'db'>, conversation: Bot
   try {
     return await db.tx(async tx => {
       if (about && !(await stillThere(tx, about))) return false
-      await conversation.record(tx, accountId, entry)
+      const begun = await tx.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, entry.key])
+      await conversation.record(tx, accountId, { ...entry, unsent: !begun.rowCount })
       if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, entry.key, `${entry.key}:0`])).rowCount) throw GONE
       return true
     })
