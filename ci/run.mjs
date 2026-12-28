@@ -7,7 +7,7 @@ import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
 import { blockLines } from './failing-lines.mjs'
-import { packDependencies, quickPlan } from './quick.mjs'
+import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
@@ -34,7 +34,7 @@ const STORYBOOK = ['stories', 'a11y', 'parity']
 const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--part runner|rest] [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -49,6 +49,7 @@ try {
       full: { type: 'boolean' },
       install: { type: 'boolean' },
       since: { type: 'string' },
+      part: { type: 'string' },
       fresh: { type: 'boolean' },
     },
     allowPositionals: true,
@@ -58,6 +59,8 @@ try {
 }
 
 const { values: { json, shard, only, 'no-build': noBuild, full, install, fresh, since }, positionals: [mode, ...extra] } = args
+const { part } = args.values
+if (part !== undefined && (mode !== 'quick' || !['runner', 'rest'].includes(part))) usage()
 const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
@@ -124,6 +127,11 @@ function ensureInstalled(dirs) {
 }
 
 function quick() {
+  let empty = false
+  if (part) process.once('exit', code => {
+    const result = code ? 'failed' : empty ? 'had nothing to run' : 'passed'
+    console.log(`${part} ${result}. Still owed: ${part === 'rest' ? 'runner' : 'rest'}.`)
+  })
   let base, paths
   try {
     ({ base, paths } = changedPaths())
@@ -133,7 +141,19 @@ function quick() {
   }
   const files = [...new Set([...list(git('ls-files', '-z')), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))])].filter(f => existsSync(join(root, f)))
   const packs = Object.fromEntries(files.filter(f => /^server\/src\/(.+\/)?pack\.yml$/.test(f)).map(f => [f.slice(0, -'/pack.yml'.length), packDependencies(readFileSync(join(root, f), 'utf8'))]))
-  const { steps, skipped } = quickPlan(paths, { files, packs, fresh })
+  let { steps, skipped } = quickPlan(paths, { files, packs, fresh })
+  if (part) {
+    try {
+      const selected = quickParts(steps)[part]
+      console.log(`${part}: ${testCount(selected)} of ${testCount(steps)} test files`)
+      steps = selected
+    } catch (error) {
+      console.error(error.message)
+      process.exit(1)
+    }
+    empty = !steps.length
+    if (empty) process.exit(0)
+  }
   console.log(`${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`)
   ensureInstalled([
     'app',
@@ -154,10 +174,14 @@ function quick() {
     }
     failed = true
     console.log(`fail  ${tag}  ${secs}s  ${cmd.length > 120 ? cmd.slice(0, 117) + '...' : cmd}`)
+    if (part) {
+      const files = new Set(Array.from((r.stdout || '').matchAll(/^\s*test at (.+):\d+:\d+\s*$/gm), m => m[1]))
+      console.log('Failed files: ' + ([...files].join(', ') || 'no file was named'))
+    }
     console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
   }
   for (const line of skipped) console.log(`skip  ${line}`)
-  console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
   process.exit(failed ? 1 : 0)
 }
 
