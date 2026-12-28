@@ -461,6 +461,31 @@ for (const by of ['press', '/stop'] as const) {
   })
 }
 
+test('an answer that came before its issue was deleted starts nothing once the issue is back, and the same answer sent again goes on', async t => {
+  const c = await picking(t)
+  const { run, item } = await c.asks('Write a memo')
+  const change = async (mutationId: string, mutation: object) => {
+    const [result] = await c.records.mutate(c.accountId, 'browser', [{ mutationId, collection: 'issues', id: item, ...mutation } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  await c.byMail(item, '2026')
+  await change('private', { op: 'patch', data: { importedPrivate: true } })
+  const issue = await c.records.get(c.accountId, 'issues', item)
+  assert.ok(issue?.data)
+  await change('deleted', { op: 'delete' })
+  await c.platform.outbox.drain()
+  const ended = await c.runs.get(c.accountId, run.id)
+  assert.deepEqual([ended?.state, ended?.reason, await c.comments(item)], ['stopped', 'issue_gone', []])
+  await change('back', { op: 'put', data: issue.data })
+  await change('shared', { op: 'patch', data: { importedPrivate: false } })
+  await settleAll(c.s)
+  assert.deepEqual([await c.comments(item), await c.stateOf(run.id), await c.work()], [['2026'], 'stopped', []])
+  c.platform.clock.advance(1000)
+  await c.byMail(item, '2026')
+  await settleAll(c.s)
+  assert.equal((await c.work()).length, 1)
+})
+
 for (const isPrivate of [false, true]) test(`messages that waited for work which then asked and was stopped start nothing, and Legan says so once${isPrivate ? ', without naming a private issue' : ''}`, async t => {
   const c = await picking(t)
   const picked = await c.pick(['Write a memo'])

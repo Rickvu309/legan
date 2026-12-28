@@ -543,7 +543,7 @@ function view(row: RunRow): RunView {
     queuedReason: row.state === 'queued' ? row.queued_reason : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
-    interrupted: row.state === 'stopped' && row.stop_requested_at === null,
+    interrupted: row.state === 'stopped' && (row.stop_requested_at === null || endedByIssue(row)),
     lostWhile: row.state === 'lost' ? row.lost_while : null,
     agentSessionId: row.agent_session_id,
     question: row.question,
@@ -1058,6 +1058,7 @@ const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.'
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
+const endedByIssue = (row: RunRow): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
 
 type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat'>
 
@@ -1549,9 +1550,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function notice(tx: Tx, row: RunRow, key: string) {
     if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
     if (row.turn || (row.work && row.work.action !== 'build')) return
-    const { interrupted } = view(row)
-    if (interrupted && row.reason === ISSUE_GONE.reason) return
-    const outcome = interrupted ? 'interrupted' : RUN_NOTICE[row.state]
+    const quiet = endedByIssue(row)
+    if (quiet && !row.stop_requested_at) return
+    const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = endedAt(row) ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
     const computer = row.state === 'lost' ? await computerName(tx, row) : null
@@ -1559,7 +1560,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await records.notify(row.account_id, ORIGIN, {
       mutationId: `runs:${row.id}:${key}`,
       id: row.session_id,
-      notice: { outcome, session: row.session_id, issue: await issueOf(row.account_id, { issueId: row.issue_id, createdAt: row.created_at }, { tx }), run: row.id, at: at.toISOString(), computer, detail },
+      notice: { outcome, session: row.session_id, issue: await issueOf(row.account_id, { issueId: row.issue_id, createdAt: row.created_at }, { tx }), run: row.id, at: at.toISOString(), computer, detail, quiet },
     }, { tx })
   }
 
@@ -3075,7 +3076,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
          and exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = any($2)) order by id`,
       [owner, issues],
     )
-    for (const { id } of rows) await db.tx(tx => endInSession(tx, owner, id))
+    const failed: unknown[] = []
+    for (const { id } of rows) await db.tx(tx => endInSession(tx, owner, id)).catch((error: unknown) => void failed.push(error))
+    if (!failed.length) return
+    platform.log.warn('runs.issue_gone_left', { chats: failed.length })
+    throw failed[0]
   }
 
   async function endInSession(tx: Tx, accountId: AccountId, sessionId: string): Promise<void> {
