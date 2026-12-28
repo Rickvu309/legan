@@ -208,7 +208,7 @@ export function createApi({ server, token, log = () => {} }) {
       form.set('path', path)
       if (sha256) form.set('sha256', sha256)
       if (draft) form.set('draft', '1')
-      form.set('file', await openAsBlob(file), path.split('/').at(-1))
+      form.set('file', file instanceof Blob ? file : await openAsBlob(file), path.split('/').at(-1))
       return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, answer => word(answer?.fileId), { form, timeout: UPLOAD_TIMEOUT, signal })
     },
   }
