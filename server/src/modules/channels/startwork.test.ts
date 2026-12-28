@@ -420,9 +420,17 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
   await c.settle()
   c.platform.clock.advance(1000)
   const { turn, told } = await agree(c)
-  assert.match(told, own ? /goes with it/ : /can’t go with it/)
+  assert.match(told, own ? /goes with it/ : /^REFUSED: The person’s short answer/)
   await turn.done('All right.')
   await c.settle()
+  if (!own) {
+    assert.deepEqual(await c.work(), [])
+    await c.write('Cut the memo to half a page.')
+    const whole = await c.turn()
+    assert.match(await whole.use('start_work', { messages: whole.ids.slice(-1) }), /^Noted/)
+    await whole.done()
+    await c.settle()
+  }
   let [run] = await c.work()
   for (let tries = 0; tries < 3; tries++) {
     assert.ok(run)
