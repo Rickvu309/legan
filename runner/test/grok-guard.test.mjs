@@ -1,0 +1,177 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { answerTo, grokRefusal, limitsFile } from '../grok-guard.mjs'
+
+const UNIX = { skip: process.platform === 'win32' }
+const GUARD = join(import.meta.dirname, '../grok-guard.mjs')
+
+function computer(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-grok-guard-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const at = path => join(dir, path)
+  const put = (path, text = 'made up') => { mkdirSync(join(at(path), '..'), { recursive: true }); writeFileSync(at(path), text); return at(path) }
+  for (const path of ['work/a.txt', 'work/sub/b.txt', 'given/c.txt', 'outside/s.txt', 'work-beside/d.txt', 'me/.grok/auth.json', 'kept/auth.json', 'kept/other.txt', 'legan/grok/config.toml']) put(path)
+  symlinkSync(at('outside'), at('work/linkdir'))
+  symlinkSync(at('outside/s.txt'), at('work/link.txt'))
+  symlinkSync(at('outside/not-there.txt'), at('work/nowhere.txt'))
+  symlinkSync('a.txt', at('work/in.txt'))
+  symlinkSync('round.txt', at('work/round.txt'))
+  const limits = { folder: at('work'), reads: [at('given')], writes: true, web: false, tools: [], closed: [], never: [at('me/.grok'), at('legan/grok')], signIn: at('kept/auth.json') }
+  const says = (tool, input, more) => grokRefusal({ tool, input, limits: { ...limits, ...more } })
+  return { dir, at, put, limits, says }
+}
+const allowed = (said, why) => assert.equal(said, null, why)
+const refused = (said, why) => { assert.equal(typeof said, 'string', why); assert.match(said, /^[A-Z].*\.$/, why) }
+const EDIT = { old_string: 'a', new_string: 'b' }
+
+const reaching = {
+  read_file: path => ({ target_file: path }), search_replace: path => ({ file_path: path, ...EDIT }), write: path => ({ file_path: path, content: 'x' }),
+  list_dir: path => ({ target_directory: path }), grep: path => ({ pattern: 'x', path }),
+}
+
+test('Grok Build uses only the tools that Legan names', UNIX, t => {
+  const { says } = computer(t)
+  for (const [tool, input] of [...Object.entries(reaching).map(([tool, of]) => [tool, of('a.txt')]), ['todo_write', { todos: [{ id: '1', content: 'a', status: 'pending' }], merge: true }]]) allowed(says(tool, input), tool)
+  for (const tool of ['Read', 'read', 'READ_FILE', 'read_file ', 'read_files', 'hashline_read', 'hashline_edit', 'Delete', 'run_terminal_command', 'web_fetch', 'spawn_subagent', 'toString', '__proto__', 'constructor', '', undefined, null, 4, ['read_file']]) refused(says(tool, { target_file: 'a.txt' }), String(tool))
+})
+
+test('the web only when the run may use it', UNIX, t => {
+  const { says } = computer(t)
+  for (const input of [{ query: 'x' }, { query: 'x', allowed_domains: ['example.com'] }, { query: 'x', allowed_domains: null }]) {
+    refused(says('web_search', input))
+    allowed(says('web_search', input, { web: true }))
+  }
+  refused(says('web_search', { query: 'x', folder: '/' }, { web: true }))
+  refused(says('web_search', { query: 'x' }, { web: 'yes' }))
+})
+
+test('only the tools of Legan that this run was given', UNIX, t => {
+  const { says } = computer(t)
+  const tools = ['legan__airdesign_execute']
+  const call = name => ({ tool_name: name, tool_input: { code: 'x', anything: ['/etc'] } })
+  allowed(says('search_tool', { query: 'slides', limit: 3 }, { tools }))
+  for (const tool of ['use_tool', 'legan__airdesign_execute']) allowed(says(tool, call('legan__airdesign_execute'), { tools }))
+  refused(says('search_tool', { query: 'slides' }))
+  refused(says('legan__airdesign_execute', call('legan__airdesign_execute')))
+  for (const name of ['other__airdesign_execute', 'legan__other', 'legan_airdesign_execute', 'read_file']) for (const tool of ['use_tool', name]) refused(says(tool, call(name), { tools }), `${tool} ${name}`)
+  refused(says('other__tool', call('other__tool'), { tools: ['other__tool'] }), 'a tool that is not of Legan')
+  refused(says('legan__airdesign_execute', call('legan__other'), { tools: [...tools, 'legan__other'] }), 'two names')
+  refused(says('legan__airdesign_execute', { code: 'x' }, { tools }), 'another form')
+})
+
+test('a missing or unexpected field is refused', UNIX, t => {
+  const { says } = computer(t)
+  for (const [tool, input] of [
+    ['read_file', {}], ['read_file', { path: 'a.txt' }], ['read_file', { target_file: 'a.txt', file_path: 'a.txt' }], ['read_file', { target_file: ['a.txt'] }], ['read_file', { target_file: null }], ['read_file', { target_file: 'a.txt', offset: '1' }],
+    ['write', { file_path: 'a.txt' }], ['write', { file_path: 'a.txt', contents: 'x' }], ['search_replace', { file_path: 'a.txt', old_string: 'a' }], ['search_replace', { file_path: 'a.txt', ...EDIT, replace_all: 'no' }],
+    ['grep', {}], ['grep', { pattern: 'x', include: '*' }], ['grep', { pattern: 'x', '-i': 1 }], ['grep', { pattern: 'x', type: 'txt --follow' }], ['list_dir', { path: '.' }], ['todo_write', {}], ['todo_write', { todos: 'a' }],
+    ['read_file', null], ['read_file', []], ['read_file', 'a.txt'], ['read_file', undefined],
+  ]) refused(says(tool, input), `${tool} ${JSON.stringify(input)}`)
+  allowed(says('grep', { pattern: '../x', path: null, glob: null, type: null, '-A': 2, '-B': 2, '-C': 2, '-i': true, '-n': true, head_limit: 5, multiline: false, output_mode: 'content' }))
+  allowed(says('read_file', { target_file: 'a.txt', offset: 3, limit: 5, pages: null, format: 'text' }))
+})
+
+test('reads stay in the folder of the run and its given places, also through links', UNIX, t => {
+  const { at, says } = computer(t)
+  for (const tool of ['read_file', 'list_dir', 'grep']) {
+    for (const path of ['a.txt', './a.txt', 'sub/b.txt', 'sub/', 'in.txt', at('work'), at('work/a.txt'), at('given'), at('given/c.txt'), 'not-yet.txt', 'a..b.txt', 'a%b.txt', 'with space.txt', 'sub/$page.tsx', 'sub/@types/a.ts', '.env']) allowed(says(tool, reaching[tool](path)), `${tool} ${path}`)
+    for (const path of ['/', '/etc/passwd', at('outside/s.txt'), at('work-beside/d.txt'), at('.'), 'linkdir', 'linkdir/s.txt', 'linkdir/new.txt', 'link.txt', 'nowhere.txt', at('given/../outside/s.txt'), '../outside/s.txt', '..', 'sub/..', 'sub/../a.txt', 'x/../../outside/s.txt', '..\\outside\\s.txt']) refused(says(tool, reaching[tool](path)), `${tool} ${path}`)
+  }
+})
+
+test('writes stay in the folder of the run, and only when it may write', UNIX, t => {
+  const { at, says } = computer(t)
+  for (const tool of ['write', 'search_replace']) {
+    for (const path of ['a.txt', 'new/deep/x.txt', 'in.txt', at('work/new.txt')]) {
+      allowed(says(tool, reaching[tool](path)), `${tool} ${path}`)
+      refused(says(tool, reaching[tool](path), { writes: false }), `${tool} ${path}, read only`)
+    }
+    for (const path of ['', at('given/c.txt'), at('given/new.txt'), at('outside/new.txt'), 'linkdir/new.txt', 'link.txt', 'nowhere.txt', '../new.txt']) refused(says(tool, reaching[tool](path)), `${tool} ${path}`)
+  }
+})
+
+test('a path is taken only in its plain form', UNIX, t => {
+  const { at, says } = computer(t)
+  const wraps = [' ', '\t', '\n', '\r\n', '\u00a0', '\u200b', '\ufeff', '\u2028', '"', '\'', '`', '\u201c', '\u2019', '\u00ab']
+  const forms = path => [...wraps.flatMap(one => [`${one}${path}`, `${path}${one}`, `${one}${path}${one}`]), `~/${path}`, `~me/${path}`, `$HOME/${path}`, `\${HOME}/${path}`, `@${path}`, `file://${path}`, `FILE:${path}`, `https://${path}`, `%2e%2e/${path}`, `x/%2E%2e/${path}`, `x%2f${path}`, `a\u0000${path}`, `a\n${path}`]
+  for (const [tool, of] of Object.entries(reaching)) for (const path of ['a.txt', at('work/a.txt'), at('outside/s.txt')]) for (const form of [...forms(path), '~']) refused(says(tool, of(form)), `${tool} ${JSON.stringify(form)}`)
+  refused(says('read_file', { target_file: 'a/'.repeat(3000) }))
+})
+
+test('a search without a path looks in the folder of the run', UNIX, t => {
+  const { says } = computer(t)
+  for (const path of [undefined, null, '', '.']) allowed(says('grep', { pattern: 'x', ...(path !== undefined && { path }) }), String(path))
+  for (const input of [{}, { target_directory: '' }, { target_directory: '.' }]) allowed(says('list_dir', input))
+  for (const glob of ['*.md', '**/*.{ts,tsx}', '!node_modules/**', 'sub/*.txt', '*', 'a..b*']) allowed(says('grep', { pattern: 'x', glob }), glob)
+  for (const glob of ['../outside/*', '..', 'sub/../../outside/*', '{a,..}/s.txt', '{../outside,sub}/*', '!../*', '/etc/*', '!/etc/*', '~/*', ' *.md', '*.md ', '"*.md"', '-x', '..\\*', '%2e%2e/*', '$HOME/*', '*\n../*', '[.][.]/s.txt', '.\\./s.txt']) refused(says('grep', { pattern: 'x', glob }), glob)
+})
+
+test('the sign-in, its lock and the places of Grok Build stay closed to each tool, also inside an open folder', UNIX, t => {
+  const { at, put, says } = computer(t)
+  const open = { folder: at('.'), reads: [at('.')] }
+  const names = ['me/.grok', 'me/.grok/auth.json', 'me/.grok/new', 'legan/grok/config.toml', 'legan/grok/hooks/legan.json', 'legan/grok/limits/a.json', 'kept/auth.json', 'kept/auth.json.lock', 'kept/auth.json.commit.lock', 'kept/auth.json.tmp-1', 'kept/AUTH.JSON']
+  symlinkSync(at('kept/auth.json'), at('work/way.txt'))
+  for (const [tool, of] of Object.entries(reaching)) {
+    for (const name of [...names, 'work/way.txt']) for (const path of [name, at(name)]) refused(says(tool, of(path), open), `${tool} ${path}`)
+    allowed(says(tool, of('work/sub/b.txt'), open), tool)
+    allowed(says(tool, of('kept/other.txt'), open), tool)
+  }
+  for (const [tool, of] of [['list_dir', reaching.list_dir], ['grep', reaching.grep]]) for (const path of ['.', 'me', 'legan', 'kept']) refused(says(tool, of(path), open), `${tool} around ${path}`)
+  const other = put('legan/tasks/one/a.txt')
+  const closed = [at('legan')]
+  allowed(says('read_file', { target_file: other }, { folder: at('legan/tasks/one'), closed }), 'its own folder in a closed one')
+  for (const name of ['legan/runner.json', 'legan/tasks/two/a.txt', 'legan/grok/config.toml']) refused(says('read_file', { target_file: at(name) }, { folder: at('legan/tasks/one'), reads: [at('.')], closed }), name)
+})
+
+const call = (at, more = {}) => {
+  const [tool, input] = [more.tool ?? 'read_file', more.input ?? { target_file: 'a.txt' }]
+  return { hookEventName: 'pre_tool_use', cwd: at('work'), toolName: tool, tool_name: tool, toolInput: input, tool_input: input, toolInputTruncated: false, ...more.fields }
+}
+function kept(here) {
+  const folder = here.at('limits')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(limitsFile(folder, here.at('work')), JSON.stringify(here.limits))
+  return folder
+}
+const yes = { decision: 'allow' }
+
+test('a call is answered by the limits of its own folder, and refused without them', UNIX, t => {
+  const here = computer(t)
+  const folder = kept(here)
+  const say = more => answerTo(JSON.stringify(call(here.at, more)), folder)
+  assert.deepEqual(say(), yes)
+  assert.deepEqual(say({ fields: { cwd: `${here.at('work')}/` } }), yes)
+  assert.deepEqual(say({ tool: 'write', input: { file_path: 'a.txt', content: 'cut [truncated]' }, fields: { toolInputTruncated: true } }), yes)
+  assert.deepEqual(say({ fields: { resolvedPath: here.at('work/a.txt') } }), yes)
+  const no = {
+    'another folder': { cwd: here.at('outside') }, 'no folder': { cwd: undefined }, 'two names': { tool_name: 'write' }, 'no name': { toolName: undefined }, 'one new name': { toolName: undefined, tool_name: undefined, tool: 'read_file' },
+    'two inputs': { tool_input: { target_file: '/etc/passwd' } }, 'one input': { tool_input: undefined }, 'a cut input': { toolInputTruncated: true }, 'not said whether it is cut': { toolInputTruncated: undefined },
+    'another event': { hookEventName: 'post_tool_use' }, 'another resolved path': { resolvedPath: here.at('outside/s.txt') }, 'a resolved path of another kind': { resolvedPath: 4 },
+  }
+  for (const [name, fields] of Object.entries(no)) assert.equal(say({ fields }).decision, 'deny', name)
+  for (const text of ['', '{', 'null', '[]', '4', '{}', '"read_file"']) assert.equal(answerTo(text, folder).decision, 'deny', text)
+  for (const broken of ['', '{', 'null', '{}', '[]', JSON.stringify({ ...here.limits, folder: here.at('outside') }), JSON.stringify({ ...here.limits, reads: 'x' }), JSON.stringify({ ...here.limits, never: undefined }), JSON.stringify({ ...here.limits, writes: undefined })]) {
+    writeFileSync(limitsFile(folder, here.at('work')), broken)
+    const { decision, reason } = say()
+    assert.equal(decision, 'deny', broken)
+    refused(reason, broken)
+  }
+})
+
+test('the program of the guard answers with one line, whatever it is given', UNIX, t => {
+  const here = computer(t)
+  const folder = kept(here)
+  const run = (input, args = [folder]) => spawnSync(process.execPath, [GUARD, ...args], { input, encoding: 'utf8', env: {} })
+  assert.equal(run(JSON.stringify(call(here.at))).stdout, '{"decision":"allow"}')
+  for (const [input, args] of [[JSON.stringify(call(here.at, { input: { target_file: '/etc/passwd' } }))], ['{'], [''], [JSON.stringify(call(here.at)), []], [JSON.stringify(call(here.at)), [here.at('nowhere')]]]) {
+    const { stdout, status } = run(input, args)
+    assert.equal(status, 0)
+    assert.ok(stdout.startsWith('{"decision":"deny","reason":"'), stdout)
+    assert.equal(JSON.parse(stdout).decision, 'deny')
+  }
+})

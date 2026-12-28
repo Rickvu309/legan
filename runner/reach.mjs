@@ -4,7 +4,7 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:pa
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
-  '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
+  '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.grok', '.netrc', '.npmrc', '.pypirc', '.pgpass',
   '.git-credentials', '.vault-token', '.terraformrc', '.terraform.d', '.config', '.cargo/credentials.toml', '.gem/credentials', '.local/share/keyrings', 'Library',
 ]
 const SECRET_FILES = new Set(['.claude.json', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.git-credentials', '.vault-token', '.terraformrc', '.cargo/credentials.toml', '.gem/credentials'])
@@ -13,7 +13,7 @@ const TOOLS = [
   '.local/bin', '.local/share/uv/python', '.local/share/uv/tools', '.local/share/pipx/venvs', '.local/share/pnpm',
 ]
 const TOOL_HOMES = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup' }
-const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
+const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|GROK|XAI|LEGAN|AWS|DBUS)_/i
 const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT', 'BEARER', 'PEM', 'PFX', 'PGPASS', 'DBPASS'])
 const COOKIE = /(?:^|_)COOKIES?\d*(?:_(?:VALUE|HEADER|JAR))?$/
 const ADDRESSED = [
@@ -76,7 +76,13 @@ export function tempForRuns() {
   return own
 }
 export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
-const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
+export const grokHomes = () => both([join(homedir(), '.grok'), ...(process.env.GROK_HOME ? [resolve(process.env.GROK_HOME)] : [])])
+export const grokSignIn = () => resolve(process.env.GROK_AUTH_PATH || join(process.env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'))
+const besideGrok = path => [path, `${path}.lock`, `${path}.commit.lock`]
+const signIns = () => both([
+  ...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, process.env.GROK_HOME].filter(Boolean).map(path => resolve(path)),
+  ...(process.env.GROK_AUTH_PATH ? [grokSignIn(), landing(grokSignIn())].flatMap(besideGrok) : []),
+])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
 export function mayOpen(path) {
@@ -145,7 +151,7 @@ export function secretInRepository(path) {
   return [...new Set([at, lowerAt])].some(start => settingsIn(path.slice(start)))
 }
 
-const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
+const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex'], ['GROK_HOME', 'grok', 'Grok Build']]
 export const folderSaid = (name, agent, label, holding) => `${name} on this computer is set to ${holding}. Legan can't close it to the work it starts, so it starts ${agent ? `none with ${label}` : 'no work'} here. ${name === 'LEGAN_HOME' ? 'Set it to a new folder, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).' : 'Set it to a folder of its own, then restart Legan on this computer.'}`
 export function folderProblem(asked = null) {
   if (process.platform === 'win32') return null
@@ -170,7 +176,7 @@ export function linkAt(path) {
   return place ? { place: `~/${place}`, isFolder: !SECRET_FILES.has(place) && Boolean(linkOf(join(homedir(), place))) } : null
 }
 
-const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
+const OWN_FILES = ['runner.json', 'grok', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 
