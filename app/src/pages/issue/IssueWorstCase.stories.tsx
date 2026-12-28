@@ -339,6 +339,8 @@ export const NewProjectWorstChips: Story = {
   },
 }
 
+const settled = (el: Element) => Promise.all(el.getAnimations().map(animation => animation.finished))
+
 export const IssueReactionByKeys: Story = {
   ...page('/issue/ADV-1'),
   name: 'A reaction can be added with the keyboard alone',
@@ -353,6 +355,24 @@ export const IssueReactionByKeys: Story = {
     await expect(picker.getByRole('button', { name: 'React with 👎' }), 'Tab goes to the next reaction').toHaveFocus()
     await userEvent.keyboard('{Enter}')
     await expect(await c.findByRole('button', { name: '👎 1, remove your reaction' })).toBeVisible()
+    await waitFor(() => expect(trigger, 'the focus returns to the button').toHaveFocus())
+  },
+}
+
+export const CommentReactionByKeys: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'The buttons of a comment stay visible while its reactions are open by key',
+  play: async ({ canvasElement }) => {
+    const comment = within(await within(canvasElement).findByRole('article', { name: 'Comment by Lan Nguyễn' }))
+    const trigger = comment.getByRole('button', { name: 'Add reaction' })
+    const tools = trigger.closest('.cm-tools')!
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    const picker = within(await screen.findByRole('dialog', { name: 'Add reaction' }))
+    await waitFor(() => expect(picker.getByRole('button', { name: 'React with 👍' })).toHaveFocus())
+    await settled(tools)
+    await expect(getComputedStyle(tools).opacity, 'the buttons are visible').toBe('1')
+    await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(trigger, 'the focus returns to the button').toHaveFocus())
   },
 }
@@ -422,6 +442,36 @@ export const IssueManyProjects: Story = {
     await inView('Create new project…')
     await userEvent.keyboard('{Home}')
     await inView('No project')
+  },
+}
+
+const EDGE = 3
+const CUT = 10
+const pointAtCutRow = async (field: Element, scroller: Element, end: 'top' | 'bottom', edge: number) => {
+  const at = { x: box(scroller).left + box(scroller).width / 2, y: end === 'top' ? edge + EDGE : edge - EDGE }
+  const under = () => document.elementFromPoint(at.x, at.y)?.closest('.menu-item')
+  scroller.scrollTop = scroller.scrollHeight / 2
+  const cut = under()!
+  scroller.scrollTop += end === 'top' ? box(cut).top - edge + CUT : box(cut).bottom - edge - CUT
+  await expect(under(), 'the pointer is on the row that is cut').toBe(cut)
+  await userEvent.hover(cut)
+  await waitFor(() => {
+    expect(field, 'the row is marked').toHaveAttribute('aria-activedescendant', cut.id)
+    expect(Math.abs((end === 'top' ? box(cut).top : box(cut).bottom) - edge), 'the row ends exactly at the edge').toBeLessThanOrEqual(1)
+  })
+  await expect(under(), 'the same row is still under the pointer').toBe(cut)
+}
+
+export const IssueManyProjectsPointer: Story = {
+  ...page('/issue/ADV-1', { setup: withManyProjects }),
+  name: 'In a long menu the row under the pointer stays under it when it is marked',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /Project: Client 55/ }))
+    const field = await screen.findByRole('textbox', { name: 'Move to project…' })
+    const menu = field.closest('.popover')!
+    await settled(menu)
+    await pointAtCutRow(field, menu, 'bottom', box(menu).bottom)
+    await pointAtCutRow(field, menu, 'top', box(field.closest('.menu-search')!).bottom)
   },
 }
 
