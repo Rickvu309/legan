@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Platform } from '../../platform/index.ts'
 import { STRANGER_TOPIC } from './email/stranger.ts'
-import { clearInbound, removeRawFile } from './forget.ts'
+import { clearInboundBatch, removeRawFile } from './forget.ts'
 import { HELD_DAYS, STORED_DAYS, STRANGER_ADDRESS_DAYS } from './limits.ts'
 import { NOTICE_TOPIC } from './process.ts'
 import { RAW_FILE_TOPIC, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC, type RawFile } from './store.ts'
@@ -25,30 +25,27 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
   const deleted: Deleted = { inbound: 0, sends: 0, strangers: 0, messages: 0, files: 0 }
   const leaving = new Set<string>()
 
-  async function inboundRow(id: string): Promise<void> {
-    const removed = await db.tx(async tx => {
-      const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $3 and ${EXPIRED} for update skip locked`, [heldBefore, storedBefore, id])
-      const row = rows[0]
-      if (!row) return null
-      return clearInbound(tx, outbox, { id, ...row }, now, { mark: true })
-    })
-    if (!removed) return
-    deleted.inbound++
-    if (!removed.file) return
-    leaving.add(removed.file)
-    deleted.files++
-  }
-
   async function inbound(): Promise<void> {
-    let after = '0'
     while (!shutdown.aborted) {
-      const { rows } = await db.query<{ id: string; seq: string }>(`select id, seq from channels_inbound where ${EXPIRED} and seq > $3 order by seq limit ${BATCH}`, [heldBefore, storedBefore, after])
-      for (const row of rows) {
-        if (shutdown.aborted) return
-        await inboundRow(row.id).catch((error: unknown) => log.warn('channels.text_not_deleted', { inboundId: row.id, error }))
-        after = row.seq
+      const batch = await db.tx(async tx => {
+        const { rows } = await tx.query<{ id: string; raw_file_key: string | null }>(
+          `select id, raw_file_key from channels_inbound where ${EXPIRED} order by seq limit ${BATCH} for update skip locked`,
+          [heldBefore, storedBefore],
+        )
+        if (!rows.length) return { count: 0, files: [] as string[] }
+        const { files } = await clearInboundBatch(tx, outbox, rows, now, { mark: true })
+        return { count: rows.length, files }
+      }).catch((error: unknown) => {
+        log.warn('channels.text_not_deleted', { error })
+        return null
+      })
+      if (!batch) return
+      deleted.inbound += batch.count
+      for (const file of batch.files) {
+        leaving.add(file)
+        deleted.files++
       }
-      if (rows.length < BATCH) return
+      if (batch.count < BATCH) return
     }
   }
 

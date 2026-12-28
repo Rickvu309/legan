@@ -6,6 +6,7 @@ import { readNeeds } from './needs.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { QUESTION_CLOSED, QUESTION_EXPIRED } from './words.ts'
 
+const SHORT = /^REFUSED: The person’s short answer/
 const CUTS = 'I would cut:\n1. The history\n2. The proof'
 
 const need = (issue: string | null) => ({ id: `due:${issue}`, reason: 'due' as const, title: 'Client letter', key: issue, step: 'Finish it', issue })
@@ -57,11 +58,63 @@ type Before = (c: Setup) => Promise<((one: Awaited<ReturnType<Setup['turn']>>) =
 
 const CLEAN: Record<string, Before> = {
   'nothing else': async () => {},
+  'work in “Now” that nobody can name': async c => {
+    c.work.needs = [need(null)]
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Client letter/)
+      assert.match(one.run.prompt, /no id, name left out: Finish it/)
+    }
+  },
+  'a chat in the Factory in “Now”': async c => {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
+    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
+    assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
+    await c.runs.stop(c.accountId, id)
+    const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
+    c.work.needs = await readNeeds({ zone: async () => null, list: async () => [listed] }, c.records, c.runs).list(c.accountId)
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Client letter/)
+      assert.match(one.run.prompt, /no id, name left out: finished, ready to check/)
+    }
+  },
   'own work in “Now”, on a card and in a receipt': async c => {
     await c.item('ISS-1', false)
     c.work.needs = [need('ISS-1')]
     await c.say('receipt', { itemId: 'ISS-1' })
     await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
+  },
+  'an own chat beside two unnamed entries': async c => {
+    const session = 'ses-own'
+    const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
+    await c.runs.stop(c.accountId, id)
+    c.work.needs = [
+      { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
+      { ...need(null), id: 'building', reason: 'working', key: 'WO-4', step: 'Building on Lilac Mac' },
+      { ...need(null), id: 'idea', reason: 'waiting', step: 'Accept or reject', place: 'Lilac Workshop' },
+    ]
+    return async one => {
+      assert.match(one.run.prompt, /Shopping list/)
+      assert.doesNotMatch(one.run.prompt, /Client letter|Lilac/)
+      assert.match(one.run.prompt, /WO-4, name left out: working/)
+      assert.match(one.run.prompt, /no id, name left out: Accept or reject/)
+      assert.equal(one.run.prompt.match(/name left out/g)?.length, 2)
+      assert.equal(one.run.prompt.match(/Legan was not given the names left out here\. The person sees them in Legan\./g)?.length, 1)
+    }
+  },
+  'two chats whose names are both left out when one has a source from someone else': async c => {
+    await c.item('ISS-1', false)
+    for (const session of ['ses-one', 'ses-two']) {
+      const title = session === 'ses-one' ? 'Orange tree' : 'Lemon tree'
+      const sources = session === 'ses-one' ? ['ISS-1'] : []
+      const { id } = await c.runs.start(c.accountId, { sessionId: session, title, agent: 'claude', message: 'Go', sources })
+      await c.runs.stop(c.accountId, id)
+      c.work.needs.push({ ...need(null), id, title, behind: { issues: sources, documents: [], runs: [id], chat: { session, project: null } } })
+    }
+    await c.mark('ISS-1')
+    return async one => {
+      assert.doesNotMatch(one.run.prompt, /Orange tree|Lemon tree/)
+      assert.equal(one.run.prompt.match(/no id, name left out/g)?.length, 2)
+    }
   },
   'an own item that it read, and a fact': async c => {
     await c.item('ISS-1', false)
@@ -89,7 +142,14 @@ const TOUCHED: Record<string, Before> = {
     await c.item('ISS-1', true)
     c.work.needs = [need('ISS-1')]
   },
-  'work in “Now” that nobody can name': async c => void (c.work.needs = [need(null)]),
+  'an unnamed entry beside other work in “Now”': async c => {
+    await c.item('ISS-1', true)
+    c.work.needs = [need(null), need('ISS-1')]
+    return async one => {
+      assert.match(one.run.prompt, /no id, name left out/)
+      assert.match(one.run.prompt, /ISS-1 Client letter/)
+    }
+  },
   'a receipt for other work': async c => {
     await c.item('ISS-1', true)
     await c.say('receipt', { itemId: 'ISS-1' })
@@ -170,15 +230,6 @@ const TOUCHED: Record<string, Before> = {
     assert.match(one.run.prompt, /ISS-1 waits for you\.[\s\S]*Client letter/)
     await one.reply('It waits.')
   },
-  'a chat in the Factory in “Now”': async c => {
-    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
-    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
-    assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
-    await c.runs.stop(c.accountId, id)
-    const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
-    c.work.needs = await readNeeds({ zone: async () => null, list: async () => [listed] }, c.records, c.runs).list(c.accountId)
-    return async one => assert.match(one.run.prompt, /Client letter/)
-  },
   'a receipt that it found, for work that was marked after it': async c => {
     await c.item('ISS-1', false)
     await c.say('receipt', { itemId: 'ISS-1' })
@@ -257,7 +308,7 @@ for (const [what, before] of Object.entries(TOUCHED)) test(`a proposal stays beh
   const c = await proposing(t)
   await c.propose((await before(c)) ?? undefined)
   const yes = await c.turn('Yes, do that')
-  assert.match(await yes.start(), /^Noted, but what you proposed can’t go with it\./)
+  assert.match(await yes.start(), SHORT)
   await yes.reply('LEGAN_ASKS: What should I do, in one sentence?')
   assert.deepEqual(c.taken, [], 'nothing starts when Legan asks for the whole request')
   assert.equal(c.kept().length, 1)
@@ -272,7 +323,10 @@ test('a proposal whose own record is gone stays behind', async t => {
   const c = await proposing(t)
   await c.propose()
   await c.db.query("update bot_entries set own_only = null where kind = 'question'")
-  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), SHORT)
+  await yes.reply('All right.')
+  assert.deepEqual(c.taken, [])
   assert.deepEqual(c.kept(), ['no_record'])
 })
 
@@ -337,7 +391,10 @@ for (const [how, replies] of [['said right after it', false], ['that replies to 
   await change({ importedPrivate: false })
   await c.propose(read)
   await change({ importedPrivate: true })
-  assert.match(await (await agree()).start(), /^Noted, but/)
+  const blocked = await agree()
+  assert.match(await blocked.start(), SHORT)
+  await blocked.reply('All right.')
+  assert.equal(c.taken.length, 1)
   assert.deepEqual(c.kept(), ['closed'])
 })
 
@@ -350,7 +407,10 @@ for (const [what, statement] of [
   await c.item('PAY-1', false, { importedPrivate: true })
   await c.propose()
   await c.db.query(statement)
-  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), SHORT)
+  await yes.reply('All right.')
+  assert.deepEqual(c.taken, [])
   assert.deepEqual(c.kept(), ['closed'])
 })
 
@@ -380,7 +440,10 @@ test('a proposal stays behind when words of someone else joined the message it a
   c.at(6000)
   const ask = await c.turn('Ask me first.')
   await ask.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
-  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, but/)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), SHORT)
+  await yes.reply('All right.')
+  assert.deepEqual(c.taken, [])
 })
 
 test('a proposal is handed over only while it is the last thing Legan said before the answer, and the person had seen it', async t => {
@@ -390,15 +453,17 @@ test('a proposal is handed over only while it is the last thing Legan said befor
   await line('later')
   c.at(1000)
   const late = await c.turn('Yes, do that')
-  assert.match(await late.start(), /^Noted, but/)
+  assert.match(await late.start(), SHORT)
   assert.deepEqual(c.kept(), ['not_last_word'])
   await late.reply('LEGAN_ASKS: What should I do, in one sentence?')
+  assert.deepEqual(c.taken, [])
 
   await c.propose()
   const sentAt = c.platform.clock.now()
   const early = await c.turn('Yes, do that', { writtenAt: new Date(sentAt.getTime() - 60_000) })
-  assert.match(await early.start(), /^Noted, but/, 'written before the question could be seen')
+  assert.match(await early.start(), SHORT, 'written before the question could be seen')
   await early.reply('LEGAN_ASKS: What should I do, in one sentence?')
+  assert.deepEqual(c.taken, [])
 
   await c.propose()
   const yes = await c.write('Yes, do that')
@@ -420,8 +485,9 @@ test('a proposal made on the page is not agreed to on Telegram, and one made on 
   const again = 'LEGAN_ASKS: What should I do, in one sentence?'
   await c.propose(undefined, 'app')
   const away = await c.turn('Yes, do that', { channel: 'telegram' })
-  assert.match(await away.start(), /^Noted, but/)
+  assert.match(await away.start(), SHORT)
   await away.reply(again)
+  assert.deepEqual(c.taken, [])
 
   await c.propose(undefined, 'telegram')
   const there = await c.turn('Yes, do that', { channel: 'app' })
@@ -442,7 +508,10 @@ test('a notice for another channel stands between a proposal and an answer on th
   await c.propose(undefined, 'telegram')
   await c.notice('two')
   c.at(1000)
-  assert.match(await (await c.turn('Yes, do that', { channel: 'app' })).start(), /^Noted, but/)
+  const away = await c.turn('Yes, do that', { channel: 'app' })
+  assert.match(await away.start(), SHORT)
+  await away.reply('All right.')
+  assert.equal(c.taken.length, 1)
 })
 
 for (const [channel, starts] of [['telegram', 1], ['app', 0]] as const) test(`a “yes” in ${channel} after a notice for another channel starts ${starts ? 'the work' : 'nothing'}`, async t => {
@@ -570,17 +639,18 @@ test('a daily message counts as someone else’s when one of the work it names i
   assert.deepEqual([await clean('monday', ['ISS-1']), await clean('tuesday', ['ISS-1', 'ISS-2'])], [true, false])
 })
 
-for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you proposed goes with it\./], ['is in', [{ ...need(null), title: 'Reminder job' }], /^Noted, but/]] as const) test(`after a Factory notice whose title ${where} the prompt, a short “yes” ${needs.length ? 'does not take' : 'takes'} the proposal`, async t => {
+for (const listed of [false, true]) test(listed ? 'a short “yes” takes the proposal when “Now” shows the step without the Factory notice’s title' : 'after a Factory notice whose title stays out of the prompt, a short “yes” takes the proposal', async t => {
   const c = await proposing(t)
   await c.say('notice', { origin: 'outside', text: 'WO-1 Reminder job is finished.' })
-  c.work.needs = [...needs]
+  if (listed) c.work.needs = [{ ...need(null), title: 'Reminder job' }]
   const one = await c.turn('Cut the memo. Ask me first.')
-  assert.equal(one.run.prompt.includes('Reminder job'), needs.length > 0)
+  assert.doesNotMatch(one.run.prompt, /Reminder job|WO-1/)
+  if (listed) assert.match(one.run.prompt, /no id, name left out: Finish it/)
   await one.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
-  assert.match(await (await c.turn('Yes, do that')).start(), answer)
+  assert.match(await (await c.turn('Yes, do that')).start(), /^Noted, and what you proposed goes with it\./)
 })
 
-for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', ...(words === 'No' ? [] : ['the open proposal' as const])] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
+for (const words of ['Yes', 'No', 'Yes, do that']) for (const to of ['an older proposal', 'a used proposal', 'a message with none', ...(words === 'No' ? [] : ['the open proposal' as const])] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
   const c = await proposing(t)
   const newest = async () => (await c.history()).findLast(entry => entry.author === 'legan')?.id ?? ''
   const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
@@ -596,8 +666,7 @@ for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false
   const turn = await c.turn(words, { repliesTo: { 'an older proposal': first, 'a used proposal': first, 'a message with none': line, 'the open proposal': await newest() }[to] })
   const noted = await turn.start()
   if (to === 'the open proposal') return assert.match(noted, /^Noted, and what you proposed goes with it\./)
-  if (bare) assert.match(noted, /^REFUSED: The person’s short answer is about the message it replies to/)
-  else if (to !== 'a message with none') assert.match(noted, /^Noted, but what you proposed can’t go with it\./)
+  assert.match(noted, /^REFUSED: The person’s short answer is about the message it replies to/)
   await turn.reply('LEGAN_ASKS: What should I do, in one sentence?')
   assert.equal(c.taken.length, before)
   assert.deepEqual(c.kept(), ['other_message'])
@@ -653,7 +722,9 @@ test('“Yes” as a reply to a proposal takes it, also after a notice, and “Y
     await c.say('late', { ownOnly: true, text: 'The memo is finished.' })
     c.at(1000)
     const yes = await c.turn('Yes', { ...(pointed && { repliesTo: proposal }) })
-    assert.match(await yes.start(), pointed ? /^Noted, and what you proposed goes with it\./ : /^Noted, but/)
+    assert.match(await yes.start(), pointed ? /^Noted, and what you proposed goes with it\./ : SHORT)
+    await yes.reply('All right.')
+    assert.equal(c.taken.length, pointed ? 1 : 0)
   }
 })
 
@@ -777,10 +848,10 @@ test('what Legan proposed before reading was turned off goes with no work that i
   await turnOff(later)
   const yes = await later.turn('Yes')
   assert.doesNotMatch(yes.run.prompt, /The history|Is that fine/)
-  assert.match(await yes.start(), /what you proposed can’t go with it/)
+  assert.match(await yes.start(), SHORT)
   await yes.reply('All right.')
   assert.deepEqual(later.kept(), ['not_recalled'])
-  assert.equal(await later.handed(later.taken[0] ?? []), 'alone')
+  assert.deepEqual(later.taken, [])
 
   const before = await proposing(t)
   await before.propose()
@@ -798,9 +869,9 @@ test('a plain yes that replies to an older message is not tied to the newest que
   const { rows } = await c.db.query<{ id: string }>("select id from bot_entries where kind = 'question'")
   await c.propose()
   const yes = await c.turn('Yes, do that', { repliesTo: rows[0]?.id ?? '' })
-  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), SHORT)
   await yes.reply('All right.')
-  assert.deepEqual((await c.db.query("select item_id from bot_steps where state = 'taken'")).rows, [{ item_id: 'ISS-1' }])
+  assert.deepEqual((await c.db.query("select item_id from bot_steps where state = 'taken'")).rows, [])
 })
 
 const asksToSend = async (t: TestContext) => {
@@ -822,15 +893,15 @@ for (const [what, value] of [['is not only the person’s own', false], ['has no
   assert.deepEqual(await c.placed(), [])
 })
 
-for (const value of [true, false]) test(`a plain yes after a newer message of Legan goes where it was put${value ? '' : ', also when the older question is not only the person’s own'}`, async t => {
+for (const value of [true, false]) test(`a plain yes after a newer message of Legan starts nothing: the older question ${value ? 'is the person’s own' : 'holds other words too'}`, async t => {
   const c = await asksToSend(t)
   await c.own(value)
   await c.say('later', { itemId: 'ISS-1', text: 'All of it?' })
   c.at(1000)
   const yes = await c.turn('Yes, do that')
-  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), SHORT)
   await yes.reply('All right.')
-  assert.deepEqual(await c.placed(), ['ISS-1'])
+  assert.deepEqual(await c.placed(), [])
 })
 
 test('a yes that was carried in from an earlier turn goes where it was put, and one of this turn is tied', async t => {
@@ -975,7 +1046,13 @@ for (const [what, { why, after }] of Object.entries(WITHOUT)) for (const words o
   await c.computer.beat()
   const turn = await c.turn(words)
   assert.doesNotMatch(nowOf(turn.run.prompt), /answers your question|The history|Is that fine/)
-  assert.doesNotMatch(await turn.start(), /goes with it\./)
+  const told = await turn.start()
+  assert.doesNotMatch(told, /goes with it\./)
+  if (words === 'Yes' && why) {
+    assert.match(told, SHORT)
+    await turn.reply('All right.')
+    assert.deepEqual(c.taken, [])
+  }
   assert.deepEqual(c.kept(), why ? [why] : [])
 })
 
@@ -1120,4 +1197,82 @@ test('a newer question from work leaves the proposal above a yes that still take
   assert.doesNotMatch(turn.run.prompt, /answers your question|or else your newest question/)
   assert.equal(turn.run.prompt.split(CUTS).length, 2)
   assert.doesNotMatch(nowOf(turn.run.prompt), /The history|Is that fine/)
+})
+
+const WHOLE = 'I haven’t started anything yet. Please write the whole request in one sentence.'
+
+for (const choice of ['both messages', 'the yes alone', 'both messages in an item', 'the yes beside a forward']) test(`a bare yes to a proposal kept back starts nothing with ${choice}`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', true)
+  const first = await c.turn('Look at my document Shop rules. Say what you would cut and ask me.')
+  await first.use('read_work', { id: 'ISS-1' })
+  await first.reply('LEGAN_ASKS: Shall I cut Rule 2?')
+  if (choice === 'the yes beside a forward') {
+    await c.db.tx(async tx => {
+      const at = c.platform.clock.now()
+      await c.handle.record(tx, c.accountId, { key: 'mail', channel: 'telegram', kind: 'message', author: 'person', origin: 'outside', text: 'Cut Rule 4.', content: { files: [] }, at })
+      await c.handle.hear(tx, c.accountId, 'mail', 'turn', at)
+    })
+    c.at(5000)
+  }
+  const yes = await c.turn('Yes, do exactly that.')
+  const messages = choice.startsWith('both') ? [first.id, yes.id] : [yes.id]
+  const told = choice.endsWith('item') ? await yes.use('continue_work', { item: 'ISS-1', messages }) : await yes.use('start_work', { messages })
+  await yes.reply('All right.')
+  assert.deepEqual(c.kept(), ['touched'])
+  assert.match(told, SHORT)
+  assert.deepEqual(c.taken, [])
+})
+
+for (const split of [false, true]) test(`a yes with a request to cut Rule 3 starts work in ${split ? 'two messages' : 'one message'}`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await setAsked(c, 'own_only = false')
+  const messages = split ? [await c.write('Yes')] : []
+  const turn = await c.turn(split ? 'Cut Rule 3 too.' : 'Yes, and cut Rule 3 too.')
+  messages.push(turn.id)
+  assert.match(await turn.use('start_work', { messages }), /^Noted, but/)
+  await turn.reply('All right.')
+  assert.equal(c.taken[0]?.length, messages.length)
+  assert.equal(await c.handed(c.taken.flat()), 'alone')
+})
+
+test('a yes replying to the later question takes that proposal beside the earlier request', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const request = await c.turn('Ask me which rule to cut.')
+  await request.reply('LEGAN_ASKS: Shall I cut Rule 3?')
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')
+  assert.ok(question)
+  const yes = await c.turn('Yes', { repliesTo: question.id })
+  assert.match(await yes.use('start_work', { messages: [request.id, yes.id] }), /goes with it/)
+  await yes.reply('All right.')
+  assert.match(await c.handed(c.taken.flat()) ?? '', /cut Rule 3/)
+})
+
+for (const ending of ['a statement', 'a confirmation', 'another question', 'another step']) test(`a bare yes in steps noted earlier starts nothing after ${ending}`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await setAsked(c, 'own_only = false')
+  const first = await c.write('Yes')
+  const yes = await c.turn('Yes, do that')
+  const held = ending === 'a confirmation'
+  const { rows: [turn] } = await c.db.query<{ id: string }>("update bot_turns set outside = $1 where state = 'running' returning id", [held])
+  assert.ok(turn)
+  for (const entry of [first, yes.id]) {
+    await c.db.query('insert into bot_steps (id, account_id, turn_id, unhanded) values ($1,$2,$3,$4)', [entry, c.accountId, turn.id, ending !== 'another step' || entry === first])
+    await c.db.query('insert into bot_step_entries (entry_id, step_id, account_id) values ($1,$1,$2)', [entry, c.accountId])
+  }
+  const asked = ending === 'another question'
+  await yes.reply(asked ? 'LEGAN_ASKS: What should I do?' : 'All right.')
+  const states = async () => (await c.db.query<{ state: string }>('select state from bot_steps where turn_id = $1 order by state', [turn.id])).rows.map(row => row.state)
+  if (held) {
+    assert.deepEqual(await states(), ['asked', 'asked'])
+    await c.write('Yes')
+    await c.said()
+  }
+  const mixed = ending === 'another step'
+  assert.deepEqual(await states(), asked ? ['dropped', 'dropped'] : mixed ? ['refused', 'taken'] : ['refused', 'refused'])
+  assert.equal(c.taken.length, mixed ? 1 : 0)
+  assert.equal((await c.history()).filter(entry => entry.text === WHOLE).length, mixed || asked ? 0 : 1)
 })

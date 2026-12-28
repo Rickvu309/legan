@@ -92,11 +92,20 @@ export function Initiatives({ query }: InitiativesProps) {
   const [fHealth, setFHealth] = useState<string[]>([])
   const [fOwner, setFOwner] = useState<string[]>([])
 
-  const rows = useMemo(() => initiatives.map(i => {
-    const ps = projects.filter(p => p.initiative === i.id)
-    const c = sumCounts(ps)
-    return { ...i, ps, pct: pctOf(c) }
-  }), [initiatives, projects])
+  const rows = useMemo(() => {
+    const byInitiative = new Map<string, typeof projects>()
+    for (const p of projects) {
+      if (!p.initiative) continue
+      const bucket = byInitiative.get(p.initiative)
+      if (bucket) bucket.push(p)
+      else byInitiative.set(p.initiative, [p])
+    }
+    return initiatives.map(i => {
+      const ps = byInitiative.get(i.id) ?? []
+      const c = sumCounts(ps)
+      return { ...i, ps, pct: pctOf(c) }
+    })
+  }, [initiatives, projects])
 
   const ownerNames = useMemo(() => ordering === 'owner' ? personNamesById(people) : null, [ordering, people])
   const list = useMemo(() => {

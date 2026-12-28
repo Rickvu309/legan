@@ -160,7 +160,7 @@ for (const words of ['Yes, in ISS-1', 'Yes, and Shop rules too', 'Yes, but only 
   assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
 })
 
-test('a plain yes after an item’s own question goes to that item', async t => {
+test('a plain yes after an item’s own question starts nothing', async t => {
   const c = await withShopWork(t)
   const [run] = c.first
   assert.ok(run)
@@ -169,8 +169,8 @@ test('a plain yes after an item’s own question goes to that item', async t => 
   assert.equal((await c.computer.events(run, [{ seq: 2, type: 'question', text: 'All of it?' }])).status, 200)
   await c.settle()
   c.platform.clock.advance(1000)
-  assert.match((await c.answer())[0] ?? '', /^Noted, but what you proposed can’t go with it\./)
-  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+  assert.match((await c.answer())[0] ?? '', REFUSED)
+  assert.deepEqual(await c.placed(), [])
 })
 
 test('of a plain yes and another request in one turn only the yes is tied to the question', async t => {

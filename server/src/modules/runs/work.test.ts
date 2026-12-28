@@ -22,8 +22,8 @@ const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Tests', command: 'npm test', status: 'failed', exitCode: 1, durationMs: 1200, log: null }], ...more,
 })
 
-const work = (machineId: MachineId, attempt = 1, more: Partial<StartInput> = {}): StartInput =>
-  ({ sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build the reminder job.', agent: 'claude', model: 'haiku', machineId, work: build(attempt), ...more })
+const work = (machineId: MachineId, attempt = 1, more: Partial<StartInput> = {}) =>
+  ({ sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Add the job', message: `Attempt ${attempt}`, prompt: 'Build the reminder job.', agent: 'claude', model: 'haiku', machineId, work: build(attempt), ...more } satisfies Partial<StartInput>)
 
 async function bench() {
   let ends = 0
@@ -39,7 +39,7 @@ async function bench() {
   s.platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async message => void changed.push(message.payload))
   const accountOf = async (machineId: MachineId) => (await s.machines.signIns(s.platform.db, accountId, machineId))[0]?.id ?? ''
   const account = await accountOf(laptop.machineId)
-  const start = (input: StartInput, options: Parameters<typeof s.start>[2] = {}) => s.start(accountId, input, options)
+  const start = (input: Partial<StartInput>, options: Parameters<typeof s.start>[2] = {}) => s.start(accountId, input, options)
   const state = async (run: Pick<RunView, 'id'>) => (await s.runs.get(accountId, run.id))?.state
   const lose = async () => {
     s.platform.clock.advance(61_000)
@@ -422,7 +422,8 @@ test('a work order’s session takes no chat and no rerun, and another account c
   await assert.rejects(s.runs.rerun(s.accountId, run.id), { code: 'work_order_run' })
   await assert.rejects(s.runs.start(s.accountId, { sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
   assert.equal(await s.runs.get(newAccount(), run.id), null)
-  await assert.rejects(s.runs.start(newAccount(), work(s.laptop.machineId)), { code: 'machine_revoked' })
+  const other = newAccount()
+  await assert.rejects(s.runs.start(other, { ...work(s.laptop.machineId), startedBy: other }), { code: 'machine_revoked' })
 })
 
 const grantOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work.proxy?.grant : null)

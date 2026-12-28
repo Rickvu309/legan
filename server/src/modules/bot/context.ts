@@ -6,7 +6,7 @@ import { stillRecalled, type Kind } from './controls.ts'
 import { repliedTo, type Origin } from './entries.ts'
 import { factsOf, noteIn, SAID_NOW } from './facts.ts'
 import { closedParts, hiddenAmong, listOf } from './hidden.ts'
-import { documentsOf, issueOf, LINK_FIELDS, readableDocuments } from './links.ts'
+import { createLinkIndex, LINK_FIELDS, readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import { behindNeed, closedAmong, type Need } from './needs.ts'
 import { buildTurnPrompt, type Card, type Own, type Past, type RepliedTo } from './prompt.ts'
@@ -90,16 +90,17 @@ async function deletedOwn(records: Pick<WorkspaceHandle, 'past' | 'trueSince' | 
   return own
 }
 
-async function areOwnChats({ work, ...judges }: Judges & { records: Pick<WorkspaceHandle, 'withOrigins'>; work: Pick<RunsHandle, 'givenTo' | 'cleanSessions'> }, tx: Tx, accountId: AccountId, needs: readonly Need[]): Promise<boolean> {
-  const behind = needs.flatMap(need => need.behind ?? [])
-  const sessions = new Set(behind.flatMap(({ chat }) => chat?.session ?? []))
-  if (!needs.length) return true
-  if (behind.length < needs.length || behind.some(({ chat }) => !chat)) return false
-  if ((await work.cleanSessions(accountId, [...sessions], { tx })).size < sessions.size) return false
+async function ownChats({ work, ...judges }: Judges & { records: Pick<WorkspaceHandle, 'withOrigins'>; work: Pick<RunsHandle, 'givenTo' | 'cleanSessions'> }, tx: Tx, accountId: AccountId, needs: readonly Need[]): Promise<Set<Need>> {
+  const sessions = needs.flatMap(need => need.behind?.chat?.session ?? [])
+  if (!sessions.length) return new Set()
+  const clean = await work.cleanSessions(accountId, sessions, { tx })
+  if (!clean.size) return new Set()
+  const own = needs.filter(need => need.behind?.chat && clean.has(need.behind.chat.session))
+  const behind = own.map(behindNeed)
   const ids = [...new Set([...behind.flatMap(({ issues, documents, chat }) => [...issues, ...documents, chat?.project ?? []].flat()), ...(await work.givenTo(accountId, behind.flatMap(({ runs = [] }) => runs), { tx }))])]
   const all = await judges.records.withOrigins(accountId, ids, { tx })
   const { theirs } = await ownAmong(judges, tx, accountId, all)
-  return all.every(id => theirs.has(id))
+  return new Set(all.every(id => theirs.has(id)) ? own : [])
 }
 
 export async function writePrompt(tx: Tx, { records, documents, work }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; documents: Pick<DocumentsHandle, 'unjudged'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; answered?: { message: string; question: string } | null; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; behind: string[] }> {
@@ -136,14 +137,15 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   const readable = await readableDocuments({ records, documents }, tx, accountId, linked, { fields: LINK_FIELDS, tx })
   const alsoTold = new Map<string, string[]>()
   const strangeDocuments = new Set<string>()
+  const links = createLinkIndex(readable, issues)
   for (const issue of shownIssues) {
-    const has = documentsOf(readable, issue)
+    const has = links.documentsOf(issue)
     known.set(issue.id, { ...known.get(issue.id)!, documents: has.documents })
     alsoTold.set(issue.id, has.given)
     if (has.outside) strangeDocuments.add(issue.id)
   }
   for (const { doc } of readable) {
-    const issue = known.has(doc.id) && issueOf(doc, issues)
+    const issue = known.has(doc.id) && links.issueOf(doc)
     if (!issue) continue
     known.set(doc.id, { ...known.get(doc.id)!, issue })
     alsoTold.set(doc.id, [issue])
@@ -154,7 +156,12 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   const madeAgain = await records.madeAgainAt(accountId, notices, { tx })
   const mayShow = (row: Row) => !written.get(row)?.ids.some(id => isClosed(row, id))
   const isNeedClosed = await closedAmong(records, work, accountId, listed.filter(need => !need.hidden).map(behindNeed), tx)
-  const needs = listed.map(need => (need.hidden || isNeedClosed(behindNeed(need)) || (typeof need.issue === 'string' && !known.has(need.issue)) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
+  const visibleNeeds = listed.map(need => (need.hidden || isNeedClosed(behindNeed(need)) || (typeof need.issue === 'string' && !known.has(need.issue)) ? { ...need, title: '', key: null, step: '', issue: null, hidden: true as const } : need))
+  const namedChats = await ownChats({ records, documents, work }, tx, accountId, visibleNeeds.filter(need => !need.hidden && need.issue === null))
+  const needs = visibleNeeds.map(need => {
+    if (need.hidden || need.issue !== null || namedChats.has(need)) return need
+    return { ...need, unnamed: true, title: '', place: '', step: need.reason === 'working' ? 'working' : need.step }
+  })
   const isTheirs = (id: string) => (theirs.has(id) && !strangeDocuments.has(id)) || !known.has(id)
   const isOwnLine = (row: Row): boolean => row.own_only !== false && (row.item_id === null ? row.own_only === true : theirs.has(row.item_id) || deleted.has(row.item_id))
   const judged = (row: Row): { past: Past | null; own: boolean } => {
@@ -212,6 +219,6 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   return {
     behind: await records.withOrigins(accountId, [...behind], { tx }),
     prompt,
-    ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || need.issue === null || (typeof need.issue === 'string' && theirs.has(need.issue))) && !strangeFacts && await areOwnChats({ records, documents, work }, tx, accountId, needs.filter(need => !need.hidden && need.issue === null)),
+    ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || need.unnamed || namedChats.has(need) || (typeof need.issue === 'string' && theirs.has(need.issue))) && !strangeFacts,
   }
 }

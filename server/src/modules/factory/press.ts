@@ -5,7 +5,7 @@ import type { CheckPress, CheckedCommit, ShownChecks, WorkAttempt, WorkEvidence 
 import type { RunView } from '../runs/index.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { factIn, listed } from './feedback.ts'
+import { attemptsOf, factIn } from './feedback.ts'
 import { idIn, notFound } from './store.ts'
 import { requireOn } from './switch.ts'
 import { triedOf } from './tries.ts'
@@ -35,7 +35,7 @@ function nothingToRun({ evidence }: WorkAttempt, install: string | null): string
 export function createPresses(factory: Factory): Lane {
   const { requireAccount, platform, records, machines, runs, store, orders, buildGate } = factory
 
-  const start = async (tx: Tx, accountId: AccountId, id: string, { requestId: request, install }: z.output<typeof pressBody>): Promise<WorkAttempt> => {
+  const start = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, { requestId: request, install }: z.output<typeof pressBody>): Promise<WorkAttempt> => {
     await requireOn(buildGate, tx, accountId)
     const named = await factIn(records, tx, accountId, 'workAttempts', id)
     if (!named) throw notFound()
@@ -45,14 +45,15 @@ export function createPresses(factory: Factory): Lane {
     if (order.canceledAt) throw new HttpError(409, 'work_order_canceled', `${order.key} is canceled. Reopen it first.`)
     if (attempt.review) throw new HttpError(409, 'attempt_decided', `You already decided about attempt ${attempt.n}, so its checks stay as they were.`)
     if (attempt.state !== 'done' || !evidence?.head) throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to check.`)
-    if (!isLastFinished(attempt, await listed(records, tx, accountId, 'workAttempts'))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Check that one.`)
+    if (!isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Check that one.`)
     if (attempt.press?.state === 'running') return attempt
     const nothing = nothingToRun(attempt, install)
     if (nothing) throw new HttpError(409, 'no_checks', nothing)
     if (!install && evidence.again?.install?.status === 'passed') throw new HttpError(409, 'install_again', 'These results are from newly installed packages. Install again and run every check.')
-    const block = await machines.checksBlock(tx, accountId, { machine, repository, built: true })
+    const block = await machines.checksBlock(tx, accountId, person, { machine, repository, built: true })
     if (block) throw new HttpError(409, block.reason, block.text)
     const started = await runs.start(accountId, {
+      startedBy: person,
       sessionId: sessionOf(id), requestId: `press:${id}:${request}`, message: install ? 'Install again and run the checks' : 'Run the online checks', machineId: machine as MachineId,
       work: { action: 'checks', order: order.id, key: order.key, attempt: attempt.n, repository, commit: evidence.head, install: !!install, online: true, shown: shownBy(evidence, install) },
     }, { tx })
@@ -91,7 +92,7 @@ export function createPresses(factory: Factory): Lane {
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const asked = pressBody.parse(await c.req.json())
-        return c.json({ attempt: await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, id, asked)) })
+        return c.json({ attempt: await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, accountId, id, asked)) })
       })
     },
   }

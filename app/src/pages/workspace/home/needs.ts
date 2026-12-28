@@ -61,3 +61,46 @@ export const moreLabel = (shown: number, total: number): string => {
   const next = shownNext(shown, total) - shown, left = total - shown
   return next < left ? `Show ${next} more of ${left.toLocaleString('en-US')}` : `Show ${next} more`
 }
+
+type ChatFact = Pick<AgentSession, 'id' | 'title' | 'project' | 'seenAt' | 'doneAt' | 'archivedAt' | 'runs'>
+type IssueFact = Pick<Issue, 'id' | 'title' | 'project' | 'status' | 'dueDate' | 'draft' | 'declined'>
+
+export function chatsDiffer(before: readonly ChatFact[], now: readonly ChatFact[]): boolean {
+  if (before === now) return false
+  if (before.length !== now.length) return true
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i]!, b = now[i]!
+    if (a === b) continue
+    const aRun = a.runs.at(-1), bRun = b.runs.at(-1)
+    if (
+      (a.id ?? null) !== (b.id ?? null)
+      || (a.title ?? null) !== (b.title ?? null)
+      || (a.project ?? null) !== (b.project ?? null)
+      || (a.seenAt ?? null) !== (b.seenAt ?? null)
+      || (a.doneAt ?? null) !== (b.doneAt ?? null)
+      || (a.archivedAt ?? null) !== (b.archivedAt ?? null)
+      || (aRun?.id ?? null) !== (bRun?.id ?? null)
+      || (aRun?.state ?? null) !== (bRun?.state ?? null)
+    ) return true
+  }
+  return false
+}
+
+export function issuesDiffer(before: readonly IssueFact[], now: readonly IssueFact[]): boolean {
+  if (before === now) return false
+  if (before.length !== now.length) return true
+  for (let i = 0; i < before.length; i++) {
+    const a = before[i]!, b = now[i]!
+    if (a === b) continue
+    if (
+      (a.id ?? null) !== (b.id ?? null)
+      || (a.title ?? null) !== (b.title ?? null)
+      || (a.project ?? null) !== (b.project ?? null)
+      || (a.status ?? null) !== (b.status ?? null)
+      || (a.dueDate ?? null) !== (b.dueDate ?? null)
+      || (a.draft ?? null) !== (b.draft ?? null)
+      || !!a.declined !== !!b.declined
+    ) return true
+  }
+  return false
+}

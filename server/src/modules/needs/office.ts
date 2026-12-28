@@ -29,7 +29,7 @@ const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
   hub_off: 'Turn on the hub',
   hub_limit: 'Wait for your limit on the hub',
   still_held: 'Stop it and send it again',
-  plan_limit: 'Wait for the plan’s reset, or press Go on',
+  plan_limit: 'See why it waits, or select Go on',
 }
 
 export const waitsForComputer = (run: Latest | undefined): (Fact & { id: string }) | null =>

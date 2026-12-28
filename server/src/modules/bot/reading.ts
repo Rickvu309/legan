@@ -6,7 +6,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { closedParts, hiddenAmong, type Written } from './hidden.ts'
-import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
+import { createLinkIndex, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
@@ -58,7 +58,7 @@ function openProject(project: Project, marked: boolean): Opened {
 
 export function createReader({ db, records, documents, decks, files, work }: ReaderDeps): Reader {
   const isOutside = (record: object): boolean => records.isOutside(record as Record<string, unknown>)
-  const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(T & { id: string })[]> =>
+  const own = async <T>(accountId: AccountId, collection: string, options: { ids?: string[]; fields?: string[]; issue?: string; tx?: Tx } = {}): Promise<(T & { id: string })[]> =>
     (await records.list(accountId, collection, options)).flatMap(({ id, data }) => (data ? [{ ...(data as T), id }] : []))
 
   const issuesOf = async (accountId: AccountId, options: { ids?: string[]; fields?: string[]; tx?: Tx } = {}): Promise<(Issue & { id: string })[]> =>
@@ -82,7 +82,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   }
 
   async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
-    const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind', 'who', 'at', 'document', 'run'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
+    const placed = (await own<ActivityItem>(accountId, 'activity', { issue: issue.id, fields: ['issue', 'kind', 'who', 'at', 'document', 'run'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
     const hidden = await hiddenAmong(records, accountId, [issue.document ?? [], placed.flatMap(entry => entry.document ?? [])].flat())
     const [old, closed, end] = await Promise.all([
       records.oldLinks(accountId, 'activity', placed.map(entry => ({ id: entry.id, issue: issue.id }))),
@@ -132,12 +132,13 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const [issues, docs, projects] = await Promise.all([
         issuesOf(accountId, { fields: ['title', 'status', 'dueDate', 'createdAt', 'source', 'outside', 'document'] }),
         records.list(accountId, 'documents', { fields: [] }).then(all => ownDocuments(accountId, all.map(({ id }) => id), LINK_FIELDS)),
-        own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start'] }),
+        own<Project>(accountId, 'projects', { fields: ['name', 'status', 'start', 'source', 'outside'] }),
       ])
+      const links = createLinkIndex(docs, issues)
       const rows: Row[] = [
-        ...issues.map(issue => ({ issue, has: documentsOf(docs, issue) })).map(({ issue, has }) => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) || has.outside, sample: false, links: { documents: has.documents }, given: has.given })),
-        ...docs.map(({ doc, outside }) => ({ doc, outside, issue: issueOf(doc, issues) })).map(({ doc, outside, issue }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: madeAt(doc), outside, sample: doc.sample === true, ...(issue && { links: { issue }, given: [issue] }) })),
-        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: false, sample: false })),
+        ...issues.map(issue => ({ issue, has: links.documentsOf(issue) })).map(({ issue, has }) => ({ id: issue.id, what: 'item', state: [issue.status, issue.dueDate && `due ${issue.dueDate}`].filter(Boolean).join(', '), title: issue.title, at: issue.createdAt ?? '', outside: isOutside(issue) || has.outside, sample: false, links: { documents: has.documents }, given: has.given })),
+        ...docs.map(({ doc, outside }) => ({ doc, outside, issue: links.issueOf(doc) })).map(({ doc, outside, issue }) => ({ id: doc.id, what: kindOf(doc), state: '', title: doc.title, at: madeAt(doc), outside, sample: doc.sample === true, ...(issue && { links: { issue }, given: [issue] }) })),
+        ...projects.map(project => ({ id: project.id, what: 'project', state: project.status, title: project.name, at: project.start ?? '', outside: isOutside(project), sample: false })),
       ]
       const found = rows.filter(row => wanted.every(word => folded(`${row.id} ${row.title}`).includes(word))).toSorted((a, b) => Number(a.sample) - Number(b.sample) || b.at.localeCompare(a.at))
       if (!found.length) return { text: `Nothing has all these words in its title or id. ${MAY_BE} Or try fewer or other words.`, outside: false }

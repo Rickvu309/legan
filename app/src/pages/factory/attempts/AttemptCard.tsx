@@ -12,6 +12,8 @@ import { Answer, UnsentAnswer } from './Answer.tsx'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { changedSince } from './changed.ts'
+import { GoOn } from './GoOn.tsx'
+import { HELD, heldWords, holdOf, saidOf } from './held.ts'
 import { openGiven } from './Given.tsx'
 import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
@@ -39,7 +41,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const feedback = attempt.feedback.at(-1)
   const { ReviewSlot } = slots
   return (
-    <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{words}</span>} actions={end}>
+    <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{holdOf(attempt, run) ? HELD : words}</span>} actions={end}>
       <div ref={content} className="fac-at">
         <Bar attempt={attempt} runs={runs} />
         {latest && <Outdated order={order} attempt={attempt} />}
@@ -117,12 +119,16 @@ function useSessionBody() {
 
 type RunProps = { attempt: WorkAttempt; run: AgentRun | undefined; session: AgentSession | null; SessionBody: typeof actions.SessionBody }
 
-function Run({ attempt: { id, state, target, summary }, run, session, SessionBody }: RunProps) {
+function Run({ attempt, run, session, SessionBody }: RunProps) {
+  const time = useTime()
+  const { id, state, target, summary } = attempt
   if (state === 'queued' && !hasSteps(session)) {
+    const hold = holdOf(attempt, run)
     return (
       <div className="fac-at-quiet">
-        <p>{run?.queuedReason ?? `Waiting for ${target.machineName} to be free.`}</p>
+        <p>{hold ? time(heldWords(hold)) : saidOf(run) ?? `Waiting for ${target.machineName} to be free.`}</p>
         <p>Nothing has started yet. What the agent does shows here as it works.</p>
+        {hold && <><p>Go on lets every build that waits with this one start.</p><GoOn hold={hold.id} /></>}
       </div>
     )
   }

@@ -107,7 +107,7 @@ test('a hub makes up for a program that is signed out, and for nothing else that
   const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
   const blocked = async (version: string, repository = REPO) => {
     await s.poll(s.laptop, SIGNED_OUT.accounts, [], SIGNED_OUT.agents, { version, repos, hub: { rev: null, state: null } })
-    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
     return answer.target === null ? answer.block : null
   }
   assert.equal(await blocked(CHECKS_BUILDS_FROM), null)
@@ -193,7 +193,7 @@ for (const router of [true, false]) {
       const { chosen } = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
       assert.deepEqual([chosen?.machine, chosen?.account], [ask.machine, s.HUB])
     }
-    const { target } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, ask))
+    const { target } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, ask))
     assert.equal(target?.account, s.HUB)
     const build = (n: number) => s.start({
       sessionId: `wo-${n}`, prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
@@ -284,10 +284,10 @@ test('a setting or a pick that names a hub for Codex waits or is refused with a 
   const run = await s.start(DOCUMENT)
   assert.deepEqual(await s.beat(s.laptop), [])
   assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', CODEX_LATER])
-  const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
+  const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
   assert.deepEqual([target, 'block' in rest && rest.block.reason], [null, 'hub_no_account'])
   await s.leave()
-  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
   assert.equal('block' in left && left.block.reason, 'hub_left')
 })
 
@@ -461,7 +461,7 @@ for (const router of [true, false]) {
     const s = await withColleague()
     await s.join()
     await s.join(s.theirs)
-    await assert.rejects(s.start(buildThrough(s.HUB, s.theirs, router)), { status: 403, code: 'not_your_source' })
+    await assert.rejects(s.start(buildThrough(s.HUB, s.theirs, router)), { status: 409, code: 'machine_revoked' })
   })
 }
 
@@ -495,7 +495,7 @@ for (const router of [true, false]) {
         if (says) assert.match(String((await s.why(run.id))[2]), says)
         const build = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
         if (router) assert.deepEqual([build.chosen?.source ?? null, build.refused?.reason ?? null], waits ? [null, 'cannot_start'] : [s.HUB, null])
-        const targetOf = (plan: string) => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: on.machineId, account: plan, repository: REPO, model: null }))
+        const targetOf = (plan: string) => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: on.machineId, account: plan, repository: REPO, model: null }))
         if (waits) assert.equal(((await targetOf(signIn ?? '')) as { block?: { reason: string } }).block?.reason, waits)
         const picked = await s.start({ documentId: 'doc-2', pick: { source: s.HUB } })
         if (router) assert.deepEqual((await s.beat(s.laptop, { running: given.map(spec => spec.id) })).map(spec => [spec.id, spec.hub?.name]), [[picked.id, 'Desktop']])
@@ -595,7 +595,7 @@ test('a job through the hub goes on when the computer’s own account signs out 
 test('a signed-out computer whose Claude Code is too old for a build still gets a chat through the hub', async () => {
   const s = await hubBench({ laptop: { ...SIGNED_OUT, agents: SIGNED_OUT.agents.map(agent => ({ ...agent, version: '2.1.340' })) } })
   await s.join()
-  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
   assert.equal('block' in answer && answer.block.reason, 'agent_outdated')
   const chat = await s.start({ pick: { source: s.HUB } })
   assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[chat.id, 'Desktop']])
@@ -1275,7 +1275,7 @@ test('a build can go to another person’s hub from the computer that uses it, a
   const s = await guestBench(true)
   await s.beat()
   const ask = { machine: s.laptop.machineId, account: 'claude/hub/guest_anna', repository: REPO, model: null }
-  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, ask))
+  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, ask))
   assert.deepEqual([(await target()).target?.account, (await target()).target?.accountLabel], [ask.account, 'Mira’s hub'])
   await s.beat({ state: 'silent' })
   const off = await target()
@@ -1361,4 +1361,17 @@ for (const drained of [true, false]) test(`work waits for a teammate’s hub whi
   await waits([picked.id, routed.id, next.id])
   assert.deepEqual(await beatStudio(), [])
   assert.ok((await s.beat()).every(spec => spec.hub?.join === 'guest_anna'))
+})
+
+test('a build requires both the hub and its caller to belong to the starter', async () => {
+  const s = await hubBench()
+  await s.join()
+  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.ok((await target()).target)
+  for (const side of [s.desktop, s.laptop]) {
+    const owner = await ownedBy(s.platform.db, side.machineId, newAccount())
+    const answer = await target()
+    assert.equal(answer.target ?? answer.block.reason, 'machine_revoked')
+    await ownedBy(s.platform.db, side.machineId, owner)
+  }
 })

@@ -6,7 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
 import { fit, safeTitle, tokens } from './words.ts'
 
-export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true; behind?: Behind }
+export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; unnamed?: boolean; issue?: string | null; hidden?: true; behind?: Behind }
 
 export type FullNeed = Listed & { place?: string; hidden?: true; behind?: Behind }
 
@@ -84,7 +84,10 @@ const nameOf = ({ key, title }: Need): string => [key, safeTitle(title) || 'Unti
 const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
 
 const TO_MODEL: Told = {
-  name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
+  name: need => {
+    if (need.unnamed) return `${need.key ?? 'no id'}, name left out`
+    return need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`
+  },
   step: ({ reason, step }) => (reason === 'finished' ? 'finished, ready to check' : step),
 }
 
@@ -97,17 +100,18 @@ function lineOf(need: Need, told: Told): string {
 
 export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
 
-type Group = { heading: string; lines: readonly string[]; count: number }
+type Group = { heading: string; lines: readonly string[]; count: number; unnamed: number }
 
 function groupsOf(needs: readonly Need[], bullet: string, told: Told): (most: number) => string[] {
   const hidden = needs.filter(need => need.hidden).length
   const groups = GROUPS.flatMap(({ heading, reasons }): Group[] => {
     const here = needs.filter(need => !need.hidden && reasons.includes(need.reason))
-    return here.length ? [{ heading, lines: here.slice(0, MOST_SHOWN).map(need => `${bullet} ${lineOf(need, told)}`), count: here.length }] : []
+    return here.length ? [{ heading, unnamed: here.findIndex(need => need.unnamed), lines: here.slice(0, MOST_SHOWN).map(need => `${bullet} ${lineOf(need, told)}`), count: here.length }] : []
   })
   return most => [
     ...groups.map(({ heading, lines, count }) => [heading, ...lines.slice(0, most), ...(count > most ? [`and ${count - most} more`] : [])].join('\n')),
     ...(hidden ? [moreInLegan(hidden)] : []),
+    ...(told === TO_MODEL && groups.some(({ unnamed }) => unnamed >= 0 && unnamed < most) ? ['Legan was not given the names left out here. The person sees them in Legan.'] : []),
   ]
 }
 

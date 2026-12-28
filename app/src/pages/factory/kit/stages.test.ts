@@ -23,7 +23,7 @@ const delivery = { id: 'd', order: sample.id, attempt: 'a', startedAt: '2027-01-
 const orderAt = (stage: WorkOrderStage): WorkOrder => ({ ...sample, stage, blockedBy: [], latestDelivery: 'd' })
 const homeOf = (orders: WorkOrder[], more: Partial<HomeFacts> = {}): HomeFacts => ({
   every: { requirements: all.requirements, orders, testRuns: more.testRuns ?? [] }, lessons: [], project: 'invoices', requirements: all.requirements, blueprints: [], orders, attempts: [], deliveries: [delivery], revisions: [],
-  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], chats: [], documents: [], ...more,
+  proposals: [], suggestions: [], testCases: [], testRuns: [], testResults: [], feedback: [], themes: [], sessions: [], runs: [], chats: [], documents: [], ...more,
 })
 const where = (holds: (stage: WorkOrderStage) => boolean): string => ALL_STAGES.filter(holds).toSorted().join(' ')
 const group = (order: WorkOrder) => factsOf(order.stage).group
