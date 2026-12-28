@@ -613,7 +613,7 @@ export function createRunner({
     if (run.job) return startJob(run)
     try {
       await run.after
-      if (run.state !== 'preparing') return
+      if (run.state !== 'preparing' || lifetime.signal.aborted) return
       run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
