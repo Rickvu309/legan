@@ -8,7 +8,7 @@ import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
-import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, openSession, readSessionToken, setSessionCookie } from './session.ts'
+import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, lockSessions, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { signInMail } from './signInMail.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -111,6 +111,7 @@ function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): nu
   return Math.ceil(wait / 1000)
 }
 
+const pageSession = (made: SignInMade, hash: Buffer) => sha256('legan page session:' + (made.mark ?? hash.toString('hex'))).toString('base64url')
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
 
 function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
@@ -411,7 +412,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json(sessionBody(account))
+    return c.json({ ...sessionBody(account), signIn: pageSession(made, hash) })
   }
 
   async function createWorkspace(c: Context<Env>) {
@@ -475,11 +476,21 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   async function signOut(c: Context<Env>) {
     const token = readSessionToken(c)
     const named = c.req.header(PAGE_ACCOUNT_HEADER)
+    const page = c.req.header('x-legan-page-session')
     const rule = await rules.of(c)
+    if (page !== undefined && !token) throw unauthenticated()
     if (token) {
       const hash = sha256(token)
       const ended = await db.tx(async tx => {
         const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select s.account_id, ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
+        if (page !== undefined) {
+          if (!held) throw unauthenticated()
+          await lockSessions(tx, held.account_id)
+          const current = (await tx.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, clock.now()])).rows[0]
+          if (!current) throw unauthenticated()
+          if (named !== held.account_id) throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
+          if (!rules.counts(rule, madeOf(current)) || page !== pageSession(madeOf(current), hash)) throw new HttpError(412, 'another_sign_in', 'Reload the page, then log out.')
+        }
         const linked = await endLinkedSessions(tx, hash, named ?? null)
         if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, madeOf(held))) return linked
         return [...linked, ...(await endUncounted(tx, held.account_id, platform.config.siteOrigin, rule.since))]
@@ -488,6 +499,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
       }
       forget([hash, ...ended])
+      if (page !== undefined) return c.body(null, 204)
     }
     if (named !== undefined && typeof rule === 'object' && rule.family && (await isFamilyOfAnother(db, rule.family, named, clock.now()))) {
       dropSessionCookie(c)

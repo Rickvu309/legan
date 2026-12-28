@@ -106,7 +106,7 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     },
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
-    signOut: (account: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
+    signOut: (account: string, signIn?: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account, ...(signIn !== undefined && { 'x-legan-page-session': signIn }) }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
     behind,
     wasBehind,
     leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),

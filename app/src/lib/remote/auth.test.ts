@@ -118,3 +118,9 @@ test('signing in is done only with an answer that was read whole', async () => {
   assert.deepEqual(await createAuthApi({ fetch: empty.fetch, pauseMs: 1 }).verify({ token: 't' }), { ok: false, status: 0, code: 'network' })
   assert.equal(empty.calls.length, 2)
 })
+
+test('the fallback signs out the sign-in of the opening page', async () => {
+  const { calls, fetch } = recorder(() => reply(204))
+  await createAuthApi({ fetch }).signOut('acct_1', 'first')
+  assert.equal(calls[0]?.headers['x-legan-page-session'], 'first')
+})

@@ -1608,3 +1608,26 @@ test('outside the split an extension still sends the session cookie again, for 4
     assert.deepEqual((await person.send(origin + '/api/auth/session')).headers.getSetCookie(), [])
   }
 })
+
+for (const next of ['ada@example.com', 'ben@example.com']) {
+  test(`sign-out follows the page's sign-in across addresses: ${next === 'ada@example.com' ? 'the same' : 'another'} account`, async t => {
+    const stage = await setup(t)
+    const person = await other(stage, 'ada@example.com')
+    const session = async (origin: string) => (await (await person.send(origin + '/api/auth/session')).json()) as { account: { id: string }; signIn: string }
+    const first = await session(TASK)
+    assert.equal(typeof first.signIn, 'string')
+    assert.equal((await session(HUB)).signIn, first.signIn)
+    const end = (name: string) => person.ask(TASK + '/api/auth/sign-out', { method: 'POST', headers: { origin: TASK, 'content-type': 'application/json', 'x-legan-account': first.account.id, 'x-legan-page-session': name }, body: '{}' })
+    for (const name of ['', 'unknown']) assert.equal((await end(name)).status, 412)
+    const late = await end(first.signIn)
+    assert.equal(late.status, 204)
+    assert.deepEqual(await peopleAt(person), [null, null, null])
+    assert.equal((await end(first.signIn)).status, 401)
+    await person.signIn(HUB, next)
+    await person.follow(begin(TASK))
+    person.take(TASK, late)
+    assert.equal((await end(first.signIn)).status, next === 'ada@example.com' ? 412 : 409)
+    assert.equal(await person.who(TASK), next)
+    assert.notEqual((await session(TASK)).signIn, first.signIn)
+  })
+}

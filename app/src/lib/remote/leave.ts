@@ -249,7 +249,7 @@ export type EndOptions = {
   hold(until: Promise<void> | null): void
   onSignedOut(fn: (() => void) | null): void
   out(gone: boolean): Promise<boolean>
-  failed(): void
+  failed(status?: number): void
   alone?: () => boolean
 }
 
@@ -266,7 +266,7 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   onSignedOut(answer || !alone() ? null : () => void out(false))
   goOn()
   if (!answer) return 'unreachable'
-  failed()
+  failed(answer.status)
   return false
 }
 

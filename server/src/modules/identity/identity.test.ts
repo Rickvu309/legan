@@ -111,7 +111,9 @@ test('a code signs in, creates the account once, and sets a host-only session co
 
   const session = await app.request('/api/auth/session', { headers: { cookie: cookieOf(verified) } })
   assert.equal(session.status, 200)
-  assert.deepEqual(await session.json(), { account, workspace: null })
+  const { signIn, ...rest } = await session.json() as { signIn: string }
+  assert.match(signIn, /^[\w-]{43}$/)
+  assert.deepEqual(rest, { account, workspace: null })
 
   platform.clock.advance(MINUTE)
   const again = await testSignIn(app, platform, 'ADA@example.com')

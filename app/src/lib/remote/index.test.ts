@@ -780,6 +780,7 @@ function memoryDatabase(rows: Stored) {
   }
   const store = {
     get: (key: string) => ({ result: rows.get(key) }),
+    delete: (key: string) => ({ result: rows.delete(key) }),
     put: (value: unknown, key: string) => { rows.set(key, value); return { result: key } },
     clear: () => { rows.clear(); return { result: undefined } },
   }
@@ -1017,5 +1018,63 @@ test('text from before a reload that is still not saved is asked about, also whe
     await becomes(() => [page.signOuts.length, page.names()], [0, ['documents/d']], { stays: 300 })
     void signOut('stay')
     assert.equal(await done, false)
+  }
+})
+
+test('the page signs out with its opening sign-in and goes directly to login', async () => {
+  fresh()
+  const server = backend()
+  const left: string[] = []
+  const names: (string | null)[] = []
+  const result = await startRemote({ EventSource: server.EventSource, leave: path => left.push(path), fetch: async (url, init) => {
+    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/sign-out')) names.push(new Headers(init?.headers).get('x-legan-page-session'))
+    return server.fetch(url, init)
+  } })
+  try {
+    assert.equal(await signOut(), true)
+    assert.deepEqual(names, ['opening'])
+    assert.deepEqual(left, ['/login?here'])
+  } finally {
+    clientOf(result).stop()
+  }
+})
+
+test('the page keeps the draft and offers to reload when a new sign-in is active', async () => {
+  fresh()
+  const server = backend()
+  let refused = false
+  const storage = memoryStorage()
+  const told: unknown[] = []
+  const rows: Stored = new Map()
+  const pending = Promise.withResolvers<SyncResponse>()
+  const result = await startRemote({
+    storage, indexedDB: memoryDatabase(rows), leave: () => {}, EventSource: server.EventSource, onSignOutFailed: status => told.push(status),
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+      if (url.endsWith('/auth/sign-out') && !refused) {
+        refused = true
+        return pending.promise
+      }
+      return server.fetch(url, init)
+    },
+  })
+  try {
+    rows.set('acct_1', { seq: 1 })
+    update({ composerDrafts: { work: 'Plan the launch' } })
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'asking')
+    void signOut('lose')
+    await becomes(() => refused, true)
+    const held = [storage.getItem('legan.left.acct_1'), rows.has('acct_1')]
+    pending.resolve(response(412))
+    assert.equal(await done, false)
+    assert.deepEqual(held, [null, true])
+    assert.deepEqual(told, [412])
+    await becomes(() => mineIn(storage), { work: 'Plan the launch' })
+    assert.notEqual(clientOf(result).status, 'stopped')
+  } finally {
+    await endPage()
+    clientOf(result).stop()
   }
 })
