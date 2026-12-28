@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
-import type { AgentAccount, Blueprint, CheckTry, Requirement, WorkAttempt, WorkOrder, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentAccount, Blueprint, CheckTry, Requirement, WorkAttempt, WorkDelivery, WorkOrder, WorkSpec } from '../../../../shared/index.ts'
 import { type AccountId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -135,7 +135,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent;
     mkdirSync(join(root, 'bin'))
     for (const tool of ['bwrap', 'socat']) program(join(root, 'bin', tool), SANDBOX)
     const tailscale = program(join(root, 'tailscale'), `const fs = require('node:fs')\nif (fs.existsSync(${JSON.stringify(join(root, 'tailscale-down'))})) process.exit(1)\nconsole.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: [address] } }))})`)
-    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
+    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_GH: join(root, 'no-gh'), LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
     const start = (...args: string[]) => {
       const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       children.push(child)
@@ -280,7 +280,7 @@ test('a computer without Claude Code tries the checks of its repository on the n
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })
 
-test('online checks use the built commit after the same computer is linked again', POSIX, async t => {
+async function linkedAgain(t: TestContext) {
   const s = await setup(t, { online: true })
   const { accountId, headers } = s.owner
   const post = async <T>(path: string, payload: object): Promise<T> => {
@@ -312,8 +312,9 @@ test('online checks use the built commit after the same computer is linked again
   }, 'the build', s.output)
   assert.equal(built.state, 'done', built.error ?? s.output())
   assert.equal(built.target.machine, machine)
-  assert.ok(built.evidence?.head)
+  assert.ok(built.evidence)
   const { head, branch, checks } = built.evidence
+  assert.ok(head)
   assert.deepEqual(checks.map(check => [check.online, check.status]), [[true, 'not_run']])
   s.laptopRunner.child.kill('SIGTERM')
   await s.laptopRunner.exited
@@ -325,6 +326,11 @@ test('online checks use the built commit after the same computer is linked again
   s.laptop.start('start')
   await until(async () => (await s.get('laptop'))?.repos?.some(repo => repo.key === KEY), 'the repository after linking again', s.output)
   t.diagnostic(`The new entry reports the repository and both Git refs still hold ${head}.`)
+  return { s, post, read, attempt, branch, head, env }
+}
+
+test('online checks use the built commit after the same computer is linked again', POSIX, async t => {
+  const { s, post, read, attempt, head } = await linkedAgain(t)
   await post(`factory/attempts/${attempt.id}/checks`, { requestId: 'again' })
   const checked = await until(async () => {
     const one = await read()
@@ -335,8 +341,23 @@ test('online checks use the built commit after the same computer is linked again
   assert.deepEqual(checked.evidence?.checks.map(check => [check.online, check.status]), [[true, 'passed']])
 })
 
+test('delivery asks for another build when the branch is gone after the same computer is linked again', POSIX, async t => {
+  const { s, post, attempt, branch, head, env } = await linkedAgain(t)
+  const path = `factory/attempts/${attempt.id}`
+  await post(`${path}/review`, { requestId: 'accept', after: null, decision: 'accepted', changesShown: true, acceptUnproved: true, criteria: [{ id: 'c1', verdict: 'met' }] })
+  git(s.folder, env, 'update-ref', '-d', `refs/heads/${branch}`, head)
+  assert.equal(git(s.folder, env, 'rev-parse', `refs/${branch}`), head)
+  const { delivery } = await post<{ delivery: WorkDelivery }>(`${path}/deliver`, { requestId: 'deliver' })
+  const ended = await until(async () => {
+    await s.platform.outbox.drain()
+    const one = (await s.records.get(s.owner.accountId, 'workDeliveries', delivery.id))?.data
+    return one?.endedAt ? one : null
+  }, 'the delivery to end', s.output)
+  assert.deepEqual([ended.state, ended.reason, ended.error], ['failed', 'commit_missing', `The accepted commit ${head.slice(0, 7)} is no longer in acme/app on this computer. Build the work order again to deliver it.`])
+})
+
 test('a plan or a result that Legan can not take ends the test at once with a reason, runs nothing more, and the next test works', POSIX, async t => {
-  const onTheWay: { change?: (event: Sent) => Sent; online?: boolean } = {}
+  const onTheWay: { change?: (event: Sent) => Sent } = {}
   const s = await setup(t, onTheWay)
   const env = { HOME: s.laptop.root }
   writeFileSync(join(s.mac.root, '.gitconfig'), readFileSync(join(s.laptop.root, '.gitconfig')))
