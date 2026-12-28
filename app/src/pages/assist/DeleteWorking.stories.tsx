@@ -157,3 +157,23 @@ export const IssuesDeleteSeveral: Story = story('Deleting several issues says ho
   await press('Undo')
   await waitFor(() => expect(ids.map(has)).toEqual([true, true, true]))
 }, { path: '/team/mkt/issues' })
+
+export const ProjectIssueDeleteAsks: Story = story('Deleting an issue Legan works on from a project’s list asks first, stops the work, then deletes, with Undo', async () => {
+  const id = first()
+  const row = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(`.issue-row[data-id="${id}"]`)
+    if (!found) throw new Error('the issue in the project’s list')
+    return found
+  })
+  await userEvent.pointer({ keys: '[MouseRight]', target: row })
+  const menu = await screen.findByRole('menu')
+  await waitFor(() => expect(menu).toBeVisible())
+  await userEvent.click(within(menu).getByRole('menuitem', { name: /^Delete/ }))
+  await expect(await screen.findByRole('alertdialog', { name: `Delete ${id}?` })).toHaveAccessibleDescription(ASKS)
+  await expect([has(id), server.stops]).toEqual([true, []])
+  await press('Stop and delete')
+  await gone(id)
+  await expect([server.stops, getRoute().path]).toEqual([[RUN], '/project/q1-launch'])
+  await press('Undo')
+  await waitFor(() => expect(has(id)).toBe(true))
+}, { path: '/project/q1-launch?tab=issues' })
