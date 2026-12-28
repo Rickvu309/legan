@@ -1,4 +1,4 @@
-import { type Arrival, fileEdits } from '../drafts.ts'
+import { fileEdits } from '../drafts.ts'
 import type { Data } from './records.ts'
 import type { DraftStorage } from './stored.ts'
 import { isData, keyOf, readDraft, readDrafts, same } from './stored.ts'
@@ -42,7 +42,7 @@ export function draftFiles(storage: DraftStorage, account: string) {
   const before = new Map<string, Map<string, Data>>()
   const taken = new Map<string, (key: string) => boolean>()
   const moved = new Map<string, Set<string>>()
-  const arrivals = new Map<string, Arrival>()
+  const arrivals = new Map<string, Set<string>>()
   const live = new Map<string, Set<string>>()
   const removed = new Set<string>()
   return {
@@ -51,17 +51,23 @@ export function draftFiles(storage: DraftStorage, account: string) {
       if (!before.has(id)) before.set(id, files(old))
       const edit = fileEdits.get(after)
       if (!edit) return
-      if (edit.moving) moved.set(id, new Set(files(old).keys()))
+      if (edit.moving) moved.set(id, new Set([...(moved.get(id) ?? []), ...files(old).keys()]))
       else if (moved.has(id)) for (const key of files(after[id]).keys()) moved.get(id)!.delete(key)
-      if (edit.arrival) arrivals.set(id, edit.arrival)
+      if (edit.arrival) {
+        const keys = arrivals.get(id) ?? new Set<string>()
+        for (const key of edit.arrival.keys) keys.add(key)
+        arrivals.set(id, keys)
+      }
       taken.set(id, edit.taken)
       droppable.set(id, new Set([...(droppable.get(id) ?? []), ...edit.dropUploads]))
     },
     prepare() {
-      for (const [id, { from, keys }] of arrivals) {
-        const source = files(read(from))
-        live.set(id, new Set(keys.filter(key => source.get(key)?.['state'] === 'ready')))
+      const ready = new Set<string>()
+      for (const [id, keys] of moved) {
+        const stored = files(read(id))
+        for (const key of keys) if (stored.get(key)?.['state'] === 'ready') ready.add(key)
       }
+      for (const [id, keys] of arrivals) live.set(id, new Set([...keys].filter(key => ready.has(key))))
       for (const [id, was] of before) {
         if (!id.startsWith('issue:')) continue
         const stored = files(read(id))

@@ -2,7 +2,7 @@ import { update, useStore } from './store.ts'
 
 type DraftKey = `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | 'bot' | `bot:${string}` | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
 
-export type Arrival = { from: string; keys: string[] }
+export type Arrival = { keys: string[] }
 type FileEdit = { taken: (id: string) => boolean; dropUploads: string[]; moving: boolean; arrival?: Arrival }
 export const fileEdits = new WeakMap<object, FileEdit>()
 

@@ -641,3 +641,13 @@ for (const to of ['issue:eng', 'issue:ops'] as const) for (const action of ['sen
   await settle()
   assert.deepEqual(await reloaded(browser, to), ['extra ready', 'report ready'])
 })
+
+test('a new attachment saves with the chosen team', async () => {
+  const browser = new Browser()
+  const tab = await open(browser)
+  attach(tab, 'report', 'issue:hr')
+  picker(tab, 'issue:hr').moveTo('issue:eng')
+  picker(tab, 'issue:eng').moveTo('issue:ops')
+  await browser.clock.run(SETTLED)
+  assert.deepEqual(await reloaded(browser, 'issue:ops'), ['report ready'])
+})

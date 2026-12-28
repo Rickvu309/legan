@@ -104,7 +104,7 @@ export function moveFiles(from: DraftKey, to: DraftKey): void {
     if (file.state === 'ready') takenAway.returnTo(to, file.key)
   }
   changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))], undefined, {
-    from, keys: files.filter(file => file.state === 'ready').map(file => file.key),
+    keys: files.filter(file => file.state === 'ready').map(file => file.key),
   })
 }
 
