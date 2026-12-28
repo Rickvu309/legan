@@ -71,7 +71,7 @@ export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file
   const saved = now.map(item => item.error === UNFINISHED ? { key: item.key, name: item.name, state: 'uploading' } : item)
   saveDraft(key, saved.length ? JSON.stringify(saved) : '', {
     taken: id => takenAway.has(key, id),
-    uploading: before.filter(item => item.state === 'uploading').map(item => item.key),
+    dropUploads: before.filter(item => item.state === 'uploading' || (item.error === UNFINISHED && item.key === file)).map(item => item.key),
   })
 }
 
@@ -83,7 +83,7 @@ function sayTaken(key: DraftKey, files: readonly Pick<Saved, 'key' | 'fileId'>[]
 export function removeFile(at: DraftKey, id: string): void {
   const key = movedTo.get(id) ?? at
   const removed = filesIn(key).find(file => file.key === id)
-  changeFiles(key, list => list.filter(file => file.key !== id))
+  changeFiles(key, list => list.filter(file => file.key !== id), id)
   if (removed && removed.state !== 'uploading' && removed.error !== UNFINISHED) sayTaken(key, [removed])
 }
 

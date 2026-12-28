@@ -29,7 +29,7 @@ export function removedFiles(storage: DraftStorage, key: string): string[] {
 
 export function draftFiles(storage: DraftStorage, account: string) {
   const read = (id: string) => readDraft(storage, account, 'composerDrafts', id)
-  const owned = new Map<string, Set<string>>()
+  const droppable = new Map<string, Set<string>>()
   const before = new Map<string, Map<string, Data>>()
   const taken = new Map<string, (key: string) => boolean>()
   const removed = new Set<string>()
@@ -40,7 +40,7 @@ export function draftFiles(storage: DraftStorage, account: string) {
       const edit = fileEdits.get(after)
       if (!edit) return
       taken.set(id, edit.taken)
-      owned.set(id, new Set([...(owned.get(id) ?? []), ...edit.uploading]))
+      droppable.set(id, new Set([...(droppable.get(id) ?? []), ...edit.dropUploads]))
     },
     prepare() {
       for (const [id, was] of before) {
@@ -61,7 +61,7 @@ export function draftFiles(storage: DraftStorage, account: string) {
       const stored = files(read(id))
       for (const [key, old] of was) {
         if (now.has(key) || skip?.(key)) continue
-        if (old['state'] === 'uploading' && (!owned.get(id)?.has(key) || stored.get(key)?.['state'] !== 'uploading')) continue
+        if (old['state'] === 'uploading' && (!droppable.get(id)?.has(key) || stored.get(key)?.['state'] !== 'uploading')) continue
         if (issue && old['state'] === 'ready') retired.add(key)
         stored.delete(key)
       }
@@ -82,7 +82,7 @@ export function draftFiles(storage: DraftStorage, account: string) {
       return stored.size ? JSON.stringify([...stored.values()]) : undefined
     },
     saved(id: string) {
-      owned.delete(id)
+      droppable.delete(id)
       taken.delete(id)
       before.delete(id)
       if (!before.size) removed.clear()

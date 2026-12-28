@@ -378,11 +378,10 @@ test('a list kept by the version before reads the same, and what is stored is st
   assert.deepEqual(shown(one!), ['cut.csv failed', 'old.csv ready'])
   remove(one!, 'upload-2')
   await settle()
-  assert.deepEqual(shown(one!), ['old.csv ready'])
-  assert.equal(browser.storage.get(at), JSON.stringify({ composerDrafts: { [`${DRAFT}:files:unsent`]: JSON.stringify(kept) } }))
+  assert.equal(browser.storage.get(at), JSON.stringify({ composerDrafts: { [`${DRAFT}:files:unsent`]: JSON.stringify([kept[0]]) } }))
   send(one!)
   await settle()
-  assert.deepEqual(await reloaded(browser), ['cut.csv failed'])
+  assert.deepEqual([...browser.storage].filter(([key]) => key.startsWith('legan.drafts.')), [])
 })
 
 test('beside a tab of the version before, a fresh attachment keeps only its own change', async () => {
@@ -539,7 +538,7 @@ test('two moves to one team respect a send before the second move is saved', asy
   assert.deepEqual(await reloaded(browser, 'issue:ops'), [])
 })
 
-for (const action of ['clear', 'move', 'dismiss']) test(`the upload remains stored during another tab’s ${action}`, async () => {
+for (const action of ['clear', 'move', 'dismiss']) test(`the upload stays with its owner during another tab’s ${action}`, async () => {
   const { browser, all: [one], settle } = await tabs(1)
   start(one!, 'slow', 'issue:eng')
   await settle()
@@ -550,10 +549,10 @@ for (const action of ['clear', 'move', 'dismiss']) test(`the upload remains stor
   else uploads.remove('slow')
   await settle()
   const third = await open(browser)
-  assert.deepEqual([shown(one!, 'issue:eng'), shown(two, 'issue:eng'), shown(third, 'issue:eng'), shown(third, 'issue:ops')], [['slow uploading'], [], ['slow failed'], []])
+  assert.deepEqual([shown(one!, 'issue:eng'), shown(two, 'issue:eng'), shown(third, 'issue:eng'), shown(third, 'issue:ops')], [['slow uploading'], [], action === 'dismiss' ? [] : ['slow failed'], []])
   finish(one!, 'slow', 'issue:eng')
   await settle()
-  assert.deepEqual(await reloaded(browser, 'issue:eng'), ['slow ready'])
+  assert.deepEqual([shown(one!, 'issue:eng'), await reloaded(browser, 'issue:eng')], [['slow ready'], ['slow ready']])
 })
 
 for (const action of ['send', 'remove']) test(`a move after another tab’s ${action} respects the destination’s earlier copy`, async () => {
@@ -572,4 +571,16 @@ for (const action of ['send', 'remove']) test(`a move after another tab’s ${ac
   two.page.close()
   const later = await open(browser)
   assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [[], []])
+})
+
+test('dismissing an unfinished upload after the owner closed lasts across reloads', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow')
+  await settle()
+  one!.page.close()
+  const other = await open(browser)
+  assert.deepEqual(shown(other), ['slow failed'])
+  picker(other).remove('slow')
+  await settle()
+  assert.deepEqual(await reloaded(browser), [])
 })
