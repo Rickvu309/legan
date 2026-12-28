@@ -10,7 +10,7 @@ import { dueISO, setStatus, setAssignee, setDue } from '../issue/lib.ts'
 import { documentRole } from '../workspace/documents/documentState.ts'
 import { contextIssue } from './AgentPanel.tsx'
 import { ProjectSearch } from './ProjectSearch.tsx'
-import { findRecords, wholeKey, type Finding } from './records.ts'
+import { findRecords, withKey, type Finding } from './records.ts'
 
 type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
@@ -99,9 +99,8 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
 
   const items = useMemo(() => {
     const hits = findRecords(found, query)
-    const whole = wholeKey(query)
-    const match = query.trim() ? commands.find(it => it.id === 'open-issue')?.children?.find(it => whole(it.id!)) : undefined
-    const workspace = match && getRoute().path !== '/issue/' + match.id ? [{ ...match, group: 'Issues', keywords: [query.trim()] }, ...commands] : commands
+    const named = withKey(commands.find(it => it.id === 'open-issue')?.children ?? [], query).filter(it => getRoute().path !== '/issue/' + it.id)
+    const workspace = named.length ? [...named.map(it => ({ ...it, group: 'Issues', keywords: [query.trim()] })), ...commands] : commands
     if (!found) return workspace
     const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
     const others = workspace.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)

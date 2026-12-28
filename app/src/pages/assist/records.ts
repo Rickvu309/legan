@@ -27,6 +27,12 @@ export const wholeKey = (q: string): ((key: string) => boolean) => {
   return key => plain(key) === typed
 }
 
+export function withKey<T extends { id?: string }>(items: readonly T[], q: string): T[] {
+  if (!q.trim()) return []
+  const whole = wholeKey(q)
+  return items.filter(item => item.id && whole(item.id))
+}
+
 export const WHOLE_KEY = 1000
 const HERE = 100
 
