@@ -61,6 +61,8 @@ async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[
      order by h.seq, m.id = h.id desc, m.seq`,
     [accountId, keys],
   )
+  const threads = rows.filter(row => row.gone && channels.of(row.channel).adapter.repliesByMessage).map(row => row.issue)
+  if (threads.length) await tx.query('select 1 from channels_threads where account_id = $1 and work_item_id = any($2) order by work_item_id for update', [accountId, threads])
   const origin = 'server:channels'
   for (const group of Map.groupBy(rows, row => row.head).values()) {
     const first = group[0]!
@@ -78,6 +80,7 @@ async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[
     }
     const id = `act-${first.id}`
     const own = await read(first.gone ? gone : kept)
+    const m = await read(other)
     for (;;) {
       const before = await records.get<string>(accountId, 'activity', id, { tx })
       if (before?.data?.['issue'] !== issue || before.data['kind'] !== 'comment' || !before.data['unsent'] || before.data['run']) break
@@ -88,7 +91,6 @@ async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[
         if (result.status !== 'applied') throw new Error('The waiting comment could not be updated.')
       }
       if (!edited || first.gone) {
-        const m = await read(other)
         const added = await records.addActivity(accountId, origin, {
           mutationId: `channels:${next.id}:separate`, id: `act-${next.id}`,
           entry: { issue, kind: 'comment', who: null, text: m.text, at: next.received.toISOString(), replies: [], attach: [], unsent: true, outside: m.origin !== 'own', source: { kind: channel, from: m.from, name: m.name } },
@@ -101,6 +103,13 @@ async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[
            waits_for = case when id = $2 then $4 end, step = case when id = $2 then $6::text end, wordless = case when id = $2 then $5 else wordless end where id = any($1)`,
         [group.map(row => row.id), remaining.id, kept.map(row => row.id), issue, first.wordless, first.step, first.finished],
       )
+      const { adapter } = channels.of(channel)
+      if (adapter.repliesByMessage) {
+        const [removed, target] = first.gone ? [adapter.columns(own.thread), adapter.columns(m.thread)] : [adapter.columns(m.thread), adapter.columns(own.thread)]
+        if (target.chatId !== null && target.chatId === removed.chatId && removed.personMessageId !== null && target.personMessageId !== null) {
+          await tx.query('update channels_threads set person_message_id = $5 where account_id = $1 and work_item_id = $2 and chat_id = $3 and person_message_id = $4', [accountId, issue, removed.chatId, removed.personMessageId, target.personMessageId])
+        }
+      }
       break
     }
   }

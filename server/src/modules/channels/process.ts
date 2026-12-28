@@ -244,7 +244,13 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const there = await isAllThere(platform, tx, claim, beside === 'question' ? itemId : null)
     if (!there) return null
     await tx.query('set local lock_timeout to default')
-    const isAgain = !there.begun && (claim.attempt > 1 || claim.after !== undefined)
+    const retry = claim.attempt > 1 || claim.after !== undefined
+    if (retry) await tx.query(
+      `select 1 from channels_threads where account_id = $1
+       and work_item_id = coalesce($2::text, (select planned_item_id from channels_inbound where id = $3)) for update`,
+      [claim.accountId, itemId, claim.id],
+    )
+    const isAgain = !there.begun && retry
     const created = !itemId
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached, tx)
     if (isAgain) await ownWords(claim, m, itemId, tx)
