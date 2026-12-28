@@ -67,6 +67,12 @@ export const Navigation: Story = {
     if (expand) await userEvent.click(expand)
     const items = expand ? within(document.body) : c
     const views = await items.findByRole('button', { name: 'Views' })
+    if (expand?.classList.contains('compact')) {
+      const drawer = items.getByRole('dialog', { name: 'Home' })
+      await expect(drawer).toHaveClass('side', 'side-peek')
+      await expect(drawer).toHaveAttribute('aria-modal', 'true')
+      await expect(drawer).toHaveAttribute('tabindex', '-1')
+    }
     await userEvent.click(views)
     await expect(within(c.getByRole('main')).getByText('Views')).toBeVisible()
   },

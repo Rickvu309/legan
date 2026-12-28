@@ -26,7 +26,7 @@ import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Befor
 import { defaultAgent, defaultComputer, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
-import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnWait } from './turn.ts'
+import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -247,6 +247,7 @@ const STOP_RESEND_MS = 10_000
 const CLAIM_BATCH = 5
 const MOVED_FILES = 200
 const EVENTS_PAGE = 500
+const EVENTS_LIMIT = 100_000
 const EVENTS_CHANNEL = 'runs_events'
 const CONVERSATION_GONE = 'conversation_gone'
 const FOLDS_KEPT = 200
@@ -780,12 +781,22 @@ async function save(tx: Tx, row: RunRow) {
   await tx.query(`update runs_runs set ${MUTABLE.map((column, i) => `${column} = $${i + 2}`).join(', ')} where id = $1`, [row.id, ...values])
 }
 
-async function readEvents(tx: Queryable, runId: RunId, after: number, limit = 100_000): Promise<StoredEvent[]> {
+async function readEvents(tx: Queryable, runId: RunId, after: number, limit = EVENTS_LIMIT): Promise<StoredEvent[]> {
   const { rows } = await tx.query<{ seq: number; type: string; data: Record<string, unknown>; created_at: Date }>(
     'select seq, type, data, created_at from runs_events where run_id = $1 and seq > $2 order by seq limit $3',
     [runId, after, limit],
   )
   return rows.map(toEvent)
+}
+
+async function turnTextBefore(tx: Queryable, runId: RunId, after: number): Promise<TurnText[]> {
+  const { rows } = await tx.query<TurnText>(
+    `select type, data from (
+       select seq, type, data from runs_events where run_id = $1 and seq > 0 and seq <= $2 order by seq limit $3
+     ) earlier where type = any($4) order by seq`,
+    [runId, after, EVENTS_LIMIT, TURN_TEXT_TYPES],
+  )
+  return rows
 }
 
 const OWN_DEFAULT = 'default'
@@ -816,12 +827,14 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
+const knowsAgent = (agent: Agent): boolean => Object.hasOwn(HOLDS_FROM, agent)
+
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+  knowsAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
-  run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null)))
+  knowsAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n')
@@ -2918,7 +2931,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         lookAgain ||= [...waits].some(id => !holds.held.has(id))
         for (const row of rows) if (await heldHere(row) !== null) waits.add(row.id)
         const placed = rows.filter(row => {
-          if (others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
+          if (!knowsAgent(row.agent) || others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
           const look = looks.get(row.id)
           if (look) return !look.waits && look.machine === poll.machineId
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
@@ -2967,7 +2980,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await requeue(tx, row)
           continue
         }
-        if (needsModes(row) && !mayTake(row, caller, triesWindows(poll.accountId))) {
+        if ((needsModes(row) || !knowsAgent(row.agent)) && !mayTake(row, caller, triesWindows(poll.accountId))) {
           await requeue(tx, row)
           continue
         }
@@ -3376,7 +3389,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function eventPage(accountId: AccountId, runId: RunId, after: number, wait?: AbortSignal): Promise<EventPage | null> {
     const listener = wait ? tail(runId) : null
     try {
-      const followed = () => one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
+      const followed = async () => (await db.query<Pick<RunRow, 'state' | 'turn' | 'last_seq'>>(
+        'select state, turn, last_seq from runs_runs where account_id = $1 and id = $2',
+        [accountId, runId],
+      )).rows[0]
       const heard = listener ? await tailReady() : false
       let row = await followed()
       if (!row) return null
@@ -3388,7 +3404,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
       }
       const read = list.slice(0, EVENTS_PAGE)
-      const before = row.turn && after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : []
+      const before = row.turn && after && rules.turns?.cleaner ? await turnTextBefore(db, runId, after) : []
       const clean = row.turn ? await rules.turns?.cleaner?.(accountId, row.turn, writtenIn(read, before)) : undefined
       if (clean === null) return { events: [], lastSeq: row.last_seq, more: false, live: row.state === 'queued' }
       const page = clean ? cleanPage(read, before, clean) : read

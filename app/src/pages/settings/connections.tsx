@@ -124,7 +124,7 @@ function DisconnectGmailBody({ account }: { account: string | undefined }) {
 }
 
 const disconnectGmail = (account: string | undefined) => confirmDialog({
-  title: 'Disconnect Gmail?', confirm: 'Disconnect', danger: true,
+  title: 'Disconnect Gmail?', confirm: 'Disconnect', tone: 'danger',
   body: <DisconnectGmailBody account={account} />,
   onConfirm: () => disconnect({ id: 'gmail', name: 'Gmail' }),
 })
