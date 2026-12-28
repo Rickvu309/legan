@@ -32,6 +32,7 @@ const reason = (ask: WorkAsk) => workAvailability(ask).block?.reason ?? null
 
 test('work can run only where the computer, the repository, the account and the agent are all ready, and each refusal has its own reason', () => {
   assert.deepEqual(workAvailability(here()), { block: null, warning: null })
+  assert.equal(workAvailability({ ...here(), computer: null }).block?.text, 'The computer chosen for this work was removed from Legan. Choose another one.')
   const refusals: Array<[string, WorkAsk]> = [
     ['machine_revoked', { ...here(), computer: null }],
     ['machine_paused', here({ pausedAt: '2026-01-01T00:00:00.000Z', status: 'offline' })],
