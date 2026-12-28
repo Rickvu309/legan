@@ -5,6 +5,7 @@ import type { MachineId, Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { UNREAD } from './accounts.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const GROK = 'grok'
@@ -83,16 +84,19 @@ for (const [method, account, label] of [
   assert.deepEqual(shown.map(one => [one.method, one.label, one.state]), [[method, label, 'ready']])
 })
 
-test('a sign-in of Grok Build that its computer can’t check is not called signed out', async t => {
+test('a sign-in of Grok Build that its computer can’t check is shown as one Legan can’t read, and is not called signed out', async t => {
   const s = await connected(t)
-  const states = async () => (await s.accountsShown()).filter(one => String(one.agent) === GROK).map(one => one.state)
+  const shown = async () => (await s.accountsShown()).filter(one => String(one.agent) === GROK)
+  await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [] })
+  assert.deepEqual((await shown()).map(one => [one.method, one.label]), [[UNREAD, 'Account Legan can’t read']])
+  assert.notEqual((await shown())[0]?.state, 'signed_out')
   await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [ACCOUNT] })
-  assert.deepEqual(await states(), ['ready'])
-  await s.poll({ agents: [CLAUDE, { ...GROK_BUILD, problem: 'not_known' }], accounts: [] })
-  assert.equal((await states()).length, 1)
-  assert.ok(!(await states()).includes('signed_out'))
+  assert.deepEqual((await shown()).map(one => [one.method, one.state]), [['api_key', 'ready']])
+  await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [] })
+  assert.equal((await shown()).length, 1)
+  assert.notEqual((await shown())[0]?.state, 'signed_out')
   await s.poll({ agents: [CLAUDE, { ...GROK_BUILD, problem: 'signed_out' }], accounts: [] })
-  assert.deepEqual(await states(), ['signed_out'])
+  assert.deepEqual((await shown()).map(one => one.state), ['signed_out'])
 })
 
 test('a server that doesn’t know an agent takes the poll that names it, shows the others as before and keeps no account, address or limit of it', async t => {

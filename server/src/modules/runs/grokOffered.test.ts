@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asGrok, beatWithGrok, GROK, grokAccount, grokBench, saysPlainly, WITH_GROK } from './testing/grok.ts'
+import { asGrok, beatWithGrok, GROK, GROK_BUILD, grokAccount, grokBench, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, AGENTS, MARK } from './testing/router.ts'
 
 for (const router of [true, false]) {
@@ -57,3 +57,75 @@ test('work for Grok Build waits when its program is signed out or missing on eve
     assert.match(queuedReason, /Grok Build/, problem)
   }
 })
+
+const PROGRAMS = [
+  { id: 'claude', other: 'codex', name: 'Claude Code' },
+  { id: 'codex', other: 'claude', name: 'Codex' },
+] as const
+const signInOf = (id: 'claude' | 'codex') => account(id, id === 'claude' ? MARK : null)
+
+for (const router of [true, false]) for (const { id: usual, other, name } of PROGRAMS) {
+  const mode = router ? 'router on' : 'ROUTER=off'
+  const withoutUsual = WITH_GROK.filter(({ id }) => id !== usual)
+  const signedOut = WITH_GROK.map(agent => (agent.id === usual ? { ...agent, problem: 'signed_out' } : agent))
+
+  async function offered(agents: unknown[], accounts: unknown[]) {
+    const s = await grokBench({ router })
+    const desk = await s.pair(s.person.accountId, 'Desk')
+    const running: string[] = []
+    const beat = async () => {
+      const given = (await s.poll(desk, accounts, running, agents)).flatMap(command => (command.type === 'run' ? [command.run] : []))
+      running.push(...given.map(({ id }) => id))
+      return given
+    }
+    await beat()
+    await s.set({ agent: usual })
+    const staysWithUsual = async (id: Parameters<typeof s.run>[0]) => {
+      const given = await beat()
+      await s.settled()
+      given.push(...await beat())
+      assert.deepEqual(given.filter(({ agent }) => agent === GROK), [])
+      assert.equal((await s.run(id)).agent, usual)
+    }
+    const goesOnceChosen = async () => {
+      const { id } = await s.start({ agent: GROK })
+      assert.equal((await beat()).find(run => run.id === id)?.agent, GROK, 'the same computer gets work for which Grok Build is chosen')
+    }
+    return { s, desk, running, beat, staysWithUsual, goesOnceChosen }
+  }
+
+  for (const [what, agents, accounts] of [
+    ['is missing', withoutUsual, [signInOf(other), grokAccount()]],
+    ['is signed out', signedOut, [signInOf(other), grokAccount()]],
+  ] as const) test(`${mode}: work for ${name} never goes to Grok Build by itself when ${name} ${what}`, async () => {
+    const { s, staysWithUsual, goesOnceChosen } = await offered([...agents], [...accounts])
+    const { id } = await s.start()
+    await staysWithUsual(id)
+    assert.equal((await s.run(id)).state, 'queued')
+    await goesOnceChosen()
+  })
+
+  test(`${mode}: work for ${name} never goes to Grok Build by itself when ${name} is at its limit, also when it is sent again`, async () => {
+    const { s, desk, running, beat, staysWithUsual, goesOnceChosen } = await offered(WITH_GROK, [signInOf(usual), signInOf(other), grokAccount()])
+    const { id } = await s.start()
+    const [spec] = await beat()
+    assert.equal(spec?.id, id)
+    const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000).toISOString()
+    await s.finish(desk, id, spec.leaseToken, { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt } })
+    running.length = 0
+    assert.equal((await s.run(id)).reason, 'plan_limit')
+    await staysWithUsual((await s.start()).id)
+    await staysWithUsual((await s.runs.rerun(s.person.accountId, id, { startedBy: s.person.accountId })).id)
+    await goesOnceChosen()
+  })
+
+  test(`${mode}: work for ${name} waits when a computer has only Grok Build, and says how to use it`, async () => {
+    const { s, staysWithUsual, goesOnceChosen } = await offered([GROK_BUILD], [grokAccount()])
+    const { id } = await s.start()
+    await staysWithUsual(id)
+    const { state, queuedReason } = await s.run(id)
+    assert.equal(state, 'queued')
+    assert.match(queuedReason ?? '', /^Grok Build is ready on “?Desk”?\. Choose it as your default agent to use it for this work\.$/)
+    await goesOnceChosen()
+  })
+}

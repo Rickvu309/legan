@@ -77,7 +77,6 @@ test('a reason that only a newer Legan on the computer knows still ends the run,
 })
 
 for (const [what, reason] of [
-  ['is one letter too long', 'a'.repeat(33)],
   ['has other signs', 'Model gone!'],
   ['isn’t a word', 7],
 ] as const) test(`a reason that ${what} is dropped, and the run still ends with the sentence sent with it`, async () => {

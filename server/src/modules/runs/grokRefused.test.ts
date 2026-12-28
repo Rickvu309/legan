@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { HubReport } from '../../../../shared/index.ts'
+import type { AgentId, HubReport } from '../../../../shared/index.ts'
 import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
-import { agentsStored, asGrok, beatWithGrok, buildWith, GROK, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
+import { agentsStored, asGrok, beatWithGrok, buildWith, GROK, grokAccount, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, MARK, SHARED, type Paired } from './testing/router.ts'
 
 const HUB_REPORT: HubReport = { address: '100.64.0.9:47820', version: '0.2.40', accounts: ['anthropic', 'responses'].map(form => ({ id: `acc-${form}`, label: 'Work key', kind: 'key', form, on: true })), callers: [] } as HubReport
@@ -142,28 +142,30 @@ test('a build is refused for Grok Build when it is to use the account of another
 })
 
 for (const [what, settings] of [
-  ['the default agent', { agent: GROK }],
-  ['the setting for this kind of work', { agent: 'claude', routes: { chat: { agent: GROK, source: null, model: null } } }],
+  ['the default agent', (agent: AgentId) => ({ agent })],
+  ['the setting for this kind of work', (agent: AgentId) => ({ agent: 'claude', routes: { chat: { agent, source: null, model: null } } })],
 ] as const) {
   test(`when ${what} is Grok Build, work goes to Grok Build and never to Claude Code`, async () => {
     const s = await grokBench()
     const desk = await s.computer('Desk')
     await beatWithGrok(s, desk)
-    await s.set(settings)
+    await s.set(settings(GROK))
     assert.equal((await s.start()).agent, GROK)
     assert.deepEqual((await beatWithGrok(s, desk)).map(({ agent }) => agent), [GROK])
   })
 
-  test(`when ${what} is Grok Build, work with text from someone else is refused and never goes to Claude Code`, async () => {
-    const s = await grokBench()
-    const desk = await s.computer('Desk')
-    await beatWithGrok(s, desk)
-    await putIssue(s, 'MKT-1', { outside: true })
-    await s.set(settings)
-    const { state, sentence } = await outcomeOf(s, s.start({ issueId: 'MKT-1' }))
-    assert.deepEqual(await s.claim(desk), [])
-    assert.ok(['refused', 'failed'].includes(state), `the work is ${state}`)
-    saysPlainly(sentence)
-    assert.ok((await agentsStored(s.platform.db)).every(agent => agent === GROK))
+  test(`when ${what} is Grok Build, work with text from someone else goes to Claude Code, as it does for Codex`, async () => {
+    for (const agent of ['codex', GROK] as const) {
+      const s = await grokBench()
+      const desk = await s.computer('Desk')
+      const beat = async () => (await s.poll(desk, [account('claude', MARK), account('codex', null), grokAccount()], [], WITH_GROK)).flatMap(command => (command.type === 'run' ? [command.run] : []))
+      await beat()
+      await putIssue(s, 'MKT-1', { outside: true })
+      await s.set(settings(agent))
+      assert.equal((await s.start()).agent, agent, 'the setting holds for work without such text')
+      const { id } = await s.start({ issueId: 'MKT-1' })
+      assert.equal((await s.run(id)).agent, 'claude')
+      assert.equal((await beat()).find(run => run.id === id)?.agent, 'claude')
+    }
   })
 }
