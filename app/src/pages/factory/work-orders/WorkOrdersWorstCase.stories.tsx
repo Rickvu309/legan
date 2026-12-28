@@ -156,3 +156,78 @@ export const RightToLeft: Story = {
     await expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(name.getBoundingClientRect().right + 1)
   },
 }
+
+const CHILD = 'Đăng nhập khách hàng bằng liên kết dùng một lần trong email nhắc thanh toán'
+const CHILDREN = [`${CHILD}, phần gửi liên kết`, `${CHILD}, phần hết hạn sau một ngày`]
+const VIEW = 'Việc của nhóm thanh toán trong quý này, xếp theo ngày'
+
+const order = (setup: () => void) => page('/work-order/WO-9', { setup: () => { update(demoOrders()); setup() } })
+
+export const LongChildren: Story = {
+  ...order(() => {
+    patch('workOrders', 'wor-10', { title: CHILDREN[0]! })
+    patch('workOrders', 'wor-11', { title: CHILDREN[1]! })
+  }),
+  name: 'Two long child work orders, the page of the next story',
+}
+
+export const LongChildrenNarrow: Story = {
+  ...inFrame('pages-work-orders-worst-case--long-children', 360, 'Work order at 360 px'),
+  name: 'Child work orders with the same start can be told apart at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-orders-worst-case--long-children', found => found.querySelector('.wo-children'))
+    const names = [...doc.querySelectorAll('.wo-children .wo-link-name')]
+    await expect(names.map(one => one.textContent)).toEqual(expect.arrayContaining(CHILDREN))
+    await waitFor(() => expect(names.filter(one => one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1).map(one => one.textContent), 'every name is whole').toEqual([]))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(360)
+  },
+}
+
+export const NoTitle: Story = {
+  ...order(() => patch('workOrders', 'wor-11', { title: '' })),
+  name: 'A child work order without a title is called Untitled',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.wo-children a[href*="WO-11"] .wo-link-name')).toHaveTextContent('Untitled'))
+  },
+}
+
+const MANY = 30
+
+export const ManyLinks: Story = {
+  ...order(() => update(s => {
+    const from = s.workOrders!.find(one => one.id === 'wor-11')!
+    const more = (kind: string, first: number, links: Partial<typeof from>) => Array.from({ length: MANY }, (_, i) => ({ ...from, id: `${kind}-${i}`, key: `WO-${first + i}`, title: `Work ${first + i}`, ...links }))
+    const testCase = s.testCases!.find(one => one.id === 'tcs-1')!
+    return {
+      workOrders: [...s.workOrders!, ...more('child', 100, { parent: 'wor-9', blockedBy: [] }), ...more('after', 200, { parent: null, blockedBy: ['wor-9'] })],
+      testCases: [...s.testCases!, ...Array.from({ length: MANY }, (_, i) => ({ ...testCase, id: `many-${i}`, key: `TC-${100 + i}`, title: `Case ${i + 1}` }))],
+    }
+  })),
+  name: 'Many test cases, children and dependencies start as short lists',
+  play: async ({ canvasElement }) => {
+    const count = (selector: string) => canvasElement.querySelectorAll(selector).length
+    await waitFor(() => expect(count('.wo-children > li')).toBeGreaterThan(0))
+    const cases = '.wo-links a[href*="/test-case/"]'
+    const blocking = within(canvasElement).getByRole('group', { name: 'Blocking' })
+    await expect(count(cases), 'test cases').toBeLessThanOrEqual(8)
+    await expect(count('.wo-children > li'), 'children').toBeLessThanOrEqual(8)
+    await expect(within(blocking).getAllByRole('listitem').length, 'work orders that wait for this one').toBeLessThanOrEqual(8)
+    const all = within(blocking).getByRole('button', { name: /^Show all \d+$/ })
+    all.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(within(blocking).getAllByRole('listitem').length).toBeGreaterThanOrEqual(MANY)
+    await expect(all, 'the button keeps the focus').toHaveFocus()
+    await expect(all).toHaveTextContent('Show fewer')
+  },
+}
+
+export const LongViewName: Story = {
+  ...page('/factory/invoices/work-orders', { setup: () => update({
+    ...demoOrders(), factoryViews: { workOrders: { invoices: { using: 'worst-view', saved: [{ id: 'worst-view', name: VIEW, view: DEFAULT_VIEW }] } } },
+  }) }),
+  name: 'A tooltip gives the whole name of a saved view',
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(await within(canvasElement).findByText(VIEW))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(VIEW))
+  },
+}
