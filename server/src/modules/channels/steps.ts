@@ -71,7 +71,7 @@ type Member = { id: string; wordless: boolean; comment: boolean; text: string; o
 
 type Step = { key: string; members: Member[]; last: string; resumed: boolean }
 
-type Begun = Started & { refused?: string; causes?: string[] }
+type Begun = Started & { privateNotice?: string | null; refused?: string; causes?: string[] }
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
@@ -212,10 +212,13 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     return gone
   }
 
-  async function giveBack(members: Member[], key: string, hidden = false): Promise<void> {
-    await db.tx(async tx => {
+  async function giveBack(members: Member[], key: string, privateFor?: string): Promise<string | null> {
+    return db.tx(async tx => {
       const group = await lockStep(tx, members.map(m => m.id))
-      await tx.query('update channels_inbound set step = null, wordless = wordless or $3 where id = any($1) and step = $2 and run_id is null', [group.map(row => row.id), key, hidden])
+      const { rows } = await tx.query<{ id: string; album: string | null }>('update channels_inbound set step = null, wordless = wordless or $3 where id = any($1) and step = $2 and run_id is null returning id, album', [group.map(row => row.id), key, !!privateFor])
+      if (!privateFor) return null
+      const album = group.find(row => row.id === privateFor)?.album
+      return rows.find(row => row.id === privateFor || (album && row.album === album))?.id ?? null
     })
   }
 
@@ -269,8 +272,8 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     } catch (error) {
       const refused = reasonFor(error, attempt)
       if ((error instanceof HttpError && error.code === 'issue_private') || (refused && (await isPrivate(accountId, workItemId)))) {
-        await giveBack(members, key, true)
-        return { ...NOT_STARTED, isPrivate: true }
+        const privateNotice = await giveBack(members, key, last)
+        return { ...NOT_STARTED, isPrivate: true, privateNotice }
       }
       if (refused) {
         if (!(error instanceof HttpError) || error.code !== 'file_not_found') return { ...NOT_STARTED, refused }
@@ -374,13 +377,13 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       await giveBack(step.members, step.key)
       return null
     }
-    const { run, isPrivate: hidden, refused, causes = [step.last] } = await begin(accountId, workItemId, step, attempt)
+    const { run, privateNotice, refused, causes = [step.last] } = await begin(accountId, workItemId, step, attempt)
     if (refused) {
       await letDown(accountId, workItemId, step, refused, causes)
       return startNext({ accountId, workItemId }, attempt)
     }
     log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
-    return hidden ? step.last : null
+    return privateNotice ?? null
   }
 
   async function letGo(accountId: AccountId, { items, channels, before, command }: { items: string[]; channels: string[]; before: string; command: string }): Promise<void> {

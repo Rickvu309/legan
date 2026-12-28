@@ -92,7 +92,7 @@ async function waiting(t: TestContext, texts = [A, B], app = false, withFile = f
     assert.equal(view?.message, message)
     return { run, view }
   }
-  return { ...c, rows, comments, words, remove, finish, started }
+  return { ...c, first, rows, comments, words, remove, finish, started }
 }
 
 for (const app of [false, true]) for (const gone of [A, B]) test(`on ${app ? 'the page' : 'Telegram'} only the ${gone === A ? 'second' : 'first'} message starts and both stay on the issue`, async t => {
@@ -353,5 +353,51 @@ test('a refusal covers the remaining message when the first goes during the star
   assert.equal(tries, 1)
   assert.deepEqual(runs, [])
   assert.ok((await c.rows()).every(row => !row.waits_for))
+  assert.deepEqual(await c.work(), [])
+})
+
+for (const hidden of [false, true]) test(`the remaining message hears once that ${hidden ? 'its issue is private' : 'the person stopped the work'} just as it would alone`, async t => {
+  const notice = async (joined: boolean) => {
+    const c = await waiting(t, joined ? [A, B] : [B])
+    if (hidden) {
+      const { start } = c.runs
+      c.runs.start = async (...args) => {
+        c.runs.start = start
+        if (joined) await c.remove(A)
+        await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate: true } }])
+        return start(...args)
+      }
+      await c.computer.finish(c.first, 'The memo.')
+    } else {
+      if (joined) await c.remove(A)
+      await c.computer.ask(c.first, 'Which year?')
+      await c.platform.db.tx(tx => c.runs.stopTogether(tx, c.accountId, [c.first.id], () => true))
+    }
+    const said = await c.settle()
+    const replies = [...c.replies]
+    assert.deepEqual(await c.settle(), [])
+    assert.deepEqual(await c.work(), [])
+    assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 1)
+    if (!hidden) assert.equal((await c.runs.get(c.accountId, c.first.id))?.state, 'stopped')
+    return said.flatMap((text, i) => text.includes(hidden ? 'Its issue is private' : 'You stopped this work') ? [{ text, toRemaining: replies[i] === (joined ? 103 : 102) }] : [])
+  }
+  const alone = await notice(false)
+  assert.equal(alone.length, 1)
+  assert.ok(alone[0]?.toRemaining)
+  assert.deepEqual(await notice(true), alone)
+})
+
+test('a refusal during processing leaves the notice to the original attempt', async t => {
+  const c = await waiting(t)
+  const [head, kept] = await c.rows()
+  assert.ok(head && kept)
+  await c.platform.db.query("update channels_inbound set outcome = outcome - 'workItemId' where id = $1", [head.id])
+  await c.remove(A)
+  await c.computer.ask(c.first, 'Which year?')
+  await c.platform.db.tx(tx => c.runs.stopTogether(tx, c.accountId, [c.first.id], () => true))
+  const said = await c.settle()
+  const { rows } = await c.platform.db.query("select outcome->>'why' as why, outcome ? 'workItemId' as finished from channels_inbound where id = $1", [kept.id])
+  assert.deepEqual(rows.map(row => [String(row['why']).includes('You stopped this work'), row['finished']]), [[true, false]])
+  assert.ok(!said.some(text => text.includes('You stopped this work')))
   assert.deepEqual(await c.work(), [])
 })
