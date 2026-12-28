@@ -2,12 +2,12 @@ import '../../runner/test/made-up-homes.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createStreamParser } from '../../runner/stream-json.mjs'
 import { probeAgents, questionOf } from '../../runner/agents.mjs'
+import { watchChild } from '../testing/child.mjs'
 import { CHECKS, changeRemote, checkoutState, git, makeBench, pullRequests } from './factory/bench.mjs'
 import { FORMS, HARMLESS, actsOn } from './factory/github-reads.mjs'
 import { setMode, toolCalls } from './factory/state.mjs'
@@ -97,12 +97,18 @@ test('stall stays silent until it is stopped', async t => {
   const b = bench(t)
   const { path } = worktree(b)
   const child = spawn(b.computers.build.env.LEGAN_CLAUDE, ['-p'], { cwd: path, env: envOf(b.computers.build), stdio: ['pipe', 'pipe', 'ignore'] })
-  child.stdin.end(work('stall'))
-  await once(child.stdout, 'data')
-  while (!existsSync(join(path, 'NOTES.md'))) await new Promise(ok => setTimeout(ok, 20))
-  assert.equal(child.exitCode, null)
-  child.kill('SIGINT')
-  assert.deepEqual(await once(child, 'exit'), [null, 'SIGINT'])
+  const notes = () => existsSync(join(path, 'NOTES.md'))
+  const run = watchChild(child, 'the stalled stand-in', () => ({ notes: notes() }))
+  try {
+    child.stdin.end(work('stall'))
+    await run.wait('write its first output', text => text.length > 0, text => !text && child.stdout.readableEnded)
+    await run.wait('write NOTES.md', notes)
+    assert.ok(child.kill('SIGINT'))
+    const { code, signal } = await run.ended
+    assert.deepEqual([code, signal], [null, 'SIGINT'])
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  }
 })
 
 test('a list of steps takes the next one on each start of the same work order, and another work order starts again', t => {

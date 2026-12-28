@@ -392,6 +392,32 @@ export const ComputerRemove: Story = {
   },
 }
 
+export const ComputerConnectedAgain: Story = {
+  ...shows({}, [LINUX]),
+  name: 'One computer, connected again and still listed',
+  play: async ({ canvasElement }) => {
+    const message = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove' }))
+    const box = await screen.findByRole('alertdialog', { name: 'Remove “Studio Mac”?' })
+    await withApi('remove', async () => { throw new ApiError({ code: 'computer_paired_again', message, status: 409 }) }, async () => {
+      await userEvent.click(within(box).getByRole('button', { name: 'Remove computer' }))
+      const refusal = await within(box).findByText(`Couldn’t remove this computer. ${message}`)
+      await expect(refusal).toBeVisible()
+      await waitFor(() => expect(box).toBeVisible())
+      await expect(screen.queryByText(/^“Studio Mac” (was )?removed$/)).toBeNull()
+      for (const element of [box, refusal]) {
+        const { left, right, top, bottom } = element.getBoundingClientRect()
+        await expect(left).toBeGreaterThanOrEqual(0)
+        await expect(right).toBeLessThanOrEqual(window.innerWidth)
+        await expect(top).toBeGreaterThanOrEqual(0)
+        await expect(bottom).toBeLessThanOrEqual(window.innerHeight)
+        await expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth)
+        await expect(element.scrollHeight).toBeLessThanOrEqual(element.clientHeight)
+      }
+    })
+  },
+}
+
 const LONG = 'may-tinh-phong-thiet-ke-'.repeat(5).slice(0, 100)
 const MANY = Array.from({ length: 100 }, (_, i) => repo(`cong-ty-tu-van-va-thiet-ke-kestrel/${i === 40 ? 'he-thong-quan-ly-ho-so-khach-hang-doanh-nghiep-va-to-chuc-phi-loi-nhuan-toan-quoc-2027' : `du-an-${i + 1}`}`, i === 40
   ? { name: 'Cổng thông tin khách hàng', problem: 'The folder is gone from this computer.', checks: [{ name: 'npm run test:toan-bo -- --reporter=dot --workspace=he-thong-quan-ly-ho-so-khach-h…', command: 'npm run test' }] }

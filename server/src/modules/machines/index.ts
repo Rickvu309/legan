@@ -9,6 +9,7 @@ import { sourceFacts } from './sources.ts'
 import { createAddressing, type AddressAsk } from './addresses.ts'
 import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
+import { buildEntries, followed, idsIn, type Named } from './entries.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -29,6 +30,8 @@ import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type C
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
+
+const PAIRED_AGAIN = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
 
 export type RunSpec = {
   id: RunId
@@ -78,9 +81,12 @@ export type MachinesHandle = {
   mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
+  followed<T extends Named>(q: Queryable, accountId: AccountId, person: AccountId, asked: T, known?: readonly Computer[]): Promise<T>
+  holdsStill(tx: Tx, accountId: AccountId, asked: readonly Named[], known: readonly Computer[]): Promise<boolean>
+  buildEntries: typeof buildEntries
   removed: WorkBlock
   ownComputer(tx: Tx, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null>
-  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk): Promise<TargetAnswer>
+  target(tx: Tx, accountId: AccountId, person: AccountId, ask: TargetAsk, entries?: ReturnType<typeof buildEntries>): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, person: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
@@ -354,6 +360,15 @@ export const machines: Module<MachinesHandle> = {
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
+      buildEntries,
+      followed,
+      async holdsStill(tx, accountId, picks, known) {
+        const named = new Set(picks.flatMap(idsIn))
+        const ids = known.flatMap(({ id }) => (named.has(id) ? [id] : []))
+        if (!ids.length) return true
+        const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for key share', [accountId, ids])
+        return rowCount === ids.length
+      },
       behind: (account, known) => hubIn(account) ?? known.find(one => one.id === account.split('/')[0])?.machine ?? null,
       async holdAll(tx, accountId, machineIds) {
         await store.hold(tx, accountId, 'account', machineIds)
@@ -361,7 +376,10 @@ export const machines: Module<MachinesHandle> = {
       },
       removed: REMOVED,
       ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
-      async target(tx, accountId, person, ask) {
+      async target(tx, accountId, person, requested, entries) {
+        const named = { machine: requested.machine, source: requested.account }
+        const { machine: on, source } = entries ? entries.follow(named) : await followed(tx, accountId, person, named)
+        const ask = { ...requested, machine: on, account: source }
         if (isHubKey(ask.account)) {
           const computers = await store.hold(tx, accountId, person, [ask.machine, hubIn(ask.account) ?? ''], parseId('mach', hubIn(ask.account) ?? ''))
           const caller = computers.find(c => c.id === ask.machine)
@@ -389,7 +407,7 @@ export const machines: Module<MachinesHandle> = {
         buildGate = read
       },
       switchedOff: (tx, accountId) => switchedOff(tx, accountId),
-      revoke: (accountId, machineId) => store.revoke(accountId, machineId, () => endHeld(machineId)),
+      revoke: async (accountId, machineId) => (await store.revoke(accountId, machineId, () => endHeld(machineId))) !== null,
       routes(app) {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
@@ -406,7 +424,9 @@ export const machines: Module<MachinesHandle> = {
         app.delete('/machines/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
-          if (!machineId || !(await store.revoke(accountId, machineId, () => endHeld(machineId)))) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          const revoked = machineId && (await store.revoke(accountId, machineId, () => endHeld(machineId)))
+          if (!revoked) throw new HttpError(404, 'not_found', 'Nothing is here.')
+          if (revoked.pairedAgain) throw new HttpError(409, 'computer_paired_again', PAIRED_AGAIN)
           return c.body(null, 204)
         })
         app.put('/machines/:id/paused', async c => {
