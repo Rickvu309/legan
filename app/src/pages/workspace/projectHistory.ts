@@ -1,3 +1,4 @@
+import { knownZone } from '../../lib/when.ts'
 import type { ProjectCounts, ProjectDay } from '../../../../shared/index.ts'
 
 export type DayCounts = { day: number; done: number; started: number; scope: number }
@@ -15,26 +16,9 @@ export const isoOf = (day: number): string => new Date(day * DAY).toISOString().
 
 const ofDay = (day: number, { done, active, todo }: ProjectCounts): DayCounts => ({ day, done, started: done + active, scope: done + active + todo })
 
-const LABELS: Record<string, string> = {
-  'Ho Chi Minh City': 'Asia/Ho_Chi_Minh',
-  Bangkok: 'Asia/Bangkok',
-  Singapore: 'Asia/Singapore',
-  Tokyo: 'Asia/Tokyo',
-  Sydney: 'Australia/Sydney',
-  London: 'Europe/London',
-  Berlin: 'Europe/Berlin',
-  'New York': 'America/New_York',
-  'Los Angeles': 'America/Los_Angeles',
-}
-
-const LONGEST_ZONE = 100
 export function zoneOf(saved: string | null | undefined): string {
-  const setting = saved && saved.length <= LONGEST_ZONE ? saved : null
-  const name = LABELS[(setting ?? '').replace(/\s*\(GMT[^)]*\)$/, '')] ?? setting
-  try {
-    if (name) return new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions().timeZone
-  } catch {}
-  return new Intl.DateTimeFormat().resolvedOptions().timeZone
+  const name = knownZone(saved)
+  return new Intl.DateTimeFormat('en-US', { timeZone: name ?? undefined }).resolvedOptions().timeZone
 }
 
 export const todayIn = (zone: string, now: Date = new Date()): string =>

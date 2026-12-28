@@ -246,7 +246,8 @@ export function patch<K extends ListKey>(key: K, id: string, changes: Change<K>)
   update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
 }
 export function insert<K extends ListKey>(key: K, item: ListItem<K>, atStart = false): void {
-  update(s => ({ [key]: atStart ? [item, ...listOf(s, key)] : [...listOf(s, key), item] }))
+  const added = key === 'issues' ? { createdAt: new Date().toISOString(), ...item } : item
+  update(s => ({ [key]: atStart ? [added, ...listOf(s, key)] : [...listOf(s, key), added] }))
 }
 export function remove<K extends ListKey>(key: K, id: string): void {
   update(s => ({ [key]: listOf(s, key).filter(x => x.id !== id) }))
