@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { ProjectHistory, Synced } from '../../../shared/index.ts'
+import type { CreatedIssue, ProjectHistory, Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
 import { remoteMode } from './mode.ts'
 
@@ -238,6 +238,8 @@ type ListKey = keyof Lists
 
 type ListItem<K extends ListKey> = Lists[K][number]
 
+type Insertion = { [K in ListKey]: [key: K, item: ListItem<K>, atStart?: boolean] }[ListKey]
+
 type Change<K extends ListKey> = Partial<ListItem<K>> | ((item: ListItem<K>) => Partial<ListItem<K>>)
 
 const listOf = <K extends ListKey>(s: AppState, key: K): ListItem<K>[] => s[key] as ListItem<K>[]
@@ -245,8 +247,9 @@ const listOf = <K extends ListKey>(s: AppState, key: K): ListItem<K>[] => s[key]
 export function patch<K extends ListKey>(key: K, id: string, changes: Change<K>): void {
   update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
 }
-export function insert<K extends ListKey>(key: K, item: ListItem<K>, atStart = false): void {
-  const added = key === 'issues' ? { createdAt: new Date().toISOString(), ...item } : item
+
+export function insert(...[key, item, atStart]: Insertion): void {
+  const added = key === 'issues' ? { createdAt: new Date().toISOString(), ...item } satisfies CreatedIssue : item
   update(s => ({ [key]: atStart ? [added, ...listOf(s, key)] : [...listOf(s, key), added] }))
 }
 export function remove<K extends ListKey>(key: K, id: string): void {
