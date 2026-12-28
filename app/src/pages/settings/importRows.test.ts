@@ -85,9 +85,10 @@ test('a creation date column is not taken for the due date, and who created an i
   assert.deepEqual(guessAll(['Title', 'Created by', 'Creation date']), ['Title', 'Skip column', 'Creation date'])
 })
 
-test('a creation date that is not a real date skips the row and says so', () => {
-  const { ready, skipped } = mapRows([['A', '03/11/2026'], ['B', '2026-02-30'], ['C', '2026-02-30T08:00:00Z'], ['D', '2026-11-04T08:15:00']],
+test('a creation date that is not a real date leaves the issue without one and is counted', () => {
+  const { ready, skipped, undated } = mapRows([['A', '03/11/2026'], ['B', '2026-02-30'], ['C', '2026-02-30T08:00:00Z'], ['D', '2026-11-04T08:15:00']],
     ['Title', 'Creation date'], { ...state, defaultTeam: teams[0] })
-  assert.equal(ready.length, 0)
-  assert.deepEqual(skipped.map(s => s.error), Array(4).fill('Use YYYY-MM-DD for the creation date'))
+  assert.equal(skipped.length, 0)
+  assert.equal(undated, 4)
+  assert.deepEqual(importedIssues(state, ready, 'me').map(i => 'createdAt' in i), Array(4).fill(false))
 })
