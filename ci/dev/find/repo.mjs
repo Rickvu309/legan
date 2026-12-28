@@ -43,6 +43,10 @@ export function repo(root, run = execFile) {
     })
   })
 
+  const mayContainEither = (left, right, paths) => new Promise(resolve => {
+    run('git', ['grep', '-q', '-I', '--untracked', '--no-color', '-i', '-F', '-e', left, '-e', right, '--', ...paths, ...SKIP], { cwd: root }, error => resolve(error?.code !== 1))
+  })
+
   const listed = new Promise(resolve => {
     run('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? [] : stdout.split('\n').filter(Boolean)))
   })
@@ -90,7 +94,7 @@ export function repo(root, run = execFile) {
     }
   }
 
-  return { root, grep, lines, owner, tokens, parity, files: () => listed, TOKENS }
+  return { root, grep, mayContainEither, lines, owner, tokens, parity, files: () => listed, TOKENS }
 }
 
 export const rootOf = start => {

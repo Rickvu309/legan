@@ -5,6 +5,7 @@ type Waiting = { reason: string | null } | null
 export type OnlineChecks = {
   commands: string[]
   decides: string[]
+  cut: boolean
   waits: boolean
   offers: boolean
   install: string | null
@@ -36,6 +37,7 @@ export function onlineOf({ evidence, repository }: Pick<WorkAttempt, 'evidence' 
   return {
     commands: online.map(check => check.command),
     decides: decidingFiles(evidence, install),
+    cut: !!(evidence.left?.files || evidence.left?.touched),
     waits: evidence.checks.some(waitsForYes),
     offers: online.length > 0,
     install,

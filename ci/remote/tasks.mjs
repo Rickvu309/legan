@@ -26,7 +26,7 @@ const OPTION_KEYS = {
   stories: ['only', 'shard', 'machines'],
   a11y: ['only', 'shard', 'machines'],
   parity: ['only', 'shard', 'machines'],
-  server: ['files'],
+  server: ['files', 'machines'],
   journey: ['journey'],
   drive: ['steps', 'site'],
   bench: ['rounds', 'issues'],
@@ -80,6 +80,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
   if (options.machines !== undefined) {
     if (!whole(options.machines, [2, LIMITS.shards])) problems.push(`--machines takes a whole number from 2 to ${LIMITS.shards}.`)
     else if (options.shard !== undefined) problems.push('--machines cannot be combined with --shard.')
+    else if (options.files !== undefined) problems.push('--machines splits the full server suite and cannot be combined with test files.')
     else clean.machines = options.machines
   }
   if (options.files !== undefined) {

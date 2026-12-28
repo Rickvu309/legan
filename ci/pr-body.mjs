@@ -54,10 +54,13 @@ export function noVisibleChange(text) {
 
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const pinnedSource = repository => `https://github\\.com/${escaped(repository)}/blob/[0-9a-f]{40}/proof/(?:[A-Za-z0-9._-]+/)+`
+
 export function images(text, repository) {
   const released = new RegExp(`!\\[[^\\]]*\\]\\(https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/[^)\\s]+\\)`, 'gi')
+  const kept = new RegExp(`!\\[[^\\]]*\\]\\(${pinnedSource(repository)}[^)\\s/]+-[0-9a-f]{10}\\.(?:png|jpe?g|gif|webp)\\?raw=true\\)`, 'gi')
   const dropped = /(!\[[^\]]*\]\(|<img\b[^>]*\bsrc=["'])https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\b/gi
-  return (text.match(released)?.length ?? 0) + (text.match(dropped)?.length ?? 0)
+  return (text.match(released)?.length ?? 0) + (text.match(kept)?.length ?? 0) + (text.match(dropped)?.length ?? 0)
 }
 
 const PROOF_FILE = /^[A-Za-z0-9._-]+-[0-9a-f]{10}\.(png|jpe?g|gif|webp)$/
@@ -65,7 +68,8 @@ const HASHED = /^(.+)-([0-9a-f]{10})\.(png|jpe?g|gif|webp)$/
 const shown = /!\[[^\]]*\]\(([^)]*)\)|<img\b[^>]*\bsrc=["']([^"']+)["']/gi
 const MARK_HOW = 'Publish the pair with node ci/proof.mjs: --ci --story <story id> --mark \'<role> <name> = <note>\' [--route <path> --mark …] --pr <n> takes both on CI, and --before <main.png> --after <branch.png> --mark \'area <n> = <note>\' takes two PNG pictures of the same size. Either one draws an annotated picture, the before and the after cropped to what each --mark names with a red number at the same spot on both and your notes under them, and prints it above the table.'
 const picture = /!\[[^\]]*\]\(([^)]*)\)/g
-const proofRoot = repository => new RegExp(`^https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/`, 'i')
+const proofRoot = repository => new RegExp(`^(?:https://github\\.com/${escaped(repository)}/releases/download/proof(-\\d+)?/|${pinnedSource(repository)})`, 'i')
+const nameOf = (address, root) => address.replace(root, '').replace(/\?raw=true$/, '')
 const addressOf = inside => inside.trim().replace(/\s+"[^"]*"$/, '')
 const PASTE = 'Paste the line node ci/proof.mjs printed, and do not write a picture address by hand.'
 
@@ -73,7 +77,7 @@ export function unmarkedPairs(lines, repository) {
   const root = proofRoot(repository)
   const named = address => {
     if (!root.test(address)) return null
-    const found = address.replace(root, '').match(HASHED)
+    const found = nameOf(address, root).match(HASHED)
     return found ? { stem: found[1], hash: found[2] } : null
   }
   const addresses = text => [...text.matchAll(shown)].map(([, inside, src]) => (src ?? addressOf(inside)).trim())
@@ -96,7 +100,7 @@ export function proofLinks(body, repository) {
   const root = proofRoot(repository)
   const links = bodyLines(body).filter(line => !line.code)
     .flatMap(line => [...line.text.matchAll(picture)].map(([, inside]) => addressOf(inside)))
-    .filter(address => root.test(address) && PROOF_FILE.test(address.replace(root, '')))
+    .filter(address => root.test(address) && PROOF_FILE.test(nameOf(address, root)))
   return [...new Set(links)]
 }
 
@@ -123,25 +127,27 @@ export function aiCredits(text) {
   })
 }
 
-const SQUASH = 'land squashes the branch anyway, so fold it into one commit without those lines: git reset --soft $(git merge-base origin/main HEAD), git commit -m "<type(scope): subject>", then git push --force-with-lease. Turn the credit off where those commits were made (Claude Code: "attribution": {"commit": "", "pr": ""} in its settings).'
+const SQUASH = 'land squashes the branch anyway, so fold it into one commit without those lines and under a person’s name (git config user.name shows the one it gets): git reset --soft $(git merge-base origin/main HEAD), git commit -m "<type(scope): subject>", then git push --force-with-lease. Turn the credit off where those commits were made (Claude Code: "attribution": {"commit": "", "pr": ""} in its settings).'
+
+const namedCredits = ({ author, committer }) => Object.entries({ Author: author, Committer: committer }).filter(([, name]) => aiTool.test(name ?? '')).map(([role, name]) => `${role}: ${name}`)
 
 export function commitFaults(commits) {
-  const credited = commits.map(({ oid, message }) => ({ oid, lines: aiCredits(message) })).filter(commit => commit.lines.length)
+  const credited = commits.map(commit => ({ oid: commit.oid, lines: [...aiCredits(commit.message), ...namedCredits(commit)] })).filter(commit => commit.lines.length)
   if (!credited.length) return []
   const named = credited.slice(0, 5).map(({ oid, lines }) => `${oid.slice(0, 8)} ("${lines[0].slice(0, 70)}")`).join(', ')
   const more = credited.length > 5 ? ` and ${credited.length - 5} more` : ''
-  return [`${credited.length === 1 ? '1 commit on this branch credits' : `${credited.length} commits on this branch credit`} an AI tool: ${named}${more}. Commits in this repository are authored by the owner alone, and squashing copies these lines into main. ${SQUASH}`]
+  return [`${credited.length === 1 ? '1 commit on this branch credits' : `${credited.length} commits on this branch credit`} an AI tool: ${named}${more}. Commits in this repository are authored by the owner alone, and squashing copies these lines into main and turns such an author into a co-author line. ${SQUASH}`]
 }
 
 export function parseLog(log) {
   return log.split('\x01').map(entry => entry.replace(/^\s+/, '')).filter(Boolean).map(entry => {
-    const [oid, message = ''] = entry.split('\x00')
-    return { oid, message }
+    const [oid, author, committer, message = ''] = entry.split('\x00')
+    return { oid, author, committer, message }
   })
 }
 
 export function branchCommits(root, base, head = 'HEAD') {
-  return parseLog(execFileSync('git', ['log', '--format=%H%x00%B%x01', `${base}..${head}`], { cwd: root, encoding: 'utf8' }))
+  return parseLog(execFileSync('git', ['log', '--format=%H%x00%an%x00%cn%x00%B%x01', `${base}..${head}`], { cwd: root, encoding: 'utf8' }))
 }
 
 const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
@@ -174,7 +180,7 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
     else if (path) found.push(`Line ${number} names the local path ${path[2]}, which no reviewer can open. Publish the file with node ci/proof.mjs, or say what it showed.`)
     for (const [, inside] of text.matchAll(picture)) {
       const address = addressOf(inside)
-      const name = address.replace(proofRoot(repository), '')
+      const name = nameOf(address, proofRoot(repository))
       if (!address.startsWith('https://')) continue
       if (/\s/.test(address)) found.push(`Line ${number} shows an image whose address holds a space, so GitHub draws nothing: ${address.slice(0, 120)}. ${PASTE}`)
       else if (name !== address && !PROOF_FILE.test(name)) found.push(`Line ${number} shows an image from the proof release under a name proof gives no file: ${name.slice(0, 120)}. A proof file name holds only letters, digits, dots and dashes and ends in ten characters of its content hash. ${PASTE}`)
@@ -218,9 +224,9 @@ async function main() {
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
   const commits = pr
-    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
-        const [oid, message] = JSON.parse(line)
-        return { oid, message }
+    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.author.name, .commit.committer.name, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
+        const [oid, author, committer, message] = JSON.parse(line)
+        return { oid, author, committer, message }
       })
     : branchCommits(root, mergeBase(root))
   found.push(...commitFaults(commits))

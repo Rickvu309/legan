@@ -62,7 +62,7 @@ type Deps = {
 export type Notices = {
   mayGo: MayGo
   look(): Promise<void>
-  act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>): Promise<string>
+  act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>, channel: string): Promise<string>
   pause(tx: Tx, accountId: AccountId, wanted: Pause): Promise<void>
   routes(app: Hono<Env>): void
 }
@@ -438,7 +438,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
-    act: async (accountId, entryId, step) => (step === 'again' ? await again(accountId, entryId) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
+    act: async (accountId, entryId, step, channel) => (step === 'again' ? await again(accountId, entryId, channel) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },

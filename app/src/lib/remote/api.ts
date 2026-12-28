@@ -1,5 +1,7 @@
 import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 
+type QuoteSource = { run?: string; document?: string }
+
 type RunsAsk = {
   kind: AiKind
   sessionId?: string | null | undefined
@@ -8,6 +10,7 @@ type RunsAsk = {
   projectId?: string | null | undefined
   sources?: readonly string[] | undefined
   files?: readonly { fileId: string }[] | undefined
+  quote?: QuoteSource | QuoteSource[] | undefined
   pick?: SourcePick | null | undefined
 }
 
@@ -244,6 +247,25 @@ export function createApi({
     })
   }
 
+  const asking = new Map<string, Promise<Fields>>()
+
+  function askText(fileId: string): Promise<Fields> {
+    const joined = asking.get(fileId)
+    if (joined) return joined
+    const asked = request<Fields>('GET', `/files/${segment(fileId)}/text`).finally(() => asking.delete(fileId))
+    asking.set(fileId, asked)
+    return asked
+  }
+
+  async function text(fileId: string, { signal, once }: ReadOptions & { once?: boolean } = {}): Promise<Fields> {
+    for (;;) {
+      signal?.throwIfAborted()
+      const answer = await askText(fileId)
+      signal?.throwIfAborted()
+      if (once || answer['reading'] !== true) return answer
+    }
+  }
+
   return {
     request,
     stream,
@@ -251,7 +273,7 @@ export function createApi({
       upload,
       downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
-      text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
+      text,
     },
     machines: {
       pairingCode: () => request<Fields>('POST', '/machines/pairing'),

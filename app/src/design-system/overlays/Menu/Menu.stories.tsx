@@ -816,7 +816,7 @@ export const MoveToTapped: Story = {
 type StorybookWindow = Window & { __STORYBOOK_ADDONS_CHANNEL__?: { last: (event: string) => unknown[] | undefined } }
 
 const framed = (width: number): Story => ({
-  render: () => <iframe title={'Actions menu at ' + width} src="iframe.html?id=overlays-menu--move-to-tapped&viewMode=story"
+  render: () => <iframe title={`Actions menu at ${width}`} src="iframe.html?id=overlays-menu--move-to-tapped&viewMode=story"
     style={{ display: 'block', width, maxWidth: '100%', height: 420, border: 0 }} />,
   play: async ({ canvasElement }) => {
     const frame = within(canvasElement).getByTitle<HTMLIFrameElement>('Actions menu at ' + width)

@@ -11,9 +11,11 @@ import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
+import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
 import { isAboutStopped, isQuestion } from './asking.ts'
+import { createShown } from './documentIds.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
@@ -22,7 +24,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { agreedDocuments, agreedTitle, createSteps, proposed, standing, type AgreedTitle, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -42,6 +44,7 @@ export type BotHandle = {
   place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void>
+  arrived(tx: Queryable, accountId: AccountId, key: string): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
@@ -60,6 +63,9 @@ export type BotHandle = {
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
   standing: typeof standing
+  shown(accountId: AccountId, text: string): Promise<string>
+  agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
+  agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
 
 const LOOK_EVERY_MS = 250
@@ -74,34 +80,43 @@ export const bot: Module<BotHandle> = {
     const { db, clock, config, log } = platform
     const records = use(workspace)
     const every = use(needs)
+    const written = use(documents)
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
+    const shown = createShown(db, records, written)
+    const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await shownEntries(shown, accountId, page.entries) })
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
-    const buttons = createButtons(platform, records, () => parts.showChoice ?? null)
-    const voice: Voice = createVoice(platform, records, () => parts.speak ?? null, () => parts.partly ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
+    const speak: Speak = async spoken => {
+      const { accountId, text, answer: said, notice } = spoken
+      const show = await shown(accountId, [text, said?.markdown ?? '', notice?.subject ?? ''])
+      return parts.speak?.({ ...spoken, text: show(text), answer: said && { quoted: said.quoted.map(show), markdown: show(said.markdown) }, ...(notice && { notice: { ...notice, subject: show(notice.subject) } }) })
+    }
+    const showChoice: ShowChoice = async asked => parts.showChoice?.({ ...asked, text: (await shown(asked.accountId, [asked.text]))(asked.text) })
+    const buttons = createButtons(platform, records, () => (parts.showChoice ? showChoice : null))
+    const voice: Voice = createVoice(platform, records, () => (parts.speak ? speak : null), () => parts.partly ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files), work })
+    const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
-    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
+    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over, work)
     const tools = createTools(platform, work, records, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
+    const turns = createTurns({ ...outside, records, work, documents: written, names: reader, steps, buttons, computers, isOn, typing, over, shown })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
       const turn = await turns.answering(accountId)
       return turn && { turn: turn.turn, run: turn.running ? await chatTurns.run(accountId, turn.turn) : null }
     }
-    const live = createLive(platform, signedIn, answering)
+    const live = createLive(platform, signedIn, answering, shown)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => parts.showChoice ?? null, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => parts.speak ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
@@ -130,18 +145,20 @@ export const bot: Module<BotHandle> = {
       async record(tx, accountId, entry) {
         if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return record(tx, accountId, entry)
         const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
-        return record(tx, accountId, { ...entry, content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
+        const ownOnly = entry.ownOnly ?? (entry.itemId ? await isOwnNow({ records, documents: written }, tx, accountId, entry.itemId) : undefined)
+        return record(tx, accountId, { ...entry, ...(ownOnly !== undefined && { ownOnly }), content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
       },
       join,
       card,
       place,
       sent: (tx, accountId, key, ref) => sent(tx, accountId, key, ref, clock.now()),
       holdBack,
+      arrived,
       hold,
       withoutFiles: (tx, accountId, key, but) => withoutFiles(tx, accountId, key, clock.now(), but),
       answer,
       byRef,
-      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, async (_, entryId, step) => (step === 'undo' ? (await undo.press(accountId, entryId)) ?? SAID.gone : notices.act(accountId, entryId, step))),
+      press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, async (_, entryId, step) => (step === 'undo' ? (await undo.press(accountId, entryId)) ?? SAID.gone : notices.act(accountId, entryId, step, pressed.channel))),
       connect(more) {
         Object.assign(parts, more)
       },
@@ -182,11 +199,14 @@ export const bot: Module<BotHandle> = {
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       standing,
+      shown: async (accountId, text) => (await shown(accountId, [text]))(text),
+      agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
+      agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)
-        exportRoute(app, platform, signedIn.requireAccount, zoneShown)
-        searchRoute(app, db, signedIn.requireAccount)
+        exportRoute(app, platform, signedIn.requireAccount, zoneShown, shown)
+        searchRoute(app, db, signedIn.requireAccount, shown)
         notices.routes(app)
         undo.routes(app)
         stops.routes(app)
@@ -204,11 +224,11 @@ export const bot: Module<BotHandle> = {
           if (around !== undefined) {
             const page = await readAround(db, accountId, whole(around))
             if (!page) throw new HttpError(404, 'not_found', 'This message is deleted.')
-            return ctx.json(page)
+            return ctx.json(await shownPage(accountId, page))
           }
           const page = after === undefined ? await readPage(db, accountId, before ?? null) : await readNewer(db, accountId, after)
           if (!page) throw new HttpError(400, 'invalid_cursor', UNKNOWN_PLACE)
-          return ctx.json(page)
+          return ctx.json(await shownPage(accountId, page))
         })
         app.post('/bot/turns/:id/stop', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)

@@ -8,12 +8,14 @@ import { PAGES, pathOf, productFiles, productPage } from './product-pages.mjs'
 const published = { home: true, legal: true, products: true }
 const EVERY_SETTING = Object.fromEntries(Object.keys(ON_FOR_EVERYONE).map(name => [name, true]))
 const NOTHING_ON = Object.fromEntries(Object.keys(ON_FOR_EVERYONE).map(name => [name, false]))
+const EVERY_STATE = [NOTHING_ON, { ...NOTHING_ON, BOT_THREAD: true }, { ...NOTHING_ON, HUB: true }, EVERY_SETTING]
 const PROOF = { issue: 'LEG-1', date: '2026-12-27' }
 const page = (key, more = {}) => productPage(key, { published, script: '/frame.js', ...more })
 const change = (key, fields) => PRODUCTS.map(product => (product.key === key ? { ...product, ...fields } : product))
 const main = html => html.match(/<main[\s\S]*<\/main>/)[0]
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 const proved = (key, count) => ({ ...PAGES, [key]: { ...PAGES[key], tasks: PAGES[key].tasks.map((task, i) => ({ ...task, proof: i < count ? PROOF : null })) } })
+const listUnder = (html, title) => [...html.match(new RegExp(`<h2[^>]*>${title}</h2>[\\s\\S]*?</ul>`))[0].matchAll(/<li>(.*?)<\/li>/g)].map(([, line]) => line)
 const tasksOn = html => html.match(/<article>/g)?.length ?? 0
 
 test('every product of the list has a page, at an address that stays when the product is renamed', () => {
@@ -96,7 +98,7 @@ test('the hub and the conversation wait for their settings, also with a record',
   assert.equal(tasksOn(off('router')), 3)
   assert.equal(tasksOn(on('router')), 4)
   assert.equal(tasksOn(off('bot')), 1)
-  assert.equal(tasksOn(on('bot')), 4)
+  assert.equal(tasksOn(on('bot')), 3)
   assert.doesNotMatch(main(off('bot')), /\bconversation\b|\bcards?\b|\bdelete/i)
   assert.doesNotMatch(main(on('bot')), /\bdelete/i)
   assert.equal(main(off('router')).match(/\bhub\b/gi).length, 1)
@@ -150,10 +152,26 @@ test('a screen says that it is a sample, and a page without a screen has no empt
   }
 })
 
-test('Router and Bot are about half as long as Office and Factory', () => {
-  const length = key => words(main(page(key, { on: EVERY_SETTING, pages: proved(key, 3) })).replace(/<div class="intro">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, '')).split(' ').length
-  const long = (length('task') + length('factory')) / 2
-  for (const key of ['router', 'bot']) assert.ok(length(key) <= long * .6, `${key} has ${length(key)} words, and a long page has ${long}`)
+test('what a product needs and what it does not do yet follow the settings', () => {
+  for (const on of EVERY_STATE) {
+    const needs = key => listUnder(page(key, { on }), 'What you need')
+    const notYet = key => listUnder(page(key, { on }), 'What it does not do yet')
+    const signedIn = line => `${line}${on.HUB ? ', or Claude Code with a hub' : ''}.`
+    assert.equal(needs('task')[1], signedIn('Claude Code or Codex, signed in on that computer with your own account'))
+    assert.equal(needs('factory')[1], signedIn('Claude Code for drafting. Builds run with Claude Code or Codex, signed in with your own account'))
+    for (const key of ['router', 'bot']) assert.equal(needs(key)[0], signedIn('A Mac or Linux computer that stays on, with Claude Code or Codex signed in'))
+    assert.equal(needs('bot')[1], `Claude Code for ${on.BOT_THREAD ? 'the conversation, ' : ''}emails, forwarded messages and attached files.`)
+    assert.equal(notYet('router')[0], on.HUB ? 'Send Codex work through a hub.' : 'Serve a team. Only you can use your accounts.')
+    assert.equal(notYet('bot')[0], on.BOT_THREAD ? 'Think while all your computers are off.' : 'Work while all your computers are off. New requests wait until one is on.')
+  }
+})
+
+test('Router and Bot are about half as long as Office and Factory with all their examples, as they are and with every example of Bot', () => {
+  for (const on of EVERY_STATE) {
+    const length = (key, pages) => words(main(page(key, { on, pages })).replace(/<div class="intro">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, '')).split(' ').length
+    const long = (length('task', proved('task', 9)) + length('factory', proved('factory', 9))) / 2
+    for (const [key, pages] of [['router', PAGES], ['bot', PAGES], ['bot', proved('bot', 9)]]) assert.ok(length(key, pages) <= long * .6, `${key} has ${length(key, pages)} words with ${JSON.stringify(on)}, and a long page has ${long}`)
+  }
 })
 
 test('the header and the footer lead to every product page, and the header marks the open one', () => {

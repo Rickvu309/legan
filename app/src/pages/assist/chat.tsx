@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, MouseEvent, ReactNode, Ref } from 'react'
 import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system/index.ts'
 import { getState, uid } from '../../lib/store.ts'
+import { cutText } from '../../lib/cutText.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { answer } from './match.ts'
 import { clock } from './runs.ts'
@@ -85,7 +86,7 @@ export function Cite({ c }: { c: ChatCite }) {
 
 
 function stepsFor(prompt: string, reply: Answer) {
-  const short = prompt.length > 32 ? prompt.slice(0, 32) + '…' : prompt
+  const short = cutText(prompt, 33)
   const steps: ChatStep[] = [{ title: 'Searched your work', detail: `“${short}”` }]
   const kinds = [...new Set((reply.cites || []).map(c => c.kind))]
   for (const k of kinds) {

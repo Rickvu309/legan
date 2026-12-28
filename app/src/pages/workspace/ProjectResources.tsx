@@ -103,7 +103,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
                   ? <Tooltip label={`Use ${TYPES}`}><span className="ws-upload-msg" tabIndex={0}>{uploadError(u)}</span></Tooltip>
                   : <span className="ws-upload-msg">{uploadError(u)}</span>
                 : u.progress >= 1
-                ? <span className="ws-upload-reading" role="status">Reading the text…</span>
+                ? <span className="ws-upload-reading" role="status">Saving…</span>
                 : <span className="ws-upload-bar" role="progressbar" aria-label={'Uploading ' + u.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(u.progress * 100)}><i style={{ transform: `translateX(${u.progress * 100 - 100}%)` }} /></span>}
               <IconButton icon="close" size="sm" label={(u.error ? 'Dismiss ' : 'Cancel upload of ') + u.name} onClick={() => dismissUpload(u.id)} />
             </div>

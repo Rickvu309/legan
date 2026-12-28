@@ -1,33 +1,52 @@
 import { useMemo } from 'react'
+import { saveDraft, useDraft } from '../../lib/drafts.ts'
 import type { AppState } from '../../lib/store.ts'
-import { getState } from '../../lib/store.ts'
-import type { DraftKey } from './drafts.ts'
-import { saveDraft, useDraft } from './drafts.ts'
+import { getState, useStore } from '../../lib/store.ts'
+import { quotesIn, type QuotedFrom } from './followUpInput.ts'
 
+type DraftKey = Parameters<typeof saveDraft>[0]
 type Quote = NonNullable<NonNullable<AppState['agentPanel']>['quote']>
 
-type Extras = { sources: string[]; quote: Quote | null }
+type Extras = { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined }
+type Saved = Extras & { placed?: string[] }
 
 export const extrasKey = (draft: DraftKey): DraftKey => `${draft}:extras:unsent`
 
-function read(saved: string): Extras {
+function read(saved: string): Saved {
   try {
-    const { sources, quote } = JSON.parse(saved || '{}')
-    return { sources: Array.isArray(sources) ? sources.filter(id => typeof id === 'string') : [], quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null }
+    const { sources, quote, quoted, placed } = JSON.parse(saved || '{}')
+    return { sources: Array.isArray(sources) ? sources.filter(id => typeof id === 'string') : [], quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }) }
   } catch {
     return { sources: [], quote: null }
   }
 }
 
-export const extrasOf = (draft: DraftKey, saved = getState().composerDrafts?.[extrasKey(draft)] ?? ''): Extras => read(saved)
+const savedOf = (key: DraftKey): string => getState().composerDrafts?.[key] ?? ''
+
+function quotedIn({ quoted, placed = [], ...extras }: Saved, text: string): Extras {
+  const quotes = quotesIn(text)
+  if (!quotes.length) return extras
+  const unplaced = quotes.some(quote => !placed.includes(quote))
+  return { ...extras, ...((quoted || unplaced) && { quoted: [...(quoted ?? []), ...(unplaced ? [{}] : [])] }) }
+}
+
+export const extrasOf = (draft: DraftKey, text = savedOf(draft), saved = savedOf(extrasKey(draft))): Extras => quotedIn(read(saved), text)
 
 export function keepExtras(draft: DraftKey, next: Partial<Extras>): void {
-  const extras = { ...extrasOf(draft), ...next }
-  const saved = extras.sources.length || extras.quote ? JSON.stringify(extras) : ''
-  if (saved !== (getState().composerDrafts?.[extrasKey(draft)] ?? '')) saveDraft(extrasKey(draft), saved)
+  const { placed, ...held } = read(savedOf(extrasKey(draft)))
+  const extras: Saved = { ...held, ...next }
+  if (extras.quoted) extras.placed = next.quoted ? quotesIn(savedOf(draft)) : placed ?? []
+  const saved = extras.sources.length || extras.quote || extras.quoted?.length ? JSON.stringify(extras) : ''
+  if (saved !== savedOf(extrasKey(draft))) saveDraft(extrasKey(draft), saved)
+}
+
+export function typeDraft(draft: DraftKey, text: string): void {
+  saveDraft(draft, text)
+  if (!text.trim() && read(savedOf(extrasKey(draft))).quoted) keepExtras(draft, { quoted: undefined })
 }
 
 export function useKeptExtras(draft: DraftKey): Extras {
   const [saved] = useDraft(extrasKey(draft))
-  return useMemo(() => read(saved), [saved])
+  const text = useStore(s => (saved ? s.composerDrafts?.[draft] ?? '' : ''))
+  return useMemo(() => quotedIn(read(saved), text), [saved, text])
 }

@@ -26,3 +26,4 @@ owns_tables:
   - channels_runs
   - channels_sends
   - channels_stranger_replies
+  - channels_asked

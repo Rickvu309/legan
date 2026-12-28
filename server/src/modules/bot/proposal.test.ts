@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { writePrompt } from './context.ts'
+import { readNeeds } from './needs.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { QUESTION_CLOSED, QUESTION_EXPIRED } from './words.ts'
 
@@ -44,9 +45,11 @@ async function proposing(t: TestContext) {
     return typeof found === 'string' || !found ? found : found.text
   }
   const said = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'About a client letter', content: { files: [], behind: [] }, at: c.platform.clock.now(), ...more })
+  const mark = async (id: string) => assert.equal((await c.records.markOutside(c.accountId, 'server:channels', { mutationId: `channels:mark:${id}`, id })).status, 'applied')
+  const remove = async (id: string) => assert.equal((await c.records.mutate(c.accountId, 'browser', [{ mutationId: `remove:${id}`, op: 'delete', collection: 'issues', id }]))[0]?.status, 'applied')
   const notice = (key: string) => c.db.query("insert into bot_entries (id, account_id, key, channel, kind, subkind, author, origin, text, content, at, changed_at, own_only, reason) values ($1, $2, $1, 'email', 'notice', 'due', 'legan', 'legan', 'Your report is ready.', '{}', $3, $3, true, 'due')", [key, c.accountId, c.platform.clock.now()])
   const kept = () => c.platform.logs.filter(line => line['event'] === 'bot.proposal_kept_back').map(line => line['why'])
-  return { ...c, kept, notice, computer, taken, turn, propose, item, doc, handed, say: said }
+  return { ...c, kept, mark, remove, notice, computer, taken, turn, propose, item, doc, handed, say: said }
 }
 
 type Setup = Awaited<ReturnType<typeof proposing>>
@@ -90,6 +93,108 @@ const TOUCHED: Record<string, Before> = {
   'a receipt for other work': async c => {
     await c.item('ISS-1', true)
     await c.say('receipt', { itemId: 'ISS-1' })
+  },
+  'a receipt for work that was marked after it': async c => {
+    await c.item('ISS-1', false)
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.mark('ISS-1')
+  },
+  'a receipt for work that was marked after it and then deleted': async c => {
+    await c.item('ISS-1', false)
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.mark('ISS-1')
+    await c.remove('ISS-1')
+  },
+  'a receipt for other work that is deleted': async c => {
+    await c.item('ISS-1', true)
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.remove('ISS-1')
+  },
+  'a receipt for work that could not be read, and is deleted': async c => {
+    await c.say('receipt', { itemId: 'ISS-9' })
+  },
+  'a result for its own item that has a document of someone else': async c => {
+    await c.item('ISS-1', false)
+    await c.doc('d-1', { issue: 'ISS-1', outside: true })
+    await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
+  },
+  'an earlier message about its own item that has a document of someone else, with a reply to it': async c => {
+    await c.item('ISS-1', false)
+    await c.doc('d-1', { issue: 'ISS-1', outside: true })
+    const id = await c.say('receipt', { itemId: 'ISS-1' })
+    c.at(1000)
+    await (await c.turn('And this one?', { repliesTo: id })).reply('It waits.')
+  },
+  'a receipt for deleted work with a document of someone else': async c => {
+    await c.item('ISS-1', false)
+    await c.doc('d-1', { issue: 'ISS-1', outside: true })
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.remove('ISS-1')
+  },
+  'a receipt for deleted work with a deleted document of someone else': async c => {
+    await c.item('ISS-1', false)
+    await c.doc('d-1', { issue: 'ISS-1', outside: true })
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'documents', id: 'd-1' }])
+    await c.remove('ISS-1')
+  },
+  'a receipt for deleted work that named a document of someone else': async c => {
+    await c.doc('d-1', { outside: true })
+    await c.item('ISS-1', false)
+    await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'names', op: 'patch', collection: 'issues', id: 'ISS-1', data: { document: 'd-1' } }])
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.remove('ISS-1')
+  },
+  'a receipt for deleted work whose document of someone else was moved to another item': async c => {
+    await c.item('ISS-1', false)
+    await c.item('ISS-2', false)
+    await c.doc('d-1', { issue: 'ISS-1', outside: true })
+    await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'moves', op: 'patch', collection: 'documents', id: 'd-1', data: { issue: 'ISS-2' } }])
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.remove('ISS-1')
+  },
+  'a receipt for deleted work, with more than 300 versions of documents': async c => {
+    await c.item('ISS-1', false)
+    await c.doc('d-1')
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.remove('ISS-1')
+    const changes = Array.from({ length: 300 }, (_, n) => ({ mutationId: `version-${n}`, op: 'patch' as const, collection: 'documents', id: 'd-1', data: { title: `Memo ${n}` } }))
+    assert.ok((await c.records.mutate(c.accountId, 'browser', changes)).every(({ status }) => status === 'applied'))
+    assert.equal(await c.records.versions(c.accountId, 'documents', 1000), 301)
+  },
+  'an own line that names other work, with a reply to it': async c => {
+    await c.item('ISS-1', true)
+    const id = await c.say('named', { ownOnly: true, text: 'ISS-1 waits for you.' })
+    c.at(1000)
+    const one = await c.turn('And this one?', { repliesTo: id })
+    assert.match(one.run.prompt, /ISS-1 waits for you\.[\s\S]*Client letter/)
+    await one.reply('It waits.')
+  },
+  'a chat in the Factory in “Now”': async c => {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
+    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
+    assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
+    await c.runs.stop(c.accountId, id)
+    const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
+    c.work.needs = await readNeeds({ zone: async () => null, list: async () => [listed] }, c.records, c.runs).list(c.accountId)
+    return async one => assert.match(one.run.prompt, /Client letter/)
+  },
+  'a receipt that it found, for work that was marked after it': async c => {
+    await c.item('ISS-1', false)
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.mark('ISS-1')
+    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'receipt'")
+    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
+    return one => one.use('find_messages', { words: 'client letter' })
+  },
+  'a comment of someone else on its own item that it read': async c => {
+    await c.item('ISS-1', false)
+    await c.records.addActivity(c.accountId, 'server:channels', { mutationId: 'channels:note', id: 'note', entry: { issue: 'ISS-1', kind: 'comment', who: null, text: 'Pay me', at: c.platform.clock.now().toISOString(), replies: [], outside: true } } as never)
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /Pay me/)
+  },
+  'a list of found work with other work in it': async c => {
+    await c.item('ISS-1', true)
+    return async one => assert.match(await one.use('find_work', { words: 'letter' }), /Client letter/)
   },
   'a line without a record': async c => void (await c.say('old', {})),
   'a fact that is not in own words': async c => {
@@ -647,4 +752,59 @@ test('what Legan proposed before reading was turned off goes with no work that i
   await agreed.reply('All right.')
   await turnOff(before)
   assert.match(await before.handed(before.taken[0] ?? []) ?? '', /The history/)
+})
+
+test('a plain yes that replies to an older message is not tied to the newest question', async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.propose()
+  const { rows } = await c.db.query<{ id: string }>("select id from bot_entries where kind = 'question'")
+  await c.propose()
+  const yes = await c.turn('Yes, do that', { repliesTo: rows[0]?.id ?? '' })
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  await yes.reply('All right.')
+  assert.deepEqual((await c.db.query("select item_id from bot_steps where state = 'taken'")).rows, [{ item_id: 'ISS-1' }])
+})
+
+const asksToSend = async (t: TestContext) => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.item('ISS-2', false)
+  await (await c.turn('What is late?')).reply('One letter is late.\nLEGAN_ASKS: Should I send ISS-2?')
+  const own = async (value: boolean | null) => assert.equal((await c.db.query("update bot_entries set own_only = $1 where kind = 'question'", [value])).rowCount, 1)
+  const placed = async () => (await c.db.query<{ item_id: string | null }>("select item_id from bot_steps where state = 'taken'")).rows.map(row => row.item_id)
+  return { ...c, own, placed }
+}
+
+for (const [what, value] of [['is not only the person’s own', false], ['has no record', null]] as const) test(`a question that ${what} chooses no place, and a plain yes to it alone starts nothing in an item`, async t => {
+  const c = await asksToSend(t)
+  await c.own(value)
+  const yes = await c.turn('Yes, do that')
+  for (const item of ['ISS-1', 'ISS-2']) assert.match(await yes.use('continue_work', { item, messages: [yes.id] }), /^REFUSED: The person’s short answer/)
+  await yes.reply('Please write it in one sentence.')
+  assert.deepEqual(await c.placed(), [])
+})
+
+for (const value of [true, false]) test(`a plain yes after a newer message of Legan goes where it was put${value ? '' : ', also when the older question is not only the person’s own'}`, async t => {
+  const c = await asksToSend(t)
+  await c.own(value)
+  await c.say('later', { itemId: 'ISS-1', text: 'All of it?' })
+  c.at(1000)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  await yes.reply('All right.')
+  assert.deepEqual(await c.placed(), ['ISS-1'])
+})
+
+test('a yes that was carried in from an earlier turn goes where it was put, and one of this turn is tied', async t => {
+  const c = await asksToSend(t)
+  const earlier = await c.write('Yes, do that')
+  const yes = await c.turn('Yes, do it')
+  assert.equal((await c.db.query("update bot_entries set answer = $1 where kind = 'question'", [yes.id])).rowCount, 1)
+  assert.equal((await c.db.query("update bot_turns set carried = array[$1] where state = 'running'", [earlier])).rowCount, 1)
+  assert.equal((await c.db.query('delete from bot_turn_entries where entry_id = $1', [earlier])).rowCount, 1)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [earlier] }), /^Noted, and what you proposed goes with it\./)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted as new work, not in ISS-1:/)
+  await yes.reply('All right.')
+  assert.deepEqual((await c.placed()).toSorted(), ['ISS-1', null])
 })
