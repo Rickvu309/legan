@@ -144,8 +144,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  const bytes = Buffer.byteLength(JSON.stringify(next))
-  if (bytes > LIMITS.recordBytes && (!takingOut || bytes > Buffer.byteLength(JSON.stringify(current)))) return { outcome: refused('too_large') }
+  if (!takingOut && Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
   return { data: next }
 }
 
@@ -553,7 +552,7 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
 }
 
 async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, people: readonly string[]): Promise<void> {
-  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, members }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data: { members } }))
+  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, data }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data }))
   for (let at = 0; at < changes.length; at += LIMITS.mutationsPerBatch) {
     const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')
     if (results.some(({ status }) => status !== 'applied')) throw new Error('Someone who left the workspace could not be taken out of a team or a project.')

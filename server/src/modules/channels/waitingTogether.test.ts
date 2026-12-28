@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { HttpError } from '../../platform/index.ts'
+import { holdBack } from '../../platform/testing/index.ts'
+import { untilWaiting } from './testing/holding.ts'
+import { setup } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 import { createUndo } from './undo.ts'
 
@@ -88,7 +92,7 @@ async function waiting(t: TestContext, texts = [A, B], app = false, withFile = f
     assert.equal(view?.message, message)
     return { run, view }
   }
-  return { ...c, rows, comments, words, remove, finish, started }
+  return { ...c, first, rows, comments, words, remove, finish, started }
 }
 
 for (const app of [false, true]) for (const gone of [A, B]) test(`on ${app ? 'the page' : 'Telegram'} only the ${gone === A ? 'second' : 'first'} message starts and both stay on the issue`, async t => {
@@ -234,4 +238,166 @@ for (const gone of [A, B]) test(`the ${gone === A ? 'second' : 'first'} message 
   assert.equal((await c.runs.get(c.accountId, runs[0]!.id))?.message, request)
   assert.ok(runs[0]!.prompt.includes(request))
   assert.deepEqual(await c.words(), [A, B, C])
+})
+
+for (const gone of [A, B]) test(`the ${gone === A ? 'second' : 'first'} message goes with the next request after a busy start`, async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let removed = false
+  c.runs.start = async () => {
+    c.runs.start = start
+    await c.remove(gone)
+    removed = true
+    throw new HttpError(409, 'session_busy', 'Busy.')
+  }
+  assert.deepEqual(await c.finish(), [])
+  assert.ok(removed)
+  await c.asked(C, 'ISS-1')
+  await c.settle()
+  const runs = await c.work()
+  assert.equal(runs.length, 1)
+  const request = [gone === A ? B : A, C].join('\n\n')
+  assert.equal((await c.runs.get(c.accountId, runs[0]!.id))?.message, request)
+  assert.ok(runs[0]!.prompt.includes(request))
+  assert.deepEqual(await c.words(), [A, B, C])
+})
+
+test('a private start waits for deletion and leaves the remaining message for the next request', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  const { setActivityWords } = c.records
+  const splitting = Promise.withResolvers<void>()
+  let deletion: Promise<void> | undefined
+  let waited = false
+  c.records.setActivityWords = async (...args) => {
+    c.records.setActivityWords = setActivityWords
+    splitting.resolve()
+    await untilWaiting(c.platform, 1)
+    waited = true
+    return setActivityWords(...args)
+  }
+  c.runs.start = async () => {
+    c.runs.start = start
+    deletion = c.remove(A)
+    await Promise.race([splitting.promise, deletion])
+    throw new HttpError(409, 'issue_private', 'Private.')
+  }
+  assert.deepEqual(await c.finish(), [])
+  await deletion
+  assert.ok(waited)
+  const { rows } = await c.platform.db.query("select step, wordless from channels_inbound where waits_for = 'ISS-1'")
+  assert.deepEqual(rows, [{ step: null, wordless: true }])
+  await c.asked(C, 'ISS-1')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  assert.equal((await c.runs.get(c.accountId, run.id))?.message, [B, C].join('\n\n'))
+})
+
+test('a successful start links the remaining message once when the first is deleted during the start', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  c.runs.start = async (...args) => {
+    c.runs.start = start
+    const run = await start(...args)
+    await c.remove(A)
+    return run
+  }
+  const { run } = await c.started([A, B].join('\n\n'))
+  const comment = (await c.comments()).find(row => row.data?.['text'] === B)
+  assert.equal(comment?.data?.['run'], run.id)
+  assert.equal(comment?.data?.['unsent'], null)
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 2)
+})
+
+test('/stop on the remaining message stops work being started for both messages', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let id: Awaited<ReturnType<typeof start>>['id'] | undefined
+  c.runs.start = async (...args) => {
+    c.runs.start = start
+    await c.remove(A)
+    await c.write('/stop')
+    const other = await setup(t, { database: c.platform.database, thread: 'on' })
+    other.platform.clock.advance(c.platform.clock.now().getTime() - other.platform.clock.now().getTime() + 2100)
+    const release = await holdBack(c.platform, 'channels.next', '')
+    await other.platform.outbox.drain()
+    await release()
+    assert.ok((await c.rows()).every(row => !row.waits_for))
+    const run = await start(...args)
+    id = run.id
+    return run
+  }
+  assert.deepEqual(await c.finish(), [])
+  assert.ok(id)
+  assert.equal((await c.runs.get(c.accountId, id))?.state, 'stopped')
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 2)
+})
+
+test('a refusal covers the remaining message when the first goes during the start', async t => {
+  const c = await waiting(t)
+  const { start } = c.runs
+  let tries = 0
+  c.runs.start = async (...args) => {
+    if (++tries > 1) return start(...args)
+    await c.remove(A)
+    throw new HttpError(409, 'document_over_limit', 'Too large.')
+  }
+  const runs = await c.finish()
+  await c.settle()
+  assert.equal(tries, 1)
+  assert.deepEqual(runs, [])
+  assert.ok((await c.rows()).every(row => !row.waits_for))
+  assert.deepEqual(await c.work(), [])
+})
+
+for (const hidden of [false, true]) test(`the remaining message hears once that ${hidden ? 'its issue is private' : 'the person stopped the work'} just as it would alone`, async t => {
+  const notice = async (joined: boolean) => {
+    const c = await waiting(t, joined ? [A, B] : [B])
+    if (hidden) {
+      const { start } = c.runs
+      c.runs.start = async (...args) => {
+        c.runs.start = start
+        if (joined) await c.remove(A)
+        await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate: true } }])
+        return start(...args)
+      }
+      await c.computer.finish(c.first, 'The memo.')
+    } else {
+      if (joined) await c.remove(A)
+      await c.computer.ask(c.first, 'Which year?')
+      await c.platform.db.tx(tx => c.runs.stopTogether(tx, c.accountId, [c.first.id], () => true))
+    }
+    const said = await c.settle()
+    const replies = [...c.replies]
+    assert.deepEqual(await c.settle(), [])
+    assert.deepEqual(await c.work(), [])
+    assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 1)
+    if (!hidden) assert.equal((await c.runs.get(c.accountId, c.first.id))?.state, 'stopped')
+    return said.flatMap((text, i) => text.includes(hidden ? 'Its issue is private' : 'You stopped this work') ? [{ text, toRemaining: replies[i] === (joined ? 103 : 102) }] : [])
+  }
+  const alone = await notice(false)
+  assert.equal(alone.length, 1)
+  assert.ok(alone[0]?.toRemaining)
+  assert.deepEqual(await notice(true), alone)
+})
+
+test('a refusal during processing leaves the notice to the original attempt', async t => {
+  const c = await waiting(t)
+  const [head, kept] = await c.rows()
+  assert.ok(head && kept)
+  await c.platform.db.query("update channels_inbound set outcome = outcome - 'workItemId' where id = $1", [head.id])
+  await c.remove(A)
+  await c.computer.ask(c.first, 'Which year?')
+  await c.platform.db.tx(tx => c.runs.stopTogether(tx, c.accountId, [c.first.id], () => true))
+  const said = await c.settle()
+  const { rows } = await c.platform.db.query("select outcome->>'why' as why, outcome ? 'workItemId' as finished from channels_inbound where id = $1", [kept.id])
+  assert.deepEqual(rows.map(row => [String(row['why']).includes('You stopped this work'), row['finished']]), [[true, false]])
+  assert.ok(!said.some(text => text.includes('You stopped this work')))
+  assert.deepEqual(await c.work(), [])
 })

@@ -499,6 +499,23 @@ async function ofColleague(t: TestContext) {
   return ctx
 }
 
+test('a page opened before the hub’s computer was connected again lists and removes the names of its hub now', async t => {
+  const ctx = await leaving(t)
+  const { names, desktop, today, owner } = ctx
+  await ctx.lists([])
+  await ctx.count(desktop, { [today()]: [total({ caller: ANNA }), total({ caller: BEN })] }, { names })
+  const pairing = await ctx.send<{ code: string }>('POST', '/machines/pairing', owner.headers)
+  const next = (await ctx.send<typeof desktop>('POST', '/runner/pair', {}, { code: pairing.body.code, name: 'Desktop', os: 'Linux', previousToken: desktop.token })).body
+  assert.notEqual(next.machineId, desktop.machineId)
+  await ctx.lists([], next)
+  await ctx.count(next, { [today()]: [total({ caller: ANNA }), total({ caller: BEN })] }, { names })
+  assert.deepEqual(await ctx.former(), [[ANNA, 'Anna'], [BEN, 'Ben']])
+  assert.equal(await ctx.unname(), 204)
+  assert.deepEqual([await ctx.former(), await ctx.former(owner, next), await ctx.marks()], [[[BEN, 'Ben']], [[BEN, 'Ben']], [[next.machineId, ANNA]]])
+  const other = await testSignIn(ctx.app, ctx.platform)
+  assert.deepEqual([await ctx.former(other), await ctx.unname(BEN, other)], ['computer_not_found', 'computer_not_found'])
+})
+
 test('names in the counts of a colleague’s hub are listed to nobody else in the account', async t => {
   const ctx = await ofColleague(t)
   assert.equal(await ctx.former(), 'computer_not_found')

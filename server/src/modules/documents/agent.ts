@@ -12,7 +12,7 @@ import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { BUSY, LOST, OVER_LIMIT, TIMEOUT } from './files.ts'
 import { CONVERT_TURNS } from './limits.ts'
-import { GIVEN_FOLDER, GIVEN_TO_READ, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, toReadRules, unchangedLine, type GivenRow } from './given.ts'
+import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, toReadRules, unchangedLine, type GivenRow } from './given.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
@@ -115,6 +115,13 @@ function formatRules(kind: DocumentKind): string[] {
     : ['Write report.md as Markdown, this way:', ...REPORT_FORMAT, '- Images and horizontal rules are dropped.']
 }
 
+const PDF_RULES: Readonly<Record<DocumentKind, string>> = {
+  document: `If the person wants the document as a PDF, save only ${FILE_FOR.document} and make no PDF of it yourself: Legan makes the PDF from the document. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one.`,
+  deck: SLIDES_PDF_RULE,
+}
+const NO_PDF_OF_SLIDES = 'Make no PDF of slides either, and do not promise one.'
+const OTHER_PDF = 'A PDF of something else, such as a filled form, is a file like any other: save it.'
+
 function newResultRules(forIssue: boolean): string {
   const document = forIssue ? 'the work item’s document' : 'a document the person can open and edit in Legan'
   const deck = forIssue ? 'the work item’s slide deck' : 'a slide deck the person can open and edit in Legan'
@@ -127,6 +134,9 @@ function newResultRules(forIssue: boolean): string {
     ...DECK_FORMAT,
     `- At most ${LIMITS.slides} slides.`,
     'In your reply, call the result the document or the slides, never report.md or deck.json: the person sees it in Legan, not as a file.',
+    PDF_RULES.document,
+    NO_PDF_OF_SLIDES,
+    OTHER_PDF,
   ].join('\n')
 }
 
@@ -187,6 +197,8 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
     `${HOLDER[holder]} the ${noun(kind)} ${quote(title)}, and it is the file ${name} in this folder. If the person asks for a change to it, or for a new or updated ${noun(kind)}, edit ${name} in place: Legan turns it into the next version of ${quote(title)}. If they ask for something else, leave ${name} as it is.`,
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
+    PDF_RULES[kind],
+    OTHER_PDF,
     agentInstructions(kind),
   ].filter(Boolean).join('\n')
 }
@@ -198,6 +210,7 @@ function createRules(kind: DocumentKind, target: DocState): string {
     `This work item has no ${noun(kind)} yet. If the person asks for ${asked}, save ${kind === 'deck' ? 'them' : 'it'} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)} in this work item, and ${quote(target.title)} stays as it is unless you also change ${FILE_FOR[target.kind]}. Save at most one new ${noun(kind)}, and none when they ask for something else.`,
     ...formatRules(kind),
     `In your reply, call it ${called(kind)}, never ${name}.`,
+    PDF_RULES[kind],
   ].join('\n')
 }
 

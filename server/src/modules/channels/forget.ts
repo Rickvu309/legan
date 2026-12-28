@@ -49,15 +49,15 @@ async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[
 }
 
 type Records = Pick<WorkspaceHandle, 'get' | 'changedByOthers' | 'setActivityWords' | 'addActivity'>
-type Waiting = { id: InboundId; head: InboundId; wordless: boolean; issue: string; gone: boolean; channel: string; payload: unknown; received: Date }
+type Waiting = { id: InboundId; head: InboundId; finished: string | null; step: string | null; wordless: boolean; issue: string; gone: boolean; channel: string; payload: unknown; received: Date }
 
 async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[], channels: Channels, records: Records) {
   const { rows } = await tx.query<Waiting>(
-    `select m.id, h.id as head, h.wordless, h.waits_for as issue, m.id = any($2) as gone, m.channel, m.payload, m.received_at as received
+    `select m.id, h.id as head, h.outcome->>'workItemId' as finished, h.step, h.wordless, h.waits_for as issue, m.id = any($2) as gone, m.channel, m.payload, m.received_at as received
      from channels_inbound h join channels_inbound m on m.account_id = h.account_id and m.album = h.album and (m.id = h.id or m.joined_to = h.id)
-     where h.account_id = $1 and h.kind = 'step' and h.status = 'processed' and h.waits_for is not null and h.run_id is null and h.step is null
+     where h.account_id = $1 and h.kind = 'step' and h.status = 'processed' and h.waits_for is not null and h.run_id is null
        and h.album in (select album from channels_inbound where account_id = $1 and id = any($2) and kind = 'step')
-       and m.text_deleted_at is null and m.status = 'processed' and m.run_id is null and m.step is null
+       and m.text_deleted_at is null and m.status = 'processed' and m.run_id is null
      order by h.seq, m.id = h.id desc, m.seq`,
     [accountId, keys],
   )
@@ -97,8 +97,9 @@ async function splitWaiting(tx: Tx, accountId: AccountId, keys: readonly string[
       }
       await tx.query(
         `update channels_inbound set joined_to = case when id <> $2 and id = any($3) then $2 end,
-           waits_for = case when id = $2 then $4 end, wordless = case when id = $2 then $5 else wordless end where id = any($1)`,
-        [group.map(row => row.id), remaining.id, kept.map(row => row.id), issue, first.wordless],
+           outcome = case when id = $2 and $7::text is not null then coalesce(outcome, '{}') || jsonb_build_object('workItemId', $7::text) else outcome end,
+           waits_for = case when id = $2 then $4 end, step = case when id = $2 then $6::text end, wordless = case when id = $2 then $5 else wordless end where id = any($1)`,
+        [group.map(row => row.id), remaining.id, kept.map(row => row.id), issue, first.wordless, first.step, first.finished],
       )
       break
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import childProcess, { fork, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { once, type EventEmitter } from 'node:events'
-import { readFile } from 'node:fs/promises'
+import files, { readFile } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,14 +56,14 @@ test('a deck process that passes its memory cap is ended', async () => {
   engine.end()
 })
 
-for (const [files, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
-  test(`of ${files} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
+for (const [many, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
+  test(`of ${many} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
     const { engine } = open()
     const deck = (await send(engine, 'made', 'airdesign_execute', { deck: deckId((await send(engine, 'made', 'airdesign_get_app_state')).text), script: 'update({ target: "s:4", text: "Lease" })' })).changed!
     engine.end()
     const { engine: small } = open({ memoryMb: 1 })
-    const made = await Promise.allSettled(Array.from({ length: files }, () => small.file('a', 'pdf', deck)))
-    assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: files }, () => reason))
+    const made = await Promise.allSettled(Array.from({ length: many }, () => small.file('a', 'pdf', deck)))
+    assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: many }, () => reason))
     small.end()
   })
 }
@@ -337,6 +337,200 @@ test('a run whose pictures are refused gets one answer for each call and goes on
   await send(engine, 'many', 'airdesign_execute', { deck, script: shots })
   assert.ok((await send(engine, 'many', 'airdesign_execute', { deck, script: 'update({ target: "s:4", text: "Next" })' })).changed)
   assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended'), [])
+})
+
+const SIZED_WORKER = fileURLToPath(new URL('./testing/sizedWorker.ts', import.meta.url))
+
+type Size = { mb?: number; laterMb?: number; ms?: number }
+
+function openSized(t: TestContext, limits: Partial<EngineLimits>) {
+  const started: ChildProcess[] = []
+  const living = () => started.filter(child => child.exitCode === null && child.signalCode === null)
+  const together: number[] = []
+  startsWith(t, real => (command, args, options) => {
+    const child = real(command, args.map(word => (word.endsWith('engine-worker.ts') ? SIZED_WORKER : word)), options)
+    started.push(child)
+    together.push(living().length)
+    return child
+  })
+  const { engine, logs } = open({ awake: 8, ...limits })
+  t.after(() => engine.end())
+  const call = (runId: string, size: Size = {}, { account = 'a', rev = 0, signal, fresh = false, began = () => undefined }: { account?: string; rev?: number; signal?: AbortSignal; fresh?: boolean; began?: () => void } = {}) =>
+    engine.request({ account, runId, request: { url: '', method: 'POST', headers: [], body: encode(size) }, rev, deck: async start => (fresh ? start('Deck') : { format: 'airdesign-1', fold: null }), open: async () => { began(); return true }, signal })
+  const shared = (size: Size) => engine.check('a', size)
+  const usedMb = () => memoryMb(living().map(child => child.pid))
+  const ends = () => logs.filter(log => log['event'] === 'decks.process_ended').map(log => `${log['runId']} ${log['reason']}`)
+  return { engine, logs, call, shared, living, together, usedMb, ends }
+}
+
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+test('calls that start at once stay within the memory all deck processes share, and every one of them finishes', { timeout: 60_000 }, async t => {
+  const { call, together, usedMb, ends } = openSized(t, { working: 8, memoryMb: 300, togetherMb: 900 })
+  let most = 0
+  const looking = setInterval(async () => { most = Math.max(most, await usedMb()) }, 10)
+  t.after(() => clearInterval(looking))
+  await Promise.all(Array.from({ length: 8 }, (_, i) => call(`run${i}`, { mb: 180, ms: 300 })))
+  clearInterval(looking)
+  assert.equal(Math.max(...together), 3)
+  assert.ok(most > 500 && most <= 900, `${most} MB at the most`)
+  assert.deepEqual(new Set(ends().map(end => end.split(' ')[1])), new Set(['room']))
+})
+
+test('for a new call the process that has been idle longest ends first, and only as many as it needs', { timeout: 30_000 }, async t => {
+  const { call, ends, together } = openSized(t, { memoryMb: 400, togetherMb: 1_000 })
+  for (const run of ['a', 'b', 'c', 'a']) {
+    await call(run, { mb: 200 })
+    await pause(200)
+  }
+  assert.deepEqual(ends(), [])
+  await call('d')
+  assert.deepEqual(ends(), ['b room'])
+  assert.deepEqual(together, [1, 2, 3, 3])
+})
+
+test('when only one call fits, a running call is left alone and the next one waits for it', { timeout: 30_000 }, async t => {
+  const { call, logs, together, ends } = openSized(t, { memoryMb: 300, togetherMb: 300 })
+  const order: string[] = []
+  await Promise.all(['a', 'b', 'c'].map(async run => {
+    await call(run, { mb: 150, ms: 200 })
+    order.push(run)
+  }))
+  assert.deepEqual([order, together, ends()], [['a', 'b', 'c'], [1, 1, 1], ['a room', 'b room']])
+  assert.equal(logs.filter(log => log['event'] === 'decks.waiting').length, 2)
+})
+
+test('idle processes that grow past the shared memory end, longest idle first', { timeout: 30_000 }, async t => {
+  const { call, ends, usedMb } = openSized(t, { memoryMb: 400, togetherMb: 600 })
+  await call('a', { mb: 1, laterMb: 330 })
+  await pause(100)
+  await call('b', { mb: 1, laterMb: 330 })
+  for (let i = 0; i < 40 && !ends().length; i++) await pause(100)
+  await pause(600)
+  assert.deepEqual(ends(), ['a room'])
+  assert.ok((await usedMb()) <= 600)
+})
+
+test('a deck whose process is behind gets a new one only after the old one is gone', { timeout: 30_000 }, async t => {
+  const { engine, call, together, ends } = openSized(t, { memoryMb: 300, togetherMb: 300 })
+  await call('a', { mb: 150 })
+  await call('a', { mb: 150 }, { rev: 1 })
+  engine.close('a')
+  await call('a', { mb: 150 }, { rev: 1 })
+  assert.deepEqual([together, ends()], [[1, 1, 1], ['a behind', 'a closed']])
+})
+
+test('when the first in line leaves, the next one that fits goes on at once', { timeout: 30_000 }, async t => {
+  const { call, shared, together } = openSized(t, { memoryMb: 300, togetherMb: 400 })
+  const order: string[] = []
+  const leave = new AbortController()
+  const long = shared({ ms: 1_500 }).then(() => order.push('long'))
+  const left = assert.rejects(call('a', {}, { signal: leave.signal }), { reason: 'left' })
+  const short = shared({}).then(() => order.push('short'))
+  await pause(300)
+  assert.deepEqual(order, [])
+  leave.abort()
+  await Promise.all([long, left, short])
+  assert.deepEqual([order, together], [['short', 'long'], [1]])
+})
+
+test('runs that begin a new deck when only one process fits do not wait for each other', { timeout: 30_000 }, async t => {
+  const { call, together } = openSized(t, { memoryMb: 300, togetherMb: 300 })
+  await Promise.all([call('a', { ms: 200 }, { fresh: true }), call('b', { ms: 200 }, { fresh: true })])
+  assert.deepEqual(together, [1, 1])
+})
+
+test('a process that does not end when told still counts, and the line moves once it is gone', { timeout: 30_000 }, async t => {
+  const { call, living, together, ends } = openSized(t, { memoryMb: 300, togetherMb: 300 })
+  await call('a', { mb: 100 })
+  const stuck = living()[0]!
+  const kill = stuck.kill.bind(stuck)
+  stuck.kill = () => true
+  t.after(() => kill('SIGKILL'))
+  const next = call('b')
+  await pause(1_500)
+  assert.deepEqual([ends(), together], [['a room'], [1]])
+  kill('SIGKILL')
+  await next
+  assert.deepEqual(together, [1, 1])
+})
+
+test('a deck whose old process does not end gets an answer and leaves its place to others', { timeout: 30_000 }, async t => {
+  const { call, living, together } = openSized(t, { working: 1, memoryMb: 300, togetherMb: 700 })
+  await call('a')
+  const stuck = living()[0]!
+  const kill = stuck.kill.bind(stuck)
+  stuck.kill = () => true
+  t.after(() => kill('SIGKILL'))
+  await assert.rejects(call('a', {}, { rev: 1 }), { reason: 'not_ended' })
+  await call('b')
+  assert.deepEqual(together, [1, 2])
+})
+
+test('an idle process that cannot be measured counts with all it may use', { timeout: 30_000 }, async t => {
+  const { call, ends } = openSized(t, { memoryMb: 300, togetherMb: 650 })
+  for (const run of ['a', 'b', 'c']) {
+    await call(run)
+    await pause(200)
+  }
+  assert.deepEqual(ends(), [])
+  const real = files.readFile
+  t.mock.method(files, 'readFile', (path: string, ...rest: unknown[]) => (/^\/proc\/\d+\/status$/.test(path) ? Promise.reject(new Error('Not now.')) : (real as (...all: unknown[]) => unknown)(path, ...rest)))
+  process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  await pause(1_200)
+  assert.deepEqual(ends(), ['a room'])
+  await call('d')
+  assert.deepEqual(ends(), ['a room', 'b room'])
+})
+
+test('a deck that is only made ready ends no other process and does not wait in line', { timeout: 30_000 }, async t => {
+  const { engine, call, logs, living, ends } = openSized(t, { memoryMb: 300, togetherMb: 350 })
+  await call('a', { mb: 100 })
+  await pause(200)
+  engine.warm('a', 'b')
+  await pause(300)
+  assert.deepEqual([living().length, ends(), logs], [1, [], []])
+  await call('b')
+  assert.deepEqual(ends(), ['a room'])
+})
+
+test('one account with many runs does not hold up another', { timeout: 30_000 }, async t => {
+  const { call } = openSized(t, { working: 2, memoryMb: 300, togetherMb: 700 })
+  const order: string[] = []
+  const enter = (runId: string, account: string) => call(runId, { ms: runId === 'a1' ? 1_500 : 150 }, { account, began: () => void order.push(runId) })
+  const many = Array.from({ length: 6 }, (_, i) => enter(`a${i}`, 'a'))
+  const other = enter('b0', 'b')
+  await Promise.all([...many, other])
+  assert.deepEqual(order, ['a0', 'a1', 'b0', 'a2', 'a3', 'a4', 'a5'])
+})
+
+test('a call whose deck closes while it waits for the old process ends, and starts none', { timeout: 30_000 }, async t => {
+  const { engine, call, living, together, logs } = openSized(t, { memoryMb: 300, togetherMb: 700 })
+  await call('a')
+  const stuck = living()[0]!
+  const kill = stuck.kill.bind(stuck)
+  stuck.kill = () => true
+  t.after(() => kill('SIGKILL'))
+  const waits = assert.rejects(call('a', {}, { rev: 1 }), { reason: 'closed' })
+  await pause(200)
+  engine.close('a')
+  kill('SIGKILL')
+  await waits
+  await pause(200)
+  assert.deepEqual(together, [1])
+  await call('a')
+  assert.deepEqual(logs.filter(log => log['reason'] === 'closed').length, 0)
+})
+
+test('when a process dies during a call, the next in line goes without a new call', { timeout: 30_000 }, async t => {
+  const { call, living, together } = openSized(t, { memoryMb: 300, togetherMb: 300 })
+  const dies = assert.rejects(call('a', { ms: 20_000 }))
+  const next = call('b', {}, { account: 'b' })
+  await pause(400)
+  assert.deepEqual(together, [1])
+  living()[0]!.kill('SIGKILL')
+  await Promise.all([dies, next])
+  assert.deepEqual(together, [1, 1])
 })
 
 const PROBE = fileURLToPath(new URL('./testing/probe.ts', import.meta.url))

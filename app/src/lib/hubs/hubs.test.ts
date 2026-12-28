@@ -69,6 +69,9 @@ test('when the hub of another person ends a job, the way on goes through its own
   assert.deepEqual(said('hub_refused'), { title: 'Mira’s hub refused Laptop', text: 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again. Anything it had written is kept on Laptop.' })
   for (const reason of ['hub_off', 'hub_no_account', 'hub_account_refused']) assert.match(said(reason).text, /^Ask its owner .* then try again\./)
   assert.equal(said('hub_left').text, 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again.')
+  const gone = (more: Parameters<typeof ended>[1]) => ended('hub_left', { source: 'claude/hub/guest_1', label: 'Mira’s hub', ...more })!.text
+  assert.equal(gone({ sendsOn: true }), 'Legan doesn’t move this to your own account by itself. Send this to another account, or ask the hub’s owner for a new code and choose the hub again.')
+  assert.equal(gone({ kind: 'build' }), 'Legan doesn’t move this to your own account by itself. Choose another account on the work order, or ask the hub’s owner for a new code and choose the hub again.')
   assert.match(ended('account_changed', { source: 'claude/hub/guest_1', label: 'Mira’s hub' })!.text, /settings on Laptop and remove it/)
 })
 
