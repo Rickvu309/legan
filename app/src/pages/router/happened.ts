@@ -38,7 +38,7 @@ export function happened({ runs, sessions, computers, factory, since = null }: F
     const { what, why } = whyOf(run, placeOf(run.machine, places))
     const open = work?.key ? factory && `/work-order/${work.key}` : titles.has(session) && choice?.kind !== 'thread' && `/workbench/${session}`
     return {
-      run: id, title: titleOf(run, titles.get(session)), state: STATES[state], at: createdAt, to: open || null,
+      run: id, title: titleOf(run, titles.get(session)), state: STATES[state] ?? 'Unknown state', at: createdAt, to: open || null,
       says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [what, why, spentText(run, since)].filter(Boolean).join(' '),
     }
   })
