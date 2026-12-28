@@ -1130,7 +1130,7 @@ test('a push to the PR while land follows stops it, with or without any limit, a
     ...rules,
   ]))
   waited.git('push', '-q', 'origin', '--delete', 'feat/land')
-  const w = await waited.land(['--body-file', waited.body], {}, { follow: true })
+  const w = await waited.land(['--body-file', waited.body], {}, { follow: true, limits: { pause: async () => {}, jitter: () => 0 } })
   assert.equal(w.code, 1, w.text)
   assert.match(w.text, /GitHub's API limit is reached\. Waiting until/)
   assert.match(w.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
