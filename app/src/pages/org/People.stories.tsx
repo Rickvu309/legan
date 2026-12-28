@@ -16,6 +16,19 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Members: Story = page('/members')
+export const MembersWithoutAccents: Story = {
+  ...page('/members', { setup: () => update(s => ({ people: s.people.map((p, i) => (i === 1 ? { ...p, name: 'Trần Uyên Thảo', email: 'office@client.example' } : p)) })) }),
+  name: 'Members, a name typed without its accents is found',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search by name or email' })
+    for (const typed of ['tran', 'uyen t']) {
+      await userEvent.clear(search)
+      await userEvent.type(search, typed)
+      await waitFor(() => expect(c.getByRole('table'), typed).toHaveTextContent('Trần Uyên Thảo'))
+    }
+  },
+}
 export const MemberProfile: Story = { ...page('/person/mv'), name: 'Member profile' }
 const posted = '2025-01-12T09:30:00.000Z'
 export const MemberActivity: Story = {
