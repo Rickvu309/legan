@@ -83,13 +83,35 @@ test('only the stored id of the owner is read as the account id, and anything el
   assert.deepEqual(values.map(value => personIn<unknown>(workspace, value) === value), values.map(() => true))
 })
 
-test('a lead or an assignee alone opens nothing, whichever id names them', t => fixture(t, async tx => {
-  for (const stored of [STORED_OWNER, workspace, person]) {
+test('a lead is in their team and project, whichever id names them, and an assignee alone opens nothing', t => fixture(t, async tx => {
+  const another = newId('acct')
+  const docs = [
+    { owner: another, visibility: 'Board', team: 'board' },
+    { owner: another, visibility: 'Launch', project: 'launch' },
+    { owner: another, visibility: 'Launch', project: 'plain' },
+    { owner: another, assignee: another, visibility: 'Restricted' },
+  ]
+  const [open, closed] = [['Can edit', 'Can edit', 'Can edit', null], docs.map(() => null)]
+  for (const [lead, isOwner] of [[STORED_OWNER, true], [workspace, true], [person, false], [another, null], ['', null], [7, null], [null, null]] as const) {
     await tx.query('delete from workspace_records')
     await tx.query(`insert into workspace_records values
-      ($1,'teams','board',jsonb_build_object('access','private','lead',$2::text,'members','[]'::jsonb),false)`, [workspace, stored])
-    const docs = [{ owner: newId('acct'), visibility: 'Board', team: 'board' }, { owner: newId('acct'), assignee: stored, visibility: 'Restricted' }]
-    assert.deepEqual(await roles(tx, docs), { owner: [null, null], admin: [null, null], member: [null, null] }, stored)
+      ($1,'teams','board',jsonb_build_object('access','private','lead',$2::jsonb,'members','[]'::jsonb),false),
+      ($1,'projects','launch',jsonb_build_object('team','board','lead',$2::jsonb,'members','[]'::jsonb),false),
+      ($1,'projects','plain',jsonb_build_object('lead',$2::jsonb),false)`, [workspace, JSON.stringify(lead)])
+    const forOwner = docs.map((doc, i) => isOwner && i < 3 ? 'Can edit' : null)
+    const expected = isOwner === null ? { owner: closed, admin: closed, member: closed } : isOwner ? { owner: forOwner, admin: closed, member: closed } : { owner: closed, admin: open, member: open }
+    assert.deepEqual(await roles(tx, [...docs.slice(0, 3), { ...docs[3], assignee: lead }]), expected, String(lead))
+  }
+}))
+
+test('a lead that can’t be read closes no one out', t => fixture(t, async tx => {
+  for (const lead of ['', ' ', 7, [], {}, null]) {
+    await tx.query('delete from workspace_records')
+    await tx.query(`insert into workspace_records values
+      ($1,'teams','board',jsonb_build_object('access','private','lead',$3::jsonb,'members',jsonb_build_array($2::text)),false),
+      ($1,'projects','launch',jsonb_build_object('team',null,'lead',$3::jsonb,'members',jsonb_build_array($2::text)),false)`, [workspace, person, JSON.stringify(lead)])
+    const docs = [{ owner: workspace, visibility: 'Board', team: 'board' }, { owner: workspace, visibility: 'Launch', project: 'launch' }]
+    assert.deepEqual((await roles(tx, docs)).member, ['Can edit', 'Can edit'], JSON.stringify(lead))
   }
 }))
 

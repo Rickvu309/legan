@@ -183,16 +183,20 @@ test('a new shared document arrives in the next page, and one that returns start
 })
 
 test('a change of a team or project place advances every member, and its words advance nobody', async t => {
-  const { member, write, advanced } = await setup(t)
+  const { member, guest, write, advanced } = await setup(t)
   const cases: [string, Parameters<typeof write>, string[]][] = [
     ['a team', [['put', 'teams', 't', { name: 'One', members: [] }]], ALL],
     ['its name', [['patch', 'teams', 't', { name: 'Two' }]], []],
     ['its members', [['patch', 'teams', 't', { members: [member] }]], ALL],
     ['its access', [['patch', 'teams', 't', { access: 'invite' }]], ALL],
+    ['a lead who is on the list', [['patch', 'teams', 't', { lead: member }]], []],
+    ['a lead who is not on it', [['patch', 'teams', 't', { lead: guest }]], ALL],
+    ['no lead', [['patch', 'teams', 't', { lead: null }]], ALL],
     ['a project', [['put', 'projects', 'p', { name: 'One', team: 't', members: [] }]], ALL],
     ['its name', [['patch', 'projects', 'p', { name: 'Two' }]], []],
     ['its team', [['patch', 'projects', 'p', { team: null }]], ALL],
     ['its members', [['patch', 'projects', 'p', { members: [member] }]], ALL],
+    ['its lead', [['patch', 'projects', 'p', { lead: guest }]], ALL],
     ['the project is deleted', [['delete', 'projects', 'p']], ALL],
     ['the team is deleted', [['delete', 'teams', 't']], ALL],
   ]
