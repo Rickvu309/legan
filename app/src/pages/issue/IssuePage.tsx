@@ -875,6 +875,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const change = (fn: (a: FeedItem) => FeedItem) => saveFeed(issueId, f => f.map(a => a.id === c.id ? fn(a) : a))
   const react = (e: string) => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
   const saveEdit = () => { const t = editing!.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
+  const focusOptions = () => requestAnimationFrame(() => options.ref.current?.focus())
   const mine = c.who === meId
   const sent = sentBy(c)
   const remove = () => {
@@ -921,7 +922,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
-            onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
+            onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit(); focusOptions() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusOptions() } }} onBlur={saveEdit} />
         : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}</div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
