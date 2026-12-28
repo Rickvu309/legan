@@ -24,7 +24,7 @@ const runCount = async (s: Setup, accountId: AccountId) => (await s.records.list
 const comment = async (s: Setup, accountId: AccountId, text: string) => (await s.records.list<string>(accountId, 'activity')).map(r => r.data).find(data => data?.['text'] === text && data['source'])
 const chat = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendMessage').map(c => String(c.body['text']))
 
-type Entry = { author: string; origin: string; channel: string; itemId: string | null; content: { files: unknown[] } }
+type Entry = { id: string; author: string; origin: string; channel: string; itemId: string | null; content: { files: unknown[] } }
 
 const history = async (s: Setup, headers: Record<string, string>) =>
   ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Entry[] }).entries.toReversed()
@@ -295,7 +295,19 @@ test('a message that waited, its receipt, and a result mailed for a step started
   await computer.finish(third, 'Table made.', [{ path: 'table.csv', content: 'a,b' }])
   await drain(s)
   await endAgain(s, accountId, third, 'twice')
-  assert.deepEqual(await later(), [...waited, ['legan', 'outside', 'email', 'ISS-1', []], ['legan', 'outside', 'email', 'ISS-1', ['table.csv']]])
+  const answer = (await history(s, headers)).at(-1)!
+  const [file] = answer.content.files as { fileId: string; name: string }[]
+  assert.ok(file?.fileId)
+  assert.deepEqual(await later(), [...waited, ['legan', 'outside', 'email', 'ISS-1', []], ['legan', 'outside', 'email', 'ISS-1', [{ fileId: file.fileId, name: 'table.csv' }]]])
+  const path = '/api/bot/entries/' + answer.id + '/files/' + file.fileId
+  const otherFile = await s.files.put(accountId, { name: 'notes.txt', body: Buffer.from('Notes'), source: 'upload' })
+  for (const files of [[{ name: otherFile.name, fileId: otherFile.id, size: otherFile.size, text: otherFile.text.status, lineCount: otherFile.text.lineCount, truncated: otherFile.text.truncated }], []]) {
+    const [edit] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'files-' + files.length, op: 'patch', collection: 'issues', id: 'ISS-1', data: { files } }])
+    assert.equal(edit?.status, 'applied')
+    assert.equal(await (await s.app.request(path, { headers })).text(), 'a,b')
+  }
+  const other = await signIn(s, 'rui@example.invalid')
+  assert.equal((await s.app.request(path, { headers: other.headers })).status, 404)
 })
 
 test('an item typed in the app is marked as holding a stranger’s text before a run can start with a message that came by mail', async t => {

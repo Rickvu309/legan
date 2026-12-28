@@ -252,6 +252,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
     return { promise, cancel: () => cancel?.() }
   }
+  const waitForRetry = (ms: number) => retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
   let atOnce = BATCH
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
@@ -1078,7 +1079,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const known = revOf(outcome.record.collection, outcome.record.id)
       setServer(outcome.record)
       if (undone.get(entry.rk)?.asked === entry) caughtUp(entry.rk)
-      if (entry.rebuild || outcome.record.rev !== known + 1 || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))) markDirty(entry.key)
+      if (entry.rebuild || outcome.record.rev !== known + 1
+        || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))
+        || (entry.m.op === 'patch' && Object.entries(entry.m.data).some(([field, value]) => !same(outcome.record.data?.[field] ?? null, value ?? null)))) markDirty(entry.key)
       saveCache()
       wake()
       return
@@ -1188,8 +1191,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       setStatus('offline')
       if (stopped || signedOut) break
       resting = batch
-      const ms = backoff(attempt)
-      await retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
+      await waitForRetry(backoff(attempt))
       resting = null
       if (!batch.length) {
         sending = false
@@ -1481,7 +1483,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function connect() {
-    if (stopped) return
+    if (stopped || signedOut) return
     if (transport !== 'offline') setStatus('connecting')
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
@@ -1530,7 +1532,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   async function reconnect(): Promise<void> {
-    if (stopped) return
+    if (stopped || signedOut) return
     setStatus('connecting')
     const delay = backoff(streamFailures++)
     if (streamFailures % 4 === 0) {
@@ -1539,7 +1541,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (res.status === 401) return setStatus('signed-out')
       } catch {}
     }
-    await wait(delay)
+    if (stopped || signedOut) return
+    await waitForRetry(delay)
     connect()
   }
 

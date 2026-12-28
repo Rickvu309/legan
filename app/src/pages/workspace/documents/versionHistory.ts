@@ -11,7 +11,12 @@ type Header = { n: number | null; edited: boolean | null; kept?: boolean }
 
 type SaveStatus = { text?: string; save?: boolean } | null
 
-type Saved = { status?: string; rev?: number; version: { n: number } }
+type Saved = { status?: string; rev?: number; version?: { n: number } }
+
+type NumberedSave = Saved & Required<Pick<Saved, 'version'>>
+
+export const numberedSave = (result: Saved | null | undefined): result is NumberedSave =>
+  !!result?.version && Number.isInteger(result.version.n) && result.version.n > 0
 
 type Refusal = { code?: string; message?: string } | null | undefined
 
@@ -46,7 +51,7 @@ export function saveStatus(header: Header | null | undefined, readOnly: boolean 
   return { text: `Version ${header.n} saved` }
 }
 
-export function savedText(result: Saved, noun: string): string {
+export function savedText(result: NumberedSave, noun: string): string {
   const n = result.version.n
   if (result.status === 'conflict') return `This ${noun} changed while you saved. Your copy is kept as version ${n}, not applied.`
   return `Saved version ${n}`
@@ -79,13 +84,13 @@ export async function adoptKept({ edited, save, restore }: { edited: boolean | n
     } catch (error) {
       throw new Error(`${NOT_SAVED} ${refusalText(error, 'save')}`, { cause: error })
     }
-    if (!saved) throw new Error(`${NOT_SAVED} Try again.`)
+    if (!numberedSave(saved)) throw new Error(`${NOT_SAVED} Try again.`)
     if (saved.status === 'conflict') throw new Error(`The document changed while the current text was being saved, so nothing was replaced. Your text is kept as version ${saved.version.n}.`)
   }
   try {
     await restore()
   } catch (error) {
-    const kept = saved ? `The current text is saved as version ${saved.version.n}. ` : ''
+    const kept = numberedSave(saved) ? `The current text is saved as version ${saved.version.n}. ` : ''
     throw new Error(kept + refusalText(error, 'use Legan’s version'), { cause: error })
   }
 }

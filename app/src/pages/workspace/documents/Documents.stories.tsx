@@ -1521,7 +1521,7 @@ export const DeckSlidesScaleAsOneLayer: Story = {
     await expect(small.closest('.dk-slide')!.clientWidth).toBeLessThan(large.clientWidth / 3)
   },
 }
-const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Sông Hồng' }, 'small-text')
+const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Mây Đồng' }, 'small-text')
 const SMALL_SIZES = [138, 190, 286]
 const smallSlideText = (root: ParentNode) => [...root.querySelectorAll('.dk-slide')]
   .filter(frame => frame.firstElementChild!.getBoundingClientRect().width / (frame.firstElementChild as HTMLElement).offsetWidth < 0.9)

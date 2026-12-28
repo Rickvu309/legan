@@ -56,7 +56,7 @@ const SHOWN: Record<keyof Shown, true> = {
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
-type Row = ComputerRow & { account_id: AccountId; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
+type Row = ComputerRow & { owner: AccountId; account_id: AccountId; same_as: MachineId | null; revoked_at: Date | null; shown: Shown | null; shown_rev: number }
 
 const same = (a: Shown | null, b: Shown | null) => {
   if (!a || !b) return a === b
@@ -85,7 +85,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
 
   async function reconcile(tx: Tx, machineId: MachineId): Promise<void> {
     const { rows } = await tx.query<Row>(
-      `select account_id, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
+      `select account_id, coalesce(owner_id, account_id) as owner, same_as, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]
@@ -100,7 +100,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const [result] = await workspace.mutate(
       row.account_id,
       'server:machines',
-      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
+      [next ? { mutationId, collection: COLLECTION, id: machineId, op: 'put', person: row.owner, data: next } : { mutationId, collection: COLLECTION, id: machineId, op: 'delete' }],
       { tx },
     )
     if (result && result.status !== 'applied' && result.status !== 'duplicate' && !(result.status === 'refused' && !next)) {

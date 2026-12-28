@@ -36,8 +36,11 @@ export function partAround(text: string, words: readonly string[]): string {
 
 type Row = { id: string; seq: string; kind: BotHit['kind']; subkind: string | null; author: BotHit['author']; origin: BotHit['origin']; channel: string; item_id: string | null; at: Date; text: string }
 
+const PATHS = ['$.title', '$.subject', '$.from.name', '$.from.address', '$.to', '$.files[*] ? (@.type() == "string")', '$.files[*].name', '$.answers[*].label']
+const pathsOf = (paths: readonly string[]): string => `array[${paths.map(path => `'${path}'`).join(', ')}]::jsonpath[]`
+
 const CONTENT = `(select string_agg(part #>> '{}', E'\\n' order by path.n, found.n)
-  from unnest(array['$.title', '$.subject', '$.from.name', '$.from.address', '$.to', '$.files[*] ? (@.type() == "string")', '$.files[*].name', '$.answers[*].label']::jsonpath[]) with ordinality as path (steps, n),
+  from unnest(case when e.kind = 'notice' then ${pathsOf(PATHS.filter(path => path !== '$.to'))} else ${pathsOf(PATHS)} end) with ordinality as path (steps, n),
     jsonb_path_query(e.content, path.steps) with ordinality as found (part, n))`
 
 const NEXT = `select e.id, seq, kind, subkind, author, origin, channel, item_id, at, concat_ws(E'\\n', ${SAID_NOW}, ${CONTENT}) as text from bot_entries e

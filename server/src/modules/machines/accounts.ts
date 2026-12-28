@@ -210,8 +210,8 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   async function mirror(tx: Tx, row: Row, next: Shown | null) {
     const mutationId = `machines:account:${row.id}:${randomUUID()}`
-    const target = { mutationId, collection: COLLECTION, id: row.id }
-    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId, collection: COLLECTION, id: row.id } as const
+    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', person: row.owner, data: next } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.account_mirror_refused', { machineId: row.machine_id, status: result.status })
   }
 

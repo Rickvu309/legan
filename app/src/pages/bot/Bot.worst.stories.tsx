@@ -135,3 +135,11 @@ export const ButtonsPhone: Story = {
     }
   },
 }
+
+export const LongAttachment: Story = {
+  ...show(() => scripted({ work: [], entries: [
+    entry({ at: at(9, 20), text: 'Here are the minutes.', content: { files: [{ name: FILE_NAME, fileId: 'minutes' }] } }),
+  ] })),
+}
+
+export const LongAttachmentPhone = onSmallPhone('long-attachment', 'Long attachment on a small phone', 'button.as-attached', 'article', 'File name')

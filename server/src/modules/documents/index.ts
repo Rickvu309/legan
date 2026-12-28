@@ -215,6 +215,7 @@ export const documents: Module<DocumentsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
+          await agentRuns.checkStart(accountId, body)
           const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
           return c.json({ run })
         })

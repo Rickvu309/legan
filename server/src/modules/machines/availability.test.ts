@@ -183,7 +183,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   let writes = 0
   const save = async (accountId: AccountId, machine: string, state: AgentAccount['state']) => {
     const { id, ...data } = account(machine, { state })
-    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, collection: 'agentAccounts', id, op: 'put', data }])
+    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, person: accountId, collection: 'agentAccounts', id, op: 'put', data }])
   }
   const machine = await connect(owner.accountId, 'Studio')
   await connect(stranger.accountId, 'Theirs')

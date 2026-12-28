@@ -26,3 +26,29 @@ test('the editor is the local editor, then the newest revision, then the serverâ
   assert.equal(editorIdOf({ owner: 'mv' }), 'mv')
   assert.equal(editorIdOf({ owner: null, createdBy: 'legan' }), 'legan')
 })
+
+const members = [{ id: 'acct_reader', name: 'Reader' }, { id: 'acct_writer', name: 'Writer' }]
+const workspace = { id: 'workspace', isShared: true }
+
+test('saves show the current name of the member who edited the document', () => {
+  const editor = editorIdOf({ owner: 'acct_reader', updatedBy: 'acct_writer' })
+  assert.equal(personOf(editor, members, 'acct_reader', workspace).person, members[1])
+  const renamed = members.map(p => p.id === editor ? { ...p, name: 'New name' } : p)
+  assert.equal(personOf(editor, renamed, 'acct_reader', workspace).name, 'New name')
+})
+
+test('restores distinguish the reader, another member and a former member', () => {
+  const restore = (by: string) => personOf(by, members, 'acct_reader', workspace)
+  assert.equal(restore('acct_reader').person, members[0])
+  assert.equal(restore('acct_writer').name, 'Writer')
+  assert.deepEqual(restore('acct_left'), { person: null, name: 'a former member', former: true })
+})
+
+test('the single reader keeps account attribution in a workspace that was never shared', () => {
+  assert.equal(personOf('acct_writer', members, 'acct_reader').person, members[0])
+  assert.equal(personOf('acct_writer', members, 'acct_reader', { id: 'workspace', isShared: false }).person, members[0])
+})
+
+test('an earlier member stays a former member after the reader is the only one left', () => {
+  assert.deepEqual(personOf('acct_left', [members[0]!], 'acct_reader', workspace), { person: null, name: 'a former member', former: true })
+})

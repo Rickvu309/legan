@@ -135,7 +135,7 @@ async function checkNarrowPreview(id, inventory, linkFault) {
         return 'Dialog actions can extend beyond the scrim'
       }
     }
-    for (const region of document.querySelectorAll('.panel, .panel-body, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
+    for (const region of document.querySelectorAll('.panel, .panel-body, .s-panel, .rv-col, .rv-compare-actions, .collection-results, .dtable.stackable, .setlist-card, .ap, .ap-body, .ap-head, .dialog, .dialog-body')) {
       if (region.clientWidth && region.scrollWidth > region.clientWidth + 1) {
         return 'Horizontal overflow in ' + region.className + ' at ' + innerWidth + 'px'
       }
@@ -406,10 +406,11 @@ async function readAx(send, { payload, executionContextId: contextId }, enabled)
     if (!result.objectId) throw new Error('the node to read is gone')
     const { node } = await send('DOM.describeNode', { objectId: result.objectId })
     const { nodes } = await send('Accessibility.getPartialAXTree', { backendNodeId: node.backendNodeId, fetchRelatives: false })
-    const own = nodes.find(n => !n.ignored) ?? nodes[0]
+    const own = nodes.find(n => !n.ignored)
+    if (!own) throw new Error('Chromium leaves the node out of the tree')
     const { nodes: inside } = await send('Accessibility.queryAXTree', { backendNodeId: node.backendNodeId })
     const leaves = inside.filter(n => !n.ignored && AX_TEXT.has(n.role?.value)).map(n => ({ role: n.role.value, name: String(n.name?.value ?? '') }))
-    await answer({ role: String(own?.role?.value ?? ''), name: String(own?.name?.value ?? ''), leaves })
+    await answer({ role: String(own.role?.value ?? ''), name: String(own.name?.value ?? ''), leaves })
   } catch (error) {
     await answer({ error: error.message })
   }

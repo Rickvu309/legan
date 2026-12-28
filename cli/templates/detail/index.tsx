@@ -42,7 +42,7 @@ function __FEATURE__Page() {
       title: 'Delete “' + record.title + '”?',
       body: 'The brief, its properties and its activity are removed for everyone.',
       confirm: 'Delete brief',
-      danger: true,
+      tone: 'danger',
       onConfirm: () => {
         setBrief(() => null)
         toast('Brief deleted')

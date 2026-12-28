@@ -1,8 +1,7 @@
 import { cutText } from '../../../lib/cutText.ts'
+import type { Quote } from './titledBy.ts'
 
 const HEADER = /^> \*\*([^\n]+)\*\*$/
-
-type Quote = { label?: string | null; text?: string | null }
 
 const safeLabel = (label: unknown) => String(label).replace(/\s+/g, ' ').replace(/\*{2,}/g, '*').trim()
 
@@ -33,8 +32,6 @@ export function splitQuote(body: unknown): { quote: { label: string; text: strin
 export const askedText = <T>(body: T): T | string => splitQuote(body)?.message ?? body
 
 const TITLE_LIMIT = 60
-
-export const titledBy = (quote: Quote): boolean => !!quote.text && promptTitle(quote.text) === quote.label
 
 export function promptTitle(text: string = ''): string {
   const line = askedText(text).split('\n')[0]!.trim().replace(/\s+/g, ' ')

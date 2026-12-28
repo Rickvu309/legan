@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, toNamespacedPath } from 'node:path'
 import { checkServer } from './api.mjs'
 import { errorLine } from './redact.mjs'
 import { isVersion, newer, restarts } from './restart.mjs'
@@ -138,12 +138,34 @@ function linkedTo(link) {
   }
 }
 
+function remember(root, target) {
+  const version = basename(target)
+  const canonical = path => toNamespacedPath(realpathSync.native(path))
+  if (!isVersion(version) || !lstatSync(root).isDirectory() || !lstatSync(dirname(target)).isDirectory() ||
+      !lstatSync(target).isDirectory() || relative(canonical(root), canonical(target)) !== version) {
+    throw new Error("Legan couldn't tell which version is in use.")
+  }
+  const cli = lstatSync(join(target, 'cli.mjs'), { throwIfNoEntry: false })
+  if (cli && !cli.isFile()) {
+    throw new Error("Legan couldn't tell which version is in use.")
+  }
+  const last = join(root, 'last')
+  const temp = last + '.' + randomUUID() + '.tmp'
+  try {
+    writeFileSync(temp, version, { flag: 'wx', flush: true })
+    renameSync(temp, last)
+  } finally {
+    rmSync(temp, { force: true })
+  }
+}
+
 export function switchTo(home, dir) {
   const current = join(home.home, 'runner', 'current')
   const next = `${current}.${process.pid}.tmp`
+  const old = process.platform === 'win32' ? linkedTo(current) : null
+  if (old) remember(join(home.home, 'runner'), old)
   rmSync(next, { force: true })
   symlinkSync(dir, next, 'junction')
-  const old = process.platform === 'win32' ? linkedTo(current) : null
   if (old) rmdirSync(current)
   try {
     renameSync(next, current)

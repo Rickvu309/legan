@@ -166,3 +166,13 @@ test('among 7,000 messages the answer still comes, also when half of them are fr
     assert.ok(took < 1000, `${words}: ${took} ms`)
   }
 })
+
+test('search finds a mail by the address it was sent to, and a notice’s recipient stays with the notice', async t => {
+  const c = await searching(t)
+  const to = 'fern@example.test'
+  const id = await c.handle.record(c.db, c.accountId, { ...legan, key: 'n', kind: 'notice', subkind: 'finished', text: 'Ready.', reason: 'run_done' })
+  await c.db.query("update bot_entries set content = jsonb_set(content, '{to}', to_jsonb($2::text)) where id = $1", [id, to])
+  const mail = await c.handle.record(c.db, c.accountId, { ...legan, key: 'm', kind: 'card', subkind: 'mail', content: { subject: 'Notes', to, files: [] } })
+  assert.deepEqual((await c.find('fern')).hits.map(hit => hit.id), [mail])
+  assert.equal((await c.history()).find(entry => entry.id === mail)?.content['to'], to)
+})

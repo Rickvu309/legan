@@ -309,6 +309,7 @@ test('a start that is still sending has one row under the id its session will ha
   const pending = { 'ses-1': { input: { title: 'Weekly stock report', message: 'Write it' }, at: NOW } }
   const alone = workList({ pending })
   assert.deepEqual(alone.loose.map(i => [i.id, i.title, i.subtitle, i.live]), [['ses-1', 'Weekly stock report', 'Sending…', false]])
+  assert.equal(workList({ pending: { 'ses-1': { ...pending['ses-1'], waitingForFirst: true } } }).loose[0]!.subtitle, 'Waiting')
   const started = addRun(base('ses-1', { title: 'Weekly stock report' }), 'ses-1-r', { now: NOW })
   const both = workList({ pending, sessions: [started] })
   assert.deepEqual(ids(both.loose), ['ses-1'])

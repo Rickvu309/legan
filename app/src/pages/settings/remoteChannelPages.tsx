@@ -305,7 +305,7 @@ function TokenField() {
 
 function disconnectBot(bot: RemoteBot) {
   confirmDialog({
-    title: `Disconnect @${bot.username}?`, danger: true, confirm: 'Disconnect',
+    title: `Disconnect @${bot.username}?`, tone: 'danger', confirm: 'Disconnect',
     body: 'Messages to this bot no longer reach Legan. Issues already in Triage stay where they are. You can connect it again with its token.',
     onConfirm: async () => {
       try {
