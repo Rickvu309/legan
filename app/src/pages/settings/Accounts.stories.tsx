@@ -142,6 +142,17 @@ export const CodexThroughAnAddress: Story = {
   },
 }
 
+export const OwnProviderThroughAnAddress: Story = {
+  ...shown([CLAUDE, { ...CODEX, method: 'own_provider', plan: null, label: 'own_provider', person: null, address: { host: 'ai.example.net', custom: false } }]),
+  name: 'Codex with a provider of its own, at an address',
+  play: async ({ canvasElement }) => {
+    const codex = rowOf(canvasElement, /^Codex/)
+    await expect(codex.getByText('Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.')).toBeVisible()
+    await expect(codex.queryByText(/sign-in goes through/)).toBeNull()
+    await stacked(canvasElement)
+  },
+}
+
 export const Unread: Story = {
   ...shown([{ ...CLAUDE, method: 'unread', label: 'unread', plan: null, person: null }]),
   name: 'An account Legan can’t read is on',

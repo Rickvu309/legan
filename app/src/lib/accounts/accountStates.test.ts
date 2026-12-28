@@ -72,7 +72,7 @@ test('a program that sends its requests to an address of the person’s own says
   assert.deepEqual(view(token).lines, ['Custom address ai.example.net', custom])
   assert.deepEqual(view({ ...token, state: 'changed' }).lines, ['Now it uses this: Custom address ai.example.net. Connect it if Legan may use it.', custom])
   const through = view({ address: { host: 'ai.example.net', custom: false } })
-  assert.deepEqual([through.plan, ...through.lines], ['Max', 't•••@k•••.com', 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.'])
+  assert.deepEqual([through.plan, ...through.lines], ['Max', 't•••@k•••.com', 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.'])
   assert.deepEqual(view({ address: null }).lines, ['t•••@k•••.com'])
 })
 
@@ -220,7 +220,7 @@ test('two different accounts with equal masks are two rows, and each Connect nam
 
 test('an address that someone else may read is named for every computer that uses it, also before a Connect', () => {
   const through = { address: { host: 'gate.example.com', custom: false } }
-  const warned = 'On Desktop, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.'
+  const warned = 'On Desktop, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.'
   assert.equal(rows([held('a'), held('b', { machine: 'desktop', ...through })])[0]!.at(-1), warned)
   assert.equal(rows([held('a'), held('b', { machine: 'desktop', state: 'disconnected', ...through })])[0]!.at(-1), warned)
   assert.equal(rows([held('a', through), held('b', { machine: 'desktop', ...through })])[0]!.filter(line => line.includes('Whoever runs')).length, 1)

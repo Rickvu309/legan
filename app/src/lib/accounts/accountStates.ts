@@ -64,10 +64,10 @@ function addressLine({ address, method }: AgentAccount, where?: string): string 
   if (method === 'own_provider') return `${where ? `On ${where}, ` : ''}Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.`
   if (where) return address.custom
     ? `On ${where}, Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
-    : `On ${where}, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.`
+    : `On ${where}, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.`
   return address.custom
     ? 'Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
-    : 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and the sign-in’s token.'
+    : 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.'
 }
 
 const nameOf = (account: AgentAccount): string =>
