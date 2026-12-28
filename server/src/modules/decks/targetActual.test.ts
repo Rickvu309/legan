@@ -6,11 +6,11 @@ import { LOOK } from './look.ts'
 
 type Row = [string, number, number]
 type Box = { x: number; y: number; w: number; h: number }
-type Node = { id: string; name?: string; origin?: { block: string }; plot?: { x: number }; text?: { padding?: { l: number; r: number } } }
+type Node = { id: string; box?: Box; name?: string; origin?: { block: string }; plot?: { x: number }; text?: { chars: string; padding?: { l: number; r: number } } }
 const engine = createDeckEngine({ look: LOOK })
 const nodes = (deck: DeckFile) => Object.values((deck.fold as { nodes: Record<string, Node> }).nodes)
 
-async function stored(rows: Row[], width: number) {
+async function stored(rows: Row[], width: number, edits: [string, object][] = []) {
   let deck = engine.start('Sales')
   const session = engine.session({ id: 'sales', deck, onChange: async next => { deck = next } })
   const call = async (name: string, args: object) => {
@@ -30,6 +30,12 @@ async function stored(rows: Row[], width: number) {
     title: 'Sales against plan', subtitle: 'Regional sales', source: '', target: 'Plan', focus: 'South', order: 'given', rows,
   }
   await call('airdesign_execute', { deck: id, script: `const slide = insert({ kind: "slide" }); insert({ parent: slide, ...${JSON.stringify(chart)} })` })
+  for (const [name, changes] of edits) {
+    const target = nodes(deck).find(each => each.name === name)?.id
+    assert.ok(target, name)
+    const reply = await call('airdesign_execute', { deck: id, script: `update(${JSON.stringify({ target, ...changes })})` })
+    assert.doesNotMatch(reply, /ok\\":false/)
+  }
   return structuredClone(deck)
 }
 
@@ -39,7 +45,8 @@ async function drawing(saved: DeckFile) {
   const painted = await engine.paint(deck)
   const html = painted.slides[1]?.html
   assert.ok(html)
-  const zip = await JSZip.loadAsync(await engine.pptx(deck))
+  const bytes = await engine.pptx(deck)
+  const zip = await JSZip.loadAsync(bytes)
   const xml = await zip.file('ppt/slides/slide2.xml')?.async('string')
   assert.ok(xml)
   const scale = 12_192_000 / painted.width
@@ -65,7 +72,7 @@ async function drawing(saved: DeckFile) {
     const right = Number(/rIns="(\d+)"/.exec(shape)?.[1] ?? 0)
     return { x: (Number(frame[1]) + left) / scale, y: Number(frame[2]) / scale, w: (Number(frame[3]) - left - right) / scale, h: Number(frame[4]) / scale }
   }
-  return { html, xml, drawn, exported }
+  return { html, xml, drawn, exported, bytes }
 }
 
 const end = (box: Box) => box.x + box.w
@@ -135,6 +142,37 @@ test('long actuals clear a shared plan line in every row at minimum width', asyn
       assert.ok(value.y >= bottom - 0.1)
       assert.ok(value.x >= bar.x && end(value) + gap <= line.x + line.w / 2 + 0.1)
       bottom = value.y + value.h
+    }
+  }
+})
+
+test('opening and exporting a crowded chart twice leaves the saved deck and both drawings unchanged', async () => {
+  const saved = await stored([['South', 97, 100], ['North', 89, 90]], 1680)
+  const original = structuredClone(saved)
+  const first = await drawing(saved)
+  const second = await drawing(saved)
+  assert.deepEqual(saved, original)
+  assert.equal(first.html, second.html)
+  assert.ok(Buffer.from(first.bytes).equals(second.bytes))
+})
+
+test('a retyped actual keeps the edited layout', async () => {
+  const saved = await stored([['South', 97, 100], ['North', 89, 90]], 1680, [['Value: South', { text: '61' }]])
+  assert.equal(nodes(saved).find(node => node.name === 'Value: South')?.text?.chars, '61')
+  const { drawn, exported } = await drawing(saved)
+  for (const box of [drawn, exported]) {
+    assert.ok(box('Value: South').x > end(box('Target: South')))
+  }
+})
+
+test('a moved number, resized bar or moved plan keeps the edited layout', async () => {
+  const edits = [['Value: South', 'x', 54], ['Bar: South', 'w', 70], ['Target: South', 'x', 86]] as const
+  for (const [name, field, coordinate] of edits) {
+    const saved = await stored([['South', 97, 100], ['North', 89, 90]], 1680, [[name, { box: { [field]: coordinate } }]])
+    assert.equal(nodes(saved).find(node => node.name === name)?.box?.[field], coordinate, name)
+    const { drawn, exported } = await drawing(saved)
+    for (const box of [drawn, exported]) {
+      assert.ok(box('Value: South').x > end(box('Bar: South')), name)
     }
   }
 })
