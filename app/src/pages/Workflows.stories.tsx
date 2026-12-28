@@ -1,8 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from './StoryPage.tsx'
-import { getState } from '../lib/store.ts'
-import { getRoute } from '../lib/router.ts'
+import type { Workspace } from '../../../shared/index.ts'
+import { expectedErrors } from '../design-system/testing/errors.ts'
+import { inFrame, page, pageParameters } from './StoryPage.tsx'
+import { getState, patch, update } from '../lib/store.ts'
+import { getRoute, navigate } from '../lib/router.ts'
 
 const meta = {
   title: 'Pages/Workflows',
@@ -316,3 +318,61 @@ export const OpenIssueInWork: Story = {
     await expect(getState().agentSessions.some(s => s.issue === 'ADV-84')).toBe(false)
   },
 }
+
+const COMMENT = 'Ask the client for the 2026 figures'
+const UNREADABLE = {} as never
+
+const heard: unknown[] = []
+const faultsHeard = () => {
+  heard.length = 0
+  const back = expectedErrors()
+  console.error = (...args: unknown[]) => { heard.push(...args) }
+  return back
+}
+const saysToTheConsole = () => heard.some(one => one instanceof TypeError || String(one).includes('TypeError'))
+
+export const PageCantBeShown: Story = {
+  name: 'A page that can’t be shown leaves the sidebar and the typed text',
+  ...page('/issue/ADV-1', { beforeEach: faultsHeard }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Leave a comment…' }), COMMENT)
+    patch('issues', 'ADV-1', { links: UNREADABLE })
+    const said = await c.findByRole('alert')
+    await expect(within(said).getByRole('heading', { name: 'This page can’t be shown' })).toBeVisible()
+    await expect(within(said).getByRole('button', { name: 'Reload' })).toBeVisible()
+    await expect(said).toHaveFocus()
+    await expect(saysToTheConsole()).toBe(true)
+    await expect(getState().composerDrafts['comment:ADV-1']).toBe(COMMENT)
+    await userEvent.click(c.getAllByRole('link', { name: /^Inbox/ })[0]!)
+    await waitFor(() => expect(c.queryByRole('alert')).toBeNull())
+    await expect(getRoute().path).toBe('/inbox')
+    patch('issues', 'ADV-1', { links: [] })
+    navigate('/issue/ADV-1')
+    await expect(await c.findByRole('textbox', { name: 'Leave a comment…' })).toHaveTextContent(COMMENT)
+  },
+}
+
+const brokenIssue = () => patch('issues', 'ADV-1', { links: UNREADABLE })
+
+export const PageCantBeShownStill: Story = { name: 'A page that can’t be shown', ...page('/issue/ADV-1', { setup: brokenIssue, beforeEach: expectedErrors }) }
+
+export const PageCantBeShownDark: Story = { ...PageCantBeShownStill, name: 'A page that can’t be shown, dark', globals: { theme: 'dark' } }
+
+export const PageCantBeShownPhone: Story = { ...inFrame('pages-workflows--page-cant-be-shown-still', 360, 'A page that can’t be shown'), name: 'A page that can’t be shown, 360 px' }
+
+const brokenWorkspace = () => update({ workspace: null as unknown as Workspace })
+
+export const LeganCantBeShown: Story = {
+  name: 'Legan can’t be shown',
+  ...page('/inbox', { setup: brokenWorkspace, beforeEach: expectedErrors }),
+  play: async ({ canvasElement }) => {
+    const said = await within(canvasElement).findByRole('alert')
+    await expect(within(said).getByRole('heading', { name: 'Legan can’t be shown' })).toBeVisible()
+    await expect(within(said).getByRole('button', { name: 'Reload' })).toBeVisible()
+  },
+}
+
+export const LeganCantBeShownDark: Story = { ...LeganCantBeShown, name: 'Legan can’t be shown, dark', globals: { theme: 'dark' } }
+
+export const LeganCantBeShownPhone: Story = { ...inFrame('pages-workflows--legan-cant-be-shown', 360, 'Legan can’t be shown'), name: 'Legan can’t be shown, 360 px' }
