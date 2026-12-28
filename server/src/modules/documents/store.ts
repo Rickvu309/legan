@@ -205,7 +205,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const old = await versions.one(db, accountId, documentId, n)
     const wanted = contentOf(old)
     const before = await read(accountId, documentId)
-    const design = old?.slides && before && 'design' in before.content ? await designOf(accountId, old) : null
+    const converting = old?.slides && before && 'design' in before.content ? before : null
+    const design = old && converting && (await designOf(accountId, old))
     const { content, outside: shown } = await pictures.settle(accountId, design ? { design } : wanted, wanted)
     return locked(accountId, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
@@ -214,6 +215,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
       if (!isSame(contentOf(chosen), wanted)) throw changed()
+      if (converting && (doc.title !== converting.title || !isSame(doc.content, converting.content))) throw changed()
       const done = await commit(tx, accountId, doc, content, { seen: before, origin: 'browser', by, reason: 'restore', restoredFrom: n, unchecked: chosen.unchecked, outside: written || shown, behind: [...made, ...(await behindThen(records, accountId, documentId, chosen.rev, tx))] })
       if (done.status === 'conflict') throw changed()
       const result: RestoreResult = { status: 'restored', rev: done.rev, version: done.version }

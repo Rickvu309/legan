@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import JSZip from 'jszip'
 import { testSignIn } from '../identity/index.ts'
 import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
-import { createExporter } from './exporting.ts'
+import { createExporter, designOf } from './exporting.ts'
+import { createStore } from './store.ts'
 import { edit, s, setup, slidesOf, twoSlides } from './testing/deckRuns.ts'
 
 const blank = { body: '', notes: '', source: '' }
@@ -187,4 +188,41 @@ test('restoring a version of a deck that is still old keeps it old', async () =>
   await restore('old-back-still', 1)
   const { data } = (await s.records.get(accountId, 'documents', 'old-back-still'))!
   assert.deepEqual([(data!['slides'] as object[]).length, 'design' in data!], [SLIDES.length, false])
+})
+
+const heldStore = (answer: () => Promise<unknown>) => {
+  const [started, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const held = { fromSlides: async () => { started.resolve(); await released.promise; return answer() } } as unknown as DecksHandle
+  const pictures = { settle: async (_account: unknown, content: unknown) => ({ content, outside: false }), outside: async () => false }
+  return { started, released, store: createStore(s.platform, s.records, async () => false, async () => [], pictures as never, (account, version) => designOf(held, account, version)) }
+}
+
+for (const [id, what, answer] of [
+  ['old-held', 'a design', async () => newer],
+  ['old-held-null', 'no design', async () => null],
+  ['old-held-lost', 'an error', () => Promise.reject(new DeckEngineError('stopped'))],
+] as const) test(`a deck edited while its old version is read is not restored over, when the engine answers with ${what}`, async () => {
+  await older(id, SLIDES)
+  const { store, started, released } = heldStore(answer)
+  const restoring = store.restore(accountId, id, 1, accountId, 'held-1')
+  const refused = assert.rejects(restoring, { status: 409, code: 'document_changed' })
+  await started.promise
+  const title = (await slidesOf(id)).slides[0]?.texts?.find(text => text.title)
+  assert.equal((await edit(id, { kind: 'text', node: title!.node, was: title!.text, text: 'Ten' })).body.status, 'saved')
+  const after = await stored(id)
+  released.resolve()
+  await refused
+  assert.equal(await stored(id), after)
+  assert.deepEqual(await titles(id), ['Ten', '2'])
+  assert.equal((await store.restore(accountId, id, 1, accountId, 'held-2')).status, 'restored')
+  assert.equal((await designs(id)).filter(({ design }) => design.includes('Ten')).length, 1)
+})
+
+test('a deck that nobody edits while its old version is read is restored', async () => {
+  await older('old-held-still', SLIDES)
+  const { store, started, released } = heldStore(async () => null)
+  const restoring = store.restore(accountId, 'old-held-still', 1, accountId, 'held-still')
+  await started.promise
+  released.resolve()
+  assert.equal((await restoring).status, 'restored')
 })
