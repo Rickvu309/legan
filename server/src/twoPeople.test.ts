@@ -115,7 +115,9 @@ test('B8 an older text of a document is read by who may read the document now', 
   const before = await document(member, id, { visibility: 'Workspace' })
   await rewrite(member, id, 'Title now closed.', 'Text now closed.')
   await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: 'patch', data: { visibility: 'Restricted' } }] })
-  await onlyFor(t, '2b, 2c', [...before, 'Title now closed.', 'Text now closed.'], [member])
+  const now = ['Title now closed.', 'Text now closed.']
+  assert.deepEqual(await whoFinds([member], now, read), eachFinds([member], now))
+  await waitsFor(t, '2b, 2c', async () => assert.deepEqual(await whoFinds(everyone.filter(who => who !== member), [...before, ...now], read), []))
 })
 
 test('B9 a page of a person taken off the list starts over without the document', async t => {
