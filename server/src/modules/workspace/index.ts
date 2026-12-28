@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { checkReason, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
+import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -20,12 +20,15 @@ type ServerOrigin = `server:${string}`
 
 export type Origin = 'browser' | ServerOrigin
 
+type Personal = { [K in keyof typeof inventory]: typeof inventory[K] extends { by: 'person' } ? K : never }[keyof typeof inventory]
+type Ownership<C extends string> = string extends C ? { person?: AccountId } : C extends Personal ? { person: AccountId } : { person?: never }
+
 type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number; from?: Record<string, unknown>; fromLong?: Record<string, string> }
 
 export type Mutation<C extends string = string> = MutationKey<C> & (
-  | { op: 'put'; data?: DataOf<C> }
-  | { op: 'patch'; data?: Partial<DataOf<C>> }
-  | { op: 'delete'; data?: Record<string, unknown> }
+  | ({ op: 'put'; data?: DataOf<C> } & Ownership<C>)
+  | ({ op: 'patch'; data?: Partial<DataOf<C>> } & Ownership<C>)
+  | { op: 'delete'; data?: Record<string, unknown>; person?: string extends C ? AccountId : C extends Personal ? AccountId : never }
 )
 
 export type WorkspaceRecord<C extends string = string> = {
@@ -136,10 +139,16 @@ export const workspace: Module<WorkspaceHandle> = {
       return result
     }
     const handle: WorkspaceHandle = {
-      mutate: (accountId, origin, mutations, options = {}) =>
-        inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
+      mutate: async (accountId, origin, mutations, options = {}) => {
+        if (origin !== 'browser') {
+          for (const m of mutations) {
+            if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
+          }
+        }
+        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
           for (const handler of deletedHandlers) await handler(tx, accountId, issues)
-        })),
+        }))
+      },
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
