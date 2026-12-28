@@ -15,8 +15,10 @@ const account = (over: object = {}) => ({ agent: 'claude', method: 'claude.ai', 
 const place = (machine: string, state: SourcePlace['state']): SourcePlace => ({ source: 'mine', own: `${machine}/claude`, agent: 'claude', label: 'm', machine, machineName: machine, owner: 'me', state, on: true, shares: false })
 const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
 
+const noHubs = { left: new Map<string, string>(), guests: () => false, ended: () => false }
+
 const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
-  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), left: new Map(), guests: () => false, ended: () => false, held: () => null,
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), ...noHubs, forComputers: () => noHubs, held: () => null,
   computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
 })
 
@@ -45,7 +47,7 @@ async function bench(router = true) {
   const project = (repository: string | null = REPO) => put('projects', 'portal', { name: 'Portal', repository })
   const usual = (on: Paired) => put('settings', 'computer', { agent: 'claude', models: {}, machine: on.machineId })
   let n = 0
-  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
+  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { startedBy: person.accountId, sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
   const end = async (on: Paired, spec: { id: string; leaseToken: string }, read: object | null = { repository: REPO, commit: COMMIT }) =>
     assert.equal((await s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-session-${on.machineId.slice(-6).toLowerCase()}`, ...(read && { read }) }, { seq: 2, type: 'done', text: `Answer ${n}` }])).status, 200)
   const readOf = async (id: Parameters<typeof s.runs.get>[1]) => (await s.runs.get(person.accountId, id))?.read
@@ -339,4 +341,18 @@ test('only a Factory chat has a limit: a long prompt anywhere else keeps every w
   const [inside] = await s.claim(laptop)
   assert.match(inside!.prompt, /Cut here, because it is too long for one message/)
   assert.ok(inside!.prompt.length < FACTORY_CHARS + 10_000)
+})
+
+test('waiting builds and checks use the starter’s hub names while chats keep the account’s names', () => {
+  const source = 'claude/hub/guest_anna'
+  const facts = known('ready', 'ready')
+  const all = { ...facts, left: new Map([[source, 'Mira’s hub']]), computers: facts.computers.map(c => c.id === 'Desk' ? { ...c, owner: 'other' } : c) }
+  const bound = { agent: 'claude' as const, source, only: 'Laptop', prefer: null, repository: REPO, lent: false }
+  for (const kind of ['build', 'test'] as const) {
+    const waiting = placeAgain(kind, bound, 'me', all).waiting
+    assert.ok(waiting)
+    assert.equal(waiting.cause, 'source_gone')
+    assert.doesNotMatch(waiting.text, /Mira|guest_anna/)
+  }
+  assert.match(placeAgain('chat', bound, 'me', all).waiting?.text ?? '', /Mira’s hub/)
 })

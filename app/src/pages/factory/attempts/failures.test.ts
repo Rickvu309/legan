@@ -63,6 +63,7 @@ test('a removed computer that only held the account is not mistaken for the one 
   assert.deepEqual([removed?.title, removed?.text], ['A computer this build used was removed from Legan', 'The computer with the account was removed from Legan.'])
   const same = { ...attempt('failed', 'machine_revoked'), target: { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' } }
   assert.equal(failureOf(same)?.title, 'Studio Mac was removed from Legan')
+  assert.deepEqual(failureOf(same)?.action, { does: 'choose_computer', label: 'Choose computer' })
 })
 
 test('a build says when a change holds a saved key, and points to the computer that has the account', () => {
