@@ -105,6 +105,48 @@ test('a reader ends when the server is gone', async () => {
   assert.deepEqual([code, signal], [null, 'SIGKILL'])
 })
 
+test('a file is answered five seconds after its reader was told to end, and no reader takes its place while it lives', async t => {
+  const inReader = `const { decode } = TextDecoder.prototype
+TextDecoder.prototype.decode = function (...given) {
+  const text = decode.apply(this, given)
+  if (text === 'stays') for (;;);
+  return text
+}`
+  const write = process.stdout.write.bind(process.stdout)
+  let stays = 0
+  t.mock.method(process.stdout, 'write', (line: string) => (String(line).includes('files.reader_stays') ? ++stays > 0 : write(line)))
+  await withReaders(inReader, async () => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    let answer: Awaited<ReturnType<typeof read>> | undefined
+    void read('stays', 1_000).then(each => (answer = each))
+    await setImmediate()
+    const staying = readers.at(-1)
+    assert.ok(staying)
+    const kill = t.mock.method(staying, 'kill', () => true)
+    try {
+      t.mock.timers.tick(1_000)
+      assert.equal(kill.mock.callCount(), 1)
+      t.mock.timers.tick(4_999)
+      await setImmediate()
+      assert.deepEqual([answer, stays], [undefined, 0])
+      t.mock.timers.tick(1)
+      await setImmediate()
+      assert.deepEqual([answer, stays, ended(staying)], [{ status: 'failed', lines: [], truncated: false, reason: 'timeout' }, 1, false])
+      t.mock.timers.reset()
+      const { mostAtOnce, answers } = await countingReaders(() => Promise.all(['a', 'b', 'c'].map(text => read(text))))
+      assert.deepEqual([mostAtOnce, answers.map(({ status }) => status)], [EXTRACT_LIMITS.concurrent, ['ok', 'ok', 'ok']])
+    } finally {
+      t.mock.timers.reset()
+      const over = once(staying, 'exit')
+      kill.mock.restore()
+      staying.kill('SIGKILL')
+      await over
+    }
+    const { mostAtOnce } = await countingReaders(() => Promise.all(['d', 'e'].map(text => read(text))))
+    assert.equal(mostAtOnce, EXTRACT_LIMITS.concurrent)
+  })
+})
+
 test('a reader that needs too much memory is ended, and the next file is read', { skip: !existsSync('/proc/self/status') }, async () => {
   const { memoryMb } = EXTRACT_LIMITS
   EXTRACT_LIMITS.memoryMb = 200

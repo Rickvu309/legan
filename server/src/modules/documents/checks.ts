@@ -1,4 +1,5 @@
 import type { VersionCheck, VersionChecks } from '../../../../shared/index.ts'
+import { cut } from '../../platform/index.ts'
 
 export const CHECKS_FILE = 'checks.json'
 export const CHECKS_FILE_BYTES = 200_000
@@ -10,8 +11,8 @@ const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\
 const NOT_RUN: VersionChecks = { ran: false }
 
 export const fieldsOf = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
-const cut = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars - 1).toWellFormed().trimEnd()}…` : text)
-export const plain = (value: unknown, chars: number) => (typeof value === 'string' ? cut(value.toWellFormed().replace(UNSEEN, ' ').replace(/\s+/g, ' ').trim(), chars) : '')
+const shortened = (text: string, chars: number) => (text.length > chars ? `${cut(text, chars - 1).trimEnd()}…` : text)
+export const plain = (value: unknown, chars: number) => (typeof value === 'string' ? shortened(value.toWellFormed().replace(UNSEEN, ' ').replace(/\s+/g, ' ').trim(), chars) : '')
 
 const withCells = (value: unknown) => (typeof value === 'string' ? value.replaceAll('\t', ' | ') : value)
 

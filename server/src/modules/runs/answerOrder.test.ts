@@ -47,3 +47,56 @@ test('a word about the result of an earlier run and a report of the newer run in
   const bodies = said.map(({ runId, body }) => [runId, body])
   for (const [runId, body] of [[next.id, 'It is on the third floor.'], [s.asked.id, 'The document was not changed.']]) assert.ok(bodies.some(line => line[0] === runId && line[1] === body), `“${body}” is missing`)
 })
+
+const [ONE, TWO] = ['b5a0c2d4-0000-4000-8000-000000000031', 'b5a0c2d4-0000-4000-8000-000000000032']
+
+async function talked() {
+  const s = await waiting()
+  const ids = [s.asked.id]
+  for (const sessionId of [ONE, TWO]) {
+    const run = await s.start({ sessionId: 'talk', kind: 'message', issueId: 'iss-1' })
+    const [spec] = await s.claim(s.desk)
+    assert.equal((await s.report(s.desk.token, run.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId }, { seq: 2, type: 'done', text: 'Done.' }])).status, 200)
+    ids.push(run.id)
+  }
+  return { ...s, ids }
+}
+
+type Talked = Awaited<ReturnType<typeof talked>>
+const next = { sessionId: 'talk', kind: 'message' as const, issueId: 'iss-1', requestId: 'next' }
+const lockWaits = async (s: Talked) => {
+  for (const end = Date.now() + 2000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) {
+    if ((await s.platform.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount) return
+  }
+  assert.fail('nothing waits for the workspace')
+}
+
+for (const [what, given, write, conversation] of [
+  ['a result is explained', async () => null, s => s.platform.db.tx(tx => s.runs.explain(tx, s.accountId, s.asked.id, 'document', async () => ({ text: 'The document was not changed.', attach: [] }))), 'talk'],
+  ['a new conversation starts', async () => null, s => s.start({ ...next, sessionId: 'fresh' }), 'fresh'],
+  ['a computer says that its agent no longer has the conversation', async s => {
+    await s.start(next)
+    const [spec] = await s.claim(s.desk)
+    assert.equal(spec?.resumeSessionId, TWO)
+    return spec
+  }, async (s, spec) => assert.equal((await s.report(s.desk.token, spec!.id, spec!.leaseToken, [{ seq: 1, type: 'failed', reason: 'conversation_gone', error: 'Gone' }])).status, 200), 'talk'],
+  ['a run asks for the whole request again', async s => {
+    s.runs.material(async (_tx, run) => (run.requestId === 'next' ? 'gone' : null))
+    await s.start(next)
+    return null
+  }, async s => assert.deepEqual(await s.claim(s.desk), []), 'talk'],
+] as [string, (s: Talked) => Promise<Awaited<ReturnType<Talked['claim']>>[number] | null>, (s: Talked, spec: Awaited<ReturnType<Talked['claim']>>[number] | null) => Promise<unknown>, string][]) {
+  test(`a conversation is written with its workspace held first when ${what}`, async () => {
+    const s = await talked()
+    const spec = await given(s)
+    let writing: Promise<unknown> | undefined
+    await s.platform.db.tx(async tx => {
+      await s.records.mutate(s.accountId, 'browser', [], { tx })
+      writing = write(s, spec)
+      writing.catch(() => {})
+      await lockWaits(s)
+      await tx.query(`insert into runs_sessions (account_id, session_id, activities, runs, plan, agent_session_id) values ($1, $2, '[]', '[]', null, null) on conflict (account_id, session_id) do update set plan = runs_sessions.plan`, [s.accountId, conversation])
+    })
+    await writing
+  })
+}

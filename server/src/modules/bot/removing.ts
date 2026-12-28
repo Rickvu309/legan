@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cut, HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { takeOver, type ZoneShown } from './controls.ts'
 import { edgesOf } from './day.ts'
 import { APP, card, withReplies } from './entries.ts'
@@ -89,7 +89,7 @@ const seenIn = ({ entries, facts, closedFacts }: Going): string => createHash('s
 
 const formerWords = (text: string): string => {
   const line = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
-  return line.length > 80 ? `${cut(line, 79).trimEnd()}…` : line
+  return line.length > 80 ? `${line.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : line
 }
 
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {

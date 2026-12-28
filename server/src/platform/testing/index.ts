@@ -426,6 +426,7 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
+export { s3FileStore } from '../files.ts'
 export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'

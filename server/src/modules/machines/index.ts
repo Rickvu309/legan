@@ -76,7 +76,8 @@ export type MachinesHandle = {
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  holdAll(tx: Tx, accountId: AccountId): Promise<void>
+  holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
+  behind(account: string, signIns: readonly SignInNow[]): string | null
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
@@ -320,6 +321,8 @@ export const machines: Module<MachinesHandle> = {
       return c.body(beatUntil(answer, beatMs, () => left.abort()), 200, POLL_STREAM_HEADERS)
     }
 
+    const myComputers = async (accountId: AccountId) => (await store.list(accountId)).filter(({ owner }) => owner === accountId)
+
     return {
       erase: {
         async stop(accountId) {
@@ -349,9 +352,10 @@ export const machines: Module<MachinesHandle> = {
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),
-      async holdAll(tx, accountId) {
-        await store.hold(tx, accountId)
-        await hubPlaces.holdAll(tx, accountId)
+      behind: (account, known) => hubIn(account) ?? known.find(one => one.id === account.split('/')[0])?.machine ?? null,
+      async holdAll(tx, accountId, machineIds) {
+        await store.hold(tx, accountId, machineIds)
+        await hubPlaces.holdAll(tx, accountId, machineIds)
       },
       async target(tx, accountId, ask) {
         if (isHubKey(ask.account)) {
@@ -386,12 +390,12 @@ export const machines: Module<MachinesHandle> = {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
-          return c.json({ computers: (await store.list(accountId)).map(forPage), hubs: hubs.open(accountId) })
+          return c.json({ computers: (await myComputers(accountId)).map(forPage), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
           const repository = c.req.query('repository')?.slice(0, 200) || null
-          const [computers, connected] = await Promise.all([store.list(accountId), records.list(accountId, 'agentAccounts')])
+          const [computers, connected] = await Promise.all([myComputers(accountId), records.list(accountId, 'agentAccounts')])
           const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
           return c.json(await ownSources.targets(platform.db, accountId, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []), repository, hubsOfMine)) satisfies WorkTargets)
         })

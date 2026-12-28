@@ -81,7 +81,7 @@ test('a title and a file name are cut between whole characters', () => {
 })
 
 test('a long message is sent in parts of whole characters, and nothing of it is lost', () => {
-  for (const text of [`x${'😀'.repeat(5000)}`, '😀'.repeat(5000)]) {
+  for (const text of [`x${'😀'.repeat(5000)}`, '😀'.repeat(5000), `e${'\u0301'.repeat(10_000)}`, Array(5000).fill('👩').join('\u200D')]) {
     const parts = chunks(text)
     assert.ok(parts.every(part => part.isWellFormed() && part.length <= 4096))
     assert.equal(parts.join(''), text)
