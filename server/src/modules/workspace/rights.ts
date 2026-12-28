@@ -1,8 +1,7 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader } from './index.ts'
-import { documentPlace, placeRolesIn, projectPlace, soleOwner, type DocumentPlace } from './reading.ts'
-import { teamPlace } from './teamAccess.ts'
+import { placeRolesIn, placesOf, soleOwner, type DocumentPlace } from './reading.ts'
 
 type Data = Readonly<Record<string, unknown>>
 export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'>
@@ -10,16 +9,15 @@ type Row = { data: Data | null; deleted: boolean }
 type Entry = { collection: string; isNew: boolean; passed: Map<string, object | null> }
 export type Touched = Map<string, Entry>
 
-const places: Readonly<Record<string, (data: unknown) => object | null>> = { teams: teamPlace, projects: projectPlace, documents: documentPlace }
-
 const isMoved = ({ passed }: Entry) => passed.size > 1
 
-export function noteRights(touched: Touched, key: string, collection: string, row: Row | null, after: Data | null): void {
-  if (!Object.hasOwn(places, collection)) return
+export function noteRights(workspace: AccountId, touched: Touched, key: string, collection: string, row: Row | null, after: Data | null): void {
+  const placeOf: Readonly<Record<string, (data: unknown) => object | null>> = placesOf(workspace)
+  if (!Object.hasOwn(placeOf, collection)) return
   const isNew = touched.get(key)?.isNew ?? (collection === 'documents' && !row)
   if (isNew && !after) return void touched.delete(key)
   const pass = (passed: Entry['passed'], data: Data | null) => {
-    const place = places[collection]!(data)
+    const place = placeOf[collection]!(data)
     return passed.set(JSON.stringify(place), place)
   }
   const passed = touched.get(key)?.passed ?? (isNew ? new Map() : pass(new Map(), row?.deleted ? null : row?.data ?? null))

@@ -25,13 +25,40 @@ const document = z.object({
   access: z.array(z.object({ person: id.nullish(), role: z.enum(['Owner', 'Can edit', 'Can view']) })).optional(),
 })
 
-export const projectPlace = (data: unknown) => project.safeParse(data).data ?? null
+const projectPlace = (data: unknown) => project.safeParse(data).data ?? null
 export type DocumentPlace = z.infer<typeof document>
-export const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
+const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
+
+const STORED_OWNER = 'mv'
+
+export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Reader['workspace'] {
+  return stored === STORED_OWNER ? workspace : stored
+}
+
+export function placesOf(workspace: Reader['workspace']) {
+  const people = (stored: readonly string[] = []): string[] => [...new Set(stored.map(one => personIn(workspace, one)))].toSorted()
+  return {
+    teams(data: unknown) {
+      const place = teamPlace(data)
+      return place && { access: place.access, members: people(place.members) }
+    },
+    projects(data: unknown) {
+      const place = projectPlace(data)
+      return place && { team: place.team, members: people(place.members) }
+    },
+    documents(data: unknown): DocumentPlace | null {
+      const place = documentPlace(data)
+      return place && { ...place, owner: personIn(workspace, place.owner), access: place.access?.map(entry => ({ ...entry, person: personIn(workspace, entry.person) })) }
+    },
+  }
+}
+
+type PlacesOf = ReturnType<typeof placesOf>
 
 async function placesIn(tx: Tx, workspace: Reader['workspace']) {
-  const teams = new Map<string, NonNullable<ReturnType<typeof teamPlace>>>()
-  const projects = new Map<string, { team: string | null | undefined; members: string[] }>()
+  const placeOf = placesOf(workspace)
+  const teams = new Map<string, NonNullable<ReturnType<PlacesOf['teams']>>>()
+  const projects = new Map<string, NonNullable<ReturnType<PlacesOf['projects']>>>()
   const { rows } = await tx.query<{ collection: string; id: string; data: unknown }>(
     `select collection, id, data from workspace_records
      where account_id = $1 and not deleted and collection in ('teams', 'projects')`,
@@ -39,11 +66,11 @@ async function placesIn(tx: Tx, workspace: Reader['workspace']) {
   )
   for (const row of rows) {
     if (row.collection === 'teams') {
-      const value = teamPlace(row.data)
+      const value = placeOf.teams(row.data)
       if (value) teams.set(row.id, value)
     } else {
-      const value = projectPlace(row.data)
-      if (value) projects.set(row.id, { team: value.team, members: value.members ?? [] })
+      const value = placeOf.projects(row.data)
+      if (value) projects.set(row.id, value)
     }
   }
   return { teams, projects }
@@ -61,9 +88,10 @@ export async function placeRolesIn(tx: Tx, workspace: Reader['workspace']) {
 
 export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
   const roles = await placeRolesIn(tx, workspace)
+  const placeOf = placesOf(workspace)
   return (reader: Reader, role: PersonRole | 'Owner') => {
     const roleIn = roles(reader, role)
-    return (data: unknown) => roleIn(documentPlace(data))
+    return (data: unknown) => roleIn(placeOf.documents(data))
   }
 }
 

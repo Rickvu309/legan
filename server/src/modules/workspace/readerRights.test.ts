@@ -199,6 +199,30 @@ test('a change of a team or project place advances every member, and its words a
   for (const [what, changes, expected] of cases) assert.deepEqual(await advanced(() => write(...changes)), expected, what)
 })
 
+test('a document that names its owner by the stored id or the account id advances the same people', async t => {
+  const { owner, member, write, advanced } = await setup(t)
+  const cases: [string, Parameters<typeof write>, string[]][] = [
+    ['a member', [['put', 'documents', 'd', { owner: member, visibility: 'Restricted' }]], []],
+    ['the stored id', [['patch', 'documents', 'd', { owner: 'mv' }]], ['member', 'owner']],
+    ['the account id', [['patch', 'documents', 'd', { owner }]], []],
+    ['a list with the stored id', [['patch', 'documents', 'd', { owner: member, access: [{ person: 'mv', role: 'Can view' }] }]], ['member', 'owner']],
+    ['a list with the account id', [['patch', 'documents', 'd', { access: [{ person: owner, role: 'Can view' }] }]], []],
+  ]
+  for (const [what, changes, expected] of cases) assert.deepEqual(await advanced(() => write(...changes)), expected, what)
+})
+
+test('a team or project that names the owner by the stored id, the account id or both advances nobody', async t => {
+  const { owner, member, write, advanced } = await setup(t)
+  await write(['put', 'teams', 't', { access: 'invite', members: ['mv', member] }], ['put', 'projects', 'p', { team: 't', members: ['mv'] }])
+  const cases: [string, Parameters<typeof write>, string[]][] = [
+    ['the team by the account id', [['patch', 'teams', 't', { members: [owner, member] }]], []],
+    ['the team by both, in another order', [['patch', 'teams', 't', { members: [member, 'mv', owner] }]], []],
+    ['the project by the account id', [['patch', 'projects', 'p', { members: [owner] }]], []],
+    ['the team without the owner', [['put', 'teams', 't', { access: 'invite', members: [member] }]], ALL],
+  ]
+  for (const [what, changes, expected] of cases) assert.deepEqual(await advanced(() => write(...changes)), expected, what)
+})
+
 test('someone taken out of the people advances everyone through their teams', async t => {
   const { member, write, advanced } = await setup(t)
   await write(['put', 'people', member, { name: 'Sam' }], ['put', 'teams', 't', { name: 'One', members: [member] }])
