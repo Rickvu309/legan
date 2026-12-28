@@ -1,3 +1,5 @@
+import type { DocumentBody } from './model.ts'
+
 export const LIMITS = {
   text: 100_000,
   blocks: 20_000,
@@ -17,6 +19,18 @@ export const LIMITS = {
   markdownDelimitersPerParagraph: 500,
   markdownOpenHtmlPerParagraph: 100,
 } as const
+
+export function tooManyPdfCells(body: DocumentBody): boolean {
+  let cells = 0
+  for (const block of body) {
+    if (block.type !== 'table') continue
+    for (const row of block.rows) {
+      cells += row.length
+      if (cells > 20_000) return true
+    }
+  }
+  return false
+}
 
 export const PICTURE_LIMITS = { count: 50, bytes: 25_000_000 } as const
 
