@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
-import { type Arrival, saveDraft, useDraft } from '../drafts.ts'
+import { saveDraft, useDraft } from '../drafts.ts'
 import { getState } from '../store.ts'
 import { fileGone } from './fileGone.ts'
 import { createTakenAway } from './takenAway.ts'
@@ -61,7 +61,7 @@ const filesOf = (key: DraftKey, saved: string): Upload[] => shown(saved, progres
 const filesIn = (key: DraftKey): Upload[] => filesOf(key, getState().composerDrafts?.[key] ?? '')
 const withoutProgress = (files: readonly Upload[]): Saved[] => files.map(({ progress: _progress, ...file }) => file)
 
-export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string, move?: true | Arrival): void {
+export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string, move?: true | { keys: string[] }): void {
   const key = movedTo.get(file ?? '') ?? at
   const before = filesIn(key)
   const files = fn(before)
