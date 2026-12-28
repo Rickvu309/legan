@@ -18,6 +18,7 @@ const MOST_DOCUMENTS = 3
 const MOST_DOCUMENT_CHARS = 160_000
 const DAY_MS = 24 * 60 * 60_000
 const SHORT_ANSWER = 'The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence.'
+const ASK_NOTHING = 'If your answer ends with a question, nothing starts. So ask nothing more in this answer.'
 const ENDED = new Set(['canceled', 'duplicate'])
 
 export type Over = (tx: Tx, accountId: AccountId) => Promise<void>
@@ -325,7 +326,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
       if (used) {
-        if (used.item_id === place && used.entries.length === wanted.length && used.entries.every(id => wanted.includes(id))) return 'Noted already.'
+        if (used.item_id === place && used.entries.length === wanted.length && used.entries.every(id => wanted.includes(id))) return used.unhanded ? 'Noted already.' : `Noted already. ${ASK_NOTHING}`
         throw new ToolRefused('A message can be used for one step only. Tell the person what you left out.')
       }
       if (steps.length >= MOST_STEPS) throw new ToolRefused(`At most ${MOST_STEPS} steps in one answer. Tell the person what you left out.`)
@@ -340,12 +341,13 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, had_proposal, unhanded) values ($1, $2, $3, $4, $5, $6, $7)', [id, accountId, turnId, place, handed, handed !== null, proposal !== null && handed === null])
       await tx.query('insert into bot_step_entries (entry_id, step_id, account_id) select unnest($3::text[]), $1, $2', [id, accountId, wanted])
       const told = 'Legan does it when your answer ends, or asks the person first, and tells them. Don’t say that it has started.'
+      const alone = `${told} ${ASK_NOTHING}`
       if (isTied) {
         log.info('bot.yes_tied', { turnId, accountId, isMoved: place === null })
-        return `${place === null ? `Noted as new work, not in ${item}: the yes answers your last question.` : `Noted in ${item}: the yes answers your last question.`} What you proposed goes with it. ${told}`
+        return `${place === null ? `Noted as new work, not in ${item}: the yes answers your last question.` : `Noted in ${item}: the yes answers your last question.`} What you proposed goes with it. ${alone}`
       }
-      if (!proposal) return `Noted. ${told}`
-      if (handed) return `Noted, and what you proposed goes with it. ${told}`
+      if (!proposal) return `Noted. ${alone}`
+      if (handed) return `Noted, and what you proposed goes with it. ${alone}`
       return `Noted, but what you proposed can’t go with it. The work gets only the person’s messages. If those don’t say on their own what to do, end your answer by asking the person to write the whole request in one sentence, and nothing starts. If they do: ${told}`
     },
 

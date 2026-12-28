@@ -1,6 +1,6 @@
 import { nfc } from '../../platform/whole.ts'
 import { sentencesOf } from './sentences.ts'
-import { firstLine, folded, LINE_SIGN, oneLine } from './words.ts'
+import { firstLine, folded, LINE_SIGN, NOTHING_STARTED, oneLine } from './words.ts'
 
 const MOST_LINE_CHARS = 500
 const wordSet = (words: string): ReadonlySet<string> => new Set(words.split(' '))
@@ -72,7 +72,7 @@ function firstNamed(text: string): string {
 export type AgreedTitle = { is: 'whole' | 'line'; text: string }
 
 export function titleOfProposal(proposal: string, document: string, show: (text: string) => string): AgreedTitle | null {
-  const { question, rest } = split(proposal)
+  const { question, rest } = split(proposal.replace(NOTHING_STARTED, ''))
   const asked = show(question)
   const title: AgreedTitle = question && !namesNothing(asked) ? { is: 'whole', text: asWork(asked) } : document ? { is: 'whole', text: document } : { is: 'line', text: firstNamed(show(rest)) }
   return title.text && !CLEANED.test(title.text) ? title : null

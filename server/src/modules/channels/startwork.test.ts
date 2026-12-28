@@ -20,7 +20,7 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   await c.write('Write a memo on VAT. One page.')
   const turn = await c.turn()
   assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
-  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already.')
+  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already. If your answer ends with a question, nothing starts. So ask nothing more in this answer.')
   await c.settle()
   assert.deepEqual(await c.items(), [], 'nothing before the answer ends')
   assert.deepEqual([await turn.done('I’ll write it.'), await turn.done('I’ll write it.')], [200, 200])

@@ -25,7 +25,7 @@ export type ChatTurns = {
   run(accountId: AccountId, turn: string): Promise<RunId | null>
 }
 
-export type Clean = (text: string, isOpen: boolean) => string
+export type Clean = (text: string, isOpen: boolean, asks?: boolean) => string
 
 const cleanIn = (value: unknown, clean: Clean): unknown =>
   typeof value === 'string' ? clean(value, false)
@@ -55,7 +55,7 @@ export function cleanPage(page: readonly StoredEvent[], before: readonly StoredE
   const text = lastText([...before, ...page])
   return page.flatMap((event): StoredEvent[] => {
     if (!isWritten(event)) return [{ ...event, data: cleanIn(event.data, clean) as StoredEvent['data'] }]
-    return event === last ? [{ ...event, type: 'text', data: { ...event.data, text: clean(text, event.type === 'textDelta') } }] : []
+    return event === last ? [{ ...event, type: 'text', data: { ...event.data, text: clean(text, event.type === 'textDelta', questionIn(text) !== '') } }] : []
   })
 }
 
@@ -68,12 +68,15 @@ const MARKER = new RegExp(`${EMPHASIS}${TURN_QUESTION}\\1[ \\t]*`, 'g')
 
 const unmarked = (text: string): string => text.replace(MARKER, '').trim()
 
+function questionIn(text: string): string {
+  const last = text.trim().split('\n').at(-1) ?? ''
+  return ASKS_LAST.test(last) ? unmarked(last) : ''
+}
+
 function answered(text: string): TurnOutcome {
-  const lines = text.trim().split('\n')
-  const last = lines.at(-1) ?? ''
-  const question = ASKS_LAST.test(last) && unmarked(last)
+  const question = questionIn(text)
   if (!question) return { state: 'done', text: unmarked(text) }
-  return { state: 'asked', text: [unmarked(lines.slice(0, -1).join('\n')), question].filter(Boolean).join('\n\n') }
+  return { state: 'asked', text: [unmarked(text.trim().split('\n').slice(0, -1).join('\n')), question].filter(Boolean).join('\n\n') }
 }
 
 export function turnOutcome(run: Ended): TurnOutcome {
