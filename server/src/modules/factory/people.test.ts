@@ -73,6 +73,7 @@ for (const [name, { action, make, ask }] of Object.entries(SAVED)) {
     const gone = await make()
     await removeDesk(gone)
     const expected = await refused(gone)
+    if (action === 'checks' || action === 'test') assert.equal(expected.message, 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.')
     const s = await make()
     const next = await s.computer(s.person, 'New desk', s.desk.token)
     await giveDeskTo(s, somebodyElse(), next.machineId)
