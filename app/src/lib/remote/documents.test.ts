@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setImmediate } from 'node:timers/promises'
 import { test } from 'node:test'
 import type { SaveAnswer, SaveEvent, SaveInput, SaverApi, SaverClient } from './documents.ts'
 import { createSaver } from './documents.ts'
@@ -292,6 +293,50 @@ test('a save the server refuses for now with 500, 502, 503, 408 or 429 is retrie
     assert.equal(client.held('documents', 'd'), null)
     assert.equal(events.some(e => e.status === 'error'), false, 'no refusal is told while it can still land')
   }
+})
+
+test('online retries a waiting document immediately with the same request and clears the offline state', async t => {
+  const client = fakeClient({ d: structuredClone(doc) })
+  const reports = new EventTarget()
+  const sent: number[] = []
+  const ids: string[] = []
+  let elapsed = 0
+  const timer = Promise.withResolvers<void>()
+  const waits: number[] = []
+  const api: SaverApi = { documents: { save: async (_, input) => {
+    sent.push(elapsed)
+    ids.push(input.requestId)
+    if (sent.length === 1) throw Object.assign(new Error('offline'), { code: 'network' })
+    return { status: 'saved', rev: 8, version: { n: 1 } }
+  } } }
+  const saver = createSaver({
+    client, api, ...fakeTimers(),
+    online(fn) {
+      reports.addEventListener('online', fn)
+      return () => reports.removeEventListener('online', fn)
+    },
+    wait(ms) {
+      waits.push(ms)
+      return timer.promise
+    },
+  })
+  t.after(() => saver.stop())
+  client.edit('d', { body: ['b2'] })
+  const saving = saver.save('d')
+  await setImmediate()
+  assert.equal(saver.unreachable(), true)
+  assert.deepEqual(waits, [1000])
+  reports.dispatchEvent(new Event('online'))
+  reports.dispatchEvent(new Event('online'))
+  await setImmediate()
+  elapsed += waits[0]!
+  timer.resolve()
+  await setImmediate()
+  assert.deepEqual(sent, [0, 0])
+  assert.equal(ids[1], ids[0])
+  assert.equal(saver.unreachable(), false)
+  assert.equal((await saving)?.status, 'saved')
+  assert.equal(client.released.length, 1)
 })
 
 test('a lost connection keeps retrying past the first few waits instead of giving up', async () => {

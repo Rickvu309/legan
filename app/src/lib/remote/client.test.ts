@@ -1831,6 +1831,85 @@ const deferred = () => {
 
 type Deferred = ReturnType<typeof deferred>
 
+test('online retries the waiting batch once and the next network failure still gets a longer wait', async t => {
+  const server = fakeServer()
+  const reports = new EventTarget()
+  const report = () => reports.dispatchEvent(new Event('online'))
+  const answer = deferred()
+  const waits: number[] = []
+  const sent: number[] = []
+  let elapsed = 0
+  let retry = deferred()
+  const { client, store } = open(server, undefined, {
+    defaults: () => ({}),
+    online(fn) {
+      reports.addEventListener('online', fn)
+      return () => reports.removeEventListener('online', fn)
+    },
+    sleep(ms) {
+      waits.push(ms)
+      retry = deferred()
+      return retry.promise
+    },
+    async fetch(url, init) {
+      if (url.endsWith('/sync/mutations')) {
+        sent.push(elapsed)
+        if (sent.length === 2) await answer.promise
+      }
+      return server.fetch(url, init)
+    },
+  })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.failNext = 2
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500])
+  report()
+  report()
+  report()
+  await tick()
+  elapsed += waits[0]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0])
+  report()
+  await tick()
+  assert.equal(sent.length, 2)
+  answer.resolve()
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500, 1000])
+  assert.equal(sent.length, 2)
+  elapsed += waits[1]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0, 1500])
+  assert.equal(client.unreachable, false)
+  assert.equal(server.records.get('projects/p').rev, 1)
+  assert.deepEqual(server.calls.mutations[2], server.calls.mutations[0])
+})
+
+test('without an online event the queue retries when its timer expires', async t => {
+  const server = fakeServer()
+  const timer = deferred()
+  const { client, store } = open(server, undefined, { sleep: () => timer.promise })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.mutations.length = 0
+  server.calls.failNext = 1
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(server.calls.mutations.length, 1)
+  timer.resolve()
+  await tick()
+  assert.equal(server.calls.mutations.length, 2)
+  assert.equal(server.records.get('projects/p').rev, 1)
+})
+
 type SyncGate = {
   before: ((mutations: SentMutation[]) => unknown) | null
   hold: Deferred | null
