@@ -103,7 +103,7 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     try {
       store.saveSettings({ on: false, port: null })
     } finally {
-      if (live && live.pid > 2 && live.pid !== process.pid && live.pid !== process.ppid && (await foundAgain(live))?.sure) signalTo(live.pid, 'SIGKILL')
+      if (live && live.pid > 2 && live.pid !== process.pid && (await foundAgain(live))?.sure) signalTo(live.pid, 'SIGKILL')
     }
   }
   t.after(async () => {
