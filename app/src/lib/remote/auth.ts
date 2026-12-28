@@ -34,7 +34,20 @@ function behind() {
   } catch {}
 }
 
-function wasBehind(): boolean {
+function toldByAddress(): boolean {
+  try {
+    const { pathname, search, hash } = location
+    const parts = search.slice(1).split('&')
+    if (!parts.includes('left')) return false
+    const rest = parts.filter(part => part !== 'left').join('&')
+    history.replaceState(history.state, '', pathname + (rest && '?' + rest) + hash)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function toldHere(): boolean {
   try {
     const said = sessionStorage.getItem(BEHIND) !== null
     sessionStorage.removeItem(BEHIND)
@@ -43,6 +56,8 @@ function wasBehind(): boolean {
     return false
   }
 }
+
+const wasBehind = (): boolean => [toldByAddress(), toldHere()].includes(true)
 
 interface AuthApiOptions {
   fetch?: AuthFetch

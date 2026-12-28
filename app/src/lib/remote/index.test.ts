@@ -1146,21 +1146,73 @@ test('a logout with nothing unsaved closes its dialog once the login is known to
   }
 })
 
+for (const status of [204, 401]) for (const [what, full] of [['kept text', true], ['no text', false]] as const) test(`the login page of legan.app ${full ? 'says that something may be left' : 'gives no notice'} after a logout at Office with ${what} (${status})`, async () => {
+  fresh()
+  const { default: worker } = (await import(new URL('../../../../site/worker/index.js', import.meta.url).href)) as { default: { fetch(request: Request, env: object): Promise<Response> } }
+  const { createAuthApi } = await import('./auth.ts')
+  const office = 'https://office.legan.app'
+  const stores = new Map<string, ReturnType<typeof memoryStorage>>()
+  const before = (['sessionStorage', 'location'] as const).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  const visit = (address: string) => {
+    const place = new URL(address)
+    if (!stores.has(place.origin)) stores.set(place.origin, memoryStorage())
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: stores.get(place.origin) })
+    Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: place })
+  }
+  const server = backend()
+  const storage = memoryStorage()
+  const write = storage.setItem
+  if (full) storage.setItem = (key, value) => {
+    if (key.startsWith('legan.exit.')) throw new Error('Full')
+    write(key, value)
+  }
+  const left: string[] = []
+  visit(office + '/linh-law')
+  try {
+    const result = await startRemote({ storage, leave: path => left.push(path), EventSource: server.EventSource, fetch: async (url, init) => {
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+      if (url.endsWith('/auth/sign-out')) return response(status)
+      return server.fetch(url, init)
+    } })
+    try {
+      if (full) update({ composerDrafts: { work: 'Launch plan' } })
+      const done = signOut()
+      if (full) {
+        await becomes(() => getState().leaving?.state, 'asking')
+        void signOut('lose')
+      }
+      assert.equal(await done, true)
+      await becomes(() => left.length, 1)
+      let end = new URL(left[0]!, office)
+      while (end.origin === office && end.pathname === '/logout') {
+        const answer = await worker.fetch(new Request(end, { headers: { referer: office + '/' }, redirect: 'manual' }), { TASK_MOVE: 'split', SITE_ORIGIN: 'https://legan.app' })
+        end = new URL(answer.headers.get('location') ?? '', end)
+      }
+      if (status === 204 || full) assert.deepEqual([end.origin, end.pathname], ['https://legan.app', '/login'])
+      visit(end.href)
+      assert.equal(createAuthApi().wasBehind(), full)
+      assert.deepEqual([...stores.values()].map(store => store.length), [...stores.values()].map(() => 0))
+    } finally {
+      clientOf(result).stop()
+    }
+  } finally {
+    for (const [name, was] of before) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name)
+  }
+})
+
 for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 'a login still in use', 'a login confirmed with the dialog open']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
   fresh()
   const server = backend()
   const storage = memoryStorage()
   let closing = false
   let signedOut = false
-  let warned = false
-  const prior = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
-  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { setItem: (key: string) => { if (key === 'legan.may-be-left') warned = true } } })
+  const left: string[] = []
   const write = storage.setItem
   if (outcome === 'full') storage.setItem = (key, value) => {
     if (key.startsWith('legan.exit.')) throw new Error('Full')
     write(key, value)
   }
-  const result = await startRemote({ storage, leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
+  const result = await startRemote({ storage, leave: path => left.push(path), EventSource: server.EventSource, fetch: async (url, init) => {
     if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
     if (url.endsWith('/auth/workspace')) return response(signedOut ? 401 : 200, { workspace: LINH })
     if (url.endsWith('/auth/sign-out')) {
@@ -1190,7 +1242,7 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 
       await becomes(() => [getState().leaving?.state, getState().leaving?.left.length], ['asking', 2])
       signedOut = true
       await saveWorkspace({ name: 'Linh Law' })
-      await becomes(() => [warned, mineIn(storage)], [true, { work: 'Launch plan', 'comment:1': 'Notes' }], { within: 2000 })
+      await becomes(() => [left, mineIn(storage)], [['/logout?ended&left'], { work: 'Launch plan', 'comment:1': 'Notes' }], { within: 2000 })
       return
     }
     if (outcome === 'a login still in use') {
@@ -1217,8 +1269,6 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 
     assert.equal(storage.getItem(key), null)
     assert.deepEqual(mineIn(storage), outcome === 'ended' || outcome === 'another login' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
   } finally {
-    if (prior) Object.defineProperty(globalThis, 'sessionStorage', prior)
-    else Reflect.deleteProperty(globalThis, 'sessionStorage')
     closing = true
     if (outcome === 'a login still in use') {
       const ending = signOut()

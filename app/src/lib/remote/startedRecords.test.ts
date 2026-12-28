@@ -169,6 +169,19 @@ for (const [what, begun] of Object.entries({ issue: (title: string) => issue({ t
   assert.deepEqual([page.closed, browser.sessionsEnded, leftIn(browser)], [true, 1, []])
 })
 
+for (const blocks of [true, false]) test(`after a logout ${blocks ? 'without a record, text at another address stays and the login page says so' : 'with a record, the agreed text at another address is gone'}`, async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  if (blocks) browser.keepsNothingAt = OFFICE
+  put(browser, FACTORY, record('requirement', 'Cups'))
+  const page = await open(browser, OFFICE)
+  await press(browser, page)
+  assert.deepEqual(namedIn(page), [['factory:new:requirement:p', 'Cups']])
+  page.lose()
+  await browser.clock.run(8000)
+  assert.deepEqual([page.closed, browser.sessionsEnded, page.path, browser.texts(FACTORY).includes('Cups')], [true, 1, blocks ? '/logout?ended&left' : '/logout?ended', blocks])
+})
+
 for (const from of [OFFICE, FACTORY, SITE]) test(`another account at ${from} is told no title and no count of a record begun by the first one, and deletes none`, async () => {
   const browser = new Browser()
   const theirs = Object.assign(issue({ title: NEVER }), record('requirement', NEVER))

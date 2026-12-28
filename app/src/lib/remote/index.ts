@@ -3,7 +3,6 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
-import { createAuthApi } from './auth.ts'
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
@@ -402,11 +401,16 @@ export async function startRemote({
     saver?.stop()
     if (answer.signIn !== undefined) {
       part?.endDrafts()
+      let stays = !!(storage || copy || nextDoors.length)
       if (cancelExit) {
         const [kept] = await Promise.all([hereDrafts?.forget().catch(() => true), cleared(), ...nextDoors.map(door => door.forget(true))])
         cancelExit()
-        if (kept || nextDoors.some(door => door.leftBehind())) createAuthApi().behind()
-      } else createAuthApi().behind()
+        stays = kept || nextDoors.some(door => door.leftBehind())
+      }
+      if (stays) {
+        logout = `${LOGOUT}?ended&left`
+        late = false
+      }
     } else await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
@@ -503,7 +507,7 @@ export async function startRemote({
     flush: () => {
       for (const item of sent) if (item.stuck) sent.delete(item)
       restoreEdits()
-      return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
+      return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), kept && bring()]).then(() => pause(0)).then(saveAll)
     },
     unsaved: () => {
       flushDrafts()

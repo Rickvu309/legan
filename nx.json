@@ -79,6 +79,8 @@
       "{workspaceRoot}/site/src/partials/header.html",
       "{workspaceRoot}/site/src/partials/footer.html",
       "{workspaceRoot}/site/src/kept.js",
+      "{workspaceRoot}/site/worker/index.js",
+      "{workspaceRoot}/site/worker/addresses.js",
       "{workspaceRoot}/docs-site/content/**/*"
     ]
   },
