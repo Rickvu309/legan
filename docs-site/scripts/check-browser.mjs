@@ -49,31 +49,25 @@ const origin = `http://localhost:${server.address().port}`
 
 const failures = []
 const fail = (where, message) => failures.push(`${where}: ${message}`)
-const cdp = await launch()
+const paths = [...pages, '/no-such-page']
+const workers = Math.min(2, paths.length)
+const browsers = []
+let cdp
 
 try {
-  for (const path of [...pages, '/no-such-page']) {
-    for (const width of [390, 1440]) {
-      for (const scheme of ['light', 'dark']) {
-        const where = `${path} at ${width}px, ${scheme}`
-        await cdp.open(origin + path, { width, height: 900 }, scheme)
-        await until(where, `document.documentElement.dataset.theme === '${scheme}'`)
-        const overflow = await cdp.evaluate('document.documentElement.scrollWidth - innerWidth')
-        if (overflow > 0) fail(where, `the page scrolls sideways by ${overflow}px`)
-        await axe(where)
-        for (const error of cdp.takeErrors()) fail(where, error)
-      }
-    }
-  }
+  for (let i = 0; i < workers; i++) browsers.push(await launch())
+  await Promise.all(browsers.map((browser, at) => checkPages(browser, paths.filter((_, n) => n % workers === at))))
+  while (browsers.length > 1) await browsers.pop().close()
+  cdp = browsers[0]
   made = await worstCasePages({ root, dist, origin })
-  await checkWorstCase({ cdp, origin, fail, until })
+  await checkWorstCase({ cdp, origin, fail, until: (where, expression, timeout) => until(cdp, where, expression, timeout) })
   made = new Map()
   await checkTheme()
   await checkSidebar()
   await checkInteractive()
   await checkSearch()
 } finally {
-  await cdp.close()
+  await Promise.all(browsers.map(browser => browser.close()))
   server.close()
 }
 
@@ -87,12 +81,12 @@ async function checkTheme() {
   const where = 'theme switch'
   await cdp.open(origin + '/', { width: 1440, height: 900 }, 'light')
   await cdp.evaluate(`document.querySelector('[data-theme-choice="dark"]').click()`)
-  await until(where, `document.documentElement.dataset.theme === 'dark'`)
+  await until(cdp, where, `document.documentElement.dataset.theme === 'dark'`)
   if ((await cdp.evaluate(`document.querySelector('[data-theme-choice="dark"]').getAttribute('aria-pressed')`)) !== 'true') fail(where, 'Dark is not shown as pressed')
   await cdp.open(origin + '/learn', { width: 1440, height: 900 }, 'light')
   if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') fail(where, 'the dark choice is not kept on the next page')
   await cdp.evaluate(`document.querySelector('[data-theme-choice="system"]').click()`)
-  await until(where, `document.documentElement.dataset.theme === 'light'`)
+  await until(cdp, where, `document.documentElement.dataset.theme === 'light'`)
   await cdp.open(origin + '/learn', { width: 1440, height: 900 }, 'dark')
   if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') fail(where, 'System does not follow a dark system theme')
   for (const error of cdp.takeErrors()) fail(where, error)
@@ -104,11 +98,11 @@ async function checkSidebar() {
   const shown = `getComputedStyle(document.getElementById('docs-sidebar')).display !== 'none'`
   if (await cdp.evaluate(shown)) fail(where, 'the sidebar shows before the menu button is pressed')
   await cdp.evaluate(`document.querySelector('[data-sidebar-toggle]').click()`)
-  await until(where, shown)
+  await until(cdp, where, shown)
   if ((await cdp.evaluate(`document.querySelector('[data-sidebar-toggle]').getAttribute('aria-expanded')`)) !== 'true') fail(where, 'the menu button does not say it is expanded')
-  await axe(where + ' open')
+  await axe(cdp, where + ' open')
   await cdp.key('Escape')
-  await until(where, `!(${shown})`)
+  await until(cdp, where, `!(${shown})`)
   await cdp.open(origin + '/', { width: 1440, height: 900 }, 'light')
   if (!(await cdp.evaluate(shown))) fail(where, 'the sidebar is hidden on desktop')
   for (const error of cdp.takeErrors()) fail(where, error)
@@ -120,15 +114,15 @@ async function checkInteractive() {
   const hasTabs = await cdp.evaluate(`!!document.querySelector('[data-docs-tabs]')`)
   if (hasTabs) {
     await cdp.evaluate(`document.querySelectorAll('[data-docs-tabs] [role=tab]')[1].click()`)
-    await until(where + ' tabs', `(() => { const tab = document.querySelectorAll('[data-docs-tabs] [role=tab]')[1]; return tab.getAttribute('aria-selected') === 'true' && !document.getElementById(tab.getAttribute('aria-controls')).hidden })()`)
+    await until(cdp, where + ' tabs', `(() => { const tab = document.querySelectorAll('[data-docs-tabs] [role=tab]')[1]; return tab.getAttribute('aria-selected') === 'true' && !document.getElementById(tab.getAttribute('aria-controls')).hidden })()`)
   }
   const dialog = `!!document.querySelector('.docs-search[role=dialog]')`
   await cdp.key('k', { meta: true })
-  await until(where + ' search', dialog)
+  await until(cdp, where + ' search', dialog)
   await cdp.key('Escape')
-  await until(where + ' search', `!${dialog}`)
+  await until(cdp, where + ' search', `!${dialog}`)
   await cdp.evaluate(`document.querySelector('[data-search-open]').click()`)
-  await until(where + ' search button', dialog)
+  await until(cdp, where + ' search button', dialog)
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
@@ -158,11 +152,11 @@ async function checkSearch() {
   await cdp.open(origin + (target.path === '/learn' ? '/' : '/learn'), { width: 390, height: 844 }, 'light')
   cdp.takeRequests()
   await cdp.key('k', { meta: true })
-  await until(where, `document.activeElement?.classList.contains('cmdm-input')`)
+  await until(cdp, where, `document.activeElement?.classList.contains('cmdm-input')`)
   await cdp.type(target.word)
   const href = target.path === '/' ? '/' : target.path
-  await until(where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000)
-  await axe(where + ' open')
+  await until(cdp, where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000)
+  await axe(cdp, where + ' open')
   const bytes = cdp.takeRequests().map(url => new URL(url)).filter(url => url.origin === origin).reduce((sum, url) => {
     const file = join(dist, normalize(decodeURIComponent(url.pathname)))
     return sum + (existsSync(file) && statSync(file).isFile() ? gzipSync(readFileSync(file)).length : 0)
@@ -181,19 +175,35 @@ async function checkSearch() {
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
-async function until(where, expression, timeout = 5000) {
+async function checkPages(browser, list) {
+  for (const path of list) {
+    for (const width of [390, 1440]) {
+      for (const scheme of ['light', 'dark']) {
+        const where = `${path} at ${width}px, ${scheme}`
+        await browser.open(origin + path, { width, height: 900 }, scheme)
+        await until(browser, where, `document.documentElement.dataset.theme === '${scheme}'`)
+        const overflow = await browser.evaluate('document.documentElement.scrollWidth - innerWidth')
+        if (overflow > 0) fail(where, `the page scrolls sideways by ${overflow}px`)
+        await axe(browser, where)
+        for (const error of browser.takeErrors()) fail(where, error)
+      }
+    }
+  }
+}
+
+async function until(browser, where, expression, timeout = 5000) {
   const end = Date.now() + timeout
   while (Date.now() < end) {
-    if (await cdp.evaluate(expression).catch(() => false)) return true
+    if (await browser.evaluate(expression).catch(() => false)) return true
     await new Promise(ok => setTimeout(ok, 50))
   }
   fail(where, `timed out waiting for ${expression}`)
   return false
 }
 
-async function axe(where) {
-  await cdp.evaluate(axeSource)
-  const violations = await cdp.evaluate(`axe.run(document, { resultTypes: ['violations'] })
+async function axe(browser, where) {
+  await browser.evaluate(axeSource)
+  const violations = await browser.evaluate(`axe.run(document, { resultTypes: ['violations'] })
     .then(r => r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
       .map(v => v.id + ': ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')))`)
   for (const v of violations) fail(where, 'axe ' + v)
