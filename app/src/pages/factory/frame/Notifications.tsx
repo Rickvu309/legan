@@ -6,7 +6,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { useShortList } from '../kit/ShortList.tsx'
 import { firstStop, stepThrough } from './listKeys.ts'
-import { notesOf, type Note } from './notes.ts'
+import { markRead, notesOf, type Note } from './notes.ts'
 
 const SHOWN = 20
 
@@ -26,7 +26,7 @@ export function Notifications({ project }: { project: string }) {
   const listed = threads(notes.map(one => one.note)).filter(({ latest }) => shown === 'all' || !latest.read)
   const { shown: start, more } = useShortList(listed, { first: SHOWN })
   const read = (ids: ReadonlySet<string>) => update(s => {
-    const inbox = s.inbox.map(one => ids.has(one.id) ? { ...one, read: true } : one)
+    const inbox = markRead(s.inbox, ids)
     return { inbox, inboxUnread: unreadCount(inbox) }
   })
   return (

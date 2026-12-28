@@ -15,3 +15,5 @@ export function notesOf({ inbox, workAttempts, workOrders, agentSessions }: Know
     return session?.project === project ? [{ note, to: agentPath(project, session.id) }] : []
   })
 }
+
+export const markRead = (inbox: readonly Note[], ids: ReadonlySet<string>): Note[] => inbox.map(one => ids.has(one.id) ? { ...one, read: true } : one)
