@@ -246,7 +246,7 @@ test('a moved job stays in the line for the account it moved to', async () => {
     const claiming = s.claim(desk)
     const waits = async () => Number((await tx.query<{ n: string }>(`select count(*) as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0]?.n)
     while (!(await waits())) await new Promise(resolve => setImmediate(resolve))
-    assert.equal((await send(s, moved.id, SECOND)).status, 200)
+    assert.equal((await s.runs.rerun(s.person.accountId, moved.id, { startedBy: colleague, pick: { source: SECOND } })).id, moved.id)
     return { claiming }
   })
   assert.deepEqual((await claimed.claiming).map(run => run.id), [goes.id])
