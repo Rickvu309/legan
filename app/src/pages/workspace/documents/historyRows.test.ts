@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DocRevision } from '../../../../../shared/index.ts'
-import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionNote, versionTitle } from './historyRows.ts'
-import * as historyRows from './historyRows.ts'
+import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, rowOf, versionName, versionNote, versionTitle } from './historyRows.ts'
 
 type Row = { n: number; author: string | null; reason: string; restoredFrom: number | null; applied: boolean; kept?: boolean; time?: string }
 
@@ -111,7 +110,7 @@ test('an autosave row carries its stored number quietly, and the folded row carr
 test('an address with the number of a folded autosave finds the row that holds it, and any other number finds only its own row', () => {
   const auto = (n: number) => v(n, { reason: 'saved', kept: false })
   const rows = foldAutosaves([auto(8), auto(7), auto(6), v(5), auto(4), v(3), v(1)])
-  const found = (n: number) => historyRows.rowOf(rows, n)?.n
+  const found = (n: number) => rowOf(rows, n)?.n
   assert.deepEqual([8, 7, 6].map(found), [8, 8, 8])
   assert.deepEqual([5, 4, 3, 1].map(found), [5, 4, 3, 1])
   assert.deepEqual([9, 2, 0].map(found), [undefined, undefined, undefined])
