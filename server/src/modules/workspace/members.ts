@@ -44,11 +44,15 @@ export async function readLeft(q: Queryable, accountId: AccountId, people: reado
   return new Set(rows.map(row => row.id))
 }
 
-export async function readWithout(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<{ collection: string; id: string; members: unknown[] }[]> {
-  const { rows } = await q.query<{ collection: string; id: string; members: unknown[] }>(
-    `select collection, id, data -> 'members' as members from workspace_records
-     where account_id = $1 and collection = any($2::text[]) and not deleted and jsonb_typeof(data -> 'members') = 'array' and data -> 'members' ?| $3::text[] order by collection, id`,
+export async function readWithout(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<{ collection: string; id: string; data: { members?: unknown[]; lead?: null } }[]> {
+  const { rows } = await q.query<{ collection: string; id: string; members: unknown[] | null; led: boolean | null }>(
+    `select collection, id, members, led from (
+       select collection, id,
+         case when jsonb_typeof(data -> 'members') = 'array' and data -> 'members' ?| $3::text[] then data -> 'members' end as members,
+         jsonb_typeof(data -> 'lead') = 'string' and data ->> 'lead' = any($3::text[]) as led
+       from workspace_records where account_id = $1 and collection = any($2::text[]) and not deleted
+     ) as live where members is not null or led order by collection, id`,
     [accountId, WITH_MEMBERS, people],
   )
-  return rows.map(row => ({ ...row, members: except(row.members, people) }))
+  return rows.map(({ collection, id, members, led }) => ({ collection, id, data: { ...(members && { members: except(members, people) }), ...(led && { lead: null }) } }))
 }
