@@ -68,7 +68,7 @@ test('on a computer with both programs, a block on an account leads to the row o
 })
 
 test('an account whose agent can’t build is never chosen by itself, and says which accounts can build', () => {
-  const other = { ...account('a-other', 'studio'), agent: 'another' as AgentAccount['agent'] }
+  const other = { ...account('a-other', 'studio'), agent: 'grok' as AgentAccount['agent'] }
   const both = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-other': FINE, 'a-studio': FINE } }], accounts: { 'a-other': FINE, 'a-studio': FINE } }, { computers: [studio], accounts: [other, account('a-studio', 'studio')] })
   assert.deepEqual(accountOptions(both, 'studio').map(o => [o.account.id, o.blocked?.reason ?? null]), [['a-studio', null], ['a-other', 'agent_cant_build']])
   assert.deepEqual(usualTarget(both, REPO, null), choose('studio', 'a-studio'))

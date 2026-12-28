@@ -59,7 +59,7 @@ test('what the server refuses is on the row that names it', () => {
 })
 
 test('an account whose agent can’t build is a thing to fix, and leads to the choice of another account', () => {
-  const { rows, fixes, value } = read({ facts: { accounts: [account({ agent: 'another' as AgentAccount['agent'] })] } })
+  const { rows, fixes, value } = read({ facts: { accounts: [account({ agent: 'grok' as AgentAccount['agent'] })] } })
   assert.deepEqual([fixes, value('account')], [['account'], 'Can’t build work orders yet'])
   assert.deepEqual(rows.find(one => one.id === 'account')?.fix, { verb: 'Choose another', does: 'choose_account', machine: 'm1', at: undefined })
 })
