@@ -30,7 +30,11 @@ export const files: Module<FilesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const store = fileStore(platform)
-    const sweep = () => sweepPartials(platform).catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+    let sweeping: Promise<unknown> | null = null
+    const sweep = () =>
+      (sweeping ??= sweepPartials(platform)
+        .catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+        .finally(() => (sweeping = null)))
     void sweep()
     platform.every(PARTIAL_IDLE_MS, sweep)
     platform.every(WAITING_EVERY_MS, store.readWaiting)

@@ -1,6 +1,7 @@
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
-import { ActionMenu, Badge, Button, DatePopover, Icon, IconButton, Input, usePopover } from '../../../design-system/index.ts'
+import { ActionMenu, Badge, Button, DatePopover, Icon, Input, usePopover } from '../../../design-system/index.ts'
+import { Grip, type Move } from './useReorder.tsx'
 import { useStore } from '../../../lib/store.ts'
 import { isoDay } from './today.ts'
 import { dayText, phaseDates, phaseLength } from './phases.ts'
@@ -80,23 +81,17 @@ export type PhaseRowProps = {
   onRestore: () => void
   problem?: string | null | undefined
   overlap?: string | null | undefined
-  move?: { first: boolean; last: boolean; dragging: boolean; by: (step: 1 | -1) => void; grab: (event: PointerEvent<HTMLElement>) => void } | undefined
+  move?: Move | undefined
   children?: ReactNode
 }
 
 export function PhaseRow({ phase, today, current = false, editing, onEditing, onRename, count, onDate, onArchive, onRestore, problem, overlap, move, children }: PhaseRowProps) {
   const archived = !!phase.archivedAt
   const length = phaseLength(phase)
-  const keys = (e: KeyboardEvent) => {
-    if (!move || editing || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-    e.preventDefault()
-    e.stopPropagation()
-    move.by(e.key === 'ArrowUp' ? -1 : 1)
-  }
   return (
-    <li className="fac-set-phase" data-flip-key={phase.id} data-id={phase.id} data-dragging={move?.dragging || undefined} aria-current={current || undefined} onKeyDown={keys}>
+    <li className="fac-set-phase" data-flip-key={phase.id} data-id={phase.id} data-dragging={move?.dragging || undefined} aria-current={current || undefined} onKeyDown={editing ? undefined : move?.keys}>
       <div className="fac-set-line">
-        {move && <span className="fac-set-handle"><IconButton icon="facGrip" size="sm" className="fac-set-grip" label={`Reorder ${phase.name}`} tooltip="Drag to reorder" keys="Alt ↑↓" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onPointerDown={move.grab} /></span>}
+        {move && <Grip name={phase.name} move={move} />}
         <span className="fac-set-title">{archived ? <span className="fac-set-name is-text">{phase.name}</span> : <PhaseName phase={phase} editing={editing} onEditing={onEditing} onRename={onRename} />}{count && <span className="fac-set-count">{count}</span>}</span>
         <span className="fac-set-when">
           {archived

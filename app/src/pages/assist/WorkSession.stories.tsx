@@ -1870,6 +1870,26 @@ export const SessionCardAfterRestoreByAccount: Story = {
   },
 }
 
+export const SessionCardAfterMemberRestore: Story = {
+  ...page('/workbench', { setup: () => {
+    const writer = { ...someoneElse()!, id: LIVE_ACCOUNT }
+    update(s => ({
+      workspace: { ...s.workspace, isShared: true },
+      session: { ...s.session, me: 'acct_reader' },
+      people: [{ ...s.people.find(p => p.id === s.session.me)!, id: 'acct_reader' }, writer],
+    }))
+    const to = docSession()
+    restoreOne(writer.id)
+    return to
+  } }),
+  name: 'Session card names the workspace member who restored a version',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced/ })
+    await expect(card).toHaveTextContent(someoneElse()!.name + ' restored version 1')
+  },
+}
+
 export const SessionCardAfterRestoreByFormerMember: Story = {
   ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
   name: 'Session card names a former member only for someone who left',

@@ -340,7 +340,7 @@ const serverStatic = [
 ]
 const SITE = {
   pages: [
-    atRoot('site:build', 'bun run --cwd site build'),
+    atRoot('site:build', 'bun run --cwd site build:preview'),
     atRoot('site:build:lab', 'bun run --cwd site build:lab'),
     atOnce(
       [atRoot('site:test', 'bun run --cwd site test'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
