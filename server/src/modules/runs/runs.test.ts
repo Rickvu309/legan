@@ -2021,12 +2021,12 @@ test('a file deleted while a run waits for its text is not named as one Legan co
   assert.deepEqual(spec.inputs.map(i => [i.path, i.sha256, i.size]), [['inputs/report.docx', undefined, undefined]])
 })
 
-test('a file that is read while a run starts goes along with its text copy or is named as not read, and never both', async () => {
+test('a file that is read while a run starts goes along with its text copy when a computer takes the run, and is not named as not read', async () => {
   const s = await setup()
   const { meta } = s.files
-  const alone = [['inputs/report.docx'], true]
-  const withCopy = [['inputs/report.docx', 'inputs/report.docx.txt'], false]
-  for (const [readAfter, expected] of [[1, withCopy], [2, alone]] as const) {
+  const alone = ['inputs/report.docx']
+  const withCopy = ['inputs/report.docx', 'inputs/report.docx.txt']
+  for (const [readAfter, queuedWith] of [[1, withCopy], [2, alone]] as const) {
     const accountId = newAccount()
     const { token } = await s.pair(accountId)
     const docx = await waitingFile(s, accountId)
@@ -2040,10 +2040,11 @@ test('a file that is read while a run starts goes along with its text copy or is
       }
       return was
     }
-    await s.start(accountId, { sessionId: `ses-${readAfter}`, inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { s.files.meta = meta })
+    const run = await s.start(accountId, { sessionId: `ses-${readAfter}`, inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { s.files.meta = meta })
     assert.ok(looks >= readAfter)
-    const [spec] = await s.claim(token)
-    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], expected, `read after look ${readAfter}`)
+    assert.deepEqual(run.inputs.map(i => i.path), queuedWith, `read after look ${readAfter}`)
+    const [spec] = [...await s.claim(token), ...await s.claim(token)]
+    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], [withCopy, false], `read after look ${readAfter}`)
   }
 })
 

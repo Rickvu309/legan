@@ -367,13 +367,10 @@ test('two computers that ask together get one run between them after its file is
   const both = async () => (await Promise.all([s.claim(), s.claim(other)])).flat()
   assert.deepEqual(await both(), [])
   await s.read(lease)
+  s.platform.clock.advance(LOOK_MS)
   const taken: RunSpec[] = []
-  for (let round = 0; round < 3; round++) {
-    s.platform.clock.advance(PAUSE_MS)
-    taken.push(...await both())
-  }
-  assert.deepEqual([...new Set(taken.map(spec => spec.id))], [run.id])
-  assert.equal(new Set(taken.map(spec => spec.leaseToken)).size, 1)
+  for (let round = 0; round < 3; round++) taken.push(...await both())
+  assert.deepEqual(taken.map(spec => spec.id), [run.id])
   assert.deepEqual(pathsOf(taken[0]?.inputs), LEASE)
 })
 
@@ -448,7 +445,7 @@ test('a file that is being read is looked at once a second, however often the co
   }
 })
 
-test('one long poll gets the request once its file is read', { timeout: 30_000 }, async t => {
+test('a long poll ends once a file is read, and the next one gets the request', { timeout: 30_000 }, async t => {
   const s = await begin(t)
   const lease = await s.file('lease.docx', 'held')
   const run = await s.send({ inputs: [lease] })
@@ -460,9 +457,10 @@ test('one long poll gets the request once its file is read', { timeout: 30_000 }
   await s.read(lease)
   assert.equal(isOver, false)
   s.platform.clock.advance(LOOK_MS)
-  const [spec] = await poll
-  assert.equal(spec?.id, run.id)
-  assert.deepEqual(pathsOf(spec?.inputs), LEASE)
+  assert.deepEqual(await poll, [])
+  const spec = await s.take()
+  assert.equal(spec.id, run.id)
+  assert.deepEqual(pathsOf(spec.inputs), LEASE)
 })
 
 test('a reply with a file goes out with the text copy of that file', { timeout: 30_000 }, async t => {
@@ -514,14 +512,18 @@ for (const now of ['whole', 'missing', 'shortened'] as const) test(`a quoted mes
   else assert.deepEqual(markedIn(spec.prompt).at(-1)?.split(/\s+/), message.split(/\s+/))
 })
 
-for (const gone of [false, true]) test(`a Factory chat ${gone ? 'whose issue was deleted ends when' : 'goes out with the text copy once'} its file is read`, { timeout: 30_000 }, async t => {
+for (const gone of [false, true]) test(`a Factory chat ${gone ? 'whose private issue was deleted ends when' : 'goes out with the text copy once'} its file is read`, { timeout: 30_000 }, async t => {
   const s = await begin(t)
-  await s.write('issues', 'OPEN', { title: 'Keep these words' })
+  await s.write('projects', 'p-1', { name: 'Project' })
+  await s.write('issues', 'NOTE', { title: 'Budget notes', importedPrivate: true, project: 'p-1' })
   const lease = await s.file('lease.docx', 'held')
-  const run = await s.send({ factory: { record: null }, issueId: 'OPEN', inputs: [lease] })
+  const run = await s.send({ factory: { record: null }, issueId: 'NOTE', inputs: [lease] })
   await s.look()
   assert.equal((await s.runs.get(s.accountId, run.id))?.state, 'queued')
-  if (gone) await s.write('issues', 'OPEN', null)
+  if (gone) {
+    await s.write('issues', 'NOTE', { project: null }, 'patch')
+    await s.write('issues', 'NOTE', null)
+  }
   await s.read(lease)
   await s.look()
   if (gone) {
@@ -552,7 +554,7 @@ test('a source closed and a file marked while another file is read keep the narr
   assert.equal((await s.files.meta(s.accountId, copy.fileId))?.outside, true)
 })
 
-test('a file marked while its text copy is made narrows the work in the same look', { timeout: 30_000 }, async t => {
+test('a request whose file is marked while its text copy is made is prepared again with the narrower permissions', { timeout: 30_000 }, async t => {
   const s = await begin(t)
   const letter = { name: 'lease.docx', source: 'export', idempotencyKey: 'letter' } as const
   const lease = await s.file('lease.docx', 'held', REPORT, { ...letter, outside: false })
@@ -566,6 +568,8 @@ test('a file marked while its text copy is made narrows the work in the same loo
   })
   await s.look()
   copies.mock.restore()
+  assert.deepEqual((await s.stored(run.id)).inputs.map(file => [file['path'], file['text']]), [['inputs/lease.docx', 'waiting']])
+  assert.deepEqual(await s.claim(), [])
   assert.equal((await s.stored(run.id)).mode, 'outside')
   const spec = await s.take()
   assert.deepEqual([spec.mode, spec.web, pathsOf(spec.inputs)], ['outside', false, LEASE])

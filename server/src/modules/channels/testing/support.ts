@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { TestContext } from 'node:test'
-import { newId, Secret, type AccountId, type MachineId, type Module } from '../../../platform/index.ts'
+import { newId, Secret, type AccountId, type FileId, type MachineId, type Module } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatform } from '../../../platform/testing/index.ts'
 import { bot as conversation, type BotHandle } from '../../bot/index.ts'
 import { needs } from '../../needs/index.ts'
@@ -194,12 +194,21 @@ export type Runner = {
   fail(run: RunSpec, error: string): Promise<void>
 }
 
+const filesBeingRead = async (s: Setup, accountId: AccountId): Promise<FileId[]> =>
+  (await s.records.list(accountId, 'agentRuns')).flatMap(({ data }) => (data?.state === 'queued' ? data.inputs ?? [] : []))
+    .flatMap(file => (file.text === 'waiting' ? [file.fileId as FileId] : []))
+
 export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE], accounts?: Array<Record<string, unknown>>): Promise<Runner> {
   const { code } = await s.machines.createPairingCode(accountId)
   const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'CI laptop', os: 'Ubuntu 24.04' }) })
   const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
   const auth = { authorization: `Bearer ${token}` }
   const json = { ...auth, 'content-type': 'application/json' }
+  const poll = async (running: string[]): Promise<RunSpec[]> => {
+    const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents, accounts, running, version: LATEST_RUNNER_VERSION }) })
+    const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
+    return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
+  }
   const events = async (run: RunSpec, list: unknown[]): Promise<Response> =>
     s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: json, body: JSON.stringify({ leaseToken: run.leaseToken, events: list }) })
   const upload = async (run: RunSpec, path: string, content: string, draft = false) => {
@@ -215,9 +224,10 @@ export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE], 
     machineId,
     token,
     async claim(running = []) {
-      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents, accounts, running, version: LATEST_RUNNER_VERSION }) })
-      const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
-      return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
+      const reading = await filesBeingRead(s, accountId)
+      for (const fileId of reading) await s.files.text(accountId, fileId)
+      const taken = await poll(running)
+      return taken.length || !reading.length ? taken : poll(running)
     },
     events,
     upload,

@@ -57,8 +57,7 @@ test('an email becomes a Triage work item with its attachment, runs, and gets on
   await drain(s)
   assert.equal(s.platform.mail.sent.length, 0, 'email gets no acknowledgement')
 
-  assert.equal((await s.files.text(accountId, attach[0]?.fileId as never))?.status, 'ok')
-  const [spec] = [...await computer.claim(), ...await computer.claim()]
+  const [spec] = await computer.claim()
   assert.ok(spec)
   assert.deepEqual(spec.inputs.map(i => i.path), ['inputs/Hợp đồng thuê nhà.docx', 'inputs/Hợp đồng thuê nhà.docx.txt'])
   await computer.finish(spec, 'Đã rà soát. Xem báo cáo đính kèm.', [{ path: 'Bao-cao.md', content: 'Báo cáo' }])

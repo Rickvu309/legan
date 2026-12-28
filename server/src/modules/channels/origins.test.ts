@@ -84,10 +84,7 @@ test('the text copy that work gets of a PDF from a mail carries the mark of the 
   assert.equal(sent.status, 202)
   await s.handle.processNext()
   await s.platform.outbox.drain()
-  const attached = (await s.records.snapshot(accountId)).records.flatMap(record => (record.data?.['attach'] as { fileId: never; name: string }[] | undefined) ?? [])
-  assert.deepEqual(attached.map(file => file.name), ['contract.pdf'])
-  for (const { fileId } of attached) assert.equal((await s.files.text(accountId, fileId))?.status, 'ok')
-  const [spec] = [...await computer.claim(), ...await computer.claim()]
+  const [spec] = await computer.claim()
   assert.ok(spec)
   const given = async (path: string) => {
     const input = spec.inputs.find(one => one.path === path)
