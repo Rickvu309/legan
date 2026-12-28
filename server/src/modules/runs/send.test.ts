@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -225,11 +226,11 @@ test('a job moved after a computer looked at the line is not handed out for its 
     await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [desk.machineId])
     const claiming = s.claim(desk)
     const waits = async () => Number((await tx.query<{ n: string }>(`select count(*) as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0]?.n)
-    while (!(await waits())) await new Promise(resolve => setImmediate(resolve))
+    await waitFor('the claim to wait for the advisory lock', async () => (await waits()) > 0, { during: claiming, seen: () => 'no waiting advisory lock' })
     assert.equal((await send(s, run.id, SECOND)).status, 200)
     return { claiming }
   })
-  assert.deepEqual(await claimed.claiming, [])
+  assert.deepEqual(await waitFor('the claim after the job moved', claimed.claiming), [])
   assert.deepEqual(await given(s, laptop), [run.id])
 })
 
@@ -245,7 +246,7 @@ test('a moved job stays in the line for the account it moved to', async () => {
     const claiming = s.claim(desk)
     const waits = async () => Number((await tx.query<{ n: string }>(`select count(*) as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0]?.n)
     while (!(await waits())) await new Promise(resolve => setImmediate(resolve))
-    assert.equal((await send(s, moved.id, SECOND)).status, 200)
+    assert.equal((await s.runs.rerun(s.person.accountId, moved.id, { startedBy: colleague, pick: { source: SECOND } })).id, moved.id)
     return { claiming }
   })
   assert.deepEqual((await claimed.claiming).map(run => run.id), [goes.id])
@@ -604,3 +605,32 @@ test('a reply added to a start Legan had already finished does not run the first
   assert.deepEqual(told(await s.post('/api/runs', { requestId: 'second', insteadOf: ['first'], sessionId: 'talk', message: 'Count the pages\n\nAnd the words.' })), [409, 'start_arrived'])
   assert.equal(await count(s), 1)
 })
+
+for (const [timing, when] of [['finished', 'the first has finished'], ['working', 'the first is working'], ['together', 'both arrive together']] as const) {
+  test(`a start and its edited copy make one run when ${when}`, async () => {
+    const { s, desk } = await two()
+    const first = Promise.withResolvers<void>()
+    const edited = Promise.withResolvers<void>()
+    const input = { sessionId: 'talk', requestId: 'first', message: 'Count the pages.' }
+    const original = first.promise.then(() => s.post('/api/runs', input))
+    const replacement = edited.promise.then(() => s.post('/api/runs', { ...input, requestId: 'second', insteadOf: ['first'], message: input.message + '\n\nAnd the words.' }))
+    first.resolve()
+    if (timing !== 'together') {
+      const sent = await original
+      assert.equal(sent.status, 200)
+      const [spec] = await s.claim(desk)
+      assert.equal(spec?.id, sent.body.run.id)
+      if (timing === 'finished') await s.finish(desk, spec!.id, spec!.leaseToken)
+      assert.equal((await s.run(spec!.id)).state, timing === 'finished' ? 'done' : 'running')
+    }
+    edited.resolve()
+    const [one, twoSent] = await Promise.all([original, replacement])
+    if (one.status === 200) assert.deepEqual(told(twoSent), [409, 'start_arrived'])
+    else {
+      assert.equal(timing, 'together')
+      assert.deepEqual(told(one), [409, 'session_busy'])
+      assert.equal(twoSent.status, 200)
+    }
+    assert.equal(await count(s), 1)
+  })
+}

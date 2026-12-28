@@ -22,11 +22,11 @@ export function settingFor(kind: WorkKind, settings: unknown, outside = false, e
   return outside && found.source === null && found.agent !== 'claude' ? { ...defaultAgent(settings, 'claude'), source: null } : found
 }
 
-export function movedRoutes(settings: unknown, from: string, to: string): SourceRoutes | null {
+export function movedRoutes(settings: unknown, from: string, to: string, name = (agentOf: unknown, at: string) => `${agentOf}/hub/${at}`): SourceRoutes | null {
   const routes = Object.entries((part(settings, 'routes') ?? {}) as Record<string, unknown>)
-  const named = (set: unknown) => part(set, 'source') === `${part(set, 'agent')}/hub/${from}`
+  const named = (set: unknown) => part(set, 'source') === name(part(set, 'agent'), from)
   if (!routes.some(([, set]) => named(set))) return null
-  return Object.fromEntries(routes.map(([kind, set]) => [kind, named(set) ? { ...(set as SourceSetting), source: `${part(set, 'agent')}/hub/${to}` } : set]))
+  return Object.fromEntries(routes.map(([kind, set]) => [kind, named(set) ? { ...(set as SourceSetting), source: name(part(set, 'agent'), to) } : set]))
 }
 
 export function defaultComputer(settings: unknown): string | null {

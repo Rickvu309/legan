@@ -1,10 +1,14 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable } from '../../platform/index.ts'
+import { personCollections, personSql } from './policy.ts'
 import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
-import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
+import type { Change, Origin, Snapshot, WorkspaceRecord } from './index.ts'
+
+export type ChangesSince = { resync: false; seq: number; visibleSeq?: number; changes: Change[]; more: boolean } | { resync: true }
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
 type ChangePageRow = {
+  visible_seq: string
   max_seq: string
   seq: string | null
   collection: string | null
@@ -16,18 +20,23 @@ type ChangePageRow = {
   mutation_id: string | null
 }
 
-export async function readLatestSeq(q: Queryable, accountId: AccountId): Promise<number> {
-  const { rows } = await q.query<{ seq: string }>('select coalesce(max(seq), 0) as seq from workspace_changes where account_id = $1', [accountId])
+const latestSql = (visible: string) => `select coalesce(max(seq), 0) as seq from workspace_changes where account_id = $1${visible}`
+
+export async function readLatestSeq(q: Queryable, accountId: AccountId, person?: AccountId): Promise<number> {
+  const { rows } = await q.query<{ seq: string }>(
+    latestSql(person ? ` and ${personSql(2, 3)}` : ''),
+    person ? [accountId, personCollections, person] : [accountId],
+  )
   return Number(rows[0]?.seq ?? 0)
 }
 
-export async function readSnapshot(db: Db, accountId: AccountId): Promise<Snapshot> {
+export async function readSnapshot(db: Db, accountId: AccountId, person?: AccountId): Promise<Snapshot> {
   return db.tx(async tx => {
     await tx.query('set transaction isolation level repeatable read, read only')
-    const latest = await tx.query<{ seq: string | null }>('select max(seq) as seq from workspace_changes where account_id = $1', [accountId])
+    const seq = await readLatestSeq(tx, accountId, person)
     const { rows } = await tx.query<RecordRow>(
-      'select collection, id, data, rev from workspace_records where account_id = $1 and not deleted order by collection, id',
-      [accountId],
+      `select collection, id, data, rev from workspace_records where account_id = $1 and not deleted${person ? ` and ${personSql(2, 3)}` : ''} order by collection, id`,
+      person ? [accountId, personCollections, person] : [accountId],
     )
     const numbers = await tx.query<{ key: string; last: string }>(
       `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
@@ -35,15 +44,16 @@ export async function readSnapshot(db: Db, accountId: AccountId): Promise<Snapsh
       [accountId, ISSUES_COLLECTION],
     )
     return {
-      seq: Number(latest.rows[0]?.seq ?? 0),
+      seq,
       records: rows.map(row => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })),
       numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
     }
   })
 }
 
-export async function readChanges(db: Db, accountId: AccountId, after: number, limit: number): Promise<ChangesSince> {
+export async function readChanges(db: Db, accountId: AccountId, after: number, limit: number, person?: AccountId, visibleSeq = false): Promise<ChangesSince> {
   if (!Number.isSafeInteger(after) || after < 0) return { resync: true }
+  const visible = person ? ` and ${personSql(4, 5)}` : ''
   const { rows } = await db.query<ChangePageRow>(
     `with latest as (
        select coalesce(max(seq), 0) as max_seq
@@ -53,15 +63,16 @@ export async function readChanges(db: Db, accountId: AccountId, after: number, l
      page as (
        select seq, collection, id, op, data, rev, origin, mutation_id
        from workspace_changes
-       where account_id = $1 and seq > $2
+       where account_id = $1 and seq > $2${visible}
        order by seq
        limit $3
      )
-     select latest.max_seq, page.seq, page.collection, page.id, page.op, page.data, page.rev, page.origin, page.mutation_id
+     select latest.max_seq, page.*,
+            ${visibleSeq ? `(${latestSql(visible)})` : 'latest.max_seq'} as visible_seq
      from latest
      left join page on true
      order by page.seq`,
-    [accountId, after, limit + 1],
+    [accountId, after, limit + 1, ...(person ? [personCollections, person] : [])],
   )
   const maxSeq = Number(rows[0]?.max_seq ?? 0)
   if (after > maxSeq) return { resync: true }
@@ -80,7 +91,8 @@ export async function readChanges(db: Db, accountId: AccountId, after: number, l
       mutationId: row.mutation_id,
     }),
   )
-  return { resync: false, seq: changes.at(-1)?.seq ?? after, changes, more }
+  const seq = more ? changes.at(-1)?.seq ?? after : maxSeq
+  return { resync: false, seq, changes, more, ...(visibleSeq && { visibleSeq: Number(rows[0]?.visible_seq ?? 0) }) }
 }
 
 const toRecord = <C extends string>(row: RecordRow): WorkspaceRecord<C> => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false }) as WorkspaceRecord<C>

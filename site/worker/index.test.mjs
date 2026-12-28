@@ -469,8 +469,12 @@ test('runner files live under their version and are cached for a year', async ()
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('content-type'), 'text/javascript; charset=utf-8')
   assert.equal(res.headers.get('cache-control'), 'public, max-age=31536000, immutable')
-  const pkg = await worker.fetch(new Request('https://legan.app/runner/0.2.0/package.json'), env(API))
-  assert.equal(pkg.headers.get('content-type'), 'application/json; charset=utf-8')
+  for (const file of ['package.json', 'list.json', 'signature.json']) {
+    const json = await worker.fetch(new Request('https://legan.app/runner/0.2.0/' + file), env(API))
+    assert.equal(json.status, 200)
+    assert.equal(json.headers.get('content-type'), 'application/json; charset=utf-8')
+    assert.equal(json.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  }
 })
 
 test('anything else under /runner, a missing runner file, or a write is a plain 404 and never the app', async () => {

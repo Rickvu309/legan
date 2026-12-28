@@ -71,11 +71,15 @@ export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>;
 
 export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 
-export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>>
+export type BuildSession = NonNullable<ReturnType<Awaited<ReturnType<Factory['runs']['buildSessions']>>['get']>>
+export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>> & { sessions?: ReadonlyMap<string, BuildSession> }
 
 export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
   resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
-  owns: async machine => !!await machines.ownComputer(tx, accountId, person, machine),
+  owns: async asked => {
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
+    return !!await machines.ownComputer(tx, accountId, person, machine)
+  },
   target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx }),
 })
@@ -118,13 +122,13 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
   }
 
-  const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, unsent: string | undefined) => {
-    const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last))
-    const sent = await runs.answersOf(tx, accountId, order)
+  const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, own: BuildSession, unsent: string | undefined) => {
+    const before = own.last > 0 ? await factIn(records, tx, accountId, 'workAttempts', attemptId(order, own.last)) : null
+    const sent = await runs.answersOf(tx, accountId, order, own.person)
     const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
-    if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
-    const question = (await runs.buildOf(tx, accountId, { order, attempt: last }))?.question ?? ''
-    return allAnswers(sent, before.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
+    if (!last || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
+    const question = own.last === last ? (await runs.buildOf(tx, accountId, { order, attempt: last }))?.question ?? '' : ''
+    return allAnswers(sent, before?.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
   }
 
   const read: Starts['read'] = async (tx, accountId, id, { anyway = false } = {}) => {
@@ -166,8 +170,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
-    const session = sessionOfOrder(id)
-    const { chosen, refused } = await builds.resolve({ sessionId: session, repository, pick })
+    const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
+    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick })
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
@@ -179,8 +183,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
-    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
-    const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
+    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
+    const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, own, asked.answer))
     const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null
     const written = prepared?.written
@@ -191,13 +195,12 @@ export function createStarts({ platform, records, files, documents, machines, ru
       written.texts,
     )
     const run = await builds.start({
-      startedBy: person,
-      sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
+      startedBy: person, openBuilds: own.openBuilds, sessionId: own.sessionId, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
       pick, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
     })
     const attempt: WorkAttempt = {
-      id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
+      id: attemptId(id, n), order: id, project: order.project, n, session: run.sessionId, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }

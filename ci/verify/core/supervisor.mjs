@@ -57,7 +57,7 @@ async function buildSite() {
   await withBuildLock(async () => {
     if (options.build) {
       say(options.ref ? `building the site and the app from ${options.ref.slice(0, 7)}` : 'building the site and the app from this checkout')
-      const built = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: join(code, 'site'), encoding: 'utf8' })
+      const built = spawnSync(process.execPath, ['scripts/build.mjs', '--preview'], { cwd: join(code, 'site'), encoding: 'utf8' })
       if (built.status !== 0) throw new Error(`site build failed: ${buildFailure(`${built.stdout}\n${built.stderr}`)}`)
     }
     if (!existsSync(join(code, 'site/dist/assets/app/index.html'))) throw new Error('site/dist has no app build; launch without --no-build')
@@ -314,7 +314,7 @@ async function main() {
             } catch {}
           }
         }
-        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\n${model.address}\n\n${model.key}\n`)
+        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\nno\n${model.address}\n\n${model.key}\n`)
         return added.error ? added : on
       }
       if (action === 'hub-off') return run(['hub', 'off'])

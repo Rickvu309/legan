@@ -49,7 +49,7 @@ const noWork = async (c: ReturnType<typeof within>) => { await c.findByText(NO_W
 const greenMarks = (root: Element) => [...root.querySelectorAll('.pc-state')].filter(state => /^(Ready|Online|Shared|Connected)$/.test(state.textContent))
 const noAddress = (root: HTMLElement) => expect(root.textContent).not.toContain('100.64')
 
-async function withApi<K extends 'setPaused' | 'setAtOnce' | 'remove'>(name: K, stub: ReturnType<typeof api>['machines'][K], run: () => Promise<void>) {
+async function withApi<K extends 'setPaused' | 'setAtOnce' | 'answerSame' | 'remove'>(name: K, stub: ReturnType<typeof api>['machines'][K], run: () => Promise<void>) {
   const machines = api().machines
   const before = machines[name]
   machines[name] = stub
@@ -392,6 +392,32 @@ export const ComputerRemove: Story = {
   },
 }
 
+export const ComputerConnectedAgain: Story = {
+  ...shows({}, [LINUX]),
+  name: 'One computer, connected again and still listed',
+  play: async ({ canvasElement }) => {
+    const message = 'It was connected again after you opened this page. To remove it, open it from the list of computers.'
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove' }))
+    const box = await screen.findByRole('alertdialog', { name: 'Remove “Studio Mac”?' })
+    await withApi('remove', async () => { throw new ApiError({ code: 'computer_paired_again', message, status: 409 }) }, async () => {
+      await userEvent.click(within(box).getByRole('button', { name: 'Remove computer' }))
+      const refusal = await within(box).findByText(`Couldn’t remove this computer. ${message}`)
+      await expect(refusal).toBeVisible()
+      await waitFor(() => expect(box).toBeVisible())
+      await expect(screen.queryByText(/^“Studio Mac” (was )?removed$/)).toBeNull()
+      for (const element of [box, refusal]) {
+        const { left, right, top, bottom } = element.getBoundingClientRect()
+        await expect(left).toBeGreaterThanOrEqual(0)
+        await expect(right).toBeLessThanOrEqual(window.innerWidth)
+        await expect(top).toBeGreaterThanOrEqual(0)
+        await expect(bottom).toBeLessThanOrEqual(window.innerHeight)
+        await expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth)
+        await expect(element.scrollHeight).toBeLessThanOrEqual(element.clientHeight)
+      }
+    })
+  },
+}
+
 const LONG = 'may-tinh-phong-thiet-ke-'.repeat(5).slice(0, 100)
 const MANY = Array.from({ length: 100 }, (_, i) => repo(`cong-ty-tu-van-va-thiet-ke-kestrel/${i === 40 ? 'he-thong-quan-ly-ho-so-khach-hang-doanh-nghiep-va-to-chuc-phi-loi-nhuan-toan-quoc-2027' : `du-an-${i + 1}`}`, i === 40
   ? { name: 'Cổng thông tin khách hàng', problem: 'The folder is gone from this computer.', checks: [{ name: 'npm run test:toan-bo -- --reporter=dot --workspace=he-thong-quan-ly-ho-so-khach-h…', command: 'npm run test' }] }
@@ -426,6 +452,57 @@ const fits = (id: string, heading: string): Story['play'] => async ({ canvasElem
     await expect(left).toBeGreaterThanOrEqual(0)
     await expect(right, control.textContent).toBeLessThanOrEqual(320)
   }
+}
+
+const SAME = 'Is this the same computer?'
+const EARLIER = { id: 'mach_earlier', lastSeenAt: ago(180), holds: false, hub: false }
+const HELD = 'What you turned off there stays off here until you answer or that computer is online again. If you answer no, it is turned on here.'
+const LONG_NAME = 'Máy tính để bàn của Phòng Thiết kế và Truyền thông Nguyễn Thị Phương Thảo, tầng mười bốn, Đà Nẵng'
+
+export const ComputerSameAsBefore: Story = {
+  ...shows({ sameAs: EARLIER }, [LINUX]),
+  name: 'One computer, the page asks if it is an earlier one',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, SAME), SAME)
+    await expect(row).toHaveTextContent('An earlier entry “Studio Mac” was last seen')
+    await expect(row).toHaveTextContent('If you answer yes, Legan moves your choices here and removes that entry. Work still set to that entry ends.')
+    await expect(row).not.toHaveTextContent(HELD)
+    await expect(row).not.toHaveTextContent('hub connections')
+    const sent: unknown[] = []
+    const busy = 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.'
+    await withApi('answerSame', async (...given) => { sent.push(given); throw new ApiError({ status: 409, code: 'computer_busy', message: busy }) }, async () => {
+      await userEvent.click(within(row).getByRole('button', { name: 'Yes, same computer' }))
+      await waitFor(() => expect(within(row).getByRole('status')).toHaveTextContent(busy))
+      await expect(within(row).getByRole('button', { name: 'Yes, same computer' })).toBeEnabled()
+    })
+    await withApi('answerSame', async (...given) => void sent.push(given), async () => {
+      await userEvent.click(within(row).getByRole('button', { name: 'No, another one' }))
+      await waitFor(() => expect(within(canvasElement).queryByText(SAME)).toBeNull())
+    })
+    await expect(sent).toEqual([[ID, 'mach_earlier', true], [ID, 'mach_earlier', false]])
+  },
+}
+
+export const ComputerSameAsBeforeHeld: Story = {
+  ...shows({ name: LONG_NAME, sameAs: { ...EARLIER, holds: true, hub: true } }, [LINUX]),
+  name: 'One computer, the page asks and something stays off until the answer',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(await region(canvasElement, SAME), SAME)
+    await expect(row).toHaveTextContent('Its hub connections end, so set them up again afterwards.')
+    await expect(row).toHaveTextContent(HELD)
+  },
+}
+
+export const ComputerSameAsBeforeAt320: Story = { ...inFrame('pages--computer-same-as-before-held', 320, 'The question at 320 pixels'), name: 'One computer, the page asks, 320 px', play: fits('pages--computer-same-as-before-held', LONG_NAME) }
+
+export const ComputersSameAsBefore: Story = {
+  ...shows({ sameAs: EARLIER }, [LINUX], HOME),
+  name: 'Computers, one may be an earlier one',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('link', { name: /^Studio Mac/ })).toHaveTextContent(SAME)
+    await expect(c.getByRole('link', { name: /^Build box/ })).not.toHaveTextContent(SAME)
+  },
 }
 
 function WindowsWithoutFactory() {

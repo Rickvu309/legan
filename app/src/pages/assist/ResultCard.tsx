@@ -24,7 +24,7 @@ function useRestorer(item: ResultItem) {
   return useStore(s => {
     const by = item.restored ?? item.used
     if (!by) return null
-    const { person, name } = personOf(by.by, s.people, s.session.me)
+    const { person, name } = personOf(by.by, s.people, s.session.me, s.workspace)
     if (person && person.id === s.session.me) return 'You'
     return person ? name : 'A former member'
   })

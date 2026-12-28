@@ -294,8 +294,17 @@ test('an answer that is cut or left before its count is not counted, and one wit
     const res = await answered
     res.on('error', () => {})
     let got = 0
-    await new Promise(ok => res.on('data', piece => { got += piece.length; if (got >= Buffer.byteLength(text)) ok() }))
-    req.destroy()
+    const wanted = Buffer.byteLength(text)
+    res.on('data', piece => { got += piece.length })
+    try {
+      await eventually(() => {
+        if (got >= wanted) return true
+        if (res.destroyed || res.readableEnded) throw new Error(`The response ended after ${got} of ${wanted} bytes`)
+        return false
+      }, `the caller to receive ${wanted} bytes before leaving`)
+    } finally {
+      req.destroy()
+    }
     await eventually(() => records.at(-1).result === 'left' && records.at(-1).output === count.output)
     assert.deepEqual(facts(records.at(-1)), count)
     records.push({})

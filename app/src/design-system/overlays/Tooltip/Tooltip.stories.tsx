@@ -6,6 +6,7 @@ import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { IssueList } from '../../docs/IssueList.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { Tooltip, type TooltipProps } from './Tooltip.tsx'
 import { ResourceLink } from '../../components/data-display/ResourceLink/ResourceLink.tsx'
@@ -113,7 +114,11 @@ export const ScrollElsewhere: Story = {
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('Stop responding')
     log.scrollTop += 10
     log.dispatchEvent(new Event('scroll'))
-    await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    const painted = new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
+    await waitFor(() => painted, {
+      timeout: 3000,
+      onTimeout: () => new Error(`Timed out waiting for two frames after scrolling the answer. Saw scrollTop ${log.scrollTop}`),
+    })
     await expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding')
     const controls = c.getByRole('region', { name: 'Controls' })
     controls.scrollTop += 10
@@ -124,7 +129,12 @@ export const ScrollElsewhere: Story = {
 
 const dialogArrived = async (name: string) => {
   const dialog = await screen.findByRole('dialog', { name })
-  await Promise.all(dialog.closest('.scrim')!.getAnimations({ subtree: true }).map(a => a.finished))
+  const animations = dialog.closest('.scrim')!.getAnimations({ subtree: true })
+  const finished = Promise.all(animations.map(a => a.finished))
+  await waitFor(() => finished, {
+    timeout: 3000,
+    onTimeout: error => new Error(`Timed out waiting for the ${name} dialog animations. Saw ${animations.map(a => a.playState).join(', ')}`, { cause: error }),
+  })
   return dialog
 }
 
@@ -168,8 +178,12 @@ export const EscapeHidesTipInsideDialogFirst: Story = {
     const dialog = await dialogArrived('Version history')
     const restore = within(dialog).getByRole('button', { name: 'Restore' })
     await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement | null))
-    do await userEvent.tab()
-    while (document.activeElement !== restore)
+    const buttons = within(dialog).getAllByRole('button')
+    for (let i = 0; i < buttons.length; i++) {
+      await userEvent.tab()
+      if (document.activeElement === restore) break
+    }
+    await expect(restore, 'Tab reaches Restore within one pass through the Version history buttons').toHaveFocus()
     await expect(await screen.findByRole('tooltip')).toHaveTextContent('Restore this version')
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
@@ -347,7 +361,10 @@ const textWidth = (el: Node) => {
 }
 
 const fitted = async (canvasElement: HTMLElement, label: string, extra: number | null) => {
-  await document.fonts.ready
+  await waitFor(() => document.fonts.ready, {
+    timeout: 3000,
+    onTimeout: () => new Error(`Timed out waiting for fonts before measuring ${label}. Saw ${document.fonts.status}`),
+  })
   const trigger = within(canvasElement).getByRole('button', { name: fittedName(label) })
   const name = trigger.firstElementChild as HTMLElement
   const natural = name.getBoundingClientRect().width
@@ -617,5 +634,33 @@ export const LongPressTipBesideAtTop: Story = {
     const target = button.getBoundingClientRect()
     await expect(tip.left, 'the tip sits to the right of the icon').toBeGreaterThanOrEqual(target.right)
     await expect(tip.top < target.bottom && tip.bottom > target.top, 'the tip sits level with the icon, not below it').toBe(true)
+  },
+}
+
+export const FocusAfterKey: Story = {
+  name: 'Enter and a shortcut move the focus ring without opening a tooltip',
+  render: () => (
+    <Stack onKeyDown={e => {
+      if (e.key === 'Enter' || e.ctrlKey && e.key === 'k') e.currentTarget.querySelector('button')?.focus()
+    }}>
+      <Input bare aria-label="Filter" />
+      <Tooltip label="Apply filter"><Button>Apply</Button></Tooltip>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox')
+    const button = c.getByRole('button')
+    for (const key of ['{Control>}k{/Control}', '{Enter}']) {
+      await userEvent.click(button)
+      await expect(getComputedStyle(button).outlineStyle).toBe('none')
+      await userEvent.click(field)
+      await userEvent.keyboard('j')
+      await expect(document.documentElement).not.toHaveAttribute('data-focus', 'key')
+      await userEvent.keyboard(key)
+      await expect(button).toHaveFocus()
+      await expect(getComputedStyle(button).outlineStyle).toBe('solid')
+      await expect(screen.queryByRole('tooltip')).toBeNull()
+    }
   },
 }

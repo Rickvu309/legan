@@ -195,17 +195,126 @@ function singleRecordEdit(prev: readonly unknown[], next: readonly unknown[]): n
   return index
 }
 
-export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
-  if (prev === next) return []
-  if (SYNCED[key] === 'records' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
-    const index = singleRecordEdit(prev, next)
-    if (index !== -1) {
-      prev = [prev[index]]
-      next = [next[index]]
+function singleRecordInsert(key: SyncedKey, prev: readonly unknown[], next: readonly unknown[]): Change[] | null {
+  let index = prev.length
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] !== next[i]) {
+      index = i
+      break
     }
   }
-  const before = project(key, prev)
-  const after = project(key, next)
+  const added = next[index]
+  if (!isData(added)) return null
+  const id = added['id']
+  if (typeof id !== 'string' || !id) return null
+  const seen = new Set<string>([id])
+  const ids: string[] = []
+  for (let i = 0; i < prev.length; i++) {
+    if (i === index) ids.push(id)
+    const other = prev[i]
+    const target = i < index ? i : i + 1
+    if (other !== next[target] || !isData(other)) return null
+    const otherId = other['id']
+    if (typeof otherId !== 'string' || !otherId || seen.has(otherId)) return null
+    seen.add(otherId)
+    ids.push(otherId)
+  }
+  if (index === prev.length) ids.push(id)
+  return [
+    { op: 'put', collection: key, id, data: plain(added) },
+    { op: 'put', collection: ORDER, id: key, data: { ids } },
+  ]
+}
+
+function singleRecordRemove(key: SyncedKey, prev: readonly unknown[], next: readonly unknown[]): Change[] | null {
+  let index = next.length
+  for (let i = 0; i < next.length; i++) {
+    if (prev[i] !== next[i]) {
+      index = i
+      break
+    }
+  }
+  const removed = prev[index]
+  if (!isData(removed)) return null
+  const id = removed['id']
+  if (typeof id !== 'string' || !id) return null
+  const seen = new Set<string>([id])
+  const ids: string[] = []
+  for (let i = 0; i < next.length; i++) {
+    const other = next[i]
+    if (other !== prev[i < index ? i : i + 1] || !isData(other)) return null
+    const otherId = other['id']
+    if (typeof otherId !== 'string' || !otherId || seen.has(otherId)) return null
+    seen.add(otherId)
+    ids.push(otherId)
+  }
+  return [
+    { op: 'put', collection: ORDER, id: key, data: { ids } },
+    { op: 'delete', collection: key, id },
+  ]
+}
+
+function changedMapEntries(key: SyncedKey, prev: Data, next: Data): { prev: Data; next: Data } | null {
+  const prevSub: Data = {}
+  const nextSub: Data = {}
+  const changed = new Set<string>()
+  for (const k of Object.keys(prev)) {
+    if (prev[k] !== next[k]) {
+      if (prev[k] !== undefined) prevSub[k] = prev[k]
+      if (next[k] !== undefined) nextSub[k] = next[k]
+      changed.add(k)
+    }
+  }
+  for (const k of Object.keys(next)) {
+    if (!Object.hasOwn(prev, k) && next[k] !== undefined) {
+      nextSub[k] = next[k]
+      changed.add(k)
+    }
+  }
+  const field = FOLDS[key]
+  if (field) {
+    for (const k of changed) {
+      for (const entry of [prevSub[k], nextSub[k]]) {
+        if (!Array.isArray(entry)) continue
+        for (const item of entry as unknown[]) {
+          if (!isData(item) || !foldedIn(key, item) || item['id'] === undefined || item['id'] === null) continue
+          const itemId = String(item['id'])
+          if (String(item[field]) !== k) return null
+          if (itemId !== k && !changed.has(itemId) && (Object.hasOwn(prev, itemId) || Object.hasOwn(next, itemId))) return null
+        }
+      }
+    }
+  }
+  return { prev: prevSub, next: nextSub }
+}
+
+export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
+  if (prev === next) return []
+  let prevProj = prev
+  let nextProj = next
+  if (SYNCED[key] === 'records' && Array.isArray(prev) && Array.isArray(next)) {
+    if (prev.length === next.length) {
+      const index = singleRecordEdit(prev, next)
+      if (index !== -1) {
+        prevProj = [prev[index]]
+        nextProj = [next[index]]
+      }
+    } else if (next.length === prev.length + 1) {
+      const inserted = singleRecordInsert(key, prev, next)
+      if (inserted) return inserted
+    } else if (prev.length === next.length + 1) {
+      const removed = singleRecordRemove(key, prev, next)
+      if (removed) return removed
+    }
+  } else if (SYNCED[key] === 'map' && isData(prev) && isData(next)) {
+    const narrowed = changedMapEntries(key, prev, next)
+    if (narrowed) {
+      prevProj = narrowed.prev
+      nextProj = narrowed.next
+    }
+  }
+  const before = project(key, prevProj)
+  const after = project(key, nextProj)
   const out: Change[] = []
   for (const [k, n] of after) {
     const p = before.get(k)

@@ -676,6 +676,56 @@ const markedRequest = () => {
   return path
 }
 
+export const IssueWebBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    update(s => ({
+      issues: [...s.issues, { id: ID, title: 'Review the brief', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], document: DOC }],
+      documents: [...s.documents, { id: DOC, title: 'Brief', owner: null }],
+    }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows the attached document before the first run',
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Title' })
+    expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull()
+    update(s => ({ documents: s.documents.map(d => d.id === DOC ? { ...d, outside: true } : d) }))
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('its document: Brief')
+  },
+}
+
+export const IssueWebFileBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    const files = [{ fileId: 'file_story_notes', name: 'brief.txt', size: 128, text: 'ok', lineCount: 1, truncated: false }]
+    update(s => ({ issues: [...s.issues, { id: ID, title: 'Review the file', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], files }] }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows an attached file before the first run',
+  play: async () => {
+    await screen.findByRole('group', { name: 'Web access' })
+    const files = getState().issues.find(i => i.id === ID)!.files!
+    const project = getState().projects[0]!.id
+    const file = files[0]!
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: [{ ...file, id: file.fileId, kind: null, addedAt: at(9, 0), addedBy: 'me', usedByLegan: true }] } : p) }))
+    patchRequest({ project })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: p.files!.map(f => ({ ...f, outside: true })) } : p) }))
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [{ ...file, fileId: '' }] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ project: null, files })
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ files })
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('brief.txt')
+  },
+}
+
 export const IssueWebAccess: Story = {
   ...page('/issue', { setup: markedRequest }),
   name: 'Allow the web for one issue, after reading what the run will read',
@@ -689,7 +739,7 @@ export const IssueWebAccess: Story = {
     }
     try {
       const row = await screen.findByRole('group', { name: 'Web access' })
-      expect(row).toHaveTextContent('Includes text or a file from someone else, so Legan works without the web')
+      expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
       await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
       const dialog = await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })
       expect(dialog).toHaveTextContent('launch-notes.pdf')

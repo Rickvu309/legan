@@ -358,11 +358,8 @@ export const HubOff: Story = {
     await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan hub on' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
     const account = c.getByRole('button', { name: /Account/ })
-    await waitFor(async () => {
-      await userEvent.unhover(account)
-      await userEvent.hover(account)
-      await screen.findByRole('tooltip', {}, { timeout: 1000 })
-    }, { timeout: 5000 })
+    await userEvent.hover(account)
+    await screen.findByRole('tooltip', {}, { timeout: 3000 })
     await expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation')
     await userEvent.unhover(account)
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())

@@ -249,18 +249,20 @@ export function createApi({
 
   const asking = new Map<string, Promise<Fields>>()
 
-  function askText(fileId: string): Promise<Fields> {
-    const joined = asking.get(fileId)
+  const filePath = (fileId: string, entry?: string) => (entry === undefined ? '' : `/bot/entries/${segment(entry)}`) + `/files/${segment(fileId)}`
+
+  function askText(path: string): Promise<Fields> {
+    const joined = asking.get(path)
     if (joined) return joined
-    const asked = request<Fields>('GET', `/files/${segment(fileId)}/text`).finally(() => asking.delete(fileId))
-    asking.set(fileId, asked)
+    const asked = request<Fields>('GET', `${path}/text`).finally(() => asking.delete(path))
+    asking.set(path, asked)
     return asked
   }
 
-  async function text(fileId: string, { signal, once }: ReadOptions & { once?: boolean } = {}): Promise<Fields> {
+  async function text(fileId: string, { signal, once, entry }: ReadOptions & { once?: boolean; entry?: string | undefined } = {}): Promise<Fields> {
     for (;;) {
       signal?.throwIfAborted()
-      const answer = await askText(fileId)
+      const answer = await askText(filePath(fileId, entry))
       signal?.throwIfAborted()
       if (once || answer['reading'] !== true) return answer
     }
@@ -271,7 +273,7 @@ export function createApi({
     stream,
     files: {
       upload,
-      downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
+      downloadUrl: (fileId: string, entry?: string) => base + filePath(fileId, entry),
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text,
     },
@@ -284,6 +286,9 @@ export function createApi({
       setPaused: async (machineId: string, paused: boolean) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/paused`, { json: { paused } })).computer,
       look: async (machineId: string) => {
         await request('POST', `/machines/${segment(machineId)}/look`)
+      },
+      answerSame: async (machineId: string, earlier: string, same: boolean) => {
+        await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
       },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
       setSource: async (machineId: string, sourceId: string, on: boolean) => {

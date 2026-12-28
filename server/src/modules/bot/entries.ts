@@ -12,7 +12,7 @@ export type EntryFile = { name: string; fileId?: string }
 
 export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
-export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
+export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: (string | EntryFile)[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 
@@ -157,10 +157,10 @@ export async function readEntries(db: Queryable, accountId: AccountId, ids: read
   return rows.map(entryOf)
 }
 
-export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null> {
+export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; key: string; itemId: string | null } | null> {
   if (!refs.length) return null
-  const { rows } = await db.query<{ id: string; itemId: string | null }>(
-    'select id, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
+  const { rows } = await db.query<{ id: string; key: string; itemId: string | null }>(
+    'select id, key, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
     [accountId, refs],
   )
   return rows[0] ?? null
