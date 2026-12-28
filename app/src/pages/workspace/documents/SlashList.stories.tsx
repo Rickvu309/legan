@@ -168,6 +168,33 @@ export const SlashListAsk: Story = {
   },
 }
 
+const pointerOn = (option: HTMLElement, moved: number) => {
+  const at = option.getBoundingClientRect()
+  for (const type of ['mouseover', 'mousemove']) option.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: at.left + 20, clientY: at.top + 8, movementX: 0, movementY: moved }))
+}
+
+export const SlashListUnderPointer: Story = {
+  name: 'Slash list, opened under a resting pointer it stays on the first entry, and a move of the pointer highlights',
+  play: async ({ canvasElement }) => {
+    const line = lineIn(canvasElement)
+    line.focus()
+    await userEvent.keyboard('/')
+    const list = await listIn(canvasElement)
+    pointerOn(optionsOf(list)[4]!, 0)
+    await settle()
+    await namesOption(line, list, optionsOf(list)[0]!, 'with the pointer at rest on the fifth entry')
+    pointerOn(optionsOf(list)[4]!, 3)
+    await waitFor(() => expect(optionsOf(list)[4], 'after a move').toHaveAttribute('aria-selected', 'true'))
+    await namesOption(line, list, optionsOf(list)[4]!, 'after a move')
+    await userEvent.keyboard('{ArrowUp}')
+    pointerOn(optionsOf(list)[4]!, 0)
+    await settle()
+    await namesOption(line, list, optionsOf(list)[3]!, 'with the arrows, the pointer at rest')
+    await userEvent.keyboard('{Enter}')
+    await expect(saved.mock.lastCall![0].find(block => block.id === 'line')).toMatchObject({ type: 'h', level: 3 })
+  },
+}
+
 export const SlashListInDescription: Story = {
   name: 'Slash list, a description says what goes in it, and offers no draft from Legan',
   args: { initial: [], onAskLegan: undefined, takesPictures: false, placeholder: 'Add description…' },
