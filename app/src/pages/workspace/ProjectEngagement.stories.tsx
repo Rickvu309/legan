@@ -212,3 +212,36 @@ export const ProjectSourceText: Story = {
     await expect(sources.getAllByRole('button', { name: /^(Customer list|Launch report|Pricing)/ }).map(b => b.textContent?.trim().split('.')[0])).toEqual(['Launch report 2026', 'Pricing', 'Customer list'])
   },
 }
+
+const retrySource = (status: 'unread' | 'ok'): Story => {
+  const files = Array.from({ length: 7 }, (_, i) => file('source-' + i, 'Source ' + (i + 1) + '.pdf', 'pdf',
+    i === 6 ? { text: 'waiting', fileId: 'retry-' + status } : i === 5 && status === 'ok' ? { text: 'failed' } : {}))
+  let calls = 0
+  return {
+    ...page('/project/' + ID, { setup: engage({ files }) }),
+    beforeEach: () => {
+      const store = api().files
+      const original = store.text
+      calls = 0
+      store.text = async () => {
+        if (++calls === 1) throw new Error('offline')
+        return { status, lines: [] }
+      }
+      return () => { store.text = original }
+    },
+    play: async ({ canvasElement }) => {
+      const { sources } = await sections(canvasElement)
+      await waitFor(() => expect(calls).toBe(1))
+      await expect(sources.queryByRole('button', { name: /^Source 7/ })).toBeNull()
+      await userEvent.click(sources.getByRole('button', { name: 'Show all 7' }))
+      await waitFor(() => expect(sources.getByRole('button', { name: /^Source 7/ })).toHaveTextContent(status === 'ok' ? 'used by Legan' : 'Upload it again later'))
+      await expect(await sources.findByText('7, Legan reads 6')).toBeVisible()
+      await expect(sources.getAllByRole('button', { name: /^Source / })[5]).toHaveTextContent(status === 'ok' ? 'Source 7' : 'Source 6')
+      await expect(calls).toBe(2)
+      await expect(getState().projects.find(p => p.id === ID)?.files?.[6]?.text).toBe('waiting')
+    },
+  }
+}
+
+export const SourceCountOnRetry = retrySource('unread')
+export const SourceOrderOnRetry = retrySource('ok')

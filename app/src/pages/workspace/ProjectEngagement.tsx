@@ -57,15 +57,10 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   const results = useMemo(() => resultsOf?.(issues.filter(i => i.project === p.id).map(i => i.id), { activity, documents, documentVersions, session }), [resultsOf, issues, p.id, activity, documents, documentVersions, session])
   const [current, setCurrent] = useState<SourceText>(new Map())
   useEffect(() => {
-    let active = true
     setCurrent(new Map())
-    for (const { fileId, text } of p.files ?? []) {
-      if (fileId && text === 'waiting') void followText(fileId, { readOnly: true }).then(read => {
-        if (active && read) setCurrent(previous => new Map(previous).set(fileId, read))
-      })
-    }
-    return () => { active = false }
-  }, [p.files])
+    const ids = new Set((p.files ?? []).flatMap(f => f.fileId && f.text === 'waiting' ? [f.fileId] : []))
+    return followText.watch(ids, (id, read) => setCurrent(previous => new Map(previous).set(id, read)))
+  }, [p.files, session])
   const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
     current,
     canSee: d => !!documentRole(d, me),
