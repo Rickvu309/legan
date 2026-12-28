@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import type { Hub, HubReport, HubWanted } from '../../../../shared/index.ts'
+import type { Hub, HubReport, HubWanted, WorkTargets } from '../../../../shared/index.ts'
 import { newId, startModules, type AccountId, type MachineId, type Module, type Platform, type Tx } from '../../platform/index.ts'
 import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -127,6 +127,64 @@ async function setup(t: TestContext, options: TestPlatformOptions = { hub: { mod
   const use = (hub: TestPlatformOptions['hub']) => void Object.assign(platform.config.hub, hub)
   return { app, platform, computers, workspaceHandle, send, by, pair, poll, owner, laptop, desktop, wanted, settled, awake, press, stop, offer, answer, asked, joined, rows, shown, only, hold, dump, use }
 }
+
+type Setup = Awaited<ReturnType<typeof setup>>
+
+async function signInOn(ctx: Setup, machine: Paired) {
+  const accounts = [{ agent: 'claude', method: 'claude.ai', plan: 'max', label: 'Work', fingerprint: HASH, expiresAt: null }]
+  const reply = await ctx.send('POST', '/runner/poll', by(machine), { agents: [], running: [], accounts, version: LATEST_RUNNER_VERSION })
+  assert.equal(reply.status, 200)
+  const records = await ctx.workspaceHandle.list(ctx.owner.accountId, 'agentAccounts')
+  const account = records.find(record => record.data?.machine === machine.machineId)
+  assert.ok(account)
+  return account.id
+}
+
+async function lists(ctx: Setup) {
+  const response = await ctx.send('GET', '/machines', ctx.owner.headers)
+  const targets = await ctx.send('GET', '/machines/targets', ctx.owner.headers)
+  assert.equal(response.status, 200)
+  assert.equal(targets.status, 200)
+  return { machines: response.body as { computers: { id: string }[]; hubs: boolean }, targets: targets.body as WorkTargets }
+}
+
+test('both lists show the person’s own computers and sign-ins', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const own = await lists(ctx)
+  const studio = await ctx.pair(ctx.owner.accountId, 'Studio', 'Linux', newId('acct'))
+  await signInOn(ctx, studio)
+  assert.equal((await ctx.computers.list(ctx.owner.accountId)).length, 3)
+  assert.deepEqual(await lists(ctx), own)
+})
+
+test('a hub record lists callers with the same owner as the hub', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const studio = await ctx.pair(ctx.owner.accountId, 'Studio', 'Linux', newId('acct'))
+  await ctx.platform.db.query("insert into machines_hub_joins (id, account_id, caller_id, hub_id, state) values ($1, $2, $3, $4, 'asked')", [newId('join'), ctx.owner.accountId, studio.machineId, ctx.desktop.machineId])
+  const join = await ctx.asked()
+  assert.deepEqual((await ctx.only()).callers, [{ join, machine: ctx.laptop.machineId, name: 'Laptop', state: 'asked', refusal: null, lastUsedAt: null }])
+})
+
+test('one owner gets both computers, the sign-in and the hub with its caller', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const account = await signInOn(ctx, ctx.laptop)
+  await ctx.platform.db.query('update machines_computers set owner_id = null where id = $1', [ctx.laptop.machineId])
+  const join = await ctx.asked()
+  const { machines: listed, targets } = await lists(ctx)
+  const ids = [ctx.laptop.machineId, ctx.desktop.machineId].toSorted()
+  assert.equal(listed.hubs, true)
+  assert.deepEqual(listed.computers.map(c => c.id).toSorted(), ids)
+  assert.deepEqual(targets.computers.map(c => c.id).toSorted(), ids)
+  assert.ok(targets.accounts[account])
+  for (const computer of targets.computers) assert.ok(computer.accounts[account])
+  assert.deepEqual(await ctx.only(), {
+    id: ctx.desktop.machineId, machine: ctx.desktop.machineId, on: true, address: HUB_AT, version: report().version, accounts: report().accounts,
+    callers: [{ join, machine: ctx.laptop.machineId, name: 'Laptop', state: 'asked', refusal: null, lastUsedAt: null }],
+  })
+})
 
 test('one press is asked, offered and joined, and every call may arrive twice', async t => {
   const ctx = await setup(t)
