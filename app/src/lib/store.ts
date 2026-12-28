@@ -11,9 +11,7 @@ type WorkspaceEntry = { id: string; name: string; initials: string; color?: stri
 
 type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
-type AgentContext = {
-  type?: string
-  id?: string
+type AgentContext = ({ type: 'document'; id?: string | null } | { type?: string; id?: string }) & {
   kind?: string
   title?: string
   issue?: string | null
