@@ -208,8 +208,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
 
   const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, allowed(accountId, now ?? NOTHING))
 
-  function tell(machineId: MachineId, rev: string) {
+  function tell(machineId: MachineId, rev: string, from: 'report' | 'notice' = 'report') {
     for (const waiting of holding.get(machineId) ?? []) {
+      if (from === 'notice' && waiting.news !== null) continue
       waiting.news = rev === waiting.rev ? null : rev
       if (waiting.news) waiting.cut.abort()
     }
@@ -219,7 +220,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const waiting = [...holding].flatMap(([id, [first]]) => (first && (machineId === undefined || machineId === id) ? [{ id, accountId: first.accountId }] : []))
     if (!waiting.length) return
     const now = await standings(db, waiting.map(({ id }) => id))
-    for (const { id, accountId } of waiting) tell(id, wantedNow(accountId, id, now.get(id)).rev)
+    for (const { id, accountId } of waiting) tell(id, wantedNow(accountId, id, now.get(id)).rev, 'notice')
   }
 
   function hold(machineId: MachineId, accountId: AccountId, report: Report): HubHold {
