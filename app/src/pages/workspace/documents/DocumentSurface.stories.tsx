@@ -2982,3 +2982,39 @@ const headingsInOutline = async (p: Typing) => {
 }
 
 export const TypedHeadingsInOutlineAt390 = typing(390, 'two typed headings show in Outline under Document options', headingsInOutline)
+
+const KEPT_HEADING = 'Staffing from January'
+function addKeptNotes(id: string) {
+  addFieldNotes(id)
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== id) return d
+      const kept = (d.body as TextBlock[]).map(b => (b.text === 'Staffing' ? { ...b, id: 'notes-kept', text: KEPT_HEADING } : b))
+      return { ...d, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', applied: false, body: kept }, ...d.revisions!] }
+    }),
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent_not_applied', run: 'run-kept-1', by: 'legan', applied: false })],
+  }))
+}
+
+export const KeptVersionOutline: Story = {
+  name: 'Legan’s kept version, the outline lists the headings of the text that shows',
+  beforeEach: forget('notes-kept-outline'),
+  render: () => <OnPage id="notes-kept-outline" setup={() => { addKeptNotes('notes-kept-outline'); requestReview('notes-kept-outline', 2) }} />,
+  play: async ({ canvasElement }) => {
+    const shown = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.ws-editor [data-block="notes-kept"]')
+      expect(found, 'the kept version shows').not.toBeNull()
+      return found!
+    })
+    await userEvent.hover(outline(canvasElement)!)
+    const listed = await waitFor(() => {
+      const found = [...outline(canvasElement)!.querySelectorAll<HTMLElement>('.dr-list button')]
+      expect(found.map(button => button.textContent)).toEqual(NOTES.map(([heading]) => (heading === 'Staffing' ? KEPT_HEADING : heading)))
+      return found
+    })
+    await userEvent.click(listed.find(button => button.textContent === KEPT_HEADING)!)
+    const pane = shown.closest('.panel-body')!.getBoundingClientRect()
+    await expect(shown.getBoundingClientRect().top, 'the heading is in view').toBeGreaterThanOrEqual(pane.top)
+    await expect(shown.getBoundingClientRect().bottom).toBeLessThanOrEqual(pane.bottom)
+  },
+}
