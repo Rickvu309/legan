@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import { TRY_AGAIN, oneBuild, sessionOfOrder, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
+import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
@@ -62,14 +62,14 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
-const keptPick = async (builds: HeldBuilds, order: WorkOrder, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
-  const { chosen, refused } = await builds.resolve({ repository, pick: asked, sessionId: sessionOfOrder(order.id) })
+const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
+  const { chosen, refused } = await builds.resolve({ repository, pick: asked, ...session })
   if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
   if (asked) return asked
   throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
 }
 
-export function createOrderPresses(factory: Factory): Lane {
+export function createOrderPresses(factory: Factory) {
   const { requireAccount, platform, records, runs, store, orders, buildGate, starts, holds } = factory
   const { db, clock, log } = platform
   const joined = createJoined()
@@ -115,11 +115,12 @@ export function createOrderPresses(factory: Factory): Lane {
   const press = async (tx: Tx, accountId: AccountId, person: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
-    const holdAll = (): Promise<HeldBuilds> => runs.holdBuilds(tx, accountId, person, input.orders.map(sessionOfOrder), async () => {
+    const sessions = await runs.buildSessions(tx, accountId, person, input.orders)
+    const holdAll = (): Promise<HeldBuilds> => runs.holdBuilds(tx, accountId, person, [...sessions.values()], async () => {
       const found = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['repository'] })
-      return found.map(({ id, data }) => ({ sessionId: sessionOfOrder(id), repository: data?.repository ?? '', pick }))
+      return found.map(({ id, data }) => ({ ...sessions.get(id)!, repository: data?.repository ?? '', pick }))
     })
-    const builds = input.orders.length > 1 ? await holdAll() : oneBuild(factory, tx, accountId, person)
+    const builds = { ...(input.orders.length > 1 ? await holdAll() : oneBuild(factory, tx, accountId, person)), sessions }
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []
@@ -133,7 +134,7 @@ export function createOrderPresses(factory: Factory): Lane {
           await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id })
           return null
         }
-        const own = await keptPick(builds, order, repository, pick)
+        const own = await keptPick(builds, sessions.get(id)!, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
       })
@@ -294,7 +295,8 @@ export function createOrderPresses(factory: Factory): Lane {
   }
 
   return {
-    routes(app) {
+    press, prepareAll,
+    routes(app: Parameters<Lane['routes']>[0]) {
       app.post('/factory/presses', async c => {
         const accountId = await requireAccount(c)
         const input = pressBody.parse(await c.req.json())
