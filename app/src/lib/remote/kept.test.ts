@@ -965,6 +965,14 @@ test('the server knows a long text by the same fingerprint', () => {
   assert.deepEqual([fingerprint('a'.repeat(201)), fingerprint('Xin chào 👋 '.repeat(30))], ['201.1r3gqdc.3uo5s6', '360.3dq4id.1j43elv'])
 })
 
+test('a long text has the fingerprint of the form the server stores it in', () => {
+  const before = 'a'.repeat(201)
+  assert.equal(fingerprint(`${before}\ud83d end`), fingerprint(`${before}\ufffd end`))
+  assert.equal(fingerprint(`${before}\0 end`), fingerprint(`${before} end`))
+  assert.equal(fingerprint(`${before}\ud83d\0 end`), fingerprint(`${before}\ufffd end`))
+  assert.notEqual(fingerprint(`${before} end`), fingerprint(`${before}  end`))
+})
+
 test('when a description does not fit on the device, the changes that do are still kept', async () => {
   const server = seeded()
   const browser = makeBrowser()

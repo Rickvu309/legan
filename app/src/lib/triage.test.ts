@@ -187,3 +187,10 @@ test('when the previewed issue leaves Triage, the next one takes its place', () 
   assert.equal(nextPick(before, before, 'CL-3'), 'CL-3')
   assert.equal(nextPick(before, before, null), null)
 })
+
+test('a long message gives a title that ends with a whole character', () => {
+  for (const [sign, room] of [['👋', 1], ['👨‍👩‍👧', 4], ['Ễ'.normalize('NFD'), 2]] as const) {
+    const before = 'x'.repeat(79 - room)
+    assert.equal(made({ channel: 'telegram', text: `${before}${sign} and more` }).title, `${before}…`)
+  }
+})

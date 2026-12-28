@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Refused, Revoked } from './api.mjs'
+import { firstPart } from './cut.mjs'
 import { writePrivate } from './home.mjs'
 import { hubStore } from './hub-store.mjs'
 import { readTotals } from './hub-usage.mjs'
@@ -26,7 +27,7 @@ const daysAgo = days => new Date(Date.now() - days * DAY_MS).toISOString().slice
 
 function nameOf(text, secrets) {
   const whole = plain(text)
-  const name = whole.slice(0, MAX_NAME).trim()
+  const name = firstPart(whole, MAX_NAME).trim()
   return name.isWellFormed() && !A_KEY.test(whole) && redact(String(text ?? ''), secrets) === String(text ?? '') ? name : ''
 }
 
