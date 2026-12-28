@@ -25,13 +25,14 @@ const listed = dir => existsSync(dir) ? readdirSync(dir) : []
 export function failureText(lane, failures) {
   return failures.map(failure => {
     const output = (failure.output || '').trimEnd().split('\n')
-    return [`fail  ${failure.name}`, failure.cmd, '', ...output.slice(-TAIL)].join('\n')
+    const cause = blockLines(output)
+    return [`fail  ${failure.name}`, failure.cmd, '', ...cause, '', ...output.slice(-TAIL)].join('\n')
   }).join('\n\n') + `\n`
 }
 
 export function annotations(lane, failures) {
   return failures.flatMap(failure => {
-    const lines = blockLines((failure.output || '').split('\n').map(line => line.trim()))
+    const lines = blockLines((failure.output || '').split('\n'))
     const title = `${lane}: ${failure.name}`
     const messages = lines.length ? lines : [failure.cmd || `${lane} failed`]
     return messages.map(message => `::error title=${propertyEscape(title)}::${commandEscape(message)}`)
