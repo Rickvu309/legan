@@ -566,12 +566,21 @@ function watchKept(id: string): void {
     update({})
   })
 }
+function inNewer(session: AgentSession, start: Start): boolean {
+  const words = inputOf(start).message?.trim()
+  return !!words && !!start.waitingForFirst && !start.tried?.some(({ requestId }) => session.runs.some(run => run.requestId === requestId))
+    && session.activities.some(entry => entry.type === 'prompt' && entry.body?.includes(words))
+}
 function tendKept(): void {
   const state = getState() as AppState | undefined
   if (!state) return
   for (const [id, kept] of Object.entries(pendingStarts(state))) {
     const session = kept.tried && sessionById(state, id)
-    if (session && !caughtUp(session, kept) && isIdle(kept)) void tendArrived(id)
+    if (session && inNewer(session, kept)) {
+      if (kept.stopping) dropStop(id, kept.tried![0]!.requestId)
+      clearPending(id)
+    }
+    else if (session && !caughtUp(session, kept) && isIdle(kept)) void tendArrived(id)
   }
   for (const [id, kept] of Object.entries(keptStarts(state))) {
     const session = sessionById(state, id)
