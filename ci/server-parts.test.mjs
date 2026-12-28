@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { SERVER_PARTS } from './changes.mjs'
@@ -32,4 +33,27 @@ test('a wrong part is an error, never the whole lane', () => {
     assert.deepEqual([r.status, r.stdout], [1, ''], args.join(' '))
     assert.match(r.stderr, /No part ".*" of the server tests/)
   }
+})
+
+test('a new test takes the median time per byte of its measured siblings', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'server-parts-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const folder of ['scripts', 'src/one', 'src/two']) mkdirSync(join(dir, folder), { recursive: true })
+  const script = join(dir, 'scripts/parts.mjs')
+  copyFileSync(join(root, 'server/scripts/parts.mjs'), script)
+  const measured = {
+    'src/one/a.test.ts': 1,
+    'src/one/b.test.ts': 10,
+    'src/one/c.test.ts': 30,
+    'src/two/above.test.ts': 41,
+    'src/two/below.test.ts': 39,
+    'src/one/removed.test.ts': 50,
+  }
+  writeFileSync(join(dir, 'scripts/seconds.json'), JSON.stringify(measured))
+  for (const file of Object.keys(measured)) {
+    if (!file.endsWith('removed.test.ts')) writeFileSync(join(dir, file), ' '.repeat(100))
+  }
+  writeFileSync(join(dir, 'src/one/new.test.ts'), ' '.repeat(400))
+  const ordered = execFileSync(process.execPath, [script, '1/1'], { encoding: 'utf8' }).trim().split('\n')
+  assert.deepEqual(ordered.slice(0, 3), ['src/two/above.test.ts', 'src/one/new.test.ts', 'src/two/below.test.ts'])
 })
