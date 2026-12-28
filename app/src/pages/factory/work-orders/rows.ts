@@ -66,7 +66,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
       blueprint: source ? refOf(source) : null,
       requirements: order.pins?.requirements.map(pin => pin.id) ?? [],
       pull: pulls.get(order.id) ?? null,
-      waitsFor: waitingOn(blockedBy, byId, deliveries).map(({ order: one, pull }) => ({ ...refOf(one), pull })),
+      waitsFor: waitingOn(blockedBy, byId, deliveries).map(({ order: one, pull }) => ({ ...refOf(one), pull, ...(stoppedFor(one.id) && { stopped: true as const }) })),
       blocks: blocks.get(order.id) ?? [],
       children: { total: own.length, done: own.filter(one => one.stage === 'delivered').length },
       created: order.createdAt,

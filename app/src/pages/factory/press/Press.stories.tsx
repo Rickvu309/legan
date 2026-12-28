@@ -790,6 +790,7 @@ export const CheckAfterTwoWeeks: Story = {
   play: async ({ canvasElement }) => {
     const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
     await expect(next).toHaveTextContent('14 days and has stopped')
+    await expect(within(canvasElement).getByText('Legan stopped checking if #7 is merged', { exact: false, selector: '.wo-waits > li' })).toBeVisible()
     await expect(within(next).getByRole('link', { name: 'Open WO-1' })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-1'))
   },
 }
