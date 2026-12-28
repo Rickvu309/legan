@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { Secret } from './platform/index.ts'
 import { listening, type Ask, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
 import { eachFinds, oneWorkspace, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
@@ -134,6 +135,21 @@ test('B9 a page of a person taken off the list starts over without the document'
     for (const word of words) assert.ok(![open, later].some(said => said.includes(word)), word)
     assert.deepEqual(await whoFinds(everyone, words, read), eachFinds([member], words))
   })
+})
+
+const ifNew = (tag: string) => colleague.ask('GET', { path: '/sync/snapshot', headers: { 'if-none-match': tag } })
+
+test('B10 a page with a copy from before a change of rights is sent a new one', async t => {
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  const words = await document(member, 'copied', { visibility: 'Restricted', access: listed })
+  const copy = await ifNew('')
+  const tag = copy.headers['etag'] ?? ''
+  assert.ok(tag && words.every(word => copy.text.includes(word)))
+  assert.equal((await ifNew(tag)).status, 304)
+  await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id: 'copied', op: 'patch', data: { access: [] } }] })
+  const next = await ifNew(tag)
+  await waitsFor(t, '2c routes', async () => assert.deepEqual([next.status, words.filter(word => next.text.includes(word))], [200, []]))
 })
 
 const numbersOf = async (who: Person) => JSON.stringify((await who.ok<{ numbers: object }>('GET', '/sync/snapshot')).numbers)
