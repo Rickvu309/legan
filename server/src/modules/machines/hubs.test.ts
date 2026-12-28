@@ -1077,6 +1077,19 @@ test('what waits moves with an earlier mark of the same teammate, however the ma
   assert.deepEqual(await waiting(), [[again.id], undefined])
 })
 
+test('fresh invitations start with their own removal and limit lists', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  assert.equal((await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${BEN.id}`, ctx.owner.headers)).status, 204)
+  const waiting = async () => {
+    const { limits, removed } = await ctx.wanted(ctx.desktop)
+    return [limits?.map(one => one.guest), removed]
+  }
+  assert.deepEqual(await waiting(), [[ANNA.id], [BEN.id]])
+  await ctx.says({ ...ANNA, id: 'guest_anna_next' }, { ...BEN, id: 'guest_ben_next' })
+  assert.deepEqual(await waiting(), [undefined, undefined])
+})
+
 test('nothing that waits passes from the hub of one owner to that of another', async t => {
   const ctx = await limiting(t, ANNA, BEN)
   const stranger = await testSignIn(ctx.app, ctx.platform)
