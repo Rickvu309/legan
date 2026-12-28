@@ -126,6 +126,44 @@ export const ScrollElsewhere: Story = {
   },
 }
 
+export const ScrollThatMovesNothing: Story = {
+  name: 'A scroll that leaves its button in place keeps it open, one that moves the button closes it',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div role="region" aria-label="Controls" style={{ height: 60, overflow: 'auto' }}>
+      <div style={{ height: 120 }}>
+        <Tooltip label="Stop responding"><Button icon="close">Stop</Button></Tooltip>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const controls = c.getByRole('region', { name: 'Controls' })
+    await userEvent.hover(c.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'), { timeout: 2000 })
+    controls.dispatchEvent(new Event('scroll'))
+    await pause(300)
+    await expect(screen.getByRole('tooltip'), 'the button has not moved').toHaveTextContent('Stop responding')
+    controls.scrollTop += 10
+    await waitFor(() => expect(screen.queryByRole('tooltip'), 'the button has moved').toBeNull())
+  },
+}
+
+export const LeftAndEnteredAtOnce: Story = {
+  name: 'A pointer that leaves and comes back at once gets the tooltip again',
+  parameters: { controls: { disable: true } },
+  render: () => <Tooltip label="Stop responding"><Button icon="close">Stop</Button></Tooltip>,
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Stop' })
+    await userEvent.hover(button)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'), { timeout: 2000 })
+    button.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+    await pause(300)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'))
+  },
+}
+
 const dialogArrived = async (name: string) => {
   const dialog = await screen.findByRole('dialog', { name })
   const animations = dialog.closest('.scrim')!.getAnimations({ subtree: true })
