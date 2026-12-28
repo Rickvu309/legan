@@ -31,6 +31,8 @@ export type ListedAgent = {
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
   tokens: 'by_model' | 'in_one_sum'
+  toolPrefix: string | null
+  picturesAtOnce: number | null
   addressTells: boolean
   readBeforeStop: boolean
 }

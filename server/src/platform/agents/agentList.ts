@@ -33,6 +33,8 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     planSignIn: { method: 'claude.ai', label: 'Claude account' },
     models: 'any',
     tokens: 'by_model',
+    toolPrefix: 'mcp__legan__',
+    picturesAtOnce: null,
     addressTells: true,
     readBeforeStop: true,
   },
@@ -66,6 +68,8 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',
     tokens: 'in_one_sum',
+    toolPrefix: null,
+    picturesAtOnce: null,
     addressTells: false,
     readBeforeStop: false,
   },
@@ -78,6 +82,8 @@ export const listed = (agent: string | null | undefined): ListedAgent | null => 
 export const can = (agent: string | null | undefined, ability: AgentAbility): boolean => listed(agent)?.can[ability] ?? false
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
+
+export const namesOf = (ability: AgentAbility): string => AGENT_IDS.filter(id => can(id, ability)).map(nameOf).join(' or ')
 
 export const mayPick = (agent: string | null | undefined, ability: AgentAbility): boolean => can(agent, ability) && listed(agent)?.byChoice === false
 

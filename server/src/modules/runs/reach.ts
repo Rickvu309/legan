@@ -1,4 +1,4 @@
-import { can, firstAble, nameOf } from '../../platform/agents/agentList.ts'
+import { can, namesOf } from '../../platform/agents/agentList.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
@@ -64,7 +64,7 @@ export function leftOutNote(names: readonly string[], issueId: string | null): s
 
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
 
-const HELD_BY = nameOf(firstAble('outsideText'))
+const HELD_BY = namesOf('outsideText')
 
 export const NOT_HELD = {
   reason: 'not_held',

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AGENT_IDS, can, firstAble, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
 import { isHubKey, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
@@ -58,10 +58,12 @@ const leftAt = ({ left }: Known, source: string | null | undefined) => (source ?
 
 const USES: Partial<Record<WorkKind, AgentAbility>> = { ...NEEDS, chat: 'chat', build: 'builds' }
 
+export const waitsForChoice = (agent: string, kind: WorkKind, outside: boolean): boolean =>
+  listed(agent)?.byChoice === true && can(agent, USES[kind] ?? 'documents') && (!outside || can(agent, 'outsideText'))
+
 function toChoose(kind: WorkKind, outside: boolean, known: Known, own: Known['computers']): ToChoose | null {
   const ready = factsFor(kind, '', known).places.filter(place => place.state === 'ready' && isAgent(place.agent) && own.some(c => c.id === place.machine))
-  const waitsForChoice = ({ agent }: SourcePlace) => listed(agent)?.byChoice === true && can(agent, USES[kind] ?? 'documents') && (!outside || can(agent, 'outsideText'))
-  return ready[0] && ready.every(waitsForChoice) ? { agent: ready[0].agent, computer: ready[0].machineName } : null
+  return ready[0] && ready.every(({ agent }) => waitsForChoice(agent, kind, outside)) ? { agent: ready[0].agent, computer: ready[0].machineName } : null
 }
 
 const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Visible, outside = false) =>
@@ -87,7 +89,7 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
 function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const pickedAgent = picked[0]?.agent ?? asked.pick?.agent
-  if (refused !== 'cannot_start') return { reason: refused, text: refused === 'needs_claude' && asked.kind === 'test' ? `Only ${nameOf(firstAble('agentTests'))} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}` : REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
+  if (refused !== 'cannot_start') return { reason: refused, text: refused === 'needs_claude' && asked.kind === 'test' ? `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}` : REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent

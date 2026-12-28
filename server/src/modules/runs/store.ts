@@ -1,12 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { AGENT_IDS, can, firstAble, isAgent, listed as listedAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, firstAble, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
-import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
+import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { forReplay } from './eventValues.ts'
@@ -269,7 +269,7 @@ const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
 const ENDED_UNDONE = new Set<RunState>(['failed', 'lost', 'stopped'])
 const ITEM_CLOSED = new Set(['done', 'canceled', 'duplicate'])
 const isOver = (row: Pick<RunRow, 'state' | 'turn'>): boolean => FINAL.has(row.state) || (row.turn !== null && row.state === 'lost')
-const FACTORY_NAME = nameOf(firstAble('factoryChat'))
+const FACTORY_NAME = namesOf('factoryChat')
 const READ_BEFORE_STOP = AGENT_IDS.filter(agent => listedAgent(agent)?.readBeforeStop)
 const AGENT_SESSION = /^[A-Za-z0-9][A-Za-z0-9-]{7,63}$/
 const REASON = /^[a-z][a-z0-9_]{0,31}$/
@@ -476,53 +476,54 @@ function waitingForWork(computer: Builder | undefined, work: WorkSpec, held: Too
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` })
 
-function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, page: string): Waiting | null {
+function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind): Waiting | null {
+  const page = computersPage(kind)
   const only = needsClaude(run)
-  const waiting = waitingFor(computers, [], run.agent, page, machineId, moved, only)
+  const waitsHere = (id: string) => waitsForChoice(id, kind, only)
+  const waiting = waitingFor(computers, [], run.agent, page, machineId, moved, only, waitsHere)
   if (waiting) return waiting
   const chosen = computers.find(c => c.id === machineId)
   const ready = (may: (c: Computer) => boolean) => !waitingFor((chosen ? [chosen] : computers).filter(may), [], run.agent, page, null)
   const takes = (c: Computer) => mayTake(run, c, triesWindows)
-  if (ready(takes)) return waitingFor(computers.filter(takes), signIns, run.agent, page, machineId, moved, only)
+  if (ready(takes)) return waitingFor(computers.filter(takes), signIns, run.agent, page, machineId, moved, only, waitsHere)
   if (ready(c => startsWork(c, triesWindows))) return { cause: 'chosen_not_ready', text: `Legan on ${chosen ? `“${chosen.name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
   return { cause: 'chosen_not_ready', text: `${chosen ? `“${chosen.name}”` : 'Your computer'} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.` }
 }
 
 function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, allPlaces: readonly SourcePlace[], run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, kind: WorkKind): Waiting | null {
-  const page = computersPage(kind)
   const { places, signIns } = ownOnly(computers, allPlaces, allSignIns)
   const through = standIns(places, signIns, machineId)
   const all = asSignedIn(computers, signIns, through, places.some(place => place.hub !== undefined))
-  const waiting = waitingForRun(all.computers, all.signIns, run, machineId, moved, triesWindows, page)
+  const waiting = waitingForRun(all.computers, all.signIns, run, machineId, moved, triesWindows, kind)
   if (waiting) return waiting
-  const able = all.computers.filter(c => (machineId === null || c.id === machineId) && !waitingForRun([c], all.signIns, run, c.id, false, triesWindows, page))
+  const able = all.computers.filter(c => (machineId === null || c.id === machineId) && !waitingForRun([c], all.signIns, run, c.id, false, triesWindows, kind))
   const stopped = able.map(c => through.find(place => place.machine === c.id && place.agent === run.agent && place.state !== 'ready'))
   const [first] = stopped
   return first && stopped.every(Boolean) ? saysWaiting(waitAt(first), { kind, agent: run.agent, source: first.source, computers: [] }) : null
 }
 
-export function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, machineId: MachineId | null, moved = false, only = false): Waiting | null {
+export function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, machineId: MachineId | null, moved = false, only = false, waitsHere: (id: string) => boolean = () => false): Waiting | null {
   const name = nameOf(agent)
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
   const old = (c: Computer) => c.agents.find(a => a.id === agent && a.problem === 'outdated')
   if (machineId) {
     const chosen = computers.find(c => c.id === machineId)
-    if (!chosen) return waitingFor(computers, signIns, agent, page, null, true, only)
+    if (!chosen) return waitingFor(computers, signIns, agent, page, null, true, only, waitsHere)
     if (chosen.pausedAt) return { cause: 'chosen_paused', text: `“${chosen.name}” is paused. Resume it in ${page}, and the work begins.` }
     if (chosen.status !== 'online') return offline(chosen.name)
     if (old(chosen)) return { cause: 'chosen_not_ready', text: tooOld(agent, old(chosen)?.version, chosen.name) }
     if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
     return waitingForSignIn(signIns, agent, chosen, page)
   }
-  const any = waitingForAny(computers, signIns, agent, page, ready, old, only)
+  const any = waitingForAny(computers, signIns, agent, page, ready, old, only, waitsHere)
   return any && moved ? { cause: 'chosen_removed', text: `${MOVED} ${any.text}` } : any
 }
 
-function tooOld(agent: Agent, version: string | undefined, computer: string): string {
+function tooOld(agent: Agent, version: string | null | undefined, computer: string): string {
   return `${nameOf(agent)} ${version ?? ''} on “${computer}” is too old for Legan. ${updateStep(agent)}, and the work begins.`
 }
 
-function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined, only: boolean): Waiting | null {
+function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, ready: (c: Computer) => boolean, old: (c: Computer) => ComputerAgent | undefined, only: boolean, waitsHere: (id: string) => boolean): Waiting | null {
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   const reachable = computers.filter(c => c.status === 'online')
   const online = reachable.filter(c => !c.pausedAt)
@@ -531,7 +532,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   const outdated = online.find(old)
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
   const others = online.flatMap(c => c.agents.flatMap(({ id, problem }) => (isAgent(id) && !problem ? [{ agent: id, computer: c.name }] : [])))
-  if (!online.some(ready) && others[0] && others.every(one => listedAgent(one.agent)?.byChoice && can(one.agent, only ? 'outsideText' : 'documents'))) return saysChoose(others[0])
+  if (others[0] && others.every(one => waitsHere(one.agent)) && !online.some(c => c.agents.some(a => a.id === agent))) return saysChoose(others[0])
   if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${nameOf(agent)} ready. ${only ? `Only ${nameOf(agent)} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c, page))
   return refused.includes(null) ? null : refused[0] ?? null

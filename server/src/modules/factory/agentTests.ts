@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { can, firstAble, mayPick, nameOf } from '../../platform/agents/agentList.ts'
+import { can, mayPick, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import type { AgentId, TestAgentRun, TestCase, TestedText, TestResult, TestRun, WorkAttempt, WorkOrderStage, WorkSpec, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
@@ -86,7 +86,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     const answer = await machines.target(tx, accountId, person, { machine, account: signIn.id, repository, model })
     if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.reason === machines.removed.reason ? BUILD_REMOVED : answer.block.text)
     const builds = (await runs.resolve(accountId, { kind: 'build', repository, pick: null }, { tx, person })).chosen
-    return { target: answer.target, agent: signIn.agent, source: `${signIn.id}/${signIn.version}`, note: builds?.agent && !can(builds.agent, 'agentTests') ? `Your setting for builds says ${nameOf(builds.agent)}, but only ${nameOf(firstAble('agentTests'))} can test for now.` : undefined }
+    return { target: answer.target, agent: signIn.agent, source: `${signIn.id}/${signIn.version}`, note: builds?.agent && !can(builds.agent, 'agentTests') ? `Your setting for builds says ${nameOf(builds.agent)}, but only ${namesOf('agentTests')} can test for now.` : undefined }
   }
 
   const openRun = async (tx: Tx, accountId: AccountId, id: string): Promise<TestRun> => {

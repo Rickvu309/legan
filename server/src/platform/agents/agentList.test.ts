@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { AGENT_IDS, AGENTS, can, firstAble, isAgent, listed, mayPick, nameOf } from './agentList.ts'
+import { AGENT_IDS, AGENTS, can, firstAble, isAgent, listed, mayPick, nameOf, namesOf } from './agentList.ts'
 
 test('the list names Claude Code and Codex, in this order', () => {
   assert.deepEqual(AGENT_IDS, ['claude', 'codex'])
@@ -34,17 +34,26 @@ test('Legan may pick every agent by itself today, and passes over one that a per
   assert.throws(() => firstAble('hub'), /Legan may pick no agent on the list for hub/)
 })
 
+test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
+  assert.deepEqual([namesOf('outsideText'), namesOf('chat')], ['Claude Code', 'Claude Code or Codex'])
+  t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
+  Object.assign(AGENTS.claude, { byChoice: true })
+  assert.equal(namesOf('outsideText'), 'Claude Code')
+})
+
+test('only Claude Code is told a start of the names of Legan’s tools, and neither has a limit of pictures at once', () => {
+  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null]])
+})
+
 const MODULES = join(import.meta.dirname, '../../modules')
 
 const PICKS: Record<string, number> = {
   'bot/computers.ts': 2,
   'channels/steps.ts': 1,
-  'factory/agentTests.ts': 2,
-  'runs/choose.ts': 1,
-  'runs/reach.ts': 1,
+  'factory/agentTests.ts': 1,
   'runs/read.ts': 1,
   'runs/setting.ts': 2,
-  'runs/store.ts': 4,
+  'runs/store.ts': 3,
   'runs/turn.ts': 1,
 }
 

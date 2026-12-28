@@ -65,7 +65,7 @@ for (const router of [true, false]) {
   test(`waiting work, ${how}: a person whose only agent has to be chosen reads that it is ready, and gets it only by choosing it`, async t => {
     onlyByChoice(t, 'codex')
     const s = await bench({ router })
-    const desk = await s.computer('Desk', [CODEX])
+    const desk = await s.pair(s.person.accountId, 'Desk')
     await s.poll(desk, [CODEX], [], ONLY_CODEX)
     const waits = await s.start()
     await s.settled()
@@ -93,12 +93,13 @@ for (const router of [true, false]) {
   test(`waiting work, ${how}: text from someone else is not promised to an agent that can’t take it`, async t => {
     onlyByChoice(t, 'codex')
     const s = await bench({ router })
-    const desk = await s.computer('Desk', [CODEX])
+    const desk = await s.pair(s.person.accountId, 'Desk')
     await s.poll(desk, [CODEX], [], ONLY_CODEX)
-    const { id } = await s.start({ mode: 'chat' })
+    await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'mail', op: 'put', collection: 'issues', id: 'MAIL-1', data: { title: 'From a mail', description: 'Do it', project: null, outside: true } as never }])
+    const { id } = await s.start({ issueId: 'MAIL-1' })
     await s.settled()
     const shown = await s.run(id)
-    assert.deepEqual([shown.agent, shown.state], ['claude', 'queued'])
+    assert.deepEqual([shown.agent, shown.state, shown.mode], ['claude', 'queued', 'outside'])
     assert.doesNotMatch(shown.queuedReason ?? '', /Choose it as your default agent/)
   })
 }
