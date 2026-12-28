@@ -62,6 +62,31 @@ const word = async (xml: string) => finish(docxLines(await filed({ 'word/documen
 const slides = async (...xmls: string[]) => finish(pptxLines(await filed({ 'ppt/presentation.xml': '<p:presentation/>', ...Object.fromEntries(xmls.map((xml, at) => [`ppt/slides/slide${at + 1}.xml`, xml])) })))
 
 const NO_TEXT = { status: 'none', lines: [], truncated: false }
+const NOT_READ = { status: 'failed', lines: [], truncated: false, reason: 'damaged' }
+
+test('a damaged Word file of which no text could be read has failed', async () => {
+  const damaged = {
+    empty: '',
+    'ends in a paragraph': '<w:document><w:body><w:p><w:r><w:t>words',
+    'ends in a table': '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:t>words</w:t></w:p>',
+    'ends before its text': '<w:document><w:body>',
+    'a tag without an end': body('<w:p><w:r><w:t words'),
+    'a tag that runs over the next': body('<w:p><w:r><w:t words</w:t></w:r></w:p>'),
+    'a tag that takes in the next': body('<w:p <w:r></w:p>'),
+    'a quote without an end': body('<w:p w:a="1><w:r><w:t>words</w:t></w:r></w:p><w:p w:a="2"></w:p>'),
+    'a comment without an end': body('<!-- words'),
+    'text outside a paragraph': body('<w:r><w:t>words</w:t></w:r>'),
+    'text that is not opened': body('<w:p><w:x>words</w:t></w:p>'),
+    'a paragraph that is not closed': body('<w:p><w:t>words</w:t></w:q>'),
+  }
+  for (const [what, xml] of Object.entries(damaged)) assert.deepEqual(await word(xml), NOT_READ, what)
+})
+
+test('a damaged PowerPoint file of which no text could be read has failed', async () => {
+  const whole = slide('<a:p><a:r><a:t></a:t></a:r></a:p>')
+  assert.deepEqual(await slides(whole, '<p:sld><p:txBody><a:p><a:r><a:t>words'), NOT_READ)
+  assert.deepEqual(await slides('<p:sld><p:txBody><a:p><a:r><a:t>words', whole), NOT_READ)
+})
 
 test('a sound file without text has no text', async () => {
   const sound = [
@@ -118,4 +143,9 @@ test('a deck with a hidden slide, a linked part or a slide that is not listed is
 
 test('a file that is damaged and cut has both marks', async () => {
   assert.deepEqual(await finish([[{ text: 'one' }, { damaged: true }], [LAST_PAGE]]), { status: 'ok', lines: [{ text: 'one' }], truncated: true, damaged: true })
+})
+
+test('a tag with a < in its attributes is read, and so is the text after it', async () => {
+  const kept = { status: 'ok', lines: [{ text: 'words' }, { text: 'more' }], truncated: false }
+  assert.deepEqual(await word(body('<w:p w:a="a < b"><w:r w:b="<w:t>"><w:t>words</w:t></w:r></w:p><w:p><w:t>more</w:t></w:p>')), kept)
 })
