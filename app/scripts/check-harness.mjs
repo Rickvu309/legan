@@ -689,6 +689,13 @@ rule('ds/select-no-null-value', 'error', 'Select coerces option values with Stri
   for (const [file, line] of checkProduct().nullValues) report(file, line, 'Select passed null or undefined value; use an explicit string sentinel value instead')
 })
 
+rule('code/no-number-cast', 'error', 'Text cast to a number is not a number: a menu width given as text drops the smallest and largest width without a word. Pass a number.', report => {
+  for (const f of all.filter(f => /\.[jt]sx?$/.test(f))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/\bas\s+unknown\s+as\s+number\b(?!\s*\[)/g)) report(f, lineAt(code, m.index), 'as unknown as number hides a value that is not a number; pass a number')
+  }
+})
+
 const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
 rule('channels/source-lookup', 'error', 'A request’s channel is data. Its label, icon, noun and via come from sourceOf(kind) in src/lib/triage.ts, which also reads right for a channel this build does not know. Code elsewhere never compares a kind or channel to a channel id, and never indexes SOURCES.', report => {
   const owner = stripJsComments(read(SOURCE_OWNER))
