@@ -12,6 +12,7 @@ const GUARD_MS = 10000
 const LOOK_MS = 20000
 const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
+const GRANTS = ['disabled-hooks', 'trusted_folders.toml', 'trusted-hook-projects', 'trusted-plugins', 'hooks-paths']
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
 '{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said" ;;
@@ -58,7 +59,7 @@ function makeHome(home) {
     if (realpathSync(folder) !== folder) throw problem(`${NOT_CLOSED} ${folder} is a link. Remove it and start the work again.`, 'computer_folder')
     chmodSync(folder, 0o700)
   }
-  rmSync(join(home, 'disabled-hooks'), { force: true })
+  for (const name of GRANTS) rmSync(join(home, name), { recursive: true, force: true })
   for (const name of readdirSync(join(home, 'hooks'))) if (name !== HOOK_FILE && !name.startsWith(`${HOOK_FILE}.`)) rmSync(join(home, 'hooks', name), { recursive: true, force: true })
   put(join(home, 'config.toml'), CONFIG)
   const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits')], timeout: GUARD_MS / 1000, failClosed: true }
