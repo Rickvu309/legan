@@ -252,7 +252,10 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const row = rows[0]
     if (!row) return
     const { rows: joins } = await tx.query<JoinRow & { name: string }>(
-      'select j.*, c.name from machines_hub_joins j join machines_computers c on c.id = j.caller_id where j.hub_id = $1 order by j.id',
+      `select j.*, caller.name from machines_hub_joins j
+       join machines_computers caller on caller.id = j.caller_id
+       join machines_computers holder on holder.id = j.hub_id and ${sameOwner('caller', 'holder')}
+       where j.hub_id = $1 order by j.id`,
       [machineId],
     )
     const report = row.answering || joins.length ? row.report : null
