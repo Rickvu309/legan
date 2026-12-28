@@ -603,12 +603,18 @@ for (const back of ['one', 'two'] as const) test(`a new issue keeps its file whe
   }
 })
 
-test('a new issue moved to different teams keeps a single copy of its file', async () => {
+for (const from of ['issue:ops', 'issue:hr'] as const) test(`two tabs moving to different teams keep both copies and removing from ${from} leaves the other usable`, async () => {
   const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
   picker(one, 'issue:eng').moveTo('issue:ops')
   await settle()
   picker(two, 'issue:eng').moveTo('issue:hr')
   await settle()
   const later = await open(browser)
-  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops'), shown(later, 'issue:hr')], [[], ['report ready'], []])
+  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops'), shown(later, 'issue:hr')], [[], ['report ready'], ['report ready']])
+  const stays = from === 'issue:ops' ? 'issue:hr' : 'issue:ops'
+  picker(from === 'issue:ops' ? one : two, from).remove('report')
+  await settle()
+  assert.deepEqual([shown(later, from), picker(later, stays).ready], [[], [file('report')]])
+  const again = await open(browser)
+  assert.deepEqual([shown(again, from), picker(again, stays).ready], [[], [file('report')]])
 })

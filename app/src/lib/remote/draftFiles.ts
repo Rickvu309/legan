@@ -29,6 +29,15 @@ export function removedFiles(storage: DraftStorage, key: string): string[] {
 
 export function draftFiles(storage: DraftStorage, account: string) {
   const read = (id: string) => readDraft(storage, account, 'composerDrafts', id)
+  const elsewhere = (id: string) => {
+    const keys = new Set<string>()
+    for (const [box, text] of Object.entries(readDrafts(storage, account).composerDrafts)) {
+      if (box === id || !box.startsWith('issue:') || !box.endsWith(':files:unsent')) continue
+      for (const key of files(text).keys()) keys.add(key)
+    }
+    return keys
+  }
+  const marksOf = (id: string) => new Set(removedFiles(storage, keyOf(account, 'composerDrafts', id)))
   const droppable = new Map<string, Set<string>>()
   const before = new Map<string, Map<string, Data>>()
   const taken = new Map<string, (key: string) => boolean>()
@@ -49,16 +58,18 @@ export function draftFiles(storage: DraftStorage, account: string) {
       for (const [id, was] of before) {
         if (!id.startsWith('issue:')) continue
         const stored = files(read(id))
-        for (const [key, file] of was) {
-          if (!stored.has(key) && file['state'] === 'ready') removed.add(key)
-        }
+        const missing = [...was].filter(([key, file]) => !stored.has(key) && file['state'] === 'ready')
+        if (!missing.length) continue
+        const copies = elsewhere(id)
+        const marks = marksOf(id)
+        for (const [key] of missing) if (marks.has(key) || !copies.has(key)) removed.add(key)
       }
     },
     merge(id: string, value: unknown, marks: string[]) {
       const was = before.get(id)
       if (!was) return value
       const issue = id.startsWith('issue:')
-      const retired = new Set(issue ? removedFiles(storage, keyOf(account, 'composerDrafts', id)) : [])
+      const retired = issue ? marksOf(id) : new Set<string>()
       const skip = taken.get(id)
       const now = files(value)
       const stored = files(read(id))
@@ -75,13 +86,7 @@ export function draftFiles(storage: DraftStorage, account: string) {
         if (!old && issue && (removed.has(key) || retired.has(key))) continue
         stored.set(key, file)
       }
-      if (retired.size) {
-        const drafts = readDrafts(storage, account).composerDrafts
-        for (const [box, text] of Object.entries(drafts)) {
-          if (box === id || !box.startsWith('issue:') || !box.endsWith(':files:unsent')) continue
-          for (const key of files(text).keys()) if (retired.delete(key)) marks.push(key)
-        }
-      }
+      if (retired.size) for (const key of elsewhere(id)) if (retired.has(key)) marks.push(key)
       return stored.size ? JSON.stringify([...stored.values()]) : undefined
     },
     saved(id: string) {
