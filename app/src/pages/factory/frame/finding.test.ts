@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../../../lib/store.ts'
+import { factsOf } from '../kit/stages.ts'
 import { finding } from './finding.ts'
 
 const at = '2027-01-10T08:00:00.000Z'
@@ -56,4 +57,15 @@ test('a record can be found by what its text and its pictures say', () => {
   const body = [{ id: 'a', type: 'p', text: 'Remind the client' }, { id: 'b', type: 'picture', file: 'file_1', alt: 'The harbour at night', width: 4, height: 3 }]
   const pictured = { ...state, requirements: [{ ...state.requirements![0]!, body }], workOrders: [] } as unknown as AppState
   assert.deepEqual(find(pictured, '/inbox')!.records.map(one => one.lines()), [['Remind the client', 'The harbour at night']])
+})
+
+test('search names the AI account only for a held build', () => {
+  const search = finding(modules, stage => factsOf(stage).words)
+  const words = (queuedCause: string) => search({
+    ...state, workOrders: [{ ...state.workOrders![0], stage: 'queued' }],
+    workAttempts: [{ id: 't1', state: 'queued', run: 'r', hold: { waits: 'trial' } }],
+    agentRuns: [{ id: 'r', queuedCause }],
+  } as unknown as AppState, '/inbox')!.records.find(one => one.key === 'WO-1')!.words()
+  assert.equal(words('plan_limit'), 'Waiting for the AI account')
+  assert.equal(words('all_offline'), 'Waiting for a computer')
 })

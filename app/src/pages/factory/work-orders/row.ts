@@ -18,6 +18,7 @@ export type OrderRow = {
   group: StageGroup
   tone: Tone
   why: string | null
+  stopped?: { key: string; reason: 'removed' | 'expired' } | undefined
   conflict: string | null
   priority: PriorityId
   assignee: string | null
