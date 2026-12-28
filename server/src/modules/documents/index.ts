@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
 import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
@@ -68,7 +69,7 @@ const askBody = z.object({
   sessionId: recordId,
   message: z.string().max(50_000),
   pick: z.unknown().optional(),
-  agent: z.enum(['claude', 'codex']).optional(),
+  agent: z.enum(AGENT_IDS).optional(),
   model: modelName.nullish(),
   machineId: z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').nullish(),
   issueId: recordId.nullish(),

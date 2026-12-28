@@ -1,4 +1,5 @@
 import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { firstAble } from '../../platform/agents/agentList.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
@@ -171,7 +172,8 @@ export function createSteps({ platform, conversation, records, stored, work, kin
 
   async function whenHeld(accountId: AccountId): Promise<StartInput['whenHeld']> {
     const models = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data?.['models'] as Record<string, unknown> | undefined
-    return { agent: 'claude', model: modelName.nullable().catch(null).parse(models?.['claude'] ?? null) }
+    const agent = firstAble('outsideText')
+    return { agent, model: modelName.nullable().catch(null).parse(models?.[agent] ?? null) }
   }
 
   async function mayComeBack(accountId: AccountId, runId: string | null): Promise<boolean> {

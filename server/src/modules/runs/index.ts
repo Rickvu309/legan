@@ -5,6 +5,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
@@ -208,7 +209,7 @@ const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
 const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap):|(?:turn|req)_)/.test(id))
 const serverSession = /^(?:wo|test|press|try|fits|pull|ch)-/
-const agent = z.enum(['claude', 'codex'])
+const agent = z.enum(AGENT_IDS)
 const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
 const fileId = z.string().refine(value => parseId('file', value) !== null, 'Not a file id.').transform(value => value as FileId)
 const path = z

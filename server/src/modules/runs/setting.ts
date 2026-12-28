@@ -1,8 +1,8 @@
 import { z } from 'zod'
 import type { AgentId, AiKind, SourceRoutes, SourceSetting, WorkKind } from '../../../../shared/index.ts'
-import { isAgent } from '../../platform/agents/agentList.ts'
+import { can, firstAble, isAgent } from '../../platform/agents/agentList.ts'
 import { modelName } from '../machines/index.ts'
-import { CLAUDE_ONLY } from './rule.ts'
+import { NEEDS } from './rule.ts'
 
 const agent = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).transform(id => id as AgentId)
 const route = z.object({ agent, source: z.string().min(1).max(200).nullable(), model: modelName.nullable().catch(null) })
@@ -18,9 +18,10 @@ export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentI
 
 export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
   const set = route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind))
-  const only = CLAUDE_ONLY.has(kind) ? 'claude' : undefined
-  const found = set.success && (!only || set.data.agent === only) && !ended(set.data.source) ? set.data : { ...defaultAgent(settings, only), source: null }
-  return outside && found.source === null && isAgent(found.agent) && found.agent !== 'claude' ? { ...defaultAgent(settings, 'claude'), source: null } : found
+  const needs = NEEDS[kind]
+  const only = needs && firstAble(needs)
+  const found = set.success && (!needs || can(set.data.agent, needs)) && !ended(set.data.source) ? set.data : { ...defaultAgent(settings, only), source: null }
+  return outside && found.source === null && isAgent(found.agent) && !can(found.agent, 'outsideText') ? { ...defaultAgent(settings, firstAble('outsideText')), source: null } : found
 }
 
 export function movedRoutes(settings: unknown, from: string, to: string, name = (agentOf: unknown, at: string) => `${agentOf}/hub/${at}`): SourceRoutes | null {

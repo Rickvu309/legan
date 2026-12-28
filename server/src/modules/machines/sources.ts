@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { isBehind, MARKS_FROM } from './install.ts'
@@ -9,6 +10,7 @@ const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
 
 export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
+export const PLAN_SIGN_INS: ReadonlySet<string> = new Set(AGENT_IDS.map(id => AGENTS[id].planSignIn.method))
 
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
 export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(undefined)

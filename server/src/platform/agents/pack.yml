@@ -5,4 +5,4 @@ dependencies:
   - shared
 public: [agentList.ts]
 enforce_public_types: true
-max_public_names: 6
+max_public_names: 7

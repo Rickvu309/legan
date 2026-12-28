@@ -2,14 +2,15 @@ import { createHash, randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { AgentAccount, AgentAccountState, ComputerAgent, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentAccountState, AgentId, ComputerAgent, DetectedAccount, WorkFailure } from '../../../../shared/index.ts'
+import { AGENT_IDS, AGENTS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
-import { CODEX_ADDRESS_FROM, isBehind } from './install.ts'
+import { ADDRESS_FROM, isBehind } from './install.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type MachineRef, type Part, type PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
-import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
+import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
 
 const COLLECTION = 'agentAccounts'
@@ -17,7 +18,7 @@ const ENDED_TOPIC = 'machines.account.ended'
 const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
-type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
+type Detected = DetectedAccount & { agent: AgentId }
 type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
@@ -27,8 +28,7 @@ export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['age
 export const UNREAD = 'unread'
 
 const LABELS: Record<string, string> = {
-  'claude.ai': 'Claude account',
-  chatgpt: 'ChatGPT account',
+  ...Object.fromEntries(AGENT_IDS.map(id => [AGENTS[id].planSignIn.method, AGENTS[id].planSignIn.label])),
   oauth_token: 'Token set on this computer',
   api_key: 'API key',
   api_key_helper: 'API key from a script',
@@ -37,13 +37,12 @@ const LABELS: Record<string, string> = {
   other: 'Another sign-in method',
   [UNREAD]: 'Account Legan can’t read',
 }
-const PERSONAL = new Set(['claude.ai', 'chatgpt'])
 const MASKED = /^[\p{L}\p{N}_]•••@[\p{L}\p{N}]•••\.(?:\p{L}{2,12}|xn--[a-z0-9]{2,8})$/u
 const PLANS = ['free', 'go', 'plus', 'pro', 'prolite', 'promax', 'max', 'ultra', 'team', 'business', 'enterprise', 'edu', 'edu_pro'] as const
 
 const accountSchema = z
   .object({
-    agent: z.enum(['claude', 'codex']),
+    agent: z.enum(AGENT_IDS),
     method: z.string().transform(value => (Object.hasOwn(LABELS, value) ? value : 'other')),
     plan: z.enum(PLANS).nullable().catch(null),
     label: z.unknown(),
@@ -54,7 +53,7 @@ const accountSchema = z
     refused: z.boolean().optional().catch(undefined),
   })
   .transform(({ label, ...reported }): Detected => {
-    const personal = PERSONAL.has(reported.method)
+    const personal = PLAN_SIGN_INS.has(reported.method)
     const account = sharedBy({ ...reported, fingerprint: personal ? reported.fingerprint : null })
     const masked = personal && typeof label === 'string' && MASKED.test(label) ? label : null
     return { ...account, plan: personal ? account.plan : null, label: masked ?? (account.address?.custom ? CUSTOM_ADDRESS : LABELS[account.method] ?? 'Another sign-in method') }
@@ -72,7 +71,7 @@ export function readableAccounts(value: unknown): Detected[] | null {
 }
 
 function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly Detected[], known: ReadonlyMap<string, Detected | null>): Detected[] {
-  const unreported = (['claude', 'codex'] as const).flatMap((agent): Detected[] => {
+  const unreported = AGENT_IDS.flatMap((agent): Detected[] => {
     if (accounts.some(a => a.agent === agent)) return []
     const program = agents.find(a => a.id === agent)
     const was = known.get(agent)
@@ -85,7 +84,8 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
 }
 
 function withoutUnreadAddress(account: Detected, version: string | null): Detected {
-  if (account.agent !== 'codex' || !isBehind(version, CODEX_ADDRESS_FROM)) return account
+  const from = ADDRESS_FROM[account.agent]
+  if (from === null || !isBehind(version, from)) return account
   const { address: _unread, ...rest } = account
   return rest
 }
@@ -105,7 +105,7 @@ const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
 }
 
-const addressTells = ({ agent, fingerprint }: SignIn) => agent === 'claude' && !fingerprint
+const addressTells = ({ agent, fingerprint }: SignIn) => !fingerprint && listed(agent)?.addressTells === true
 const saysLess = (now: SignIn, before: SignIn) =>
   (now.method === UNREAD && before.method !== UNREAD) || (!now.fingerprint && !!before.fingerprint) || (!now.mark && !!before.mark) || (now.address === undefined && before.address !== undefined && addressTells(before))
 
@@ -170,12 +170,12 @@ const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.v
 
 const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
 const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
-const saying = (shown: Shown) => ({ ...shown, checkedAt: null, ...(shown.agent === 'codex' && { address: shown.address ?? null }) })
+const saying = (shown: Shown) => ({ ...shown, checkedAt: null, ...(ADDRESS_FROM[shown.agent] && { address: shown.address ?? null }) })
 const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual(saying(a), saying(b))
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 
-const connectBody = z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), label: z.string().max(80), person: z.string().max(64).nullable() })
+const connectBody = z.object({ agent: z.enum(AGENT_IDS), method: z.string().max(40), label: z.string().max(80), person: z.string().max(64).nullable() })
 
 const stopsOnlyBuilds = (state: AgentAccountState, detected: Pick<DetectedAccount, 'refused'> | null) => state === 'expired' && detected?.refused !== false
 
@@ -303,6 +303,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
         )
       }
       for (const row of await rowsOf(tx, machine.machineId)) {
+        if (!isAgent(row.agent)) continue
         const detected = found.find(a => a.agent === row.agent) ?? null
         const { choice, connected } = followSignIn(row, detected)
         const connected_at = choice === 'off' ? null : row.connected_at ?? now

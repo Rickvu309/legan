@@ -23,7 +23,11 @@ export type ListedAgent = {
   maker: string
   protocol: AgentProtocol
   can: Record<AgentAbility, boolean>
+  oldest: string
+  oldestOnMac: string
   oldestBuilder: string | null
+  updateCommand: string
+  planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
   tokens: 'by_model' | 'in_one_sum'
   addressTells: boolean

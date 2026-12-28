@@ -1,3 +1,5 @@
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENTS, listed } from '../../platform/agents/agentList.ts'
 import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
 
 export const LIVE: readonly string[] = ['queued', 'running', 'stopping']
@@ -55,15 +57,20 @@ const OLD_RESTARTED = 'The runner on this computer restarted while this run was 
 export const restartedBody = (computer: string | null): string =>
   `${computer ? `“${computer}”` : 'The computer'} restarted while Legan was working, so this did not finish.`
 
-export const UPDATE_COMMANDS = { claude: 'npm install -g @anthropic-ai/claude-code@latest', codex: 'npm install -g @openai/codex@latest' }
+export function updateStep(agent: string): string {
+  const command = listed(agent)?.updateCommand
+  return command ? `Run ${command} there` : 'Update it there'
+}
+
+export const UPDATE_COMMANDS: Record<AgentId, string> = { claude: AGENTS.claude.updateCommand, codex: AGENTS.codex.updateCommand }
 
 function refusedModel(error: unknown, computer: string | null): string | null {
   if (typeof error !== 'string') return null
   const there = computer ? ` on “${computer}”` : ''
   const refused = /'([^']{1,64})' model is not supported when using Codex with a ChatGPT account/.exec(error)?.[1]
-  if (refused) return `The ChatGPT account Codex uses${there} can’t run ${refused}. Pick another Codex model, or update Codex there with ${UPDATE_COMMANDS.codex}.`
+  if (refused) return `The ChatGPT account Codex uses${there} can’t run ${refused}. Pick another Codex model, or update Codex there with ${AGENTS.codex.updateCommand}.`
   const newer = /'([^']{1,64})' model requires a newer version of Codex/.exec(error)?.[1]
-  return newer ? `Codex${there} is too old to run ${newer}. Update it there with ${UPDATE_COMMANDS.codex}, then try again.` : null
+  return newer ? `Codex${there} is too old to run ${newer}. Update it there with ${AGENTS.codex.updateCommand}, then try again.` : null
 }
 
 export function inLeganWords<T extends { type: string } & Record<string, unknown>>(event: T, computer: string | null): T {

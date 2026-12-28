@@ -1,3 +1,4 @@
+import { can, firstAble, nameOf } from '../../platform/agents/agentList.ts'
 import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
@@ -28,7 +29,7 @@ export const needsClaude = (run: { work: unknown; mode: RunMode | null }): boole
   outsideRules.on && !run.work && (run.mode ?? 'outside') === 'outside'
 
 export const refusesOutside = (run: { work: unknown; mode: RunMode | null; agent: string }): boolean =>
-  needsClaude(run) && run.agent !== 'claude'
+  needsClaude(run) && !can(run.agent, 'outsideText')
 
 export const needsModes = (run: { work: unknown; mode: RunMode | null }): boolean =>
   !run.work && (run.mode === 'chat' || (outsideRules.on && run.mode !== 'work'))
@@ -63,7 +64,9 @@ export function leftOutNote(names: readonly string[], issueId: string | null): s
 
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
 
+const HELD_BY = nameOf(firstAble('outsideText'))
+
 export const NOT_HELD = {
   reason: 'not_held',
-  error: 'This work includes a file or text from someone else, and Legan gives such work only to Claude Code for now. Choose Claude Code for this work, then run it again.',
+  error: `This work includes a file or text from someone else, and Legan gives such work only to ${HELD_BY} for now. Choose ${HELD_BY} for this work, then run it again.`,
 }

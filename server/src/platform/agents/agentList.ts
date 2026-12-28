@@ -25,7 +25,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       factoryChat: true,
       botConversation: true,
     },
+    oldest: '2.1.319',
+    oldestOnMac: '2.1.319',
     oldestBuilder: '2.1.341',
+    updateCommand: 'npm install -g @anthropic-ai/claude-code@latest',
+    planSignIn: { method: 'claude.ai', label: 'Claude account' },
     models: 'any',
     tokens: 'by_model',
     addressTells: true,
@@ -53,7 +57,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       factoryChat: false,
       botConversation: false,
     },
+    oldest: '0.139.0',
+    oldestOnMac: '0.156.0',
     oldestBuilder: null,
+    updateCommand: 'npm install -g @openai/codex@latest',
+    planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',
     tokens: 'in_one_sum',
     addressTells: false,
@@ -68,3 +76,9 @@ export const listed = (agent: string | null | undefined): ListedAgent | null => 
 export const can = (agent: string | null | undefined, ability: AgentAbility): boolean => listed(agent)?.can[ability] ?? false
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
+
+export function firstAble(ability: AgentAbility): AgentId {
+  const agent = AGENT_IDS.find(id => can(id, ability))
+  if (!agent) throw new Error(`No agent on the list can do ${ability}.`)
+  return agent
+}
