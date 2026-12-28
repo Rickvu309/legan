@@ -63,6 +63,9 @@ export const activityAdded = (write: Write<{ entry: ActivityEntry; replaces?: bo
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run, unsent: null } })
 
+export const activityWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRev: number; words: Pick<ActivityEntry, 'text' | 'attach' | 'outside'> }>): Mutation<'activity'> =>
+  ({ mutationId, collection: ACTIVITY_COLLECTION, id, op: 'patch', baseRev, data: words })
+
 export const activityRemoved = (write: Write<{ baseRev: number }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'delete', baseRev: write.baseRev })
 
