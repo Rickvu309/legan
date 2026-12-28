@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type AriaRole, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { useInstant } from '../modality.ts'
+import { isViaKey, useInstant } from '../modality.ts'
 import { useExit } from '../exit.ts'
 import { DURATION } from '../../foundations/motion.ts'
-import { useLayer, returnTarget, type FocusTarget } from '../layers.ts'
+import { useLayer, returnTarget, stops, type FocusTarget } from '../layers.ts'
 import './Popover.css'
 
 export type PopoverAlign = 'start' | 'center' | 'end'
@@ -101,6 +101,8 @@ export interface PopoverProps {
   label?: string
 }
 
+const TYPED = 'input, textarea, select, [contenteditable]'
+
 export function Popover({
   anchor, onClose, align, side, gap, offset, width, className = '', children, style, role = 'dialog', label,
 }: PopoverProps) {
@@ -109,6 +111,10 @@ export function Popover({
   const [trigger] = useState((): FocusTarget | null => anchor && 'tabIndex' in anchor && anchor.tabIndex >= 0 ? anchor : returnTarget())
   useLayer(ref, { onDismiss: onClose, trigger })
   const pos = useAnchorPosition(ref, anchor, { align, side, gap, offset })
+  useEffect(() => {
+    if (role !== 'dialog' || !isViaKey() || !trigger || document.activeElement !== trigger || trigger.matches(TYPED)) return
+    if (ref.current) stops(ref.current)[0]?.focus({ preventScroll: true })
+  }, [ref, role, trigger])
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const target = e.target as Element
