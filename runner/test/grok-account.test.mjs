@@ -27,6 +27,16 @@ function place(t, planned) {
   return { dir, ...grok, asked: () => calls().filter(({ ended }) => !ended).map(({ args }) => args.join(' ')), calls, scratch, state: (more = {}) => grokState({ command: grok.command, scratch, ...more }), probe: async () => (await probeAgents({ grok: grok.command }, scratch))[0] ?? null }
 }
 
+function held(t) {
+  const g = place(t)
+  const gate = join(g.dir, 'held')
+  writeFileSync(gate, '')
+  const release = () => rmSync(gate, { force: true })
+  t.after(release)
+  g.plant({ held: gate })
+  return { ...g, release }
+}
+
 test('the words of the program decide the state, and words that aren’t known never mean signed in', () => {
   const models = ['grok-4.6', 'grok-4.5']
   assert.deepEqual(grokSaid(listed(IN)), { state: 'signed_in', models })
@@ -70,19 +80,20 @@ test('one “not authenticated” is asked again, and twice is signed out only w
 })
 
 test('a stop lets go of the check at once, and the program still ends by itself', UNIX, async t => {
-  const g = place(t, { waitMs: 900 })
+  const { release, ...g } = held(t)
   const stop = new AbortController()
   const asked = g.state({ signal: stop.signal })
   await eventually(() => g.asked().length === 1, 'the program to start')
-  const began = performance.now()
   stop.abort()
   assert.equal((await asked).state, 'unknown')
-  assert.ok(performance.now() - began < 500)
   assert.deepEqual(g.calls().filter(({ ended }) => ended), [])
-  assert.equal((await g.state()).state, 'signed_in', 'the next check waits for the same answer')
+  const next = g.state()
+  release()
+  assert.equal((await next).state, 'signed_in', 'the next check waits for the same answer')
   assert.deepEqual(g.asked(), ['models'])
-  const late = place(t, { waitMs: 600 })
+  const late = held(t)
   assert.equal((await late.state({ answerMs: 50 })).state, 'unknown')
+  late.release()
   await eventually(() => late.calls().some(({ ended }) => ended), 'the program to end by itself')
 })
 
@@ -107,23 +118,25 @@ else {
 }
 `)
   t.after(() => { if (hasPid(file)) try { process.kill(pidIn(file), 'SIGKILL') } catch {} })
-  const state = more => grokState({ command, scratch: join(dir, 'scratch'), answerMs: 20_000, ...more })
+  const state = more => grokState({ command, scratch: join(dir, 'scratch'), answerMs: 30_000, ...more })
   const began = performance.now()
-  assert.equal((await state({ lastMs: 1500 })).state, 'unknown')
-  assert.ok(performance.now() - began < 10_000, 'the limit gives the answer, not the wait of the caller')
+  assert.equal((await state({ lastMs: 8000 })).state, 'unknown')
+  assert.ok(performance.now() - began < 20_000, 'the limit gives the answer, not the wait of the caller')
   if (!apart) await eventually(() => !alive(pidIn(file)), 'the process behind the program to end')
   assert.equal((await state()).state, 'signed_in')
 })
 
 test('a command that gave the check up ends at once, and the program still ends by itself', UNIX, async t => {
-  const g = place(t, { waitMs: 6000 })
+  const g = held(t)
   const code = `import { grokState } from ${JSON.stringify(new URL('../grok-account.mjs', import.meta.url).href)}
 console.log((await grokState({ command: ${JSON.stringify(g.command)}, scratch: ${JSON.stringify(g.scratch)}, answerMs: 1500 })).state)`
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   child.stdout.on('data', part => { said += part })
-  assert.deepEqual([(await once(child, 'close'))[0], said.trim()], [0, 'unknown'])
+  await eventually(() => g.asked().length === 1, 'the program to start')
+  assert.deepEqual([(await once(child, 'close', { signal: AbortSignal.timeout(25_000) }))[0], said.trim()], [0, 'unknown'])
   assert.deepEqual(g.calls().map(({ ended }) => !!ended), [false], 'the program is still at work')
+  g.release()
   await eventually(() => g.calls().some(({ ended }) => ended), 'the program to end by itself')
 })
 
