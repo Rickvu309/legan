@@ -60,7 +60,7 @@
 .ws-vh-b.is-added { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .ws-vh-b.is-added :is(h2, p) { color: var(--accent-text); }
 .ws-vh-b.is-removed { background: var(--row-highlight); }
-.ws-vh-b.is-removed :is(h2, p) { color: var(--caption); text-decoration: line-through; }
+.ws-vh-b.is-removed :is(h2, p, th, td, a, .ws-vh-link) { color: var(--caption); text-decoration: line-through; }
 .ws-vh .dr { max-width: 690px; }
 .ws-vh .dr-slide[data-removed] { padding: var(--space-2) var(--space-3); margin-inline: calc(-1 * var(--space-3)); border-radius: var(--r-sm); background: var(--row-highlight); }
 .ws-vh .dr-slide[data-removed] :is(.dr-title, .dr-text, .dr-bullets, .dr-colhead, .dr-table) { color: var(--caption); text-decoration: line-through; }
@@ -104,6 +104,8 @@
   .ws-vh-body { flex-direction: column; margin: 0 var(--space-3) var(--space-3); }
   .ws-vh-main { min-height: 0; }
   .ws-vh-top { flex-wrap: wrap; padding-inline: var(--space-4); }
+  .ws-vh-says { flex-basis: 240px; }
+  .ws-vh-compare { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
   .ws-vh-doc { padding: var(--space-2) var(--space-6) var(--space-6); }
   .ws-vh-bar label { display: none; }
   .ws-vh .ws-vh-bar { position: static; flex: none; flex-wrap: wrap; height: auto; transform: none; padding: var(--space-1-5) var(--space-3); border-top: 1px solid var(--separator); border-radius: 0; background: none; box-shadow: none; }

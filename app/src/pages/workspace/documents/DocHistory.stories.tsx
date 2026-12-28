@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { queries } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { slideFrom, withVersion } from './deckSlides.ts'
 import { addServerDocuments } from './storySetups.ts'
 import { block } from './documentTemplates.ts'
@@ -208,6 +208,62 @@ export const CompareTwoWays: Story = {
     await expect(marked('added')).toEqual([TAB_LINE])
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
     await waitFor(() => expect(d.getByText(says)).toBeVisible())
+  },
+}
+
+const COMPARE_TWO_WAYS = 'pages-document-history--compare-two-ways'
+
+export const CompareAt360: Story = {
+  ...inFrame(COMPARE_TWO_WAYS, 360, 'Version history at 360 px'),
+  name: 'Compare with current or the version before, in a 360px window',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, COMPARE_TWO_WAYS, found => found.querySelector('.ws-vh-compare [role=radio]') && found.querySelector('.ws-vh-says p:last-child')?.textContent)
+    await doc.fonts.ready
+    const pane = doc.querySelector('.ws-vh-main')!.getBoundingClientRect()
+    const words = doc.createRange()
+    words.selectNodeContents(doc.querySelector('.ws-vh-says p:last-child')!)
+    await expect(new Set([...words.getClientRects()].map(rect => Math.round(rect.top))).size, 'lines the sentence takes').toBeLessThanOrEqual(2)
+    for (const choice of doc.querySelectorAll('.ws-vh-compare [role=radio]')) {
+      const at = choice.getBoundingClientRect()
+      await expect(at.left, 'the choice starts inside the dialog').toBeGreaterThanOrEqual(pane.left)
+      await expect(at.right, 'the choice ends inside the dialog').toBeLessThanOrEqual(pane.right)
+    }
+  },
+}
+
+function addTakenOut() {
+  const me = getState().session.me
+  const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const before: Block[] = [
+    goal,
+    { id: 'c-1', type: 'p', text: LEGAN_LINE },
+    { id: 'c-2', type: 'table', text: '', rows: [['Site', 'Source'], ['Riverside', 'Field notes']], cellHtml: [[null, null], [null, '<a href="https://example.com/notes">Field notes</a>']] },
+    { id: 'c-3', type: 'issue', ref: getState().issues[0]!.id },
+  ]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: [goal], team: 'mkt', visibility: 'Advisory', revision: 2,
+      revisions: [
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: [goal] },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: before },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const TakenOut: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: addTakenOut }),
+  name: 'A paragraph, a table and a link that were taken out',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    const look = (el: Element) => { const { color, textDecorationLine } = getComputedStyle(el); return { color, textDecorationLine } }
+    const words = look(document.querySelector('.ws-vh-b.is-removed p')!)
+    await expect(words.textDecorationLine).toBe('line-through')
+    const others = [...document.querySelectorAll('.ws-vh-b.is-removed :is(th, td, td a, .ws-vh-link)')]
+    await expect(others, 'four cells, the link in one of them, and the linked issue').toHaveLength(6)
+    for (const el of others) await expect(look(el), el.textContent).toEqual(words)
   },
 }
 
