@@ -20,6 +20,8 @@ if (part === 'build') {
   for (const id of ALL) if (!entries[id]) throw new Error(`Missing Storybook entry ${id}.`)
   console.log(`built ${ALL.length} stories`)
 } else if (SLUGS.includes(part)) {
+  if (!existsSync(join(app, '.storybook/partCatalog.mjs'))) throw new Error(`No CLI stories checkout at ${root}.`)
+  if (!existsSync(join(app, 'src/pages', part, 'feature.json'))) throw new Error(`No generated template ${part} in ${root}.`)
   if (!existsSync(join(book, 'index.json'))) throw new Error(`No Storybook build at ${book}.`)
   const modules = join(app, 'node_modules')
   if (!existsSync(modules)) symlinkSync(join(repo, 'app/node_modules'), modules, 'junction')

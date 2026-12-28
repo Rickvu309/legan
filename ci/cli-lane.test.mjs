@@ -16,6 +16,7 @@ test('the CLI stories check builds once and checks each generated template in it
   const job = workflow.slice(workflow.indexOf('\n  cli:\n'), workflow.indexOf('\n\n  ', workflow.indexOf('\n  cli:\n') + 1))
   assert.ok(build.includes('run: exec node ci/run.mjs cli:stories --only build\n'))
   assert.ok(build.includes('name: cli-stories\n'))
+  assert.ok(build.includes('include-hidden-files: true\n'))
   assert.ok(job.includes('needs: [changes, cli-build]\n'))
   assert.ok(job.includes('part: [qa-collection, qa-issues, qa-settings, qa-table, qa-detail, qa-board]\n'))
   assert.ok(job.includes('name: cli-stories\n'))
