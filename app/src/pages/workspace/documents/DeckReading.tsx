@@ -1,11 +1,10 @@
-import { useCallback, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { PaintedSlide, Slide, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
 import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system/index.ts'
 import { layoutLabel, makeSlide } from './deckModel.ts'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.ts'
 import { enterAddsNoLine, oneLine } from './tableActions.ts'
-import { useScrollCue } from './tableScroll.ts'
 import { Bullets } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
@@ -282,8 +281,6 @@ function ColumnsText({ slide, set, name, quiet }: BodyProps) {
 
 function TableText({ slide, set, name }: BodyProps) {
   const [scroll, scrolls] = useCut()
-  const [cue, more] = useScrollCue()
-  const box = useCallback((el: HTMLDivElement | null) => { scroll(el); cue(el) }, [scroll, cue])
   const table = slide.table
   if (!table) return null
   const numeric = numericColumns(table)
@@ -291,7 +288,7 @@ function TableText({ slide, set, name }: BodyProps) {
     ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
     : <span className="dr-cell">{value}</span>
   return (
-    <div className={'dr-table-scroll' + (more ? ' scrolls' : '')} ref={box} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
+    <div className="dr-table-scroll table-fade" ref={scroll} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
       <table className="dr-table">
         <thead>
           <tr>{table.columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>
