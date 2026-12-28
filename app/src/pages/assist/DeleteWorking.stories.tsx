@@ -158,7 +158,7 @@ export const IssuesDeleteSeveral: Story = story('Deleting several issues says ho
   await waitFor(() => expect(ids.map(has)).toEqual([true, true, true]))
 }, { path: '/team/mkt/issues' })
 
-export const ProjectIssueDeleteAsks: Story = story('Deleting an issue Legan works on from a project’s list asks first, stops the work, then deletes, with Undo', async () => {
+export const ProjectIssueDeleteAsks: Story = story('Deleting an issue Legan works on from a project’s list asks first, and Undo brings it back', async () => {
   const id = first()
   const row = await waitFor(() => {
     const found = document.querySelector<HTMLElement>(`.issue-row[data-id="${id}"]`)

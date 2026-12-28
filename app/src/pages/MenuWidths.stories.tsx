@@ -45,7 +45,7 @@ const press = (name: string | RegExp) => async (canvasElement: HTMLElement) => {
 export const TeamPage = width('The menu of a team page keeps the smallest and largest width of a menu', '/team/mkt', press('Team options'))
 export const SidebarTeam = width('The menu of a team in the sidebar keeps the smallest and largest width of a menu', '/workspace', press('Team menu'))
 export const Workspace = width('The workspace menu keeps the smallest and largest width of a menu', '/workspace', press(/Workspace menu/))
-export const NewIssueTeam = width('The team menu of a new issue keeps the smallest and largest width of a menu, also with a long team name', '/issues', async canvasElement => {
+export const NewIssueTeam = width('The team menu of a new issue keeps the smallest and largest width, also with a long name', '/issues', async canvasElement => {
   await within(canvasElement).findAllByRole('button', { name: 'New issue' })
   actions.newIssue?.({ team: 'mkt' })
   const form = within(await screen.findByRole('dialog', { name: 'New issue' }))
