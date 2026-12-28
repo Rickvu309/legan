@@ -29,7 +29,7 @@ async function asking(t: TestContext, router: boolean, door: Door, own = false) 
   if (!own) await on.claim()
   const start = s.runs.start
   s.runs.start = (id, input, options) => start(id, { ...input, startedBy: starter }, options)
-  if (telegram) await postUpdate(s, privateMessage(an, { text: 'Write a memo' }))
+  if (telegram) await postUpdate(s, privateMessage(an, { message_id: 3001, text: 'Write a memo' }))
   else await sendEmail(s, mail(sender, `task@${s.platform.config.channels.taskEmailDomain}`, 'Memo', 'Write a memo'), { from: sender })
   await settleAll(s)
   s.runs.start = start
@@ -42,10 +42,10 @@ async function asking(t: TestContext, router: boolean, door: Door, own = false) 
   assert.ok(to)
   s.platform.mail.sent.length = 0
   s.telegramCalls.length = 0
-  const send = async (unknown = false) => {
+  const send = async (unknown = false, reply = false) => {
     const from = unknown ? 'visitor@example.test' : sender
     const response = telegram
-      ? await postUpdate(s, privateMessage(unknown ? { id: an.id + 1 } : an, { text: words }))
+      ? await postUpdate(s, privateMessage(unknown ? { id: an.id + 1 } : an, { text: words, ...(reply && { message_id: 3002, reply_to_message: { message_id: 3001 } }) }))
       : await sendEmail(s, mail(from, to, door === 'reply' ? note!.subject : 'Re: Memo', words, true), { from, to })
     const body = (await response.json()) as { status: string; reason: string | null }
     await settleAll(s)
@@ -122,4 +122,86 @@ for (const router of [true, false]) {
       await q.stillWaiting()
     })
   }
+}
+
+for (const router of [true, false]) {
+  const rule = router ? 'the rule on' : 'ROUTER=off'
+  for (const door of ['mail', 'Telegram'] as const) {
+    for (const ended of [false, true]) {
+      test(`${rule}: a reply by ${door} goes on in the sender’s own conversation, also beside another person’s run that ${ended ? 'has ended' : 'waits for an answer'}`, async t => {
+        const { s, accountId, first, on, send } = await asking(t, router, door, true)
+        const other = account()
+        const pair = s.machines.createPairingCode
+        s.machines.createPairingCode = id => pair(id, other)
+        const laptop = await runner(s, accountId)
+        s.machines.createPairingCode = pair
+        await laptop.claim()
+        s.platform.clock.advance(1000)
+        const next = await s.runs.rerun(accountId, first.id, { startedBy: other })
+        assert.notEqual(next.sessionId, first.sessionId)
+        const [run] = await laptop.claim()
+        assert.ok(run && run.id === next.id)
+        if (ended) await laptop.finish(run, 'Ready.')
+        else await laptop.ask(run, 'Which room?')
+        await settleAll(s)
+        const before = await s.runs.session(accountId, next.sessionId)
+        await send(false, true)
+        const [answer] = await on.claim()
+        assert.equal(answer?.sessionId, first.sessionId)
+        assert.ok(answer?.prompt.includes(words))
+        assert.deepEqual(await s.runs.session(accountId, next.sessionId), before)
+        assert.deepEqual(await laptop.claim(), [])
+      })
+    }
+
+    test(`${rule}: a reply by ${door} stays in the starter’s newest conversation even after it ends`, async t => {
+      const { s, accountId, first, on, send } = await asking(t, router, door, true)
+      s.platform.clock.advance(1000)
+      const next = await s.runs.start(accountId, { issueId: 'ISS-1', sessionId: 'newer', message: 'Check again' })
+      const [run] = await on.claim()
+      assert.ok(run && run.id === next.id)
+      await on.finish(run, 'Ready.')
+      await settleAll(s)
+      await send(false, true)
+      assert.equal((await on.claim())[0]?.sessionId, next.sessionId)
+      assert.equal((await s.runs.get(accountId, first.id))?.state, 'waiting_input')
+    })
+  }
+}
+
+for (const router of [true, false]) {
+  test(`${router ? 'the rule on' : 'ROUTER=off'}: a reply by mail waits for the latest turn in the sender’s conversation`, async t => {
+    const s = await setup(t, { router })
+    const { accountId, headers } = await signIn(s, sender)
+    const desk = await runner(s, accountId)
+    await desk.claim()
+    await sendEmail(s, mail(sender, `task@${s.platform.config.channels.taskEmailDomain}`, 'Memo', 'Write a memo'), { from: sender })
+    await settleAll(s)
+    const [older] = await desk.claim()
+    assert.ok(older)
+    await desk.finish(older, 'Ready.')
+    await settleAll(s)
+    s.platform.clock.advance(1000)
+    const issue = 'ISS-1'
+    const sessionId = 'newer'
+    await s.runs.start(accountId, { sessionId, issueId: issue, message: 'Check again' })
+    const [newer] = await desk.claim()
+    assert.ok(newer)
+    await desk.finish(newer, 'Checked.')
+    await settleAll(s)
+    s.platform.clock.advance(1000)
+    const reply = await s.app.request('/api/runs', { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'dates', sessionId, message: 'Check the dates' }) })
+    assert.equal(reply.status, 200)
+    const { run } = await reply.json() as { run: { id: string; issueId: string | null } }
+    assert.equal(run.issueId, null)
+    const queued = { sessionId, runId: run.id, state: 'queued' }
+    assert.deepEqual(await s.runs.latestForIssue(accountId, issue), queued)
+    const preferred = await s.runs.latestForIssue(accountId, issue, { startedBy: accountId })
+    const to = await s.handle.replyAddress(accountId, issue)
+    assert.ok(to)
+    await sendEmail(s, mail(sender, to, 'Re: Memo', words, true), { from: sender, to })
+    await settleAll(s)
+    assert.deepEqual([preferred, (await s.records.list(accountId, 'agentRuns')).length], [queued, 3])
+    assert.deepEqual((await desk.claim()).map(item => item.id), [run.id])
+  })
 }

@@ -1214,6 +1214,7 @@ export type Store = {
   answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
   buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
+  ownRuns(accountId: AccountId, person: AccountId, ids: string[], tx?: Tx): Promise<Set<string>>
   answersOf(q: Queryable, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   forAction(accountId: AccountId, runId: RunId): Promise<{ run: RunView; starter: AccountId }>
@@ -3795,6 +3796,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     answerWork,
     buildStarters,
     buildOf,
+    async ownRuns(accountId, person, ids, tx) {
+      const { rows } = await (tx ?? db).query<{ id: string }>('select id from runs_runs where account_id = $1 and coalesce(started_by, account_id) = $2 and id = any($3)', [accountId, person, ids])
+      return new Set(rows.map(row => row.id))
+    },
     answersOf,
     textAbove,
     move,

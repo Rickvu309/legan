@@ -789,3 +789,19 @@ for (const router of [true, false]) {
     assert.deepEqual(await conversation(s), before)
   })
 }
+
+for (const router of [true, false]) {
+  test(`${router ? 'the rule on' : 'ROUTER=off'}: a conversation of the workspace account goes on for that account`, async () => {
+    const { s, accountId, mine, start } = await atIssue(router)
+    const first = await start({ startedBy: accountId })
+    const [run] = await s.claim(mine)
+    assert.ok(run && run.id === first.id)
+    await s.finish(mine, run.id, run.leaseToken, { type: 'question', text: 'Which floor?' })
+    await startedBy(s, first.id, null)
+    s.platform.clock.advance(1000)
+    const other = await start({ sessionId: 'another' })
+    const latest = (person: AccountId) => s.runs.latestForIssue(accountId, issueId, { startedBy: person })
+    assert.equal((await latest(accountId))?.runId, first.id)
+    assert.equal((await latest(newAccount()))?.runId, other.id)
+  })
+}

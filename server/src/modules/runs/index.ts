@@ -129,7 +129,7 @@ export type RunsHandle = {
   startedIn(provider: StartedIn): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
-  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
+  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
@@ -521,17 +521,22 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null> => {
+    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
       const sessions = named.filter(s => !before.has(s.id))
-      let best: (LatestRun & { at: string }) | null = null
-      for (const s of sessions) {
+      const choices = sessions.map(s => {
         const runList = Array.isArray(s.data?.['runs']) ? (s.data['runs'] as Array<{ id?: string; state?: string; startedAt?: string }>) : []
         const last = runList.at(-1)
         const at = last?.startedAt ?? String(s.data?.['createdAt'] ?? '')
-        if (!best || at > best.at) best = { sessionId: s.id, runId: last?.id ?? null, state: last?.state ?? null, at }
+        return { sessionId: s.id, runId: last?.id ?? null, state: last?.state ?? null, at }
+      })
+      const own = options?.startedBy && choices.length > 1 ? await store.ownRuns(accountId, options.startedBy, choices.flatMap(c => c.runId ? [c.runId] : []), options.tx) : null
+      let best: (LatestRun & { at: string }) | null = null
+      for (const choice of choices) {
+        if (own?.size && (!choice.runId || !own.has(choice.runId))) continue
+        if (!best || choice.at > best.at) best = choice
       }
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
     }

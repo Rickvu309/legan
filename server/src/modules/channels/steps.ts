@@ -65,7 +65,7 @@ export type Started = { run: RunView | null; busy: boolean; blockedBy: string | 
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
-export type NextStep = { accountId: AccountId; workItemId: string; converts?: boolean }
+export type NextStep = { accountId: AccountId; workItemId: string; startedBy?: AccountId; converts?: boolean }
 
 type Waiting = { id: string; wordless: boolean; step: string | null }
 
@@ -198,8 +198,10 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     return (await records.closedIssues(accountId, [workItemId])).has(workItemId)
   }
 
-  async function cameBeforeStop(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
-    const latest = await work.latestForIssue(accountId, workItemId)
+  const latestFor = (accountId: AccountId, issue: string, person: AccountId) => work.latestForIssue(accountId, issue, { startedBy: person })
+
+  async function cameBeforeStop(accountId: AccountId, workItemId: string, inboundId: string, person: AccountId): Promise<boolean> {
+    const latest = await latestFor(accountId, workItemId, person)
     const run = latest?.state === 'stopped' && latest.runId ? await work.get(accountId, latest.runId as RunView['id']) : null
     if (!run?.stopRequested || run.question === null) return false
     return (await db.query('select 1 from channels_inbound where id = $1 and received_at <= $2', [inboundId, run.endedAt])).rowCount > 0
@@ -224,8 +226,8 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     })
   }
 
-  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step, attempt: number): Promise<Begun> {
-    const latest = await work.latestForIssue(accountId, workItemId)
+  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step, attempt: number, person: AccountId): Promise<Begun> {
+    const latest = await latestFor(accountId, workItemId, person)
     const files = members.flatMap(m => m.files)
     const paths = inputPaths(files.map(f => f.name))
     let words = ''
@@ -251,14 +253,14 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
           const isBuild = !!(await work.get(accountId, latest.runId as RunView['id']))?.work
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources, ...(chosen && { chosen }) })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { startedBy: person, text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources, ...(chosen && { chosen }) })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
       }
-      if (!run && (await cameBeforeStop(accountId, workItemId, last))) return { ...NOT_STARTED, refused: STOPPED, causes: ids }
+      if (!run && (await cameBeforeStop(accountId, workItemId, last, person))) return { ...NOT_STARTED, refused: STOPPED, causes: ids }
       run ??= await work.start(accountId, {
-        sessionId: latest?.sessionId ?? `ch-${last}`,
+        startedBy: person, sessionId: latest?.sessionId ?? `ch-${last}`,
         requestId: key,
         issueId: workItemId,
         title: (await records.issue(accountId, workItemId))?.title ?? workItemId,
@@ -336,7 +338,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     return rowCount ? { ...NOT_STARTED, alone: true } : NOT_STARTED
   }
 
-  async function startWith(accountId: AccountId, workItemId: string, inboundId: string, attempt = 1): Promise<Started> {
+  async function startWith(accountId: AccountId, workItemId: string, inboundId: string, attempt = 1, person = accountId): Promise<Started> {
     const { rows } = await db.query<{ run_id: string | null; waits: boolean }>('select run_id, waits_for is not null as waits from channels_inbound where id = $1', [inboundId])
     const known = rows[0]?.run_id
     if (known) {
@@ -347,12 +349,12 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     if (!rows[0]?.waits) return NOT_STARTED
     const step = await take(accountId, workItemId)
     if (!step) return leftOut(inboundId)
-    const started = await begin(accountId, workItemId, step, attempt)
+    const started = await begin(accountId, workItemId, step, attempt, person)
     const own = step.members.some(m => m.id === inboundId)
     if (started.refused) {
       const causes = started.causes ?? (own ? [inboundId] : step.resumed ? [step.last] : [])
       await letDown(accountId, workItemId, step, started.refused, causes)
-      return causes.length ? startWith(accountId, workItemId, inboundId, attempt) : leftOut(inboundId)
+      return causes.length ? startWith(accountId, workItemId, inboundId, attempt, person) : leftOut(inboundId)
     }
     return own ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
   }
@@ -363,7 +365,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     return (await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and step = $3 limit 1', [accountId, workItemId, run!.requestId])).rowCount > 0
   }
 
-  async function startNext({ accountId, workItemId }: NextStep, attempt = 1): Promise<string | null> {
+  async function startNext({ accountId, workItemId, startedBy: person = accountId }: NextStep, attempt = 1): Promise<string | null> {
     const issue = await records.issue(accountId, workItemId)
     if (!issue) return null
     if (isEnded(issue.status)) {
@@ -371,7 +373,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       log.info('channels.waiting_let_go', { workItemId, messages: rowCount, accountId })
       return null
     }
-    const latest = await work.latestForIssue(accountId, workItemId)
+    const latest = await latestFor(accountId, workItemId, person)
     const isBusy = isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))
     if (latest && isBusy && !(await isOwnStep(accountId, workItemId, latest.runId))) return null
     const step = await take(accountId, workItemId)
@@ -380,10 +382,10 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       await giveBack(step.members, step.key)
       return null
     }
-    const { run, privateNotice, refused, causes = [step.last] } = await begin(accountId, workItemId, step, attempt)
+    const { run, privateNotice, refused, causes = [step.last] } = await begin(accountId, workItemId, step, attempt, person)
     if (refused) {
       await letDown(accountId, workItemId, step, refused, causes)
-      return startNext({ accountId, workItemId }, attempt)
+      return startNext({ accountId, workItemId, startedBy: person }, attempt)
     }
     log.info('channels.next_started', { workItemId, messages: step.members.length, runId: run?.id ?? null, accountId })
     return privateNotice ?? null
