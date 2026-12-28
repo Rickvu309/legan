@@ -8,6 +8,7 @@ test('a delivered blocker says which pull request it waits for, and one that was
   assert.equal(waitingWords({ pull: null }), null)
   assert.equal(waitingWords({ pull: { number: 57, state: 'open' } }), 'Waiting for #57 to be merged')
   assert.equal(waitingWords({ pull: { number: 57, state: 'closed' } }), '#57 was closed without being merged')
+  assert.equal(waitingWords({ pull: { number: 57, state: 'open' }, stopped: true }), 'Legan stopped checking if #57 is merged')
   assert.equal(blockerWords({ ...blocker, pull: null }), 'Write the email WO-4')
   assert.equal(blockerWords({ ...blocker, pull: { number: 57, state: 'open' } }), 'Write the email WO-4. Waiting for #57 to be merged')
 })

@@ -4,7 +4,7 @@ import type { StageGroup } from '../kit/stages.ts'
 
 export type OrderRef = { id: string; key: string; name: string }
 
-export type BlockerRef = OrderRef & { pull: Pick<PullRequest, 'number' | 'state'> | null }
+export type BlockerRef = OrderRef & { pull: Pick<PullRequest, 'number' | 'state'> | null; stopped?: true }
 
 export type OrderRow = {
   id: string
