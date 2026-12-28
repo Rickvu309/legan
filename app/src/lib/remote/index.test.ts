@@ -978,9 +978,10 @@ test('Log out sends typed text at the press, before anything it waits for', asyn
 })
 
 test('when the answer to the sign-out is lost, hearing later that the session is over still wipes, until the person says OK', async t => {
-  for (const ok of [false, true]) {
+  for (const ok of [false, true]) await t.test(ok ? 'after OK' : 'with the dialog open', async pageTest => {
     let over = false
-    const page = await openPage(t, async () => response(503), { over: () => over, signOut: async () => { throw new TypeError('Failed to fetch') } })
+    const save = Promise.withResolvers<SyncResponse>()
+    const page = await openPage(pageTest, () => save.promise, { over: () => over, signOut: async () => { throw new TypeError('Failed to fetch') } })
     page.write('d', 'typed')
     const done = signOut()
     await soon(300)
@@ -994,7 +995,9 @@ test('when the answer to the sign-out is lost, hearing later that the session is
     await soon()
     assert.deepEqual([page.left, page.storage.getItem('legan.drafts.acct_1') !== null], [[ok ? LOGIN : LOGOUT], ok])
     if (ok) assert.equal(await done, false)
-  }
+    save.resolve(response(401))
+    await soon()
+  })
 })
 
 test('text this tab is still saving is not taken for another tab’s', async t => {
@@ -1010,15 +1013,15 @@ test('text this tab is still saving is not taken for another tab’s', async t =
 })
 
 test('text from before a reload that is still not saved is asked about, also when a press in the text brought it back', async t => {
-  for (const pressed of [true, false]) {
+  for (const pressed of [true, false]) await t.test(pressed ? 'after a press' : 'on opening', async pageTest => {
     const entry = { requestId: 'save-before', baseRev: 4, content: { body: ['typed before the reload'] }, base: [{ body: ['as saved'] }], at: 1 }
-    const page = await openPage(t, async () => response(503), { entries: { 'legan.drafts.documents.acct_1': JSON.stringify({ d: entry }) } })
+    const page = await openPage(pageTest, async () => response(503), { entries: { 'legan.drafts.documents.acct_1': JSON.stringify({ d: entry }) } })
     if (pressed) void flushDocument('d').catch(() => {})
     const done = signOut()
     await becomes(() => [page.signOuts.length, page.names()], [0, ['documents/d']], { stays: 300 })
     void signOut('stay')
     assert.equal(await done, false)
-  }
+  })
 })
 
 test('the page signs out with its opening sign-in and leaves with its login ended', async () => {
@@ -1118,10 +1121,40 @@ test('logging out asks again for edited drafts and keeps edits made after confir
   }
 })
 
-for (const outcome of ['ended', 'returned', 'expired', 'full', 'another', 'working']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
+test('a logout with nothing unsaved closes its dialog once the login is known to be alive', async () => {
+  fresh()
+  const server = backend()
+  let reached = false
+  const result = await startRemote({ storage: memoryStorage(), leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
+    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/workspace')) return response(200, { workspace: LINH })
+    if (url.endsWith('/auth/sign-out') && !reached) throw new Error('Offline')
+    return server.fetch(url, init)
+  } })
+  try {
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'offline')
+    await saveWorkspace({ name: 'Linh Law' })
+    await becomes(() => getState().leaving, null, { within: 2000 })
+    assert.equal(await done, false)
+    assert.notEqual(clientOf(result).status, 'stopped')
+  } finally {
+    reached = true
+    void signOut('stay')
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 'a login still in use', 'a login confirmed with the dialog open']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
   fresh()
   const server = backend()
   const storage = memoryStorage()
+  let closing = false
+  let signedOut = false
+  let warned = false
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { setItem: (key: string) => { if (key === 'legan.may-be-left') warned = true } } })
   const write = storage.setItem
   if (outcome === 'full') storage.setItem = (key, value) => {
     if (key.startsWith('legan.exit.')) throw new Error('Full')
@@ -1129,9 +1162,9 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another', 'worki
   }
   const result = await startRemote({ storage, leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
     if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
-    if (url.endsWith('/auth/workspace')) return response(200, { workspace: LINH })
+    if (url.endsWith('/auth/workspace')) return response(signedOut ? 401 : 200, { workspace: LINH })
     if (url.endsWith('/auth/sign-out')) {
-      if (outcome === 'full') return response(204)
+      if (closing || outcome === 'full') return response(204)
       throw new Error('Offline')
     }
     return server.fetch(url, init)
@@ -1151,7 +1184,16 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another', 'worki
     assert.ok(key)
     const value = storage.getItem(key)!
     assert.match(value, /opening/)
-    if (outcome === 'working') {
+    if (outcome === 'a login confirmed with the dialog open') {
+      await saveWorkspace({ name: 'Linh Law' })
+      assert.equal(storage.getItem(key), null)
+      await becomes(() => [getState().leaving?.state, getState().leaving?.left.length], ['asking', 2])
+      signedOut = true
+      await saveWorkspace({ name: 'Linh Law' })
+      await becomes(() => [warned, mineIn(storage)], [true, { work: 'Launch plan', 'comment:1': 'Notes' }], { within: 2000 })
+      return
+    }
+    if (outcome === 'a login still in use') {
       await signOut('stay')
       await saveWorkspace({ name: 'Linh Law' })
       assert.equal(storage.getItem(key), null)
@@ -1162,20 +1204,28 @@ for (const outcome of ['ended', 'returned', 'expired', 'full', 'another', 'worki
     if (outcome === 'expired') storage.setItem(key, JSON.stringify({ ...JSON.parse(value), at: Date.now() - 7 * 86400000 }))
     const { recover } = await import('./leaveHere.ts')
     await recover(storage, undefined)
-    assert.equal(storage.getItem(key) === null, outcome === 'expired' || outcome === 'working')
+    assert.equal(storage.getItem(key) === null, outcome === 'expired' || outcome === 'a login still in use')
     const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
     try {
       const { createAuthApi } = await import('./auth.ts')
-      await createAuthApi({ fetch: async () => new Response(JSON.stringify({ account: { id: outcome === 'another' ? 'acct_2' : 'acct_1' } }), { status: outcome === 'returned' || outcome === 'another' ? 200 : 401 }) }).session()
+      await createAuthApi({ fetch: async () => new Response(JSON.stringify({ account: { id: outcome === 'another login' ? 'acct_2' : 'acct_1' } }), { status: outcome === 'returned' || outcome === 'another login' ? 200 : 401 }) }).session()
     } finally {
       if (before) Object.defineProperty(globalThis, 'localStorage', before)
       else Reflect.deleteProperty(globalThis, 'localStorage')
     }
     assert.equal(storage.getItem(key), null)
-    assert.deepEqual(mineIn(storage), outcome === 'ended' || outcome === 'another' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
+    assert.deepEqual(mineIn(storage), outcome === 'ended' || outcome === 'another login' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
   } finally {
-    if (outcome !== 'working') await endPage()
+    if (prior) Object.defineProperty(globalThis, 'sessionStorage', prior)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+    closing = true
+    if (outcome === 'a login still in use') {
+      const ending = signOut()
+      await becomes(() => getState().leaving?.state, 'asking')
+      void signOut('lose')
+      await ending
+    } else if (!signedOut) await endPage()
     clientOf(result).stop()
   }
 })

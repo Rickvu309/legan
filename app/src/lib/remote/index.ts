@@ -553,8 +553,14 @@ export async function startRemote({
         alone: tabs.alone,
       })
       if (ended === true) return true
-      if (ended !== 'unreachable') cancelExit?.()
-      else if (cancelExit) pendingExit = () => { cancelExit?.(); pendingExit = null }
+      if (ended !== 'unreachable') { cancelExit?.(); cancelExit = null }
+      else if (cancelExit) pendingExit = () => {
+        cancelExit?.()
+        cancelExit = null
+        pendingExit = null
+        const shown = getState().leaving
+        if (shown?.state === 'offline') void (shown.left.length ? toLeave().then(leaver => leaver.resume()) : signOutNow('stay'))
+      }
       if (!named) for (const door of nextDoors) void door.mark(false)
       agreed = false
       const led = tabs.leads()

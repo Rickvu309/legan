@@ -461,7 +461,7 @@ test('Choose keeps text at an earlier address that has no matching list', async 
   assert.deepEqual([browser.sessionsEnded, page.behind, browser.at(TASK).storage.has(KEY)], [1, true, true])
 })
 
-for (const next of ['ended', 'returned', 'refused'] as const) test(`Choose checks the logout decision after OK when the next answer is ${next}`, async () => {
+for (const next of ['ended', 'returned', 'refused'] as const) test(`Choose settles the logout after OK when ${next === 'ended' ? 'the login has ended' : next === 'returned' ? 'the login is still open' : 'the server refuses the logout'}`, async () => {
   const browser = new Browser()
   browser.opening = 'first'
   put(browser, SITE, { work: 'Local' })

@@ -137,5 +137,6 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
     open: sides.open,
     stayed: () => { presses++; sides.stay() },
   })
-  return { ...leaver, warm: () => { for (const door of doors) door.warm() } }
+  const { press, stay, lose } = leaver
+  return { press, stay, lose, warm: () => { for (const door of doors) door.warm() } }
 }

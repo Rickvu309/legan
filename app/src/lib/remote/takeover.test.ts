@@ -76,7 +76,7 @@ function seenLate(box: Storage, ms: number) {
   }
 }
 
-const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener', 'fetch', 'AbortSignal']
+const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener', 'fetch', 'AbortSignal', 'AbortController', 'BroadcastChannel']
 const openPage = vm.compileFunction(page, PAGE_GLOBALS, { parsingContext: vm.createContext({}) })
 
 function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {}, request, fetch }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string>; request?: Request; fetch?: (url: string, init: RequestInit) => Promise<unknown> } = {}) {
@@ -91,7 +91,7 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => globalThis.setImmediate(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
   const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
-  const context = { document, fetch, AbortSignal, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
+  const context = { document, fetch, AbortSignal, AbortController, BroadcastChannel: class { close() {} }, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
   openPage(...PAGE_GLOBALS.map(name => (name === 'window' || name === 'globalThis' ? context : context[name as keyof typeof context])))
   now = 1e6
   const pass = async (ms: number) => {
@@ -1305,7 +1305,7 @@ test('a logout leaves the workspace with the tab that holds it', async () => {
   assert.deepEqual([texts(site), kept.cleared()], [{}, 0])
 })
 
-test('an edit kept at logout stays when another account opens the page', async () => {
+test('an edit kept at logout stays with its account', async () => {
   const site = storageOf(drafts({ work: 'First', 'comment:1': 'Same' }))
   const { ask } = keptPage(site)
   const first = await ask({ type: 'list', account: ME }) as { look: number }
@@ -1313,4 +1313,19 @@ test('an edit kept at logout stays when another account opens the page', async (
   await ask({ type: 'forget', account: ME, look: first.look })
   await ask({ type: 'list', account: OTHER })
   assert.deepEqual(texts(site), { work: 'Second' })
+})
+
+test('taking back a logout mark needs no list that matches', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site, { tags: { 'legan-places': `task=${OLD}` }, request: () => new Promise(() => {}) })
+  const ask = kept.ask as (question: Saved) => Promise<unknown>
+  assert.ok(await ask({ type: 'visit', account: ME, tab: '1-2' }))
+  await ask({ type: 'all', account: ME })
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second' } }))
+  await ask({ type: 'all', account: ME })
+  assert.deepEqual(await ask({ type: 'mark', account: ME, on: true, places: [] }), { left: true })
+  assert.equal(site.getItem(LEFT_MARK + ME), null)
+  site.setItem(LEFT_MARK + ME, '1')
+  assert.deepEqual(await ask({ type: 'mark', account: ME, on: false, places: [] }), { left: true })
+  assert.deepEqual([site.getItem(LEFT_MARK + ME), texts(site)], [null, { work: 'Second' }])
 })

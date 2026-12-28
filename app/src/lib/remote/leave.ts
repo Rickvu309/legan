@@ -244,6 +244,13 @@ export function createLeave({ flush, review, unsaved, online, watch, show, end, 
       if (run && !run.ending) close(false)
       return done
     },
+    resume() {
+      if (!run?.halted) return
+      run.halted = false
+      run.yes.clear()
+      changed = false
+      look()
+    },
     lose(): Promise<boolean> {
       const done = run?.done ?? Promise.resolve(false)
       if (!run || run.ending) return done

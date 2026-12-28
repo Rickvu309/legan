@@ -15,7 +15,7 @@ const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunter
 const HEBREW = 'שליחת החשבונית ללקוח!'
 const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
 
-function Page({ state, changed = false, pending = false, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; changed?: boolean; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
+function Page({ state, changed = false, pending = false, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; changed?: boolean; pending?: boolean; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
   useState(() => {
     const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
     update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' } } as unknown as Partial<AppState>)
