@@ -122,7 +122,7 @@ export const documents: Module<DocumentsHandle> = {
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const pictures = createPictures(stored)
-    const store = createStore(platform, records, wroteOutside, behind, pictures)
+    const store = createStore(platform, records, wroteOutside, behind, pictures, (accountId, version) => designOf(engine, accountId, version))
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))

@@ -34,6 +34,8 @@ export type Commit = { status: 'applied'; rev: number; version: VersionSummary }
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
+export type DesignOf = (accountId: AccountId, version: DocumentVersion) => Promise<DeckFile | null>
+
 export type WroteOutside = (accountId: AccountId, runId: string | null) => Promise<boolean>
 
 export function docState(record: WorkspaceRecord | null): DocState | null {
@@ -95,7 +97,7 @@ export type Store = {
   restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, designOf: DesignOf): Store {
   const { db, clock } = platform
   const versions = createVersions(records, () => clock.now())
 
@@ -143,7 +145,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       id: doc.id,
       op: 'patch',
       baseRev: doc.rev,
-      data: { ...next, ...(how.outside && { outside: true }), ...(how.behind?.length && { copiedFor: how.behind }), ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
+      data: { ...next, ...(how.reason === 'restore' && 'slides' in next && 'design' in doc.content && { design: undefined }), ...(how.outside && { outside: true }), ...(how.behind?.length && { copiedFor: how.behind }), ...(how.title === undefined ? {} : { title: how.title }), updatedAt: at.toISOString(), updatedBy: how.by },
     }], { tx })
     if (!result || result.status === 'duplicate') throw new Error('A document save was not applied once.')
     if (result.status === 'conflict') return { status: 'conflict', rev: result.record?.rev ?? doc.rev }
@@ -200,9 +202,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const origin = await versions.origin(db, accountId, documentId, n)
     const written = origin ? (origin.outside ?? (await wroteOutside(accountId, origin.run))) : false
     const made = await behind(accountId, origin?.run ?? null)
-    const wanted = contentOf(await versions.one(db, accountId, documentId, n))
+    const old = await versions.one(db, accountId, documentId, n)
+    const wanted = contentOf(old)
     const before = await read(accountId, documentId)
-    const { content, outside: shown } = await pictures.settle(accountId, wanted, wanted)
+    const design = old?.slides && before && 'design' in before.content ? await designOf(accountId, old) : null
+    const { content, outside: shown } = await pictures.settle(accountId, design ? { design } : wanted, wanted)
     return locked(accountId, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
       if (again) return again

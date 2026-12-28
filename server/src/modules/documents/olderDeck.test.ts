@@ -139,3 +139,48 @@ test('the PDF of an old version can be asked for again, and its PowerPoint is al
   await assert.rejects(exportFor(accountId, 'old-busy', { version: 1, format: 'pdf' }), { status: 503, code: 'files_busy' })
   assert.equal((await wordsOf((await exportFor(accountId, 'old-busy', { version: 1 }))!.bytes)).slides, SLIDES.length)
 })
+
+const titles = async (id: string) => (await slidesOf(id)).slides.map(({ title }) => title)
+const designs = async (id: string) => (await s.platform.db.query<{ n: number; design: string }>("select n, content->>'design' as design from documents_versions where account_id = $1 and document_id = $2 and content ? 'design' order by n", [accountId, id])).rows
+const restore = (id: string, n: number, requestId = `restore-${id}-${n}`) => s.post<{ status: string; rev: number; version: { n: number; reason: string; restoredFrom: number } }>(`/api/documents/${id}/versions/${n}/restore`, { requestId })
+const oneDesign = async () => (await s.platform.db.query<{ design: string }>('select $1::jsonb::text as design', [JSON.stringify(newer)])).rows[0]!.design
+
+test('restoring an old version shows its slides, and the newer design stays in the history as it was', async () => {
+  await older('old-back', SLIDES)
+  assert.deepEqual(await titles('old-back'), ['Nine', '2'])
+  const said = await restore('old-back', 1)
+  assert.deepEqual([said.status, said.version.n, said.version.reason, said.version.restoredFrom], ['restored', 3, 'restore', 1])
+  assert.deepEqual(await titles('old-back'), SLIDES.map(({ title }) => title))
+  assert.match((await wordsOf((await s.documents.exportFor(accountId, 'old-back'))!.bytes)).words, /Quý 2/)
+  const [before, now] = await designs('old-back')
+  assert.deepEqual([before!.n, before!.design, now!.n], [2, await oneDesign(), 3])
+
+  const after = await stored('old-back')
+  assert.deepEqual(await restore('old-back', 1), said)
+  assert.equal(await stored('old-back'), after)
+
+  const title = (await slidesOf('old-back')).slides[0]?.texts?.find(text => text.title)
+  assert.equal((await edit('old-back', { kind: 'text', node: title!.node, was: title!.text, text: 'Mới' })).body.status, 'saved')
+  await restore('old-back', 2)
+  assert.deepEqual(await titles('old-back'), ['Nine', '2'])
+})
+
+test('slides that cannot be kept whole are restored as they are stored, and the newer design can be restored again', async () => {
+  await older('old-back-many', MANY)
+  assert.equal((await restore('old-back-many', 1)).status, 'restored')
+  const { data } = (await s.records.get(accountId, 'documents', 'old-back-many'))!
+  assert.deepEqual(['design' in data!, (data!['slides'] as object[]).length], [false, MANY.length])
+  assert.equal((await wordsOf((await s.documents.exportFor(accountId, 'old-back-many'))!.bytes)).slides, MANY.length)
+  assert.deepEqual(await designs('old-back-many'), [{ n: 2, design: await oneDesign() }])
+  await restore('old-back-many', 2)
+  assert.deepEqual(await titles('old-back-many'), ['Nine', '2'])
+})
+
+test('restoring a version of a deck that is still old keeps it old', async () => {
+  await older('old-back-still', SLIDES, { designed: false })
+  const { rev } = (await s.records.get(accountId, 'documents', 'old-back-still'))!
+  await s.post('/api/documents/old-back-still/save', { requestId: 'still-two', baseRev: rev, slides: SLIDES.slice(0, 2), newVersion: true })
+  await restore('old-back-still', 1)
+  const { data } = (await s.records.get(accountId, 'documents', 'old-back-still'))!
+  assert.deepEqual([(data!['slides'] as object[]).length, 'design' in data!], [SLIDES.length, false])
+})
