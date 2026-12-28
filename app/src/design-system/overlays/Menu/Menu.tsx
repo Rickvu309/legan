@@ -167,10 +167,12 @@ export function Menu({
     if (first) setOffset(first.offsetTop)
   }, [parent, inline])
 
+  const over = useRef<number | null>(null)
   const waiting = useRef(0)
   useEffect(() => () => { waiting.current++ }, [])
   const move = (i: number | undefined, pointer = false) => {
     waiting.current++
+    if (!pointer) over.current = null
     setSub(null)
     setIndex(i)
     if (!pointer || !inline) focus()
@@ -249,7 +251,7 @@ export function Menu({
         <div className="menu-search">
           <Input bare ref={field} aria-label={prompt} aria-controls={id} aria-activedescendant={activeId}
             placeholder={prompt} value={q} autoComplete="off"
-            onChange={e => { setQ(e.target.value); setIndex(null); setSub(null) }} />
+            onChange={e => { over.current = null; setQ(e.target.value); setIndex(null); setSub(null) }} />
           {searchShortcut && <Keys keys={searchShortcut} kind="plain" />}
         </div>
       )}
@@ -262,7 +264,10 @@ export function Menu({
             role={it.checked == null ? 'menuitem' : it.radio ? 'menuitemradio' : 'menuitemcheckbox'} aria-label={it.ariaLabel}
             aria-checked={it.checked} aria-disabled={it.disabled || undefined}
             aria-haspopup={it.submenu ? 'menu' : undefined} aria-expanded={it.submenu ? sub?.i === i : undefined}
-            onMouseEnter={() => {
+            onMouseLeave={() => { over.current = null }}
+            onMouseMove={() => {
+              if (over.current === i) return
+              over.current = i
               clearTimeout(intent.current)
               const enter = () => {
                 if (it.disabled) { setSub(null); return }
