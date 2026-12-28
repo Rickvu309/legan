@@ -141,7 +141,7 @@ for (const [title, word] of [['Client letter Azalea', 'Azalea'], ['', 'Marigold'
   await chatted(c, { issueId: 'MAIL-1' })
   const { prompts, start } = await proposal(c)
   for (const prompt of prompts) assert.ok(prompt.includes(word))
-  assert.match(await start(), /can’t go with it/)
+  assert.match(await start(), /^REFUSED: The person’s short answer/)
 })
 
 for (const [what, args, word] of [
@@ -156,7 +156,7 @@ for (const [what, args, word] of [
     const found = await turn.use('words' in args ? 'find_work' : 'read_work', args)
     assert.ok(found.includes(word))
   })
-  assert.match(await start(), /can’t go with it/)
+  assert.match(await start(), /^REFUSED: The person’s short answer/)
 })
 
 const FORWARDED: Record<string, (c: Setup) => Promise<unknown>> = {
@@ -171,5 +171,5 @@ for (const [what, before] of Object.entries(FORWARDED)) test(`what Legan propose
   const c = await talking(t)
   await before(c)
   const { start } = await proposal(c)
-  assert.match(await start(), /^Noted, but what you proposed can’t go with it\./)
+  assert.match(await start(), /^REFUSED: The person’s short answer/)
 })
