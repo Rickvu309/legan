@@ -117,11 +117,19 @@ export function createDoor({ admit, accounts, guests = null, guard = null, limit
       const start = now()
       const { account, model } = accountFor(accounts(), route, prompt.body, caller.guest)
       if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${WORDS[form]} and this model on the hub.`)
-      const count = usage && createCount(route, { key: account.key, headers: req.headers, question, model })
+      const request = { id: null, start, caller: caller.id, account: account.id }
+      const onBegin = found => {
+        try {
+          request.id = usage.begin({ ...request, ...found })
+        } catch (error) {
+          log(`hub: the beginning of an answer wasn’t counted: ${plain(error.code ?? error.name)}`)
+        }
+      }
+      const count = usage && createCount(route, { key: account.key, headers: req.headers, question, model, onBegin })
       const ended = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, count, guest: !!caller.guest })
       say(account.label, ended)
       const counted = count?.read()
-      if (counted) usage.add({ start, caller: caller.id, account: account.id, ...counted, result: ended.outcome })
+      if (counted) usage.add({ ...request, ...counted, result: ended.outcome })
     }
   }
 

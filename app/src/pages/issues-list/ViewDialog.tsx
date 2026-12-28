@@ -78,7 +78,7 @@ function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs
         <SegmentedControl label="Show" options={KINDS} value={kind} onChange={next => { setKind(next); setFilters([]) }} />
       </Labeled>}
       <Labeled label="Filters">
-        <div onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault() }}>
+        <div onKeyDown={e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229 && e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') e.preventDefault() }}>
           <FilterBar filters={bar} availableFilters={fields} onAdd={(_, field, option) => toggle(field.id, option!.value as string)}
             onText={issueView ? text => toggle('text', text) : undefined} onEdit={toggle}
             onRemove={field => setFilters(cur => cur.filter(f => f.field !== field))} onClear={() => setFilters([])}

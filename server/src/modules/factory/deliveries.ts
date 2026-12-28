@@ -86,7 +86,7 @@ export function createDeliveries(factory: Factory): Lane {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
-        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
+        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }
@@ -131,9 +131,10 @@ export function createDeliveries(factory: Factory): Lane {
     const order = await orders.lock(tx, accountId, delivery.order)
     const attempt = await attempts.content(accountId, delivery.attempt, tx)
     if (!attempt?.evidence || !delivery.pullRequest || order.latestDelivery !== deliveryId) throw new HttpError(409, 'not_delivered', `${order.key} has no pull request to check yet.`)
-    await orders.record(tx, accountId, { delivery })
     const { number, title } = delivery.pullRequest
-    return startRun(tx, accountId, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    const run = await startRun(tx, accountId, request, `Check pull request #${number}`, { attempt, order, delivery, title, body: '', base: attempt.evidence.base }, quiet)
+    await orders.record(tx, accountId, { delivery })
+    return run
   }
 
   const refresh = async (accountId: AccountId, deliveryId: string, request: string): Promise<{ run: string }> =>

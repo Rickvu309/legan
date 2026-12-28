@@ -4,6 +4,7 @@ import type { Block, Doc, DocumentVersion } from '../../../../../shared/index.ts
 import { Button, Spinner, Tooltip, confirmDialog, reduced, toast, useHotkey } from '../../../design-system/index.ts'
 import { flushDocument, same, saveDocument } from '../../../lib/remote/index.ts'
 import { getState, update, useStore } from '../../../lib/store.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { localHeader, saveLocalDocument } from './DeckDoc.tsx'
 import { restoreLocalBody } from './DocHistory.tsx'
 import { ChangeSteps } from './HistoryParts.tsx'
@@ -136,7 +137,7 @@ function insertedRanges(el: Element, parts: WordPart[]) {
 
 const goneText = (items: (AnySlide | Block)[]) => {
   const text = items.map(item => ((item as Partial<AnySlide>).title ?? blockText(item as Block)).trim()).filter(Boolean).join(' ')
-  const short = text.length > 140 ? text.slice(0, 139).trimEnd() + '…' : text
+  const short = cutText(text, 140)
   return items.length === 1 ? `Removed: ${short}` : `Removed ${items.length} ${(items[0]! as Partial<AnySlide>).title !== undefined ? 'slides' : 'blocks'}: ${short}`
 }
 

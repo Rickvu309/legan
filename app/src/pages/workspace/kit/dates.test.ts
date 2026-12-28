@@ -4,7 +4,7 @@ import { dayOf, dv, shortDate, toIso } from './dates.ts'
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const MONTH_DAYS = [31, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30]
-const oldDv = (s: string) => (MON.indexOf(s.slice(0, 3)) === 11 ? 12 : 13 + MON.indexOf(s.slice(0, 3))) * 100 + parseInt(s.slice(4))
+const oldDv = (s: string) => (MON.indexOf(s.slice(0, 3)) === 11 ? 12 : 13 + MON.indexOf(s.slice(0, 3))) * 100 + parseInt(s.slice(4), 10)
 const oldDayOf = (s: string) => {
   const v = oldDv(s)
   const k = Math.floor(v / 100) === 12 ? 0 : Math.floor(v / 100) - 12

@@ -539,6 +539,41 @@ for (const closing of ['private', 'deleted', null] as const) test(`work on a doc
   assert.match((await s.claimed()).prompt, /Pay list/)
 })
 
+for (const [closing, refused] of [['private', REFUSED], ['deleted', GONE]] as const) test(`a message is not started again once the issue of any document it quotes is ${closing}`, async () => {
+  const message = '> **Shared memo**\n> Shared words\n\nCompare\n\n> **Secret memo**\n> Secret words\n\nin a table'
+  for (const [name, quote, closes] of [['last', [{ document: 'doc-open' }, { document: 'doc-shut' }], true], ['alone', { document: 'doc-shut' }, true], ['not named', [{ document: 'doc-open' }, {}], false]] as const) {
+    const s = await bench()
+    await s.write('SHUT', { project: 'p-1' })
+    await s.put('documents', 'doc-shut', { ...memoOf('Secret'), issue: 'SHUT' })
+    await s.put('documents', 'doc-open', { ...memoOf('Shared'), issue: 'OPEN' })
+    const first = await s.send({ message, quote })
+    await s.ends(await s.claimed(), { type: 'failed', error: 'It broke.' })
+    const shared = await s.post(`/api/runs/${first.run?.id}/rerun`, { requestId: randomUUID() })
+    assert.equal(shared.status, 200, name)
+    await s.ends(await s.claimed(), { type: 'failed', error: 'It broke.' })
+    await s.write('SHUT', { project: null })
+    if (closing === 'deleted') await s.remove('SHUT')
+    const again = await s.post(`/api/runs/${shared.run?.id}/rerun`, { requestId: randomUUID() })
+    assert.deepEqual(again.refused, closes ? refused : [200, undefined], name)
+    assert.equal((await s.claim(s.computer.token)).length, closes ? 0 : 1, name)
+  }
+})
+
+for (const on of ['a chat', 'the page of a document made from it'] as const) test(`${on} leaves out what it quoted from a document once that is private, and keeps the person’s own words`, async () => {
+  const s = await bench()
+  await s.write('SHUT', { project: 'p-1' })
+  await s.put('documents', 'doc-shut', { ...memoOf('Secret'), issue: 'SHUT' })
+  await s.put('documents', 'doc-page', { ...memoOf('Lunch'), issue: null, copiedFor: ['doc-shut'] })
+  const about = { sessionId: 'ses-1', ...(on !== 'a chat' && { documentId: 'doc-page' }) }
+  await s.send({ ...about, message: 'Look at this\n\n> **Secret memo**\n> Secret words\n\nand shorten it', quote: { document: 'doc-shut' } })
+  await s.ends(await s.claimed(), { type: 'done', text: 'It says nine now.', files: [] })
+  await s.write('SHUT', { project: null })
+  await s.send({ ...about, message: 'Longer' })
+  const { prompt } = await s.claimed()
+  assert.match(prompt, /Look at this\s+and shorten it[\s\S]*Longer/)
+  assert.doesNotMatch(prompt, /Secret|It says nine now/)
+})
+
 for (const [what, about, closes, outcome] of [
   ['the work is on an issue that became private', { issueId: 'SHUT' }, async s => s.write('SHUT', { project: null }), 'refused'],
   ['the issue of the work became private and was deleted', { issueId: 'SHUT' }, async s => {

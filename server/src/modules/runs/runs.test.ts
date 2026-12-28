@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
-import { test } from 'node:test'
+import { Readable } from 'node:stream'
+import { test, type TestContext } from 'node:test'
 import JSZip from 'jszip'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
@@ -735,6 +736,23 @@ async function withNotes() {
   await note('prices', 'The price is 40.')
   return { ...s, accountId, token, note, send, taken, end }
 }
+
+test('a run reads many sources in two queries and presents them in the order requested', async t => {
+  const s = await withNotes()
+  const ids = Array.from({ length: 46 }, (_, i) => `guide-${i}`)
+  await s.records.mutate<string>(s.accountId, 'browser', [
+    ...ids.map(id => ({ mutationId: id, collection: 'documents', id, op: 'put' as const, data: { title: id, body: [{ id: 'b', type: 'p', text: `Read ${id}.` }] } })),
+    { mutationId: 'venue', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Venue', description: 'The room holds 60.' } },
+    { mutationId: 'private', collection: 'issues', id: 'HIDDEN', op: 'put', data: { title: 'Salary', importedPrivate: true, project: null } },
+  ])
+  const gets = t.mock.method(s.records, 'get')
+  const lists = t.mock.method(s.records, 'list')
+  const run = await s.send({ sources: ['prices', 'MKT-9', ...ids, 'HIDDEN', 'brief'], message: 'Read these' })
+  assert.match(run.prompt, /The price is 40\.[^]*Read guide-0\.[^]*Read guide-45\.[^]*The code is AMBER\.[^]*The room holds 60\./)
+  assert.doesNotMatch(run.prompt, /HIDDEN|Salary/)
+  const reads = [...gets.mock.calls, ...lists.mock.calls].filter(({ arguments: [, collection] }) => collection === 'documents' || collection === 'issues')
+  assert.equal(reads.length, 2)
+})
 
 test('a document or work item attached to a follow-up reaches the agent, and the ones it already read are not sent twice', async () => {
   const s = await withNotes()
@@ -1658,7 +1676,13 @@ test('a run is told which of its files has a text copy that is not complete, and
 const waitingFile = async (s: Setup, accountId: AccountId) => {
   const node = process.execPath
   process.execPath = '/nowhere/node'
-  return s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' }).finally(() => { process.execPath = node })
+  try {
+    const file = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+    assert.equal((await s.files.text(accountId, file.id))?.status, 'waiting')
+    return file
+  } finally {
+    process.execPath = node
+  }
 }
 const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
 
@@ -1666,9 +1690,14 @@ test('a project reads finished uploads together and checks waiting and exported 
   const s = await setup()
   const accountId = newAccount()
   const { token } = await s.pair(accountId)
-  const upload = (owner: AccountId, name: string) => s.files.put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
+  const put = async (owner: AccountId, input: Parameters<typeof s.files.put>[1]) => {
+    const file = await s.files.put(owner, input)
+    assert.equal((await s.files.text(owner, file.id))?.status, 'ok')
+    return file
+  }
+  const upload = (owner: AccountId, name: string) => put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
   const first = await upload(accountId, 'first.txt')
-  const second = await s.files.put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
+  const second = await put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
   const foreign = await upload(newAccount(), 'private.txt')
   const waiting = await waitingFile(s, accountId)
   const ready = await s.files.readyUploads(accountId, [first.id, waiting.id, second.id, first.id, newId('file'), foreign.id])
@@ -1699,6 +1728,209 @@ test('a run that starts while a file still waits to be read gets the file, and t
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), [['fileId', 'path', 'sha256', 'size']])
 })
 
+const partlyRead = () => new JSZip().file('word/document.xml', '<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words').generateAsync({ type: 'uint8array' })
+const PARTLY = /could not read a part of these files, so their text copies are not complete: inputs\/one\.docx\. Open/
+
+async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [] }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[] } = {}) {
+  const { promise: free, resolve: release } = Promise.withResolvers<void>()
+  t.after(() => release())
+  const { open } = s.platform.files
+  t.mock.method(s.platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await free
+    yield* open.call(s.platform.files, key)
+  })(), { objectMode: false }))
+  const docx = await s.files.put(accountId, { name, body, source: 'upload' })
+  assert.equal(docx.text.status, 'waiting')
+  let isStarted = false
+  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(isStarted, false)
+  return { docx, start, release }
+}
+
+test('a run waits for the text of a file that is stored and still in line, and gets it', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId)
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
+  const [spec] = await s.claim(token)
+  assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a file marked as someone else’s while a run waits for the text of another has a text copy with that mark', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  await s.pair(accountId)
+  const input = { name: 'letter.docx', body: fixture('report.docx'), source: 'export', idempotencyKey: 'letter' } as const
+  const letter = await s.files.put(accountId, { ...input, outside: false })
+  assert.equal((await s.files.text(accountId, letter.id))?.status, 'ok')
+  const { start, release } = await startInLine(t, s, accountId, { beside: [{ fileId: letter.id, path: 'inputs/letter.docx' }] })
+  await s.files.put(accountId, { ...input, outside: true })
+  release()
+  const copy = (await start).inputs.find(file => file.path === 'inputs/letter.docx.txt')
+  assert.ok(copy)
+  assert.equal((await s.files.meta(accountId, copy.fileId))?.outside, true)
+})
+
+async function startWithSlowFiles(t: TestContext, body: Uint8Array = fixture('report.docx')) {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const read = await s.files.put(accountId, { name: 'budget.xlsx', body: fixture('budget.xlsx'), source: 'upload' })
+  assert.equal((await s.files.text(accountId, read.id))?.status, 'ok')
+  const { promise: free, resolve } = Promise.withResolvers<void>()
+  const { open } = s.platform.files
+  t.mock.method(s.platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await free
+    yield* open.call(s.platform.files, key)
+  })(), { objectMode: false }))
+  const { answerMs } = s.files.limits
+  s.files.limits.answerMs = 400
+  t.after(() => {
+    s.files.limits.answerMs = answerMs
+    resolve()
+  })
+  const slow = await Promise.all(['one', 'two'].map(async name => ({ fileId: (await s.files.put(accountId, { name: `${name}.docx`, body, source: 'upload' })).id, path: `inputs/${name}.docx` })))
+  const timeouts = t.mock.method(AbortSignal, 'timeout')
+  const limits = () => timeouts.mock.calls.filter(call => call.arguments[0] === s.files.limits.answerMs).length
+  return { s, accountId, token, slow, release: resolve, read: { fileId: read.id, path: 'inputs/budget.xlsx' }, limits }
+}
+
+const LATE = [['inputs/one.docx', 'waiting'], ['inputs/two.docx', 'waiting']]
+
+test('a run whose files stay in line starts at one limit for all of them, and the agent reads that they could not be read right now', { timeout: 10_000 }, async t => {
+  const { s, accountId, token, slow, limits } = await startWithSlowFiles(t)
+  const run = await s.start(accountId, { sessionId: 'ses-slow', inputs: slow })
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), LATE)
+  assert.equal(limits(), 1)
+  const [spec] = await s.claim(token)
+  assert.match(spec?.prompt ?? '', /could not read the text of these files right now, so they have no text copy: inputs\/one\.docx, inputs\/two\.docx\./)
+})
+
+test('a file that is read has its text copy also when the files before it are not read by the limit', { timeout: 10_000 }, async t => {
+  const { s, accountId, slow, read } = await startWithSlowFiles(t)
+  const run = await s.start(accountId, { sessionId: 'ses-mixed', inputs: [...slow, read] })
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), [...LATE, ['inputs/budget.xlsx', 'ok'], ['inputs/budget.xlsx.txt', undefined]])
+})
+
+test('a run that waits for many texts holds one of them at a time, and each file goes along with its copy', { timeout: 10_000 }, async t => {
+  const { s, accountId, slow, read, release } = await startWithSlowFiles(t)
+  s.files.limits.answerMs = 25_000
+  const { text, put } = s.files
+  const held: string[] = []
+  t.mock.method(s.files, 'text', async (...asked: Parameters<typeof text>) => {
+    held.push('text')
+    return text(...asked)
+  })
+  t.mock.method(s.files, 'put', async (...given: Parameters<typeof put>) => {
+    held.push('copy')
+    return put(...given)
+  })
+  const start = s.start(accountId, { sessionId: 'ses-one-at-a-time', inputs: [...slow, read] })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.deepEqual(held, [])
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [
+    ['inputs/one.docx', 'ok'], ['inputs/two.docx', 'ok'], ['inputs/budget.xlsx', 'ok'],
+    ['inputs/one.docx.txt', undefined], ['inputs/two.docx.txt', undefined], ['inputs/budget.xlsx.txt', undefined],
+  ])
+  assert.deepEqual(held, ['text', 'copy', 'text', 'copy', 'text', 'copy'])
+})
+
+test('a run with a file that is read, one that is read while it waits and one that is not read by the limit counts each of them the same way', { timeout: 10_000 }, async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const body = await partlyRead()
+  const put = async (name: string) => ({ fileId: (await s.files.put(accountId, { name: `${name}.docx`, body, source: 'upload' })).id, path: `inputs/${name}.docx` })
+  const read = await put('read')
+  assert.equal((await s.files.text(accountId, read.fileId))?.status, 'ok')
+  const gates = new Map<string, PromiseWithResolvers<void>>()
+  const gate = (id: string) => {
+    const held = gates.get(id) ?? Promise.withResolvers<void>()
+    gates.set(id, held)
+    return held
+  }
+  t.after(() => gates.forEach(({ resolve }) => resolve()))
+  const { open } = s.platform.files
+  t.mock.method(s.platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await gate(key.split('/').at(-1) ?? '').promise
+    yield* open.call(s.platform.files, key)
+  })(), { objectMode: false }))
+  const [soon, late] = [await put('soon'), await put('late')]
+  const limit = new AbortController()
+  const { timeout } = AbortSignal
+  let limits = 0
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    if (ms !== s.files.limits.answerMs) return timeout.call(AbortSignal, ms)
+    limits++
+    return limit.signal
+  })
+  const start = s.start(accountId, { sessionId: 'ses-each-way', inputs: [read, soon, late] })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  gate(soon.fileId).resolve()
+  assert.equal((await s.files.text(accountId, soon.fileId))?.damaged, true)
+  limit.abort()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [
+    ['inputs/read.docx', 'ok'], ['inputs/soon.docx', 'ok'], ['inputs/late.docx', 'waiting'],
+    ['inputs/read.docx.txt', undefined], ['inputs/soon.docx.txt', undefined],
+  ])
+  assert.equal(limits, 1)
+  const prompt = (await s.claim(token))[0]?.prompt ?? ''
+  assert.match(prompt, /could not read a part of these files, so their text copies are not complete: inputs\/read\.docx, inputs\/soon\.docx\. Open/)
+  assert.match(prompt, /could not read the text of these files right now, so they have no text copy: inputs\/late\.docx\./)
+})
+
+test('a start that has to look again, because another run came first, does not wait a second time', { timeout: 10_000 }, async t => {
+  const { s, accountId, slow, limits } = await startWithSlowFiles(t)
+  const start = s.start(accountId, { sessionId: 'ses-again', inputs: slow })
+  const first = await s.start(accountId, { sessionId: 'ses-again', message: 'First' })
+  await s.runs.stop(accountId, first.id)
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), LATE)
+  assert.equal(limits(), 1)
+})
+
+test('a run that waits for a file with a part that could not be read is told so', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId, { name: 'one.docx', body: await partlyRead() })
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/one.docx', 'ok'], ['inputs/one.docx.txt', undefined]])
+  assert.match((await s.claim(token))[0]?.prompt ?? '', PARTLY)
+})
+
+test('a file whose text comes after the limit of a start is told with its mark to the next run', { timeout: 10_000 }, async t => {
+  const { s, accountId, token, slow: [one], release } = await startWithSlowFiles(t, await partlyRead())
+  assert.ok(one)
+  const early = await s.start(accountId, { sessionId: 'ses-early', inputs: [one] })
+  assert.deepEqual(early.inputs.map(i => [i.path, i.text]), [['inputs/one.docx', 'waiting']])
+  const [first] = await s.claim(token)
+  assert.doesNotMatch(first?.prompt ?? '', PARTLY)
+  s.files.limits.answerMs = 25_000
+  release()
+  assert.equal((await s.files.text(accountId, one.fileId))?.damaged, true)
+  await s.start(accountId, { sessionId: 'ses-later', inputs: [one] })
+  const [later] = await s.claim(token)
+  assert.match(later?.prompt ?? '', PARTLY)
+  assert.deepEqual(later?.inputs.map(i => i.path), ['inputs/one.docx', 'inputs/one.docx.txt'])
+})
+
+test('a file deleted while a run waits for its text is not named as one Legan could not read right now', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { docx, start, release } = await startInLine(t, s, accountId)
+  await s.files.remove(accountId, docx.id)
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', undefined]])
+  const [spec] = await s.claim(token)
+  assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+  assert.deepEqual(spec?.inputs.map(i => [i.path, i.sha256, i.size]), [['inputs/report.docx', undefined, undefined]])
+})
+
 test('a file that is read while a run starts goes along with its text copy or is named as not read, and never both', async () => {
   const s = await setup()
   const { meta } = s.files
@@ -1709,8 +1941,8 @@ test('a file that is read while a run starts goes along with its text copy or is
     const { token } = await s.pair(accountId)
     const docx = await waitingFile(s, accountId)
     let looks = 0
-    s.files.meta = async (account, id) => {
-      const was = await meta(account, id)
+    s.files.meta = async (account, id, options) => {
+      const was = await meta(account, id, options)
       if (id === docx.id && ++looks === readAfter) {
         assert.equal(was?.text.status, 'waiting')
         s.platform.clock.advance(60_000)
@@ -1777,7 +2009,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
     return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1', message: 'Write it' })
-  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
+  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], given: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''

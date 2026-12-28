@@ -1,5 +1,6 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { Shown } from './documentIds.ts'
 
 export const PAGE = 50
 
@@ -91,6 +92,11 @@ export const entryOf = (row: EntryRow): Entry => ({
   at: row.at.toISOString(),
   changedAt: row.changed_at.toISOString(),
 })
+
+export async function shownEntries(shown: Shown, accountId: AccountId, entries: readonly Entry[]): Promise<Entry[]> {
+  const show = await shown(accountId, entries.flatMap(({ author, text }) => (author === 'legan' && text ? [text] : [])))
+  return entries.map(entry => (entry.author === 'legan' && entry.text ? { ...entry, text: show(entry.text) } : entry))
+}
 
 const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`
 
@@ -266,6 +272,10 @@ export async function hold(tx: Tx, accountId: AccountId, key: string): Promise<b
 
 export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void> {
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
+}
+
+export async function arrived(tx: Queryable, accountId: AccountId, key: string): Promise<void> {
+  await tx.query("update bot_entries set held_back = null where account_id = $1 and key = $2 and held_back = 'lost_contact'", [accountId, key])
 }
 
 export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {

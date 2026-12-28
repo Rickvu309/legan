@@ -75,13 +75,14 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const docs = use(documents)
-    const settleLater = (accountId: AccountId, { id: runId, files: left }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path)) }))
+    const settleLater = (accountId: AccountId, { id: runId, files: left, inputs }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path) || inputs.some(input => input.document && input.path === file.path)) }))
     const steps = createSteps({
+      conversation,
       platform, records, stored, work, kinds, computers: use(machines), onSettledLate: settleLater,
       onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
     })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs, stored, links: createLinks(platform.config.taskOrigin, signedIn) })
-    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
+    const processClaim = createProcessor({ platform, conversation, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload, message), docs.needsConverter)
     platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload, attempt }) => {
       const refused = await steps.startNext(payload, attempt)

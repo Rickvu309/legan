@@ -1,5 +1,6 @@
+import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
@@ -8,10 +9,11 @@ import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './chann
 import { checkList } from './checkList.ts'
 import { goneKey, noticeKey, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
+import { asksForPdf } from './pdf.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
+import { askedFor, channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
 import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
@@ -31,10 +33,20 @@ type NotSent = { attempts: number; why: string } | { waits: number; why: string 
 
 const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
   ['document_too_large', { attempts: 1, why: 'is too large to send' }],
+  ['deck_too_large', { attempts: 2, why: 'is too large to send' }],
   ['document_too_slow', { attempts: 1, why: 'took too long to make' }],
   ['files_busy', { waits: MOST_WAITS, why: 'could not be made just now' }],
   ['file_not_made', { attempts: DOCUMENT_WAIT_ATTEMPTS, why: 'could not be made just now' }],
 ])
+
+const PDF_NOT_SENT: ReadonlyMap<string, NotSent> = new Map([...NOT_SENT].map(([code, refused]): [string, NotSent] => [code, 'waits' in refused ? { ...refused, waits: refused.waits / 2 } : { ...refused, attempts: Math.ceil(refused.attempts / 2) }]))
+const PDF_FAILED: NotSent = { attempts: DOCUMENT_WAIT_ATTEMPTS / 2, why: 'could not be made just now' }
+const PDF_LETTERS = 'A PDF can’t show all letters in this document.'
+const noPdf = (line: string) => `\n\n${line} The Word file is attached.`
+
+const SESSIONS = 'agentSessions'
+
+type Began = { id: string; state: string; startedAt: string }
 
 const WORKING_FILES = new Set(READ_BACK_FILES)
 
@@ -86,12 +98,19 @@ export function deliveryText(d: Delivery, said: Descriptor): string {
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
-type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null }
+type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null; word?: WordFile | null; onlyWith?: Outgoing['onlyWith'] }
+
+type WordFile = { fileId: FileId; document: string; version: number | null; outside: boolean }
+
+type Made = { file: ReplyFile; word: WordFile | null }
 
 const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
   const named = results.flatMap(r => (r.file ? [r.file] : []))
   return named.length ? named : working.length === 1 && working[0] ? [working[0].path] : []
 }
+
+const othersOf = (run: RunView, results: AgentOutcome['results']): ReplyFile[] =>
+  run.files.filter(f => !WORKING_FILES.has(f.path) && !results.some(r => r.file === f.path)).map(fileOf)
 
 const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((out, [from, to]) => out.split(from).join(to), text)
 
@@ -128,7 +147,7 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const before = said + (result?.note ?? '') + unchecked
     const after = later + attached(files) + open
     const checks = checkList(result?.checks ?? null, { unchecked: run.unchecked, room: TELEGRAM_TEXT_LIMIT - NOTICE_ROOM - before.length - after.length })
-    return { text: before + checks + after, files }
+    return { text: before + checks + after, files, ...(result?.onlyWith && { onlyWith: result.onlyWith }) }
   }
   if (run.state === 'waiting_input') {
     const before = `Legan has a question about ${item}:\n\n`
@@ -191,36 +210,97 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return rowCount === 1
   }
 
-  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, tried: Tried, until: number, also = ''): Promise<{ file: ReplyFile } | { note: string } | null> {
+  function givesUp(refused: NotSent, error: unknown, { accountId, runId, tried }: { accountId: AccountId; runId: string; tried: Tried }, event: string): string {
+    if ('waits' in refused) {
+      if (tried.waits + 1 < refused.waits) throw askAgain(`the file of run ${runId} waits for its turn`, FILE_AGAIN_MS)
+    } else if ((error instanceof DatabaseTimeout ? tried.waits + 1 : tried.attempt) < refused.attempts) throw error
+    log.warn(event, { runId, accountId, attempt: tried.attempt, waits: tried.waits, why: refused.why })
+    return refused.why
+  }
+
+  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, tried: Tried, until: number, also = ''): Promise<Made | { note: string } | null> {
     try {
       const made = await docs.exportFor(accountId, document, version, until)
       if (!made) return null
       const file = await stored.put(accountId, { name: made.fileName, body: made.bytes, source: 'export', outside: made.outside, idempotencyKey: `channels:export:${run.id}${also}` })
-      return { file: { fileId: file.id, name: made.fileName } }
+      return { file: { fileId: file.id, name: made.fileName }, word: made.fileName.endsWith('.docx') ? { fileId: file.id, document, version, outside: made.outside } : null }
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
-      if ('waits' in refused) {
-        if (tried.waits + 1 < refused.waits) throw askAgain(`the file of run ${run.id} waits for its turn`, FILE_AGAIN_MS)
-      } else if (tried.attempt < refused.attempts) throw error
-      log.warn('channels.file_not_sent', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits, why: refused.why })
-      return { note: `\n\nThe Word or PowerPoint file ${refused.why}. Open the work item in Legan for the document.` }
+      return { note: `\n\nThe Word or PowerPoint file ${givesUp(refused, error, { accountId, runId: run.id, tried }, 'channels.file_not_sent')}. Open the work item in Legan for the document.` }
     }
   }
 
+  async function pdfOf(accountId: AccountId, run: RunView, { document, version, outside }: WordFile, tried: Tried, until: number): Promise<{ file: ReplyFile } | { note: string }> {
+    const idempotencyKey = `channels:export:${run.id}:pdf`
+    try {
+      const kept = await stored.kept(accountId, idempotencyKey, outside)
+      if (kept) return { file: { fileId: kept.id, name: kept.name } }
+      const made = await docs.exportFor(accountId, document, version, until, 'pdf')
+      if (!made) return { note: noPdf(`The PDF ${PDF_FAILED.why}.`) }
+      const file = await stored.put(accountId, { name: made.fileName, body: made.bytes, source: 'export', outside: outside || made.outside, idempotencyKey })
+      return { file: { fileId: file.id, name: made.fileName } }
+    } catch (error) {
+      const code = error instanceof HttpError ? error.code : ''
+      const why = givesUp(code === 'pdf_letters' ? { attempts: 1, why: code } : PDF_NOT_SENT.get(code) ?? PDF_FAILED, error, { accountId, runId: run.id, tried }, 'channels.pdf_not_sent')
+      return { note: noPdf(code === 'pdf_letters' ? PDF_LETTERS : `The PDF ${why}.`) }
+    }
+  }
+
+  async function goesOnFrom(accountId: AccountId, run: RunView): Promise<string[]> {
+    const sessions = await records.list(accountId, SESSIONS, { fields: ['issue', 'runs'] })
+    const all = sessions.flatMap(({ data }) => (data && data['issue'] === run.issueId && Array.isArray(data['runs']) ? (data['runs'] as Began[]) : [])).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt))
+    const before = all.slice(0, Math.max(0, all.findIndex(r => r.id === run.id)))
+    const open = before.slice(before.findLastIndex(r => r.state === 'done') + 1)
+    const onThisIssue = await Promise.all(open.map(r => work.issueOf(accountId, { issueId: run.issueId, createdAt: r.startedAt })))
+    return open.filter((_, i) => onThisIssue[i] !== null).map(r => r.id)
+  }
+
+  async function saysPdf(accountId: AccountId, run: RunView): Promise<boolean> {
+    let open: ReadonlySet<string> | null = null
+    const isOpen = (runs: readonly string[]) => !open || runs.some(id => open?.has(id))
+    for (const { channel, payload, runs } of await askedFor(db, accountId, run)) {
+      const isOwn = runs.includes(run.id)
+      if (!isOwn && !isOpen(runs)) continue
+      await nextTurn()
+      if (!asksForPdf(channels.of(channel).adapter.ownWords(payload))) continue
+      if (isOwn) return true
+      open ??= new Set(await goesOnFrom(accountId, run))
+      if (isOpen(runs)) return true
+    }
+    return false
+  }
+
+  async function asksPdf(accountId: AccountId, run: RunView, tried: Tried): Promise<boolean> {
+    try {
+      return await saysPdf(accountId, run)
+    } catch (error) {
+      givesUp({ ...PDF_FAILED, why: 'could not be looked up' }, error, { accountId, runId: run.id, tried }, 'channels.pdf_ask_not_read')
+      return false
+    }
+  }
+
+  async function withPdf(accountId: AccountId, run: RunView, result: Result | null, tried: Tried, until: number): Promise<Result | null> {
+    if (!result?.word || !(await asksPdf(accountId, run, tried))) return result
+    const pdf = await pdfOf(accountId, run, result.word, tried, until)
+    return 'file' in pdf ? { ...result, files: [...result.files, pdf.file] } : { ...result, note: result.note + pdf.note, onlyWith: { fileId: result.word.fileId, text: pdf.note } }
+  }
+
   async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], tried: Tried, until: number): Promise<Result> {
-    const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
+    const files = othersOf(run, results)
     const renamed: Result['renamed'] = []
     const notes = new Set<string>()
+    let word: WordFile | null = null
     for (const [i, result] of results.entries()) {
       const working = run.files.filter(f => f.path === result.file).map(fileOf)
       if (result.document === null) {
         files.push(...working)
+        if (result.why) notes.add(`\n\n${result.why}`)
         continue
       }
       if (!result.applied) {
         files.push(...working)
-        notes.add(notApplied(working.length > 0))
+        notes.add(result.why ? `\n\n${result.why}${working.length ? ' Its working file is attached.' : ''}` : notApplied(working.length > 0))
         continue
       }
       const made = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
@@ -230,9 +310,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
         continue
       }
       files.push(made.file)
+      word ??= made.word
       if (result.file) renamed.push([result.file, made.file.name])
     }
-    return { files, note: [...notes].join(''), renamed }
+    return { files, note: [...notes].join(''), renamed, word }
   }
 
   async function outcomeOf(accountId: AccountId, run: RunView): Promise<AgentOutcome | null> {
@@ -246,13 +327,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     throw notYet(`documents has not taken run ${run.id} yet`, Math.min(Math.max(endedMs, DOCUMENT_LOOK_MS.least), DOCUMENT_LOOK_MS.most, leftMs))
   }
 
-  async function resultFiles(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
+  async function resultFiles(accountId: AccountId, run: RunView, tried: Tried, until: number): Promise<Result | null> {
     if (!run.issueId) return null
-    const until = docs.messageDeadline()
-    const working = run.files.filter(f => WORKING_FILES.has(f.path))
-    const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
-    const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     const taken = await outcomeOf(accountId, run)
+    const result = await filesFrom(accountId, run, taken, tried, until)
+    if (!taken?.unchanged) return result
+    return { ...(result ?? { files: run.files.map(fileOf), renamed: [] }), note: `${result?.note ?? ''}\n\n${taken.unchanged}` }
+  }
+
+  async function filesFrom(accountId: AccountId, run: RunView, taken: AgentOutcome | null, tried: Tried, until: number): Promise<Result | null> {
+    const working = run.files.filter(f => WORKING_FILES.has(f.path))
+    const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     if (!taken) {
       log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
       if (!working.length) return { ...plain, note: '\n\nLegan could not make the PowerPoint file yet.' }
@@ -260,17 +345,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     }
     const [first, ...rest] = taken.results
     if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
-    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
+    if (rest.length || (first.why && first.document !== null)) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
-    if (documentId === null) return raw
+    if (documentId === null) return first.why ? { ...raw, note: `\n\n${first.why}` } : raw
     if (!taken.applied) {
       return { ...raw, note: notApplied(working.length > 0) }
     }
     const made = await exported(accountId, run, { document: documentId, version: first.version }, tried, until)
     if (!made) return raw
     if ('note' in made) return { ...raw, note: made.note }
-    return { files: [...others, made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks }
+    return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks, word: made.word }
   }
 
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
@@ -331,8 +416,13 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
+    const filesOf = async () => {
+      const until = docs.messageDeadline()
+      const made = await resultFiles(accountId, run, tried, until)
+      return run.state === 'done' ? withPdf(accountId, run, made, tried, until) : made
+    }
     const read = async () => ({
-      files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, tried) : null,
+      files: run.state === 'done' || run.unchecked ? await filesOf() : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
     })
     let own: Awaited<ReturnType<typeof read>> | null = null

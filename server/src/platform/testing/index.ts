@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
@@ -18,6 +19,7 @@ import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
 import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
+import { assertOneAtATime, watchTransactions } from './sideBySide.ts'
 
 export type { LockKind, LocksTaken } from './locks.ts'
 export { fixedClock, type FixedClock } from '../clock.ts'
@@ -38,13 +40,14 @@ export type TestPlatform = Platform & {
   mail: MemoryMail
   logs: Array<Record<string, unknown>>
   database: string
+  sideBySide: readonly string[]
   mayBuild(accountId: string, may?: boolean): void
   mayTryWindows(accountId: string): void
   recordLocks(order: readonly LockKind[]): () => LocksTaken
   close(): Promise<void>
 }
 
-type Server = { url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
+type Server = { suite?: boolean; url: (database: string) => string; admin: pg.Pool; templates: Map<string, Promise<string>>; made: Map<string, number>; dropping: Set<Promise<void>>; stop: (() => Promise<void>) | null }
 
 let server: Promise<Server> | null = null
 let open = 0
@@ -72,7 +75,8 @@ function sharedServer(): Server | null {
   }
   const admin = new pg.Pool({ connectionString: url('postgres'), max: 2, allowExitOnIdle: true })
   admin.on('error', () => {})
-  const shared: Server = { url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
+  const suite = !rawUrl && host?.startsWith('/') && host === process.env['LEGAN_TEST_PG_SUITE']
+  const shared: Server = { suite, url, admin, templates: new Map(), made: new Map(), dropping: new Set(), stop: null }
   process.once('beforeExit', () => void leaveNothing(shared))
   return shared
 }
@@ -80,7 +84,7 @@ function sharedServer(): Server | null {
 async function leaveNothing(s: Server): Promise<void> {
   const unclosed = [...s.made.values()].filter(users => users > 0).length
   if (unclosed) process.stderr.write(`${unclosed} test platform${unclosed === 1 ? ' was' : 's were'} not closed. Close each one with t.after(() => platform.close()).\n`)
-  const templates = await Promise.allSettled(s.templates.values())
+  const templates = s.suite ? [] : await Promise.allSettled(s.templates.values())
   const names = [...s.made.keys(), ...templates.flatMap(template => (template.status === 'fulfilled' ? [template.value] : []))]
   await Promise.all([...s.dropping, ...names.map(name => dropDatabase(s, name))])
 }
@@ -188,19 +192,53 @@ function migrationFingerprint(modules: readonly Module[]): string | null {
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16)
 }
 
+async function fillTemplate(s: Server, name: string, modules: readonly Module[]): Promise<void> {
+  const log = createLog({ level: 'error', write: () => {} })
+  const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
+  try {
+    await migrate(db, modules)
+  } finally {
+    await db.close()
+  }
+}
+
+async function suiteTemplate(s: Server, fingerprint: string, modules: readonly Module[]): Promise<string> {
+  const hash = createHash('sha256').update(fingerprint)
+  for (const folder of [new URL('../migrations/', import.meta.url), ...modules.map(m => m.migrations)]) {
+    for (const file of readdirSync(folder).filter(name => !name.startsWith('.')).toSorted()) {
+      hash.update(file).update('\0').update(readFileSync(join(fileURLToPath(folder), file))).update('\0')
+    }
+  }
+  const ready = 'suite_' + hash.digest('hex').slice(0, 40)
+  const client = await s.admin.connect()
+  try {
+    await client.query('select pg_advisory_lock(hashtext($1))', [ready])
+    const existing = await client.query('select 1 from pg_database where datname = $1', [ready])
+    if (existing.rowCount) return ready
+    const building = `building_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 8)}`
+    await client.query(`create database ${building}`)
+    try {
+      await fillTemplate(s, building, modules)
+      await client.query(`alter database ${building} allow_connections false`)
+      await client.query(`alter database ${building} rename to ${ready}`)
+    } catch (error) {
+      await client.query(`drop database if exists ${building} with (force)`).catch(() => {})
+      throw error
+    }
+    return ready
+  } finally {
+    client.release(true)
+  }
+}
+
 function getTemplate(s: Server, fingerprint: string, modules: readonly Module[]): Promise<string> {
   const cached = s.templates.get(fingerprint)
   if (cached) return cached
   const building = (async () => {
+    if (s.suite) return suiteTemplate(s, fingerprint, modules)
     const name = `tpl_${process.pid}_${fingerprint}_${Math.random().toString(36).slice(2, 6)}`
     await createDatabase(s.admin, name)
-    const log = createLog({ level: 'error', write: () => {} })
-    const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
-    try {
-      await migrate(db, modules)
-    } finally {
-      await db.close()
-    }
+    await fillTemplate(s, name, modules)
     return name
   })().catch(error => {
     s.templates.delete(fingerprint)
@@ -294,7 +332,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const clock = fixedClock(options.start)
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
-  const db = createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS })
+  const { db, sideBySide } = watchTransactions(createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS }))
   const real = createOutbox({ db, clock, log })
   const outbox: typeof real = {
     ...real,
@@ -317,6 +355,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     every: options.every ?? (() => {}),
     logs,
     database,
+    sideBySide,
     mayBuild(accountId, may = true) {
       if (may) builders.add(accountId)
       else builders.delete(accountId)
@@ -336,6 +375,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       await Promise.all(s.dropping)
       rmSync(config.filesDir, { recursive: true, force: true })
       release()
+      assertOneAtATime(sideBySide)
     },
   }
 }
@@ -384,5 +424,4 @@ export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'
 export { ENDS_WITH_TEST } from './ends-with-test.ts'
-export { sideBySide } from './sideBySide.ts'
 export { proxied } from './silent.ts'

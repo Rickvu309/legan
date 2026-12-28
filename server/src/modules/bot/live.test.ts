@@ -108,3 +108,14 @@ test('the state says if the conversation is on and what an answer waits for', as
   const off = await chat(t, { bot: { thread: 'off' } })
   assert.deepEqual(await (await off.app.request('/api/bot/state', { headers: off.headers })).json(), { account: off.accountId, on: false, until: null, answering: null })
 })
+
+test('an open page hears a line of Legan without the ids of documents', async t => {
+  const s = await chat(t)
+  await s.records.mutate(s.accountId, 'browser', [{ mutationId: 'd', op: 'put', collection: 'documents', id: 'doc-adss7zcu88o0n4', data: { title: 'Office rules', issue: null, owner: null, body: [] } }])
+  const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
+  await page.until(() => page.count('read') === 1)
+  await s.handle.record(s.db, s.accountId, { key: 'l', kind: 'message', author: 'legan', origin: 'legan', channel: 'app', text: 'I would cut Rule 3 in doc-adss7zcu88o0n4.', content: { files: [] }, at: s.platform.clock.now() })
+  await page.until(() => page.changes().length === 1)
+  assert.equal(page.changes()[0]?.entry?.text, 'I would cut Rule 3 in Office rules.')
+  await page.close()
+})

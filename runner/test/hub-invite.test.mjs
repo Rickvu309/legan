@@ -12,9 +12,10 @@ import { legan } from '../home.mjs'
 import { hashOf, newKey } from '../hub-callers.mjs'
 import { hubCommand } from '../hub-command.mjs'
 import { askHub, createVisit } from '../hub-guest.mjs'
-import { newInvitation, readCode } from '../hub-invite.mjs'
+import { createGuests, newInvitation, readCode, TOLD_DAYS } from '../hub-invite.mjs'
 import { createHubJoin, hubUse } from '../hub-join.mjs'
 import { createHub } from '../hub-listen.mjs'
+import { Busy, withLists } from '../hub-lock.mjs'
 import { openNear } from '../hub-near.mjs'
 import { removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
@@ -923,6 +924,30 @@ test('Legan hears of a reached limit before the job that met it ends', LINUX, as
   assert.equal(told.changes, changes + 1)
 })
 
+test('a hub tells a teammate the count of its last 31 days, today included, and their computer takes each of them', LINUX, async t => {
+  const zone = process.env.TZ
+  t.after(() => zone === undefined ? delete process.env.TZ : process.env.TZ = zone)
+  const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
+  const guests = createGuests({ store: { settings: () => ({}) }, accounts: () => [], log() {}, totals: async ({ from }) => ({ ledger: 'ledger-one', days: Object.fromEntries(all.filter(day => day >= from).map(day => [day, [{ caller: 'guest_an', account: 'a1', model: 'm', kind: null, ...count }]])) }) })
+  let all = []
+  const far = createServer((req, res) => void guests.me(req, res, { id: 'guest_an' }))
+  await new Promise(ok => far.listen(0, HUB, ok))
+  t.after(() => far.close())
+  for (const place of ['UTC', 'Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    process.env.TZ = place
+    const now = new Date()
+    all = Array.from({ length: 40 }, (_, ago) => {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago, 12)
+      return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+    })
+    const told = JSON.parse((await call(far.address().port, { method: 'GET', path: '/hub/me' })).text)
+    assert.deepEqual(told.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+    const heard = await askHub({ address: `${HUB}:${far.address().port}`, key: 'lgh_made-up' }, async () => true)
+    assert.deepEqual(heard.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+  }
+  assert.equal(TOLD_DAYS, 31)
+})
+
 test('what another person’s hub says is read by its shape, and the rest is left out', LINUX, async t => {
   const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
   const far = createServer((req, res) => req.resume() && res.end(JSON.stringify({ name: 7, ledger: 'short', limited: { until: 'soon' }, forms: [{ form: 'shell', kind: 'key' }, { form: 'chat', kind: 'local' }], days: [
@@ -1042,6 +1067,32 @@ test('a lock of a process that ended, or whose number another process has now, i
   w.desk.store.mark(['third'])
   assert.deepEqual(w.desk.store.forgotten(), ['first', 'second', 'third'])
   assert.equal(readdirSync(w.desk.store.folder).filter(name => name.startsWith('lists.')).length, 1)
+})
+
+test('a lock holds its process and its start', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-hub-lock-'))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const file = join(folder, 'lists.lock.1')
+  const started = Date.parse('Sat Dec 26 10:00:00 2026 UTC')
+  const taken = (holder, now) => {
+    writeFileSync(file, JSON.stringify({ pid: process.pid, start: null, ...holder }))
+    try {
+      return withLists(folder, () => true, { waitMs: 60, startOf: () => now })
+    } catch (error) {
+      assert.ok(error instanceof Busy)
+      return false
+    } finally {
+      for (const name of readdirSync(folder)) rmSync(join(folder, name))
+    }
+  }
+  assert.equal(taken({ started }, 'Sat Dec 26 10:00:05 2026'), true)
+  for (const now of ['Sat Dec 26 10:00:00 2026', 'Sat Dec 26 10:00:02 2026', 'Sat Dec 26 09:59:00 2026', undefined]) assert.equal(taken({ started }, now), false, `${now}`)
+  assert.equal(taken({}, 'Sat Dec 26 10:00:05 2026'), false)
+  assert.equal(taken({ started }, null), true)
+  let saved = null
+  withLists(folder, () => { saved = JSON.parse(readFileSync(file, 'utf8')) }, { startOf: () => undefined })
+  assert.deepEqual([saved.pid, saved.start], [process.pid, null])
+  assert.ok(Math.abs(saved.started - (Date.now() - process.uptime() * 1000)) < 2000)
 })
 
 test('while another process holds the lists, a command fails and says that nothing was saved, and the runner tries again', LINUX, async t => {

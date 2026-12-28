@@ -39,7 +39,7 @@ function features(app) {
       try {
         feature = JSON.parse(read(file))
       } catch (error) {
-        throw new Error(`Cannot read ${file}. ${error.message}`)
+        throw new Error(`Cannot read ${file}. ${error.message}`, { cause: error })
       }
       if (feature?.key !== dir.name) throw new Error(`${dir.name}/feature.json must use its folder name as key.`)
       if (typeof feature.label !== 'string' || typeof feature.to !== 'string') {
@@ -67,7 +67,7 @@ export function routes(app, manifests = features(app)) {
     try {
       program = parse(read(file), file)
     } catch (error) {
-      throw new Error(`Cannot read routes in ${file}. ${error.message}`)
+      throw new Error(`Cannot read routes in ${file}. ${error.message}`, { cause: error })
     }
     const declaration = program.body.flatMap(node => node.declaration?.declarations || [])
       .find(node => node.id.name === 'routes')
@@ -138,7 +138,7 @@ const VALID_LAYERS = ['atoms', 'molecules', 'organisms', 'templates', 'hooks', '
 
 export async function parts(app, query = '', layer, intent) {
   const { readParts } = await load(app, '.storybook/partCatalog.mjs')
-  const catalog = await readFullCatalog(app, readParts)
+  const catalog = await readFullCatalog(app, readParts, { layer })
   if (layer && !VALID_LAYERS.includes(normalize(layer))) {
     throw new Error('Use --layer atoms, molecules, organisms, templates, hooks or utilities.')
   }
@@ -156,7 +156,7 @@ export async function parts(app, query = '', layer, intent) {
 
 export async function showPart(app, name, options) {
   const { readParts } = await load(app, '.storybook/partCatalog.mjs')
-  const catalog = await readFullCatalog(app, readParts, options)
+  const catalog = await readFullCatalog(app, readParts, { details: false })
   const norm = normalize(name)
   const exact = catalog.find(p => p.exports.some(exp => normalize(exp) === norm))
     || catalog.find(p => normalize(p.title.split('/').at(-1)) === norm)

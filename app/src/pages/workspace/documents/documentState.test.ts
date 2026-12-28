@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentLocations, documentRole, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import { documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -25,6 +25,16 @@ const documents = [
 ] as Doc[]
 const state = { session, teams, people, issues, projects, documents, labels: [], updates: [], reviews: [], automationRuns: {}, savedViews: [] }
 const ids = (rows: readonly { id: string }[]) => rows.map(r => r.id)
+
+test('visible documents keep their selection through sorting and drop hidden ids without reordering the rest', () => {
+  const empty = new Set<string>()
+  const selected = new Set(['c', 'a', 'b'])
+  assert.equal(visibleSelection(empty, ['a']), empty)
+  assert.equal(visibleSelection(selected, ['a', 'b', 'c', 'd']), selected)
+  assert.deepEqual([...visibleSelection(selected, ['a', 'a', 'c'])], ['c', 'a'])
+  assert.deepEqual(visibleSelection(selected, []), empty)
+  assert.deepEqual([...selected], ['c', 'a', 'b'])
+})
 
 test('document visibility, direct shares, recent pins and team scope are independent', () => {
   const list = (tab: string, team?: string) => ids(documentsForTab({ ...state, me: 'me' }, tab, team))
