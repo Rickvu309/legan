@@ -33,7 +33,7 @@ const removed = Object.fromEntries(Object.entries(process.env).filter(([name]) =
 for (const name of Object.keys(removed)) delete process.env[name]
 const { found, look } = watchValues(root, removed)
 Object.assign(process.env, {
-  HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'), LEGAN_OPENED: said, LEGAN_TEST_PROCESS: String(process.pid),
+  HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), GROK_HOME: join(root, 'grok'), LEGAN_GROK: join(root, 'no-grok'), LEGAN_OPENED: said, LEGAN_TEST_PROCESS: String(process.pid),
   NODE_OPTIONS: nodeOptions(),
 })
 refuseRealPrograms(root)
