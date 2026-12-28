@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isAgent } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
@@ -28,7 +29,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting, waitsForUnknown } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -328,6 +329,7 @@ const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
 }
 const alreadyMoved = (row: RunRow, { source, model, machine }: SourcePick): boolean =>
   row.source_reason === 'sent_by_hand' && row.bound?.source === source && (model === undefined || model === row.model) && (!machine || machine === row.bound?.only)
+const agentUnknown = () => new HttpError(409, AGENT_UNKNOWN.reason, AGENT_UNKNOWN.error)
 const notHeld = () => new HttpError(409, NOT_HELD.reason, NOT_HELD.error)
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
@@ -454,7 +456,7 @@ function reasonChange(computers: readonly Computer[], signIns: SignIns, places: 
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
   const kind = kindOf(row)
-  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), row.work, held) ?? turn : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind)
+  const waiting = waitsForUnknown(row.agent) ?? (row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), row.work, held) ?? turn : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind))
   if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
@@ -827,14 +829,12 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
-const knowsAgent = (agent: Agent): boolean => Object.hasOwn(HOLDS_FROM, agent)
-
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  knowsAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+  isAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
-  knowsAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
+  isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n')
@@ -2295,6 +2295,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
+      if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
       const model = chosen ? chosen.model : named.model
       const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
         await tx.query<{ agent_session_id: string }>(
@@ -2436,6 +2437,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
+    if (!isAgent(agent)) throw agentUnknown()
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
     const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy }, input.machineId, known) : null
@@ -2933,7 +2935,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         lookAgain ||= [...waits].some(id => !holds.held.has(id))
         for (const row of rows) if (await heldHere(row) !== null) waits.add(row.id)
         const placed = rows.filter(row => {
-          if (!knowsAgent(row.agent) || others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
+          if (!isAgent(row.agent) || others.has(row.id) || (row.work && !builds) || waits.has(row.id)) return false
           const look = looks.get(row.id)
           if (look) return !look.waits && look.machine === poll.machineId
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
@@ -2982,7 +2984,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await requeue(tx, row)
           continue
         }
-        if ((needsModes(row) || !knowsAgent(row.agent)) && !mayTake(row, caller, triesWindows(poll.accountId))) {
+        if ((needsModes(row) || !isAgent(row.agent)) && !mayTake(row, caller, triesWindows(poll.accountId))) {
           await requeue(tx, row)
           continue
         }

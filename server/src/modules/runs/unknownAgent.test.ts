@@ -20,6 +20,7 @@ const polled = async (s: Bench, on: Awaited<ReturnType<Bench['computer']>>, runn
   (await s.poll(on, undefined, running, PROGRAMS)).flatMap(command => (command.type === 'run' ? [command.run] : []))
 
 for (const router of [true, false]) {
+  const named = (agent: string) => (router ? { pick: { agent } } : { agent })
   const said = router ? 'with the router' : 'without the router'
 
   test(`${said}, a waiting run for an agent the server doesn’t know stays, and other work on that computer goes on`, async () => {
@@ -40,6 +41,20 @@ for (const router of [true, false]) {
     const shown = await s.record(s.person.accountId, 'agentRuns', waiting.id)
     assert.equal(shown?.['agent'], LATER)
     assert.equal(shown?.['state'], 'queued')
+  })
+
+  test(`${said}, a whole poll goes on when one of two runs is for an agent the server doesn’t know and is signed in there`, async () => {
+    const s = await bench({ router })
+    const laptop = await s.computer('laptop')
+    const signIns = s.machines.signIns
+    s.machines.signIns = (async (...asked: Parameters<typeof signIns>) => (await signIns(...asked)).flatMap(one => (one.agent === 'claude' ? [one, { ...one, id: `${one.id}x`, agent: LATER, mark: 'f'.repeat(64) }] : [one]))) as typeof signIns
+    const first = await s.start()
+    await storedFor(s, first.id)
+    await s.platform.db.query('update runs_runs set bound = null where id = $1', [first.id])
+    const second = await s.start()
+
+    assert.deepEqual((await polled(s, laptop)).map(run => run.id), [second.id])
+    assert.equal((await s.run(first.id)).state, 'queued')
   })
 
   test(`${said}, a run given to a computer just before isn’t given again when the server doesn’t know its agent`, async () => {
@@ -74,7 +89,7 @@ for (const router of [true, false]) {
     const next = await s.post('/api/runs', { sessionId: first.sessionId, message: 'And then?' })
     assert.equal(next.status, 409)
     assert.equal(next.body.error?.code, 'agent_unknown')
-    const picked = await s.post('/api/runs', { sessionId: first.sessionId, message: 'And then?', pick: { agent: 'claude' } })
+    const picked = await s.post('/api/runs', { sessionId: first.sessionId, message: 'And then?', ...named('claude') })
     assert.equal(picked.status, 200)
     assert.equal(picked.body.run.agent, 'claude')
   })
@@ -86,11 +101,36 @@ for (const router of [true, false]) {
     const refused = await s.post('/api/runs', { sessionId: 'ses-setting', message: 'Do it' })
     assert.equal(refused.status, 409)
     assert.equal(refused.body.error?.code, 'agent_unknown')
-    const route = await s.post('/api/runs', { sessionId: 'ses-setting', message: 'Do it', pick: { agent: 'codex' } })
-    assert.equal(route.status, 200)
-    assert.equal(route.body.run.agent, 'codex')
+    const chosen = await s.post('/api/runs', { sessionId: 'ses-setting', message: 'Do it', ...named('codex') })
+    assert.equal(chosen.status, 200)
+    assert.equal(chosen.body.run.agent, 'codex')
   })
 }
+
+test('a route that names an agent the server doesn’t know is refused, also when Legan looks before sending', async () => {
+  const s = await bench()
+  await s.computer('laptop')
+  await s.set({ routes: { task: { agent: LATER, source: null, model: null }, chat: { agent: LATER, source: null, model: null } } })
+  const looked = await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind: 'chat' } })
+  assert.equal(looked.status, 200)
+  const answer = (await looked.json()) as { chosen: unknown; refused: { reason: string; text: string } | null }
+  assert.equal(answer.chosen, null)
+  assert.equal(answer.refused?.reason, 'agent_unknown')
+  assert.equal(answer.refused?.text, 'This version of Legan doesn’t know the agent chosen for this work. Choose another agent, then send it again.')
+})
+
+test('a waiting run keeps the account it was sent to while the server doesn’t know its agent', async () => {
+  const s = await bench()
+  await s.computer('laptop')
+  const waiting = await s.start()
+  await storedFor(s, waiting.id)
+  const source = `${LATER}/mark/${'f'.repeat(64)}`
+  await s.platform.db.query("update runs_runs set source = $2, source_label = 'Their account', bound = bound || jsonb_build_object('source', $2::text) where id = $1", [waiting.id, source])
+  await s.settled()
+  const { rows } = await s.platform.db.query<{ source: string; source_label: string; bound: { source: string; agent: string } }>('select source, source_label, bound from runs_runs where id = $1', [waiting.id])
+  assert.deepEqual([rows[0]?.source, rows[0]?.source_label, rows[0]?.bound.source, rows[0]?.bound.agent], [source, 'Their account', source, LATER])
+  assert.equal((await s.run(waiting.id)).queuedCause, 'agent_not_ready')
+})
 
 test('a build for an agent the server doesn’t know isn’t given to a computer', async () => {
   const s = await bench()

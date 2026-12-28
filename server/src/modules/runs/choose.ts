@@ -5,7 +5,7 @@ import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, S
 import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
+import { AGENT_NAMES, AGENT_UNKNOWN, isAddress, saysWaiting, waitsForUnknown } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -37,6 +37,7 @@ export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI 
 const accountAt = (place: SourcePlace | undefined): string | null => (place?.hub === undefined ? place?.own.split('/')[0] ?? null : place.own)
 
 const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
+  agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
   machine_unknown: 'That computer can’t use this account. Choose another computer, then send it again.',
@@ -64,6 +65,8 @@ const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 const unpicked = ({ agent, prefer, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, before: Bound, starter: string, given: Known, { modes = false, label = null }: { modes?: boolean; label?: string | null } = {}): Look {
+  const unknown = waitsForUnknown(before.agent)
+  if (unknown) return { source: before.source, label, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null }, bound: before, hubEnded: false, waiting: unknown }
   const known = visibleTo(kind, starter, given)
   const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const bound = ended ? unpicked(before) : before
@@ -130,7 +133,7 @@ export function choose(asked: Asked, given: Known): Choice {
   const decision = decided(asked, known)
   if ('refused' in decision) {
     const { reason, text } = refusal(asked, decision, known)
-    throw new HttpError(reason === 'cannot_start' ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
+    throw new HttpError(reason === 'cannot_start' || reason === AGENT_UNKNOWN.reason ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
   return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known) }
 }

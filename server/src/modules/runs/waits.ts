@@ -1,4 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
+import { isAgent } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { UPDATE_COMMANDS } from './fold.ts'
@@ -8,6 +9,14 @@ type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; compute
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
+
+export const AGENT_UNKNOWN = {
+  reason: 'agent_unknown',
+  error: 'This version of Legan doesn’t know the agent chosen for this work. Choose another agent, then send it again.',
+}
+
+export const waitsForUnknown = (agent: string): Said | null =>
+  isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 
