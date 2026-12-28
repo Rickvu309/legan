@@ -172,9 +172,9 @@ export const MyIssuesByArchivedTeam: Story = {
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
   },
 }
-export const CopyIssueRows: Story = {
-  ...page('/team/mkt/issues?tab=all'),
-  name: 'Copy shortcuts prefer selected issues over the focused row',
+const copyRows = (path: string, name: string): Story => ({
+  ...page(path),
+  name,
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelectorAll('.il-row').length).toBeGreaterThan(2))
     const copied: string[] = []
@@ -197,7 +197,9 @@ export const CopyIssueRows: Story = {
       else delete (navigator as { clipboard?: Clipboard }).clipboard
     }
   },
-}
+})
+export const CopyIssueRows = copyRows('/team/mkt/issues?tab=all', 'Copy shortcuts prefer selected issues over the focused row')
+export const CopyProjectIssueRows = copyRows('/project/q1-launch?tab=issues', 'Copy shortcuts work in the issue list of a project')
 export const CommandMenuToSearch: Story = {
   ...page('/issues'),
   name: 'Command menu, no match goes to Search',
