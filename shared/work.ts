@@ -53,6 +53,10 @@ export type Issue = {
   document?: string
 }
 
+export type CreatedIssue = Issue & { createdAt: string }
+
+export type NewIssueInput = Issue & Required<Pick<Issue, 'dueDate' | 'dueSort'>>
+
 export type ActivityFile = { fileId: string; name: string; path?: string }
 
 export type ActivityAttachment = string | ActivityFile | IssueFile
@@ -98,6 +102,10 @@ export type ActivityItem = {
   document?: string
   version?: number
 }
+
+export type NewActivityReply = ActivityReply & { at: string }
+
+export type NewActivityItem = ActivityItem & { at: string; replies?: NewActivityReply[] }
 
 export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 

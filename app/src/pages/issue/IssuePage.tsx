@@ -1,6 +1,6 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type RefObject, type SetStateAction } from 'react'
-import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
+import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, NewActivityItem, NewActivityReply, NewIssueInput, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
@@ -257,8 +257,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
     const { due, ...copied } = copyOf(issue)
-    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] }, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
+    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] } satisfies NewIssueInput, true)
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -672,7 +672,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
     if (!t && !files.value.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value }])
+    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
@@ -682,7 +682,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = useMemo(() => threadSessions(feed), [feed])
-  const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a)), [id, meId])
+  const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
   useCommentShown(page, feed, comment, !stepping)
   const day = new Date().toDateString()
   const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []

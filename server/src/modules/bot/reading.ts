@@ -169,12 +169,13 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     },
 
     async named(tx, accountId, said) {
-      const tokens = idsIn(said).slice(0, 500)
+      const tokens = idsIn(said)
       if (!tokens.length) return []
-      const hidden = await hiddenAmong(records, accountId, tokens, tx)
       const ids = new Set<string>()
       for (const collection of ['issues', 'documents', 'projects']) for (const record of await records.list(accountId, collection, { ids: tokens, fields: [], tx })) ids.add(record.id)
-      return tokens.filter(token => ids.has(token) && !hidden.has(token))
+      const named = tokens.filter(token => ids.has(token))
+      const hidden = await hiddenAmong(records, accountId, named, tx)
+      return named.filter(id => !hidden.has(id))
     },
   }
 }

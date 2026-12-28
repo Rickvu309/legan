@@ -16,8 +16,10 @@ export function changeStream(
   after: number,
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
+  person?: AccountId,
 ): ReadableStream<Uint8Array> {
   let cursor = after
+  let visible = after
   let closed = false
   let reading = false
   let again = false
@@ -56,7 +58,7 @@ export function changeStream(
             again = false
             for (;;) {
               if (closed) return
-              const page = await ws.changesSince(accountId, cursor)
+              const page = await ws.changesSince(accountId, cursor, { person, visibleSeq: !ready })
               if (closed) return
               if (page.resync) {
                 send('event: resync\ndata: {}\n\n')
@@ -65,11 +67,12 @@ export function changeStream(
               }
               for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
               cursor = page.seq
+              visible = page.visibleSeq ?? cursor
               if (!page.more) break
             }
             if (!ready) {
               ready = true
-              send(`event: ready\ndata: ${JSON.stringify({ seq: cursor })}\n\n`)
+              send(`event: ready\ndata: ${JSON.stringify({ seq: visible })}\n\n`)
             }
           } while (again)
         } catch (error) {

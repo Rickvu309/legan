@@ -16,7 +16,7 @@ import { deleteSnapshot, documentLocationChange, documentRole, documentScope, do
 import type { LocationChange } from './documentState.ts'
 import { isDeck } from './deckModel.ts'
 import { onDocumentSave } from '../../../lib/remote/index.ts'
-import { refusalText } from './versionHistory.ts'
+import { numberedSave, refusalText } from './versionHistory.ts'
 import { firstRevision, timeNow } from './documentDates.ts'
 import { available } from '../../../lib/available.ts'
 import { KeptNote } from './KeptNote.tsx'
@@ -61,8 +61,12 @@ onDocumentSave(e => {
   const options: ToastOptions = { tone: 'error', replaceKey: 'doc-save-' + e.id }
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') {
-    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version!.n } }))
-    if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
+    if (!numberedSave(e)) {
+      toast(refusalText(null, 'save'), options)
+      return
+    }
+    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
+    if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   }
   else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
 })
@@ -142,7 +146,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
 
   const askLegan = ({ title }: { title?: string | undefined } = {}) => {
     const prompt = `Draft the body of "${title || doc?.title?.trim() || 'this document'}"`
-    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current } as AgentContext)
+    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current })
     else navigate('/workbench')
   }
 

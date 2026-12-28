@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import type { Doc, Issue } from '../../../../../shared/index.ts'
-import { ActionMenu, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
+import { ActionMenu, Button, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
@@ -203,7 +203,8 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
   const checking = useCheckingOn(run)
-  const follow = useFollow([session.activities.length, session.activities.at(-1), run?.state])
+  const last = session.activities.at(-1)
+  const follow = useFollow([session.activities.length, last, run?.state])
   const name = sessionName(session as NamedSession, issue)
   useEffect(() => { document.title = name; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [name])
   useEffect(() => { markSeen(session.id) }, [session.id, session.activities.length, live])
@@ -261,6 +262,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
+            {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
           </div>

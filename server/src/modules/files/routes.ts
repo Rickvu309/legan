@@ -88,10 +88,20 @@ export function fileRoutes(
     return c.json(await receive(c, accountId, store), 201)
   })
 
-  app.get('/files/:id', async c => {
+  readingRoutes(app, store, requireAccount, '/files/:id')
+}
+
+export function readingRoutes(app: Hono<Env>, store: FileFunctions, requireAccount: (c: Context<Env>) => Promise<AccountId>, path: string, allows?: (account: AccountId, entry: string, file: string) => Promise<boolean>) {
+  const file = async (c: Context<Env>) => {
     const accountId = await requireAccount(c)
     const id = parseId('file', c.req.param('id'))
-    const opened = id ? await store.open(accountId, id) : null
+    const entry = c.req.param('entry')
+    if (!id || (allows && (!entry || !(await allows(accountId, entry, id))))) throw notFound()
+    return { accountId, id }
+  }
+  app.get(path, async c => {
+    const { accountId, id } = await file(c)
+    const opened = await store.open(accountId, id)
     if (!opened) throw notFound()
     const { meta, stream } = opened
     return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
@@ -106,10 +116,9 @@ export function fileRoutes(
     })
   })
 
-  app.get('/files/:id/text', async c => {
-    const accountId = await requireAccount(c)
-    const id = parseId('file', c.req.param('id'))
-    const text = id ? await store.text(accountId, id, { until: AbortSignal.timeout(STORE_LIMITS.answerMs) }) : null
+  app.get(path + '/text', async c => {
+    const { accountId, id } = await file(c)
+    const text = await store.text(accountId, id, { until: AbortSignal.timeout(STORE_LIMITS.answerMs) })
     if (!text) throw notFound()
     return c.json(text)
   })

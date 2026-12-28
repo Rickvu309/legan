@@ -313,7 +313,7 @@ for (const [what, before] of Object.entries(TOUCHED)) test(`a proposal stays beh
   assert.deepEqual(c.taken, [], 'nothing starts when Legan asks for the whole request')
   assert.equal(c.kept().length, 1)
   const whole = await c.turn('Cut the history and the proof from the memo')
-  assert.match(await whole.start(), /^Noted, but/)
+  assert.match(await whole.start(), /^Noted\. .*So ask nothing more in this answer\.$/)
   await whole.reply('All right.')
   assert.equal(c.taken.length, 1, 'words that say it all still start')
   assert.equal(await c.handed(c.taken.flat()), 'alone')
@@ -1222,6 +1222,50 @@ for (const choice of ['both messages', 'the yes alone', 'both messages in an ite
   assert.deepEqual(c.kept(), ['touched'])
   assert.match(told, SHORT)
   assert.deepEqual(c.taken, [])
+})
+
+for (const answer of ['In my document Shop rules, take out Rule 3 and leave the other rules as they are.', 'The second one please.']) for (const before of ['Yes, do exactly that.', 'Take out Rule 3.']) test(`“${answer}” starts work once Legan asked for the whole request after “${before}”`, async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', true)
+  const first = await c.turn('Look at my document Shop rules. Say what you would cut and ask me.')
+  await first.use('read_work', { id: 'ISS-1' })
+  await first.reply('LEGAN_ASKS: Shall I cut Rule 2?')
+  const short = await c.turn(before)
+  assert.match(await short.start(), /asking the person to write the whole request in one sentence\./)
+  await short.reply('LEGAN_ASKS: What is the whole request?')
+  assert.deepEqual(c.taken, [])
+  const whole = await c.turn(answer)
+  for (const noted of ['Noted. ', 'Noted already. ']) {
+    const told = await whole.start()
+    assert.ok(told.startsWith(noted), told)
+    assert.match(told, /So ask nothing more in this answer\.$/)
+    assert.doesNotMatch(told, /whole request/)
+  }
+  await whole.reply('All right.')
+  const { rows } = await c.db.query<{ key: string }>('select key from bot_entries where id = $1', [whole.id])
+  assert.deepEqual(c.taken, [rows.map(row => row.key)])
+  assert.equal(await c.handed(c.taken.flat()), 'alone')
+})
+
+test('a short choice after a proposal kept back may still need the whole request', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  await setAsked(c, 'own_only = false')
+  const turn = await c.turn('The second one please.')
+  assert.match(await turn.start(), /Only if they don’t, end by asking the person to write the whole request in one sentence\. Then nothing starts\.$/)
+  assert.equal(await turn.start(), 'Noted already.')
+})
+
+test('a short choice after a yes that took a proposal along may still need the whole request', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /goes with it\./)
+  await yes.reply('LEGAN_ASKS: Which of the two?')
+  assert.deepEqual(c.taken, [])
+  await setAsked(c, 'own_only = false')
+  const turn = await c.turn('The second one please.')
+  assert.match(await turn.start(), /^Noted, but .*Then nothing starts\.$/)
 })
 
 for (const split of [false, true]) test(`a yes with a request to cut Rule 3 starts work in ${split ? 'two messages' : 'one message'}`, async t => {

@@ -35,10 +35,11 @@ function openDeck() {
   return { held, call, run }
 }
 
-async function twoSlides(): Promise<DeckFile> {
+async function twoSlides(picture = false): Promise<DeckFile> {
   const { held, run } = openDeck()
   await run('update({ target: "s:4", text: "Doanh thu vượt kế hoạch" })')
   await run('const s = insert({ kind: "slide" }); insert({ kind: "block", block: "column", parent: s, box: { x: 120, y: 240, w: 1400, h: 600 }, title: "", subtitle: "Tỷ đồng", rows: [["Tháng 1", 131.2], ["Tháng 2", 128.1], ["Tháng 3", 171.9]], focus: "Tháng 3", source: "Sổ bán hàng" })')
+  if (picture) await run('insert({ parent: "s:3", kind: "icon", icon: "star", box: { x: 80, y: 240, w: 120, h: 120 } })')
   return held.deck
 }
 
@@ -63,14 +64,20 @@ test('the agent can look at a slide it made', async () => {
   assert.ok(engine.check(held.deck))
 })
 
-test('a chart block is a real PowerPoint chart, with its numbers in a workbook', async () => {
-  const zip = await JSZip.loadAsync(await engine.pptx(await twoSlides()))
+test('the same deck gives the same PowerPoint file with its picture, chart and workbook', async () => {
+  const deck = await twoSlides(true)
+  const first = await engine.pptx(deck)
+  const zip = await JSZip.loadAsync(first)
+  assert.match(await zip.file('ppt/slides/slide1.xml')?.async('string') ?? '', /<p:pic>/)
   const chart = await zip.file('ppt/charts/chart1.xml')?.async('string')
   assert.match(chart ?? '', /<c:barChart>/)
+  assert.match(chart ?? '', /<c:v>171\.9<\/c:v>/)
   const book = await zip.file('ppt/embeddings/chart1.xlsx')?.async('uint8array')
   assert.ok(book)
   const sheet = await (await JSZip.loadAsync(book)).file('xl/worksheets/sheet1.xml')?.async('string')
   assert.match(sheet ?? '', /<v>171\.9<\/v>/)
+  await new Promise(resolve => setTimeout(resolve, 2100))
+  assert.ok(Buffer.from(first).equals(await engine.pptx(deck)))
 })
 
 test('a chart that writes 6,8 stays a real chart, shows 6,8 to every reader, and keeps the text in step with the number', async () => {
@@ -194,5 +201,15 @@ test('the package carries its licences and none of the marks its notice excludes
   for (const pack of ['aws', 'azure', 'gcp', 'k8s', 'tech']) {
     const chunk = files.find(file => new RegExp(`^dist/server/${pack}-\\w+\\.js$`).test(file))
     assert.ok(chunk === undefined || readFileSync(join(PACKAGE, chunk)).byteLength < 600, `${pack} icons are in the package`)
+  }
+})
+
+test('the studio guides say how many figures fit in a deck', () => {
+  const folder = join(PACKAGE, 'files')
+  const guides = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('SKILL.md'))
+  assert.ok(guides.includes('procedures/studio/SKILL.md'))
+  for (const file of guides) {
+    const guide = readFileSync(join(folder, file), 'utf8')
+    if (/\bstudio\b/i.test(guide)) assert.ok(guide.includes('Use at most one 3D figure with studio light in each deck, also where this guide asks for more. A second one makes the deck too large to save. Show the others as plans.'), file)
   }
 })

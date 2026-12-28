@@ -1,4 +1,4 @@
-import type { ActivityItem, ChannelMessage, Issue, NewInboxItem, Person, Team } from '../../../shared/index.ts'
+import type { ActivityItem, ChannelMessage, Issue, NewInboxItem, NewIssueInput, Person, Team } from '../../../shared/index.ts'
 import { nowIso } from './feed.ts'
 import { cutText } from './cutText.ts'
 import { dueFields, issueIdSource } from './issueFields.ts'
@@ -45,7 +45,7 @@ type IntakeState = {
 
 type Intake<M extends Message> = {
   message: M & Routed & { issue: string | null }
-  issue: (Issue & { description: string }) | null
+  issue: (NewIssueInput & { description: string }) | null
   notification: NewInboxItem | null
   activity: ActivityItem | null
 }
@@ -167,7 +167,7 @@ function senderOf(m: Message, state: Pick<IntakeState, 'session' | 'people'>): s
   return state.people.find(p => p.email?.toLowerCase() === from)?.id ?? null
 }
 
-export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): Issue & { description: string } {
+export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): NewIssueInput & { description: string } {
   return {
     id, team, title: messageTitle(m), description: messageBody(m), status: TRIAGE, priority: 'none',
     assignee: null, creator, labels: [], project: null, ...dueFields(null), parent: null, subscribed: true,

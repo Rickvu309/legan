@@ -454,7 +454,7 @@ export const SessionRerunRefused: Story = {
   },
 }
 const AGAIN_RUN = 'run-story-3'
-const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M( on .+)?\.$/
+const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/
 const rerunRun = (at: string, fields: Partial<Run> & Pick<Run, 'state'>) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
@@ -602,7 +602,7 @@ export const SessionRecovered: Story = {
     await t.findByText(RECOVERED_END)
     const line = canvasElement.querySelector<HTMLElement>('.ses-rerun')
     const [first, again] = recoveredRuns()
-    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)} on Máy quầy.`)
+    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)}.`)
     await noFailure(thread(canvasElement))
     await expect(endActions(canvasElement)).toEqual([])
   },
@@ -1217,7 +1217,7 @@ export const SessionHostedStart: Story = {
     const stop = watchStatus(segment)
 
     update(s => ({ pendingWork: { ...s.pendingWork, [START.id]: { ...s.pendingWork![START.id], sent: true } } }))
-    await waitFor(() => expect(status).toHaveTextContent(`Sent to ${START.computer}`))
+    await waitFor(() => expect(status).toHaveTextContent(/^Sent$/))
 
     update(s => ({ agentSessions: [emptyRecord(s), ...s.agentSessions] }))
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -1234,7 +1234,7 @@ export const SessionHostedStart: Story = {
     await expect(prompt.isConnected).toBe(true)
     await expect(prompt.getAnimations({ subtree: true })).toEqual([])
     await expect(within(segment).getByRole('status')).toBe(status)
-    await expect(status).toHaveTextContent(`Sent to ${START.computer}`)
+    await expect(status).toHaveTextContent(/^Sent$/)
     await expect(canvasElement.querySelector<HTMLElement>('.ses-thread .as-shimmer:not(.is-still)')).toBeNull()
 
     update(s => ({
@@ -1870,6 +1870,26 @@ export const SessionCardAfterRestoreByAccount: Story = {
   },
 }
 
+export const SessionCardAfterMemberRestore: Story = {
+  ...page('/workbench', { setup: () => {
+    const writer = { ...someoneElse()!, id: LIVE_ACCOUNT }
+    update(s => ({
+      workspace: { ...s.workspace, isShared: true },
+      session: { ...s.session, me: 'acct_reader' },
+      people: [{ ...s.people.find(p => p.id === s.session.me)!, id: 'acct_reader' }, writer],
+    }))
+    const to = docSession()
+    restoreOne(writer.id)
+    return to
+  } }),
+  name: 'Session card names the workspace member who restored a version',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced/ })
+    await expect(card).toHaveTextContent(someoneElse()!.name + ' restored version 1')
+  },
+}
+
 export const SessionCardAfterRestoreByFormerMember: Story = {
   ...page('/workbench', { setup: () => { const to = docSession(); restoreOne('gone-member'); return to } }),
   name: 'Session card names a former member only for someone who left',
@@ -2126,25 +2146,31 @@ const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): St
 export const SessionClaimedQuickly = quickClaim('Session claimed and confirmed at once goes straight to working', {}, /^Sent$/)
 export const SessionClaimedQuicklyAfterWaiting = quickClaim('Session that waited for a computer goes straight to working', { queuedCause: 'all_offline', queuedReason: REASON.all_offline }, /^Waiting for a computer to come online/)
 
+export const SessionSentStill: Story = {
+  ...page('/workbench', { setup: () => claimStory({ requestedMachine: START.machine }) }),
+  name: 'Session sent to a chosen computer, still',
+}
+
+export const SessionSentStillDark: Story = { ...SessionSentStill, name: 'Session sent to a chosen computer, still, dark', globals: { theme: 'dark' } }
+
 export const SessionClaimedUnconfirmed: Story = {
   ...page('/workbench', { setup: () => claimStory() }),
-  name: 'Session its computer hasn’t confirmed says where it was sent, then works',
+  name: 'Session its computer hasn’t confirmed says it was sent, then works',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText(START.ask, { selector: '.as-bubble' })
     const row = await sidebarRow(c, 'Count the weekly stock')
     const { heard, line, stop } = hearThread(canvasElement)
     setClaim(true)
-    const claimed = performance.now()
-    await waitFor(() => expect(line()).toBe(`Sent to ${START.computer}`), { timeout: 4000 })
-    await expect(performance.now() - claimed).toBeGreaterThan(900)
+    await new Promise(ok => setTimeout(ok, 1200))
+    await expect(line()).toBe('Sent')
     await expect(row).toHaveTextContent('Starting…')
     await expect(row).not.toHaveTextContent('Working…')
     setClaim(false)
     await waitFor(() => expect(line()).toBe('Working…'))
     await waitFor(() => expect(row).toHaveTextContent('Working…'))
     stop()
-    await expect(heard).toEqual(['Sent', `Sent to ${START.computer}`, 'Working…'])
+    await expect(heard).toEqual(['Sent', 'Working…'])
   },
 }
 

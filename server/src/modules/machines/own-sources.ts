@@ -9,7 +9,7 @@ import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
 import { computerState } from './sources.ts'
-import { ownComputer, type Computer } from './store.ts'
+import { computerOwner, ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
 const MOST = 20
@@ -157,8 +157,8 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     const { machine_id: machine, agent, name, kind, host, model } = row
     const next = gone || !inUse(row.account_id) ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
     if (isDeepStrictEqual(next, row.shown)) return
-    const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id }
-    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id } as const
+    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, row.account_id, machine), data: next } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') platform.log.warn('machines.source_mirror_refused', { machineId: machine, status: result.status })
     if (row.shown || next) await tx.query('update machines_sources set shown = $2 where id = $1', [row.id, next && JSON.stringify(next)])
   }
