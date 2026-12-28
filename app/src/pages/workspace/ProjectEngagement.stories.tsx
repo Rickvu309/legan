@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Doc, Issue, ProjectFile } from '../../../../shared/index.ts'
+import { rememberText } from '../../lib/files/knownText.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
@@ -193,5 +194,19 @@ export const ProjectOpensResult: Story = {
     await expect(seenAt(), 'the project alone does not open it').toBeUndefined()
     await userEvent.click(link)
     await waitFor(() => expect(seenAt()).toBe(MADE_AT))
+  },
+}
+
+export const ProjectSourceText: Story = {
+  ...page('/project/' + ID, { setup: () => {
+    engage({ files: FILES.map((f, i) => i === 2 ? f : { ...f, fileId: f.id, text: 'waiting' }) })()
+    rememberText('f-list', { text: 'unread', lineCount: 0, truncated: false })
+    rememberText('f-report', { text: 'ok', lineCount: 7, truncated: false })
+  } }),
+  name: 'The sources count and order match the text in each file',
+  play: async ({ canvasElement }) => {
+    const { sources } = await sections(canvasElement)
+    await expect(sources.getByText('3, Legan reads 1')).toBeVisible()
+    await expect(sources.getAllByRole('button', { name: /^(Customer list|Launch report|Pricing)/ }).map(b => b.textContent?.split('.')[0])).toEqual(['Launch report 2026', 'Pricing', 'Customer list'])
   },
 }

@@ -72,3 +72,14 @@ export function builtSize(deck: Built | null, changing: boolean): string | null 
   if (changing || !slides.length) return total
   return slides.some(slide => slide.ready !== undefined) ? `${finishedSlides(slides).length} of ${total}` : `${total} so far`
 }
+
+export function resultLine(items: Pick<ResultItem, 'kind'>[], files: { path: string }[], saving: boolean, slides = false) {
+  if (!items.length) return saving ? 'Saving the result…' : 'The result wasn’t saved as a document.'
+  const saved = new Set(items.map(item => item.kind))
+  if (saved.size === 2) return ''
+  const missing = saved.has('deck') ? 'document' : 'deck'
+  if (files.some(file => FILES[file.path]?.kind === missing) || (missing === 'deck' && slides)) {
+    return saving ? `Saving the ${missing}…` : `The ${missing} wasn’t saved.`
+  }
+  return saving ? 'Saving another result…' : 'Another result wasn’t saved.'
+}

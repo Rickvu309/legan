@@ -3740,3 +3740,28 @@ function OpenSentFiles({ children }: { children: ReactNode }) {
 export const SessionSentWithFilesOpenStill = sentWithStory('Session sent with, files open, still', {
   [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: READ_STATES },
 }, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
+
+export const SessionSecondResult: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = docSession()
+    setRun({ saving: true })
+    update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', state: 'done', files: [{ path: 'report.md', fileId: 'report' }, { path: 'deck.json', fileId: 'slides' }] })] })
+    return to + '?pane=details'
+  } }),
+  name: 'A deck arrives after the document in the same turn',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toHaveTextContent('Saving the deck…')
+    await expect(slot.closest('.ses-seg')).toHaveTextContent('Land rights memo')
+    setRun({ saving: undefined, notKept: true })
+    await expect(await notKeptSlot(canvasElement)).toHaveTextContent('The deck wasn’t saved.')
+    await waitFor(() => expect(threadStatus(canvasElement)).toHaveTextContent('The deck wasn’t saved.'))
+    update(s => ({
+      documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ ...s.documentVersions![0], id: 'deck-late', document: 'deck-run-1', kind: 'deck', title: 'Lease terms', run: 'run-story-2' })],
+      agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, documents: ['doc-run-1', 'deck-run-1'] } : x),
+    }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull())
+    await expect(threadStatus(canvasElement)).toHaveTextContent(/saved$/)
+  },
+}

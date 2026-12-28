@@ -4,6 +4,7 @@ import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIc
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
 import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
+import { readText } from './followText.ts'
 import { knownText, rememberText } from './knownText.ts'
 import { previewText } from './preview.ts'
 import { fileSubtitle } from './subtitle.ts'
@@ -126,11 +127,12 @@ export const openFilePreview = (props: Omit<FilePreviewProps, 'onClose'>) => ope
 function useCurrent(file: ShownFile): ShownFile {
   const waiting = file.text === 'waiting' ? file.fileId : null
   const known = waiting ? knownText(waiting) : undefined
-  const read = useStoredText(known ? null : waiting)
+  const [asked, setAsked] = useState<FileId>(null)
+  useEffect(() => {
+    if (waiting && !known) void readText(waiting).then(() => setAsked(waiting))
+  }, [waiting, known])
   if (known) return { ...file, ...known }
-  if (!waiting || read?.status === 'error') return file
-  if (!read) return { ...file, reading: true }
-  return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated, damaged: read.damaged }
+  return waiting && asked !== waiting ? { ...file, reading: true } : file
 }
 
 export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {

@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Doc, Project } from '../../../../shared/index.ts'
 import { IssueRow, ResourceLink } from '../../design-system/index.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { followText } from '../../lib/files/followText.ts'
 import { openFilePreview } from '../../lib/files/FileView.tsx'
 import { KINDS, kindOf } from '../../lib/files/files.ts'
 import { hrefTo } from '../../lib/router.ts'
@@ -57,6 +58,11 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
     canSee: d => !!documentRole(d, me),
     agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
   }, results), [p, documents, issues, results, me, settings, people, session, teams, projects])
+  useEffect(() => {
+    for (const source of sources) {
+      if (source.kind === 'file' && source.file.text === 'waiting' && source.file.fileId) void followText(source.file.fileId)
+    }
+  }, [sources])
   const newItems = useNewDocumentItems({ project: p.id })
   const [madeOpen, setMadeOpen] = useState(true)
   const [allMade, setAllMade] = useState(false)
