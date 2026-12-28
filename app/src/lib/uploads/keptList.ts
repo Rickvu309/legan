@@ -61,7 +61,7 @@ const filesOf = (key: DraftKey, saved: string): Upload[] => shown(saved, progres
 const filesIn = (key: DraftKey): Upload[] => filesOf(key, getState().composerDrafts?.[key] ?? '')
 const withoutProgress = (files: readonly Upload[]): Saved[] => files.map(({ progress: _progress, ...file }) => file)
 
-export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string): void {
+export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file?: string, moving = false): void {
   const key = movedTo.get(file ?? '') ?? at
   const before = filesIn(key)
   const files = fn(before)
@@ -70,6 +70,7 @@ export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file
   if (JSON.stringify(was) === JSON.stringify(now)) return
   const saved = now.map(item => item.error === UNFINISHED ? { key: item.key, name: item.name, state: 'uploading' } : item)
   saveDraft(key, saved.length ? JSON.stringify(saved) : '', {
+    moving,
     taken: id => takenAway.has(key, id),
     dropUploads: before.filter(item => item.state === 'uploading' || (item.error === UNFINISHED && item.key === file)).map(item => item.key),
   })
@@ -95,7 +96,7 @@ export function clearFiles(at: DraftKey, files: readonly Upload[], sent: readonl
 export function moveFiles(from: DraftKey, to: DraftKey): void {
   if (from === to) return
   const files = filesIn(from).filter(file => file.error !== UNFINISHED)
-  changeFiles(from, () => [])
+  changeFiles(from, () => [], undefined, true)
   for (const file of files) cameFrom.set(file.key, [...(cameFrom.get(file.key) ?? []), from])
   for (const file of files) if (file.state === 'uploading') movedTo.set(file.key, to)
   changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))])

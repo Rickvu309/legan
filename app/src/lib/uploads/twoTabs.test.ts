@@ -20,7 +20,7 @@ function picker(tab: Tab, draft: Draft = DRAFT) {
   return uploads
 }
 
-type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'session:ses-1'
+type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'issue:hr' | 'session:ses-1'
 type Lists = typeof import('./keptList.ts')
 type Tab = Lists & { page: Page; store: typeof import('../store.ts') }
 
@@ -583,4 +583,32 @@ test('dismissing an unfinished upload after the owner closed lasts across reload
   picker(other).remove('slow')
   await settle()
   assert.deepEqual(await reloaded(browser), [])
+})
+
+for (const back of ['one', 'two'] as const) test(`a new issue keeps its file when tab ${back} moves it back after both changed teams`, async () => {
+  const pair = await bothShow('report', 'issue:eng')
+  const { browser, one, two, settle } = pair
+  for (let trip = 0; trip < 3; trip++) {
+    for (const tab of [one, two]) {
+      picker(tab, 'issue:eng').moveTo('issue:ops')
+      await settle()
+    }
+    for (const tab of [pair[back], back === 'one' ? two : one]) {
+      picker(tab, 'issue:ops').moveTo('issue:eng')
+      await settle()
+      const later = await open(browser)
+      assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [['report ready'], []])
+      later.page.close()
+    }
+  }
+})
+
+test('a new issue moved to different teams keeps a single copy of its file', async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:hr')
+  await settle()
+  const later = await open(browser)
+  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops'), shown(later, 'issue:hr')], [[], ['report ready'], []])
 })
