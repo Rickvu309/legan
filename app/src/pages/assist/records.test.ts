@@ -20,6 +20,14 @@ test('a key is found however it is typed, and the whole key comes first', () => 
   assert.deepEqual(keys('req1'), ['REQ-1', 'REQ-10'])
 })
 
+test('a typed hyphen counts in a key with digits before it, and without one both readings match', () => {
+  const quarters = ['Q4-12', 'Q41-2', 'Q4-1'].map(key => record(key, 'Report'))
+  const matching = (q: string) => findRecords({ ...PLAIN, project: null, records: quarters }, q).flatMap(one => one.whole ? [one.record.key] : [])
+  for (const q of ['Q4-12', 'q4-12', ' q4 - 12 ']) assert.deepEqual(matching(q), ['Q4-12'], q)
+  for (const q of ['q412', 'Q4 12']) assert.deepEqual(matching(q), ['Q4-12', 'Q41-2'], q)
+  for (const q of ['', 'q4', 'q4-']) assert.deepEqual(matching(q), [], q)
+})
+
 test('Vietnamese matches with and without accents', () => {
   for (const q of ['nhac han', 'nhắc hạn', 'thanh toan nhac']) assert.deepEqual(keys(q), ['REQ-1'], q)
   assert.deepEqual(keys('doi soat'), ['REQ-2'])
