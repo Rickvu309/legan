@@ -20,6 +20,7 @@ export type PromptInput = {
   attached: readonly string[]
   held: readonly string[]
   earlier: readonly PromptMessage[]
+  groundless?: number
   files: string[]
   earlierFiles: string[]
   notReadNow?: readonly string[]
@@ -179,8 +180,12 @@ function contextParts({ issue, project, sources, inFolder, leftOut = 0, attached
 export const EARLIER_CHARS = 24_000
 export const MESSAGE_CHARS = 4_000
 
-function earlierPart(messages: readonly PromptMessage[]): string | null {
-  if (!messages.length) return null
+const groundlessLine = (count: number): string => count === 1
+  ? '(1 earlier answer of yours is left out, because what it was based on is gone. If the request needs it, ask.)'
+  : `(${count} earlier answers of yours are left out, because what they were based on is gone. If the request needs them, ask.)`
+
+function earlierPart(messages: readonly PromptMessage[], groundless: number): string | null {
+  if (!messages.length && !groundless) return null
   const kept: string[] = []
   let left = EARLIER_CHARS
   for (const { from, text, quoted } of messages.toReversed()) {
@@ -193,6 +198,7 @@ function earlierPart(messages: readonly PromptMessage[]): string | null {
   return [
     'This conversation so far, oldest first. The request to answer now comes after it.',
     missing > 0 && `(${missing} older ${missing === 1 ? 'message is' : 'messages are'} left out.)`,
+    groundless > 0 && groundlessLine(groundless),
     ...kept,
   ].filter(Boolean).join('\n')
 }
@@ -241,7 +247,7 @@ export function buildPrompt(input: PromptInput): string {
     project,
     sources,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
-    !input.resuming && earlierPart(input.earlier),
+    !input.resuming && earlierPart(input.earlier, input.groundless ?? 0),
     messagePart(input),
   ]
   return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')

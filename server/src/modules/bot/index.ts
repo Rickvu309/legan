@@ -65,7 +65,7 @@ export type BotHandle = {
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
-  standing: typeof standing
+  standing(tx: Tx, accountId: AccountId, works: Parameters<typeof standing>[3]): Promise<boolean>
   shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   endsItsSend: typeof endsItsSend
@@ -204,7 +204,7 @@ export const bot: Module<BotHandle> = {
       begin: turns.begin,
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
-      standing,
+      standing: (tx, accountId, works) => standing(records, tx, accountId, works),
       async shown(accountId, text) {
         const { show, titled } = await wordingOf(accountId, [text])
         return { text: show(text), titled }
