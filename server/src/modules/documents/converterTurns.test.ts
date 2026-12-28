@@ -152,18 +152,19 @@ async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+async function orderOf(builds: number, reports: number) {
+  const order: string[] = []
+  const queue = (line: 'starts' | 'results' | 'downloads', account: string) => inTurn(async () => void order.push(line), { line, account })
+  const jobs = await whileTaken(async () => [
+    ...Array.from({ length: builds }, (_, n) => queue('starts', String(n))),
+    queue('downloads', 'reader'),
+    ...Array.from({ length: reports }, (_, n) => queue('results', String(n))),
+  ])
+  await Promise.all(jobs)
+  return order
+}
+
 test('a download follows two builds and lets up to four jobs go first while finished reports wait', async () => {
-  async function orderOf(builds: number, reports: number) {
-    const order: string[] = []
-    const queue = (line: 'starts' | 'results' | 'downloads', account: string) => inTurn(async () => void order.push(line), { line, account })
-    const jobs = await whileTaken(async () => [
-      ...Array.from({ length: builds }, (_, n) => queue('starts', String(n))),
-      queue('downloads', 'reader'),
-      ...Array.from({ length: reports }, (_, n) => queue('results', String(n))),
-    ])
-    await Promise.all(jobs)
-    return order
-  }
   assert.deepEqual(await orderOf(3, 0), ['starts', 'starts', 'downloads', 'starts'])
   assert.deepEqual(await orderOf(2, 1), ['results', 'starts', 'downloads', 'starts'])
   assert.deepEqual(await orderOf(0, 5), ['results', 'results', 'results', 'results', 'downloads', 'results'])
