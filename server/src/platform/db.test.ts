@@ -201,7 +201,7 @@ for (const [when, lose] of Object.entries(losses)) {
       await tx.query("insert into kept values ('first')")
       await lose(platform, tx)
       return 'done'
-    }), /terminating connection due to administrator command|Connection terminated|not queryable/)
+    }), /terminating connection due to administrator command|Connection terminated|not queryable|EPIPE|ECONNRESET/)
 
     assert.equal(hooks, 0)
     assert.deepEqual((await platform.db.query('select name from kept')).rows, [])

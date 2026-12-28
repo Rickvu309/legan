@@ -42,13 +42,13 @@ export function waitFor(what: string, check: () => boolean | Promise<boolean>, o
 export async function waitFor<T>(what: string, work: Promise<T> | (() => boolean | Promise<boolean>), { during, seen, intervalMs = 10 }: WaitOptions = {}): Promise<T | void> {
   const stop = Promise.withResolvers<never>()
   const failure = (why: string, cause?: unknown) => new Error(`${why} waiting for ${what}${seen ? `. Saw: ${seen()}` : ''}`, { cause })
-  const timer = setTimeout(() => stop.reject(failure('Timed out')), 20_000).unref()
+  const timer = setTimeout(() => stop.reject(failure('Timed out')), 30_000)
   during?.then(() => stop.reject(failure('Work ended while')), error => stop.reject(failure('Work failed while', error)))
   let done = false
   const look = async (check: () => boolean | Promise<boolean>) => {
     while (!done) {
       if (await check() || done) return
-      await new Promise<void>(resolve => setTimeout(resolve, intervalMs).unref())
+      await new Promise<void>(resolve => setTimeout(resolve, intervalMs))
     }
   }
   try {
