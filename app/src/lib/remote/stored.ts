@@ -83,13 +83,15 @@ class PastMost extends Error {
 
 export const isPastMost = (error: unknown): boolean => error instanceof PastMost
 
+export function mostFor(storage: DraftStorage, account: string, key: string, instead: string | null = null): number {
+  const own = [`${OWN}${account}.`, `${KEPT_PREFIX}${account}.`]
+  let size = key.length
+  for (const other of keysOf(storage)) if (other !== key && other !== instead && (other === PREFIX + account || own.some(prefix => other.startsWith(prefix)))) size += other.length + (storage.getItem(other)?.length ?? 0)
+  return MOST_TEXT - size
+}
+
 export function putText(storage: DraftStorage, account: string, key: string, text: string, instead: string | null = null): void {
-  if (text.length > (storage.getItem(key)?.length ?? 0)) {
-    const own = [`${OWN}${account}.`, `${KEPT_PREFIX}${account}.`]
-    let size = key.length + text.length
-    for (const other of keysOf(storage)) if (other !== key && other !== instead && (other === PREFIX + account || own.some(prefix => other.startsWith(prefix)))) size += other.length + (storage.getItem(other)?.length ?? 0)
-    if (size > MOST_TEXT) throw new PastMost('As much text is kept as may be.')
-  }
+  if (text.length > (storage.getItem(key)?.length ?? 0) && text.length > mostFor(storage, account, key, instead)) throw new PastMost('As much text is kept as may be.')
   storage.setItem(key, text)
 }
 
@@ -185,7 +187,17 @@ type Unsaved = NonNullable<AppState['leaving']>['left'][number]
 export type Waits = Pick<Unsaved, 'collection' | 'id' | 'history'>
 
 export function joined({ history, ...item }: Unsaved, before?: Unsaved): Unsaved {
-  return { ...item, stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
+  return { ...item, ...(before?.title && { title: before.title }), stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
+}
+
+const NEW_RECORD = 'factory:new:'
+
+export const isStarted = (slice: string, id: string): boolean => slice === 'issueDrafts' || id.startsWith(NEW_RECORD)
+
+export function startedAs(id: string, value: unknown): Unsaved {
+  const record = typeof value === 'string' ? parsed(value) : value
+  const title = isData(record) && typeof record['title'] === 'string' ? record['title'].trim() : ''
+  return { collection: 'started', id, stuck: true, ...(title && { title }) }
 }
 
 export function waitingAs(collection: string, id: string, data: unknown, before?: unknown, gone: unknown = [], changed: unknown = []): Waits[] {

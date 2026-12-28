@@ -27,7 +27,9 @@ export function startForm(drafts: Drafts | undefined, opts: Opened, chosen: obje
   return { form: { ...blank, ...saved, tool: tool && { ...tool, files: stopped(tool.files, () => undefined) }, ...given }, slot }
 }
 
-export const hasContent = (f: Draft) => !!(f.tool || f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
+const hasContent = (f: Draft) => !!(f.tool || f.title.trim() || f.description.trim() || f.links.length || f.subs.some(s => s.trim()))
+
+export const worthKeeping = (form: Draft, files: number): Draft | null => (hasContent(form) || files > 0 ? form : null)
 
 export function keptForm(drafts: Drafts | undefined, slot: string, form: Draft | null): { drafts: Drafts; slot: string } {
   const { [slot]: _mine, ...others } = drafts ?? {}

@@ -150,7 +150,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
   async function pass() {
     const { promise: late, resolve } = Promise.withResolvers()
     const timer = setTimeout(resolve, tellMs)
-    await Promise.race([late, (async () => onLimit())().catch(error => log(`hub: a reached limit was not passed on: ${plain(error.code ?? error.name)}`))])
+    await Promise.race([late, (async () => onLimit())().catch(error => log(`hub: what the hub said was not passed on: ${plain(error.code ?? error.name)}`))])
     clearTimeout(timer)
   }
 
@@ -170,6 +170,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
+    if (status === 503 && headers[OWN] === 'not_heard') return pause(facts.off, { first: pass })
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 429 && headers[OWN] === 'person_limit') return pause(limitOf(headers, hub), { first: pass })
     if (status !== 403) {

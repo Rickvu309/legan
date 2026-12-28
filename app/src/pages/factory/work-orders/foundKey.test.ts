@@ -7,7 +7,7 @@ import { foundKey, takeOldDraft } from './foundKey.ts'
 test('an unsent work order from a finding is a started item at logout, and its text is readable where text was left behind', () => {
   const key = foundKey({ attempt: 'wor-1:2', finding: 0 })
   const composerDrafts = { [key]: JSON.stringify({ title: 'Hide void invoices', text: 'In the list.', project: 'portal', requestId: 'r-1', extra: { phase: 'phs-1', criteria: [] } }) }
-  assert.ok(key.startsWith('factory:new:'), 'logout names it as the new item you started, not as a message')
+  assert.ok(key.startsWith('factory:new:'), 'logout names it as a new work order, not as a message')
   const saved = JSON.stringify({ composerDrafts })
   const storage = { length: 1, key: () => 'legan.drafts.acct_1', getItem: (at: string) => (at === 'legan.drafts.acct_1' ? saved : null), setItem() {}, removeItem() {} }
   assert.deepEqual(textLeft(storage, 'acct_1').map(({ text }) => text), ['Hide void invoices\nIn the list.'])

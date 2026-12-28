@@ -61,7 +61,11 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     else env.NEXT_ADDRESS = to
     return to
   }
-  return { ...one, origin: env.SITE_ORIGIN, apps, move, moveNext, holdKept }
+  const show = (key, state) => {
+    Object.assign(PRODUCTS.find(product => product.key === key), { open: state === 'open', ready: state === 'ready' })
+    return state
+  }
+  return { ...one, origin: env.SITE_ORIGIN, apps, move, moveNext, show, holdKept }
 }
 
 export function buildFailure(output) {

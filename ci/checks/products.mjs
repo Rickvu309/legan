@@ -8,6 +8,7 @@ export const fix = `change ${LIST}, never a copy, then run node ci/products.mjs 
 
 const READS_THE_LIST = ['app/src', 'server/src', 'site/worker']
 const PUBLIC_PAGES = ['app/src', 'docs-site/content', 'docs-site/src', 'site/src']
+const DOCS = 'docs-site/content/docs'
 const EXAMPLE = /(\.test\.[a-z]+|\.stories\.tsx)$|\/testing\/|\/fixtures\/|^app\/src\/styleguide\/|\.sql$/
 const TEXT = /\.(ts|tsx|js|mjs|json|css|html|mdx|md|xml|txt)$/
 
@@ -34,6 +35,7 @@ export function check({ root }) {
       found.push(error.message)
     }
   }
+  for (const { key, docs } of list.products) if (![`${docs}.mdx`, `${docs}/index.mdx`].some(page => existsSync(join(root, DOCS, page)))) found.push(`${LIST}: ${key}: its docs page ${docs} is not in ${DOCS}.`)
   const every = list.products.flatMap(addressesOf).map(hostOf)
   const closed = list.products.flatMap(product => [...(product.open ? [] : [product.address]), ...(product.nextAddress ? [product.nextAddress] : [])]).map(hostOf)
   const search = (folders, hosts, says) => {

@@ -7,7 +7,7 @@ import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
-import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -570,4 +570,75 @@ test('a reply put back above another quote names the place of its own quote too'
   editReply(ID, 'req_l2')
   assert.equal(draft(), '> **Prices**\n> Rice costs more.\n\nShorter')
   assert.deepEqual(sentPlaces(), [{ run: 'run_9' }, { document: 'doc-1' }])
+})
+
+const newerWork = Object.assign(new Error('A newer run has started here since. Answer or run that one instead.'), { status: 409, code: 'run_superseded' })
+const FROM_RUN = { label: 'Prices', text: 'Rice costs more.', runId: 'run_7' }
+const ANSWERED = { documentId: 'doc_1', answers: 'run_1', sources: ['doc_2'], files: [{ fileId: 'f1', name: 'stock.csv' }], quoted: [{ documentId: 'doc_3' }] }
+
+async function passedByNewerWork(requestId: string) {
+  reset('')
+  const refusals = [down, newerWork]
+  const seen: string[] = []
+  const answer = () => { seen.push(requestId); return Promise.reject(refusals[Math.min(seen.length, 2) - 1]!) }
+  assert.equal(await sendReply(ID, { requestId, text: 'Keep Jan 15', quote: FROM_RUN, with: ANSWERED }, answer), false)
+  assert.deepEqual([reply()!.reason, seen.length], ['offline', 1])
+  assert.equal(await retryReply(ID, requestId), false)
+  return seen
+}
+
+test('an answer that newer work has passed is never sent as an answer again, and keeps its words and all that goes with them, also over a reload', async () => {
+  const seen = await passedByNewerWork('req_w1')
+  for (const after of ['here', 'over a reload', 'behind a later reply']) {
+    if (after === 'over a reload') reload()
+    if (after === 'behind a later reply') await send('req_w2', 'Second')
+    assert.equal(retryReply(ID, 'req_w1'), null, after)
+    const { state, text, quote, with: carried } = unsentReply(ID, 'req_w1')!
+    assert.deepEqual([state, text, quote, carried], ['failed', 'Keep Jan 15', FROM_RUN, ANSWERED], after)
+  }
+  assert.deepEqual(seen, ['req_w1', 'req_w1'])
+})
+
+test('an answer that newer work has passed says so, also over a reload', async () => {
+  await passedByNewerWork('req_w3')
+  const says = () => REPLY_REASON[unsentReply(ID, 'req_w3')!.reason as keyof typeof REPLY_REASON]
+  assert.equal(says(), 'Newer work has started.')
+  reload()
+  assert.equal(says(), 'Newer work has started.')
+})
+
+test('an answer that newer work has passed goes as one new message with its quote, places, sources and files, also when it is pressed twice', async () => {
+  for (const reloaded of [false, true]) {
+    await passedByNewerWork('req_w4')
+    if (reloaded) reload()
+    const sent: unknown[] = []
+    let id = 0
+    const press = () => {
+      const kept = unsentReply(ID, 'req_w4')
+      if (!kept) return null
+      const { instead, ...rest } = sentAgainWith(kept) as { instead?: string }
+      const requestId = `req_new_${++id}`
+      return sendReply(ID, { requestId, text: kept.text, quote: kept.quote, with: rest }, async () => { sent.push({ requestId, instead, ...rest }) }, instead)
+    }
+    const [first, second] = [press(), press()]
+    assert.deepEqual([await first, second], [true, null])
+    assert.deepEqual(sent, [{ requestId: 'req_new_1', instead: 'req_w4', documentId: 'doc_1', sources: ANSWERED.sources, files: ANSWERED.files, past: 'run_1', quoted: ANSWERED.quoted }])
+    assert.deepEqual([reply()!.quote, kept()], [FROM_RUN, []])
+  }
+})
+
+test('words that newer work has passed go back into the box when that work asks something, and stay a message while the page still shows the old question', async () => {
+  await passedByNewerWork('req_w5')
+  const edits = (...runs: [string, string][]) => needsEdit({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID, 'req_w5'))
+  assert.deepEqual([edits(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), edits(['run_1', 'waiting_input'], ['run_2', 'done']), edits(['run_1', 'waiting_input'])], [true, false, false])
+})
+
+test('an answer to a question that is still open, and a message that is no answer, go again as the same request after every refusal', async () => {
+  for (const [error, carried] of [[down, { answers: 'run_1' }], [Object.assign(new Error('boom'), { status: 500 }), { answers: 'run_1' }], [newerWork, { past: 'run_1' }]] as const) {
+    reset('')
+    await sendReply(ID, { requestId: 'req_w6', text: 'Keep Jan 15', with: carried }, failing(error))
+    assert.equal((sentAgainWith(unsentReply(ID, 'req_w6')!) as { requestId?: string }).requestId, 'req_w6')
+    assert.notEqual(retryReply(ID, 'req_w6'), null)
+    await new Promise(ok => setTimeout(ok, 0))
+  }
 })

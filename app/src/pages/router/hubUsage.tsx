@@ -66,12 +66,12 @@ function Table({ week, by, column, label, unit }: { week: Week; by: Grouping; co
   )
 }
 
-type TokensProps = { id: string; call?: Call; groupings: readonly Choice[]; words: Words; current: string; now: WeekRead; description: ReactNode }
+type TokensProps = { id: string; call?: Call; groupings: readonly Choice[]; words: Words; current: string; now: WeekRead; newest?: string; description: ReactNode }
 
-export function Tokens({ id, call = 'usage', groupings, words, current, now, description }: TokensProps) {
+export function Tokens({ id, call = 'usage', groupings, words, current, now, newest, description }: TokensProps) {
   const [from, setFrom] = useState(current)
   const [by, setBy] = useState<Grouping>('day')
-  const other = useHubWeek(id, from === current ? null : from, call)
+  const other = useHubWeek(id, from === current ? null : from, call, newest)
   const { busy, again } = from === current ? now : other
   const answer = from === current ? now.answer : other.answer ?? now.answer
   if (now.answer && !now.answer.week && !now.answer.error) return null

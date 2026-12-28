@@ -192,7 +192,9 @@ export function HubPage({ id }: { id: string }) {
 function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
   const { id, name, state, tone, label } = view
   const current = thisWeek()
-  const now = useHubWeek(id, current)
+  const [unnamed, setUnnamed] = useState(0)
+  const newest = `${unnamed}`
+  const now = useHubWeek(id, current, 'usage', newest)
   return (
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<BackToRouter />}
       description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{withRequests(view, now)}</span></Inline>}>
@@ -209,9 +211,9 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
         <UsedFor source={hubPlaces([hub])[0]!.source} />
       </SettingsSection>
       <Callers hub={hub} name={name} />
-      <Guests hub={hub} view={view} />
+      <Guests hub={hub} view={view} unnamed={() => setUnnamed(n => n + 1)} />
       <Accounts hub={hub} name={name} online={state === 'online'} />
-      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
+      <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={now} newest={newest} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
     </SettingsPage>
   )
 }

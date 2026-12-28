@@ -12,6 +12,7 @@ import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 import { agentLines } from '../cli.mjs'
 
@@ -214,7 +215,7 @@ test('while a hub can’t be ended, the computer is not connected to the new acc
   hubStore(ctx.home).setLive({ ...await recordOf(2), address: null })
   ctx.backend.behave({ sameAccount: false })
   for (let round = 0; round < 2; round++) {
-    const run = cli({ ...envOf(ctx), NODE_OPTIONS: HURRIED, XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+    const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(HURRIED), XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
     assert.equal(await run.exited, 1, run.output())
     assert.match(run.output(), /not connected to the new account.*can’t be ended \(process 2\)\. Restart this computer, then try again\.\nAfter that, copy a fresh command from Legan \(Router\)/s)
     assert.doesNotMatch(run.output(), /Connected this computer|internet connection|^\s+at /m)
@@ -226,7 +227,7 @@ const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os 
 
 test('a first pairing needs no entry in the computer’s list of users', async t => {
   const ctx = await setup(t)
-  const run = cli({ ...envOf(ctx), NODE_OPTIONS: NAMELESS, LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(NAMELESS), LEGAN_HOME: join(ctx.dir, 'nameless'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url])
   assert.equal(await run.exited, 0, run.output())
   assert.match(run.output(), /Connected|connected/)
 })
@@ -407,6 +408,27 @@ test('start with a revoked token stops and says so, with exit code 2', async t =
   assert.equal(await run.exited, 2)
   assert.match(run.output(), /no longer linked to Legan/)
   assert.ok(!run.output().includes(ctx.config.token))
+})
+
+const NO_START_KNOWN = `--import=data:text/javascript,${encodeURIComponent(`import fs from 'node:fs'
+import os from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+const read = fs.readFileSync
+fs.readFileSync = (path, ...rest) => { if (path === '/proc/sys/kernel/random/boot_id') throw new Error('not allowed'); return read(path, ...rest) }
+os.uptime = () => { throw new Error('not allowed') }
+syncBuiltinESMExports()`)}`
+
+test('a computer that doesn’t say when it started connects, and asks Legan again and again', async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), NODE_OPTIONS: nodeOptions(NO_START_KNOWN) }, ['start'])
+  t.after(() => run.child.kill('SIGKILL'))
+  const machine = ctx.backend.machines.get(ctx.config.machineId)
+  await eventually(() => machine.polls > 0, 'the first poll', 15_000)
+  const done = ctx.backend.queueRun({ prompt: 'write a note', folder: 'issue-1' })
+  await ctx.backend.settled(done.id)
+  await eventually(() => machine.polls > 1, 'the next poll', 15_000)
+  assert.equal(done.status, 'done')
+  assert.doesNotMatch(run.output(), /not allowed|Couldn't poll/)
 })
 
 test('start before pairing says how to pair', async t => {

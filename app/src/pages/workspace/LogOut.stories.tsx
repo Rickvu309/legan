@@ -15,10 +15,10 @@ const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunter
 const HEBREW = 'שליחת החשבונית ללקוח!'
 const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
 
-function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean; titles?: string[] }) {
+function Page({ state, count = 3, from = 0, unsaved, reachable = true, titles = [], endsWithPage = false }: { state: Leaving['state']; endsWithPage?: boolean; count?: number; from?: number; unsaved?: Leaving['left']; reachable?: boolean; titles?: string[] }) {
   useState(() => {
     const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
-    update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' }, issueDrafts: started ? { adv: { title: 'New pricing' } } : {} } as unknown as Partial<AppState>)
+    update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' } } as unknown as Partial<AppState>)
     const left = unsaved ?? [
       { collection: 'documents', id: 'doc-1', stuck: false },
       { collection: 'issues', id: 'ADV-11', stuck: false },
@@ -132,12 +132,68 @@ export const AnIssueAndCommentsMadeOffline: Story = {
   },
 }
 
-export const AnOwedStopAndAStartedIssue: Story = {
-  render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }]} started />,
+const begun = (id: string, title?: string, more: object = {}) => ({ collection: 'started', id, stuck: true, ...(title && { title }), ...more })
+const linesIn = (dialog: HTMLElement) => within(dialog).getAllByRole('listitem').map(item => item.textContent)
+
+export const AStartedIssue: Story = {
+  render: () => <Page state="asking" unsaved={[begun('adv', 'New pricing')]} />,
   play: async ({ canvasElement }) => {
-    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '1 change isn’t saved yet' })
-    await waitFor(() => expect(within(dialog).getByText('A stop for a run')).toBeVisible())
-    await expect(within(dialog).getByText('You’re logged out once saved, and the new item you started is removed.')).toBeVisible()
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '1 new item isn’t created yet' })
+    await waitFor(() => expect(within(dialog).getByText('New issue “New pricing”')).toBeVisible())
+    await expect(within(dialog).getByText('Stay logged in to finish it.')).toBeVisible()
+    await expect(within(dialog).getByRole('button', { name: 'Log out and lose it' })).toBeVisible()
+  },
+}
+
+export const StartedRecordsOfSeveralKinds: Story = {
+  render: () => <Page state="asking" unsaved={[begun('adv', 'New pricing'), ...[begun('factory:new:requirement:p', 'Export every row'), begun('factory:new:workOrder:p'), begun('factory:new:feedback:p')].map(item => ({ ...item, app: 'factory', where: 'the Factory' }))]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '4 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(linesIn(dialog)).toEqual(['New issue “New pricing”', 'New requirement “Export every row” in the Factory', 'A new work order in the Factory', 'New feedback in the Factory'])
+    await expect(within(dialog).getByText('Stay logged in to finish them.')).toBeVisible()
+  },
+}
+
+export const AStartedIssueWithFilesBesideAComment: Story = {
+  render: () => <Page state="asking" unsaved={[begun('adv'), { collection: 'unsent', id: 'issue:adv', stuck: true }, { collection: 'unsent', id: 'comment:ADV-12', stuck: true }]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 drafts aren’t finished yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(linesIn(dialog)).toEqual(['A new issue', 'An unfinished comment on ADV-12'])
+  },
+}
+
+export const AnOwedStopAndAStartedIssue: Story = {
+  render: () => <Page state="asking" unsaved={[{ collection: 'stops', id: 'ses-1', stuck: false }, begun('adv', 'New pricing')]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 changes aren’t saved yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(linesIn(dialog)).toEqual(['A stop for a run', 'New issue “New pricing”'])
+    await expect(within(dialog).getByText('Stay logged in to finish them.')).toBeVisible()
+  },
+}
+
+export const TwoStartedIssuesAtTwoAddresses: Story = {
+  render: () => <Page state="asking" unsaved={[begun('adv'), begun('adv', undefined, { at: 'https://old.example.com' })]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(linesIn(dialog)).toEqual(['A new issue', 'A new issue at old.example.com'])
+  },
+}
+
+export const StartedRecordsWithTitlesOfAnyLengthAndLanguage: Story = {
+  render: () => <Page state="asking" unsaved={[...ANY_LANGUAGE, 'Order cups\nand plates\u2029for Friday', `${LONG}. `.repeat(20)].map((title, i) => begun(`adv:${i + 1}`, title))} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '8 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(linesIn(dialog)).toContain(`New issue “\u2068${HEBREW}\u2069”`)
+    await expect(linesIn(dialog)).toContain('New issue “Order cups and plates for Friday”')
+    for (const item of within(dialog).getAllByRole('listitem')) await expect(item.scrollWidth, item.textContent!).toBeLessThanOrEqual(item.clientWidth)
+    const stay = within(dialog).getByRole('button', { name: 'Stay logged in' })
+    await waitFor(() => expect(stay).toHaveFocus())
+    await expect(stay.getBoundingClientRect().bottom, 'the buttons stay in view').toBeLessThanOrEqual(window.innerHeight)
   },
 }
 
