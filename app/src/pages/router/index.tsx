@@ -33,7 +33,7 @@ actions.sidebars['router'] = RouterSidebar
 const NONE: never[] = []
 
 const stop = ({ run, title }: Job) => confirmDialog({
-  title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', danger: true, confirm: 'Stop job',
+  title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', tone: 'danger', confirm: 'Stop job',
   onConfirm: () => api().runs.stop(run).catch((error: ApiError) => {
     throw new Error(error.network ? 'Legan can’t be reached right now, so this job still runs. Try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
   }),
