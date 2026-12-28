@@ -20,9 +20,11 @@ const REVIEWED: Record<WorkReview['decision'], State> = {
   accepted: { words: 'Accepted', stage: 'accepted' },
 }
 
+const UNKNOWN: State = { words: 'Unknown state', stage: 'draft' }
+
 export function stateOf({ state }: Pick<WorkAttempt, 'state'>, review: Pick<WorkReview, 'decision'> | null): State {
-  if (state !== 'done') return STATES[state]
-  return review ? REVIEWED[review.decision] : { words: 'Ready for review', stage: 'review' }
+  if (state !== 'done') return STATES[state] ?? UNKNOWN
+  return review ? REVIEWED[review.decision] ?? UNKNOWN : { words: 'Ready for review', stage: 'review' }
 }
 
 const NOT_PASSED = { failed: 'failed', timed_out: 'timed out', not_run: 'not run' }

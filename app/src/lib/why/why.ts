@@ -56,8 +56,8 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   const stoodIn = hub && choice?.hubBecause ? hubStandsIn({ because: choice.hubBecause, agent, computer: name }, null) : null
   if (!choice?.reason) return { what, why: stoodIn ?? '' }
   const { kind, reason, computer } = choice
-  const account = ACCOUNT[reason]({ choice, program, account: hub ? 'hub' : 'account' })
-  const because = computer && name ? COMPUTER[computer](name, reason, hub) : ''
+  const account = ACCOUNT[reason]?.({ choice, program, account: hub ? 'hub' : 'account' }) ?? ''
+  const because = computer && name ? COMPUTER[computer]?.(name, reason, hub) ?? '' : ''
   if (stoodIn) return { what, why: [stoodIn, because].filter(Boolean).join(' ') }
   if (kind === 'delivery') return { what: 'Pull request.', why: [because, account].filter(Boolean).join(' ') }
   if (because && reason === 'picked' && computer === 'picked') return { what, why: `You chose ${program} and the computer.` }

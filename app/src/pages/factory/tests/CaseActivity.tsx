@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
-import type { TestCase, TestResult, TestRun } from '../../../../../shared/index.ts'
+import type { TestCase, TestResult, TestRun, TestStatus } from '../../../../../shared/index.ts'
 import { ActivityItem } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RESULT } from './marks.tsx'
-import { keptAt, whenOf } from './model.ts'
+import { isKnown, keptAt, whenOf } from './model.ts'
 import { useOrders, useResults, useTester } from './store.ts'
 import { whenText } from '../kit/clock.ts'
 
@@ -19,14 +19,15 @@ export function CaseActivity({ testCase, run }: { testCase: TestCase; run?: Test
   const tester = useTester()
   const events = useMemo((): RecordEvent[] => {
     const all = results.history(testCase.id)
+    const named = (status: TestStatus): string | null => isKnown(status) ? RESULT[status].label.toLowerCase() : null
     const said = (one: TestResult): string => {
       const where = run ? '' : ` in ${runs.find(each => each.id === one.run)?.key ?? 'a deleted run'}`
       const taken = one.undoes && all.find(each => each.id === one.undoes)
-      if (taken) return `took back the ${RESULT[taken.status].label.toLowerCase()} result${where}`
+      if (taken) return `took back ${named(taken.status) ? `the ${named(taken.status)} result` : 'a result'}${where}`
       if (one.status === 'untested') return `cleared the result${where}`
       if (one.confirms) return `confirmed the agent’s pass${where}`
       const fix = one.workOrder ? orders.get(one.workOrder)?.key : null
-      return `recorded ${RESULT[one.status].label.toLowerCase()}${where}${fix ? `, with a fix in ${fix}` : ''}`
+      return `recorded ${named(one.status) ?? 'a result'}${where}${fix ? `, with a fix in ${fix}` : ''}`
     }
     const shown = run ? all.filter(one => one.run === run.id) : all
     const line = (id: string, result: TestResult | null, action: string, at: string, shownAt = at): RecordEvent => ({ id, at, node: <ActivityItem actor={tester(result).id} actorName={tester(result).name} action={action} time={time(whenText(shownAt))} /> })

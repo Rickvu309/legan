@@ -6,7 +6,7 @@ import { useStore } from '../../lib/store.ts'
 import { whenText } from '../../lib/when.ts'
 import { CardHead, download, exportsOf } from './ResultCard.tsx'
 import { issueResults, type IssueResult } from './issueResults.ts'
-import { KIND } from './resultCard.ts'
+import { type KIND, kindOf as looksOf } from './resultCard.ts'
 import './session.css'
 
 const FEW = 3
@@ -26,8 +26,9 @@ function FileResult({ result: { id, title, at } }: { result: IssueResult }) {
 function DocumentResult({ result: { kind, id, title, at, says, kept } }: { result: IssueResult & { kind: keyof typeof KIND } }) {
   const doc = useStore(s => s.documents.find(d => d.id === id))
   const exportable = useStore(s => s.settings.features?.documents?.export !== false) && !kept && !!doc && exportsOf(doc).length > 0
+  const { icon, label } = looksOf(kind)
   return (
-    <CardHead icon={KIND[kind].icon} title={title} line={[KIND[kind].label, ...says, whenText(at, { day: true })]}>
+    <CardHead icon={icon} title={title} line={[label, ...says, whenText(at, { day: true })]}>
       <Button size="sm" aria-label={`Open ${title}`} to={`/document/${id}`}>Open</Button>
       {exportable && <Button size="sm" aria-label={`Download ${title}`} onClick={() => download(doc)}>Download</Button>}
     </CardHead>

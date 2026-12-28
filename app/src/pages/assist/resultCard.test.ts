@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, Slide } from '../../../../shared/index.ts'
-import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
+import { coverOf, editedFrom, explains, kindOf, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
 
 const said = { changes: null, restorer: null }
 const doc = { id: 'doc-a', title: 'Q1 review', kind: 'document' as const }
@@ -92,4 +92,9 @@ test('an edited deck names the version it shows', () => {
 test('a point to check names its place in the file and its source, whichever are known', () => {
   assert.equal(placeOf({ says: 'x', where: 'Costs', source: 'Page 3', quote: '' }), 'Costs: Page 3')
   assert.equal(placeOf({ says: 'x', where: '', source: 'Page 3', quote: '' }), 'Page 3')
+})
+
+test('a result of a kind this page does not know reads as a document', () => {
+  assert.deepEqual(kindOf('sheet'), { label: 'Document', icon: 'docRow' })
+  assert.deepEqual(resultLine({ ...doc, kind: 'sheet' as never, n: 1, created: true, applied: true }, said), ['Document', 'Created', 'Version 1'])
 })
