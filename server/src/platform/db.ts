@@ -80,7 +80,10 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   pool.on('acquire', () => inUse++)
   pool.on('release', () => inUse--)
   const counts = () => ({ inUse, idle: pool.idleCount, opening: pool.totalCount - pool.idleCount - inUse, waiting: pool.waitingCount })
-  const acquire = (limits: Limits = {}) => pool.connect().catch((error: unknown) => {
+  const acquire = (limits: Limits = {}, started = performance.now()) => pool.connect().then(client => {
+    slow.waited(performance.now() - started, counts)
+    return client
+  }, (error: unknown) => {
     const code = error instanceof Error && 'code' in error ? error.code : null
     const driverError = typeof code === 'string' && /^[A-Z0-9_]{1,32}$/.test(code) ? code : null
     const full = inUse === pool.options.max && error instanceof Error && error.message === 'timeout exceeded when trying to connect'
@@ -209,7 +212,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     client.once('error', reject)
     let failed: Error | undefined
     try {
-      return await Promise.race([run(client.query<R>(sql, values)), lost])
+      return await timed(sql, () => Promise.race([run(client.query<R>(sql, values)), lost]))
     } catch (error) {
       failed = error as Error
       throw told(error)
@@ -219,7 +222,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
     }
   }
   return {
-    query: (sql, params) => timed(sql, () => ordinaryQuery(sql, params)),
+    query: ordinaryQuery,
     listen,
     async tx(fn, limits = {}) {
       const { endsAt = Infinity } = limits

@@ -22,7 +22,7 @@ export function withoutValues(sql: string): string {
 
 const short = (text: string): string => (text.length <= START_CHARS + END_CHARS ? text : `${text.slice(0, START_CHARS).toWellFormed()} … ${text.slice(-END_CHARS).toWellFormed()}`)
 
-export type SlowQueries = { failed(reason: string, fields: Fields): void; ended(sql: string, ms: number): void; close(): void }
+export type SlowQueries = { waited(ms: number, counts: () => Fields): void; failed(reason: string, fields: Fields): void; ended(sql: string, ms: number): void; close(): void }
 
 type Fields = Record<string, unknown>
 type Rest = { fields?: Fields; leftOut: number; longest: number; timer: NodeJS.Timeout }
@@ -38,7 +38,8 @@ export function createSlowQueries(log: Pick<Log, 'warn'>, slowMs: number = SLOW_
   const queries = new Map<string, Rest>()
 
   const tell = (query: string, { leftOut, longest, fields }: Omit<Rest, 'timer'>) => {
-    if (fields) log.warn('db.no_connection', { reason: query, ...fields, leftOut })
+    if (fields && query === 'wait') log.warn('db.slow_connection', { ms: longest, ...fields, leftOut })
+    else if (fields) log.warn('db.no_connection', { reason: query, ...fields, leftOut })
     else log.warn('db.slow_query', { ms: longest, query: short(query), leftOut })
   }
 
@@ -69,6 +70,7 @@ export function createSlowQueries(log: Pick<Log, 'warn'>, slowMs: number = SLOW_
   }
 
   return {
+    waited: (ms, counts) => ms >= slowMs && quietly(() => slow('wait', Math.round(ms), counts())),
     failed: (reason, fields) => quietly(() => slow(reason, 0, fields)),
     ended(sql, took) {
       if (took >= slowMs) quietly(() => slow(sql, Math.round(took)))
