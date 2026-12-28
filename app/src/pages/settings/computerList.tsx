@@ -128,9 +128,9 @@ const device = <Icon name="computer" size={16} />
 export function ComputerList({ computers = [], joining = false, joined = null, stalled = false, empty }: { computers?: Listed[]; joining?: boolean; joined?: Listed | null | undefined; stalled?: boolean; empty?: string }) {
   return (
     <SettingsCard flush className="pc-list">
-      {!computers.length && !joining && empty && <SettingsRow compact className="pc-device pc-waiting" icon={device} label={empty} />}
+      {!computers.length && !joining && empty && <SettingsRow size="sm" className="pc-device pc-waiting" icon={device} label={empty} />}
       {computers.map(c => (
-        <SettingsRow key={c.id} compact className="pc-device" icon={device} label={c.name}>
+        <SettingsRow key={c.id} size="sm" className="pc-device" icon={device} label={c.name}>
           {c.status === 'online' ? <State tone="review">Online</State> : <State tone="neutral">Offline</State>}
         </SettingsRow>
       ))}
@@ -139,8 +139,8 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
           {joined
             ? <SettingsRow className="pc-device pc-joined" icon={device} label={joined.name}><State tone="review">Connected</State></SettingsRow>
             : stalled
-              ? <SettingsRow compact className="pc-device pc-waiting" icon={device} label="Waiting for a command" />
-              : <SettingsRow compact className="pc-device pc-waiting" icon={<Spinner size="sm" label="Waiting" />} label="Waiting for your computer…" />}
+              ? <SettingsRow size="sm" className="pc-device pc-waiting" icon={device} label="Waiting for a command" />
+              : <SettingsRow size="sm" className="pc-device pc-waiting" icon={<Spinner size="sm" label="Waiting" />} label="Waiting for your computer…" />}
           <Collapse open={!!joined}>{joined && <Agents computer={joined} />}</Collapse>
         </div>
       )}
