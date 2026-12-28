@@ -1,13 +1,24 @@
-import type { AccountId, Db, Queryable, Tx } from '../../platform/index.ts'
+import { parseId, type AccountId, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import type { Entry, EntryFile } from './entries.ts'
+import { entryFiles } from './entryFiles.ts'
 
 const files = (entry: Entry) => {
   const value = entry.content['files']
   return Array.isArray(value) ? value as (string | EntryFile)[] : []
 }
+
+type Opens = (entry: string, file: string) => boolean
+
+const listing = (entries: Entry[]) => entries.filter(entry => files(entry).some(f => typeof f !== 'string' && f?.fileId)).map(entry => entry.id)
+
+const showing = (entries: Entry[], opens: Opens) => entries.map(entry => {
+  if (!('files' in entry.content)) return entry
+  const shown = files(entry).map(f => typeof f !== 'string' && f?.fileId && !opens(entry.id, f.fileId) ? { name: f.name } : f)
+  return { ...entry, content: { ...entry.content, files: shown } }
+})
 
 export function conversationFiles(db: Queryable, records: Pick<WorkspaceHandle, 'list'>) {
   async function held(account: AccountId, entries: string[], file?: string) {
@@ -35,16 +46,12 @@ export function conversationFiles(db: Queryable, records: Pick<WorkspaceHandle, 
   }
 
   return {
+    held,
     allows: async (account: AccountId, entry: string, file: string) => (await held(account, [entry], file)).has(file),
     async visible(account: AccountId, entries: Entry[]) {
-      const ids = entries.filter(entry => files(entry).some(f => typeof f !== 'string' && f?.fileId)).map(entry => entry.id)
+      const ids = listing(entries)
       const kept = ids.length ? await held(account, ids) : new Set<string>()
-      return entries.map(entry => {
-        const listed = files(entry)
-        if (!('files' in entry.content)) return entry
-        const shown = listed.map(f => typeof f !== 'string' && f?.fileId && !kept.has(f.fileId) ? { name: f.name } : f)
-        return { ...entry, content: { ...entry.content, files: shown } }
-      })
+      return showing(entries, (_entry, file) => kept.has(file))
     },
   }
 }
@@ -62,6 +69,33 @@ type ReaderFiles = {
   visible(reader: Reader, entries: Entry[]): Promise<Entry[]>
 }
 
-export function readerFiles(_parts: ReaderParts): ReaderFiles {
-  throw new Error('The files of a conversation have no reader yet.')
+export function readerFiles({ db, identity, records, files: stored, workspaceOf }: ReaderParts): ReaderFiles {
+  const opening = (reader: Reader, ids: readonly string[], file?: string) => db.tx<Opens>(async tx => {
+    await tx.query('set transaction isolation level repeatable read, read only')
+    const member = await identity.membershipIn(tx, reader)
+    if (!member) return () => false
+    const workspaces = await workspaceOf(tx, ids)
+    const here = ids.filter(id => {
+      const workspace = workspaces.get(id)
+      return workspace === null || workspace === reader.workspace
+    })
+    if (member.sole && member.role === 'Owner' && reader.person === reader.workspace) {
+      const kept = await conversationFiles(tx, records).held(reader.person, here, file)
+      return (entry, id) => here.includes(entry) && kept.has(id)
+    }
+    const allowed = await entryFiles(tx, reader, here, async (_tx, _reader, asked) => {
+      const issues = asked.issues.length ? await records.list(reader, 'issues', { tx, ids: asked.issues, fields: [] }) : []
+      const present = await stored.present(tx, reader.workspace, asked.files.flatMap(id => parseId('file', id) ?? []))
+      return { reader, entries: new Set(here), issues: new Set(issues.map(issue => issue.id)), files: present }
+    }, file)
+    return (entry, id) => allowed.get(entry)?.has(id) ?? false
+  })
+
+  return {
+    allows: async (reader, entry, file) => (await opening(reader, [entry], file))(entry, file),
+    async visible(reader, entries) {
+      const ids = listing(entries)
+      return showing(entries, ids.length ? await opening(reader, ids) : () => false)
+    },
+  }
 }
