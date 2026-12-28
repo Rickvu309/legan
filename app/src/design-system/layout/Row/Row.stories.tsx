@@ -120,8 +120,8 @@ export const CutTitle: Story = {
   },
 }
 
-const tipOver = async (el: Element, text: string) => {
-  await userEvent.hover(el)
+const tipOver = async (el: Element, text: string, pointer: Pick<typeof userEvent, 'hover'> = userEvent) => {
+  await pointer.hover(el)
   await waitFor(() => expect(screen.getAllByRole('tooltip').map(tip => tip.textContent)).toEqual([text]), { timeout: 3000 })
 }
 const tipGone = async (el: Element) => {
@@ -163,11 +163,12 @@ export const CutTitleBesideAnotherTooltip: Story = {
   play: async ({ canvasElement }) => {
     const mark = within(canvasElement).getByTestId('mark')
     const title = within(canvasElement).getByRole('button')
-    await tipOver(mark, 'Overdue')
+    const pointer = userEvent.setup()
+    await tipOver(mark, 'Overdue', pointer)
     await new Promise(done => setTimeout(done, 700))
     await expect(screen.getAllByRole('tooltip').map(tip => tip.textContent)).toEqual(['Overdue'])
-    await tipOver(title, 'Late ' + LONG)
-    await tipOver(mark, 'Overdue')
+    await tipOver(title, 'Late ' + LONG, pointer)
+    await tipOver(mark, 'Overdue', pointer)
     await tipGone(mark)
   },
 }
