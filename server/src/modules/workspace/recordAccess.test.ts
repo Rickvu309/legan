@@ -92,6 +92,15 @@ test('the place of an issue answers like the issue it is cut from', () => {
   assert.deepEqual(Object.keys(issuePlace({ title: 'Pay', team: 'open' }) ?? {}).toSorted(), ['importedPrivate', 'project', 'team'])
 })
 
+test('a view only for its owner stays closed when an open team has those words as its id', () => {
+  const view = { collection: 'savedViews', id: 'v', data: { owner: other, shared: 'Only me' } }
+  const read = (reader: typeof person) => roles.map(role => {
+    const all = places(role)
+    return mayRead(view, readerOf(reader), { ...all, teams: new Map([...all.teams, ['Only me', { access: 'open', members: [person] }]]) })
+  })
+  assert.deepEqual([read(person), read(other)], [[false, false, false, false], [true, true, true, true]])
+})
+
 test('a guest reads the projects they are in and not those of the next person', () => {
   const read = (reader: typeof person) => ['mine', 'shared'].map(id => mayRead({ collection: 'projects', id, data: { team: 'open' } }, readerOf(reader), places('Guest')))
   assert.deepEqual([read(person), read(other)], [[true, false], [false, true]])

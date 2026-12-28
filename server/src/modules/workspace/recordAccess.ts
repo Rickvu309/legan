@@ -35,7 +35,7 @@ export function issuePlace(data: WorkspaceRecord['data']): { team: string | null
 }
 
 export function viewPlace(workspace: Reader['workspace'], data: WorkspaceRecord['data']): { owner: string | false | null; shared: string | null } | null {
-  return data && { owner: nameIn(personIn(workspace, data['owner'])), shared: nameIn(data['shared']) || null }
+  return data && { owner: nameIn(personIn(workspace, data['owner'])), shared: data['shared'] === 'Only me' ? null : nameIn(data['shared']) || null }
 }
 
 export function namedTeamPlace(data: WorkspaceRecord['data']): { team: string | false | null } | null {
