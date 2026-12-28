@@ -28,6 +28,8 @@ export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
+  membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role'] }[]>
+  advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -590,6 +592,18 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         [workspace, person],
       )
       return rows[0] ?? null
+    },
+    async membersIn(tx, workspace) {
+      return (await tx.query<{ person: AccountId; role: Membership['role'] }>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
+    },
+    async advanceReaders(tx, workspace, people) {
+      await tx.query(
+        `with raised as materialized (select gen_random_uuid() as revision)
+         insert into identity_reader_revisions (account_id, person_id, revision)
+         select $1, person, raised.revision from raised cross join unnest($2::text[]) as person
+         on conflict (account_id, person_id) do update set revision = excluded.revision`,
+        [workspace, people],
+      )
     },
     connection: rules.connection,
     testSignIn,

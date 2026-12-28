@@ -1,0 +1,24 @@
+import type { AccountId, Queryable } from '../../../platform/index.ts'
+
+type Role = 'Owner' | 'Admin' | 'Member' | 'Guest'
+
+type TestMembers = {
+  allowSeveral(): Promise<unknown>
+  join(person: AccountId, role: Role, q?: Queryable): Promise<unknown>
+  leave(person: AccountId): Promise<unknown>
+  setRole(person: AccountId, role: Role): Promise<unknown>
+  revisions(): Promise<Map<AccountId, string>>
+}
+
+export function membersFor(db: Queryable, workspace: AccountId): TestMembers {
+  return {
+    allowSeveral: () => db.query('alter table identity_members drop constraint identity_members_one_per_workspace'),
+    join: (person, role, q = db) => q.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3)', [workspace, person, role]),
+    leave: person => db.query('delete from identity_members where account_id = $1 and person_id = $2', [workspace, person]),
+    setRole: (person, role) => db.query('update identity_members set role = $3 where account_id = $1 and person_id = $2', [workspace, person, role]),
+    async revisions() {
+      const { rows } = await db.query<{ person: AccountId; revision: string }>('select person_id as person, revision from identity_reader_revisions where account_id = $1', [workspace])
+      return new Map(rows.map(row => [row.person, row.revision]))
+    },
+  }
+}

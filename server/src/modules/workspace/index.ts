@@ -134,7 +134,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, [mutation], 'workspace'))
+      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace'))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
@@ -145,7 +145,7 @@ export const workspace: Module<WorkspaceHandle> = {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
+        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, async issues => {
           for (const handler of deletedHandlers) await handler(tx, accountId, issues)
         }))
       },

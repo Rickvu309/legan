@@ -6,6 +6,7 @@ import { personCollections } from './policy.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
+import { advanceRights, holdsRights, type Rights, type Touched } from './rights.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
@@ -319,6 +320,7 @@ export async function applyBatch(
   tx: Tx,
   clock: Clock,
   rules: ReadonlyMap<string, Policy>,
+  rights: Rights,
   accountId: AccountId,
   origin: Origin,
   sent: readonly Mutation[],
@@ -367,6 +369,7 @@ export async function applyBatch(
   const storedPasts = new Map<string, ReturnType<typeof readPast>>()
   const dirtyRecords = new Map<string, { person: AccountId | null; collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
   const pendingChanges: PendingChange[] = []
+  const touched: Touched = new Map()
   const pendingMutations: PendingMutationRow[] = []
   const results: MutationResult[] = []
 
@@ -471,6 +474,7 @@ export async function applyBatch(
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)
+    if (holdsRights(m.collection)) touched.set(key, { collection: m.collection, before: touched.has(key) ? touched.get(key)!.before : current?.deleted ? null : current?.data ?? null, after: data })
     recordMap.set(key, { person, data, rev: String(rev), deleted })
     dirtyRecords.set(key, { person, collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
@@ -547,6 +551,7 @@ export async function applyBatch(
     }
   }
   if (pendingMutations.length > 0) await remember(tx, accountId, pendingMutations, now)
+  if (touched.size > 0) await advanceRights(tx, rights, accountId, touched)
   if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
   return results
 }
@@ -569,30 +574,30 @@ async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
   return { mutationId: m.mutationId, ...outcome }
 }
 
-export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>): Promise<MutationResult[]> {
+export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>): Promise<MutationResult[]> {
   const gone: Deleted = { issues: new Map(), people: new Set() }
-  const results = await applyInOrder(tx, clock, rules, accountId, origin, mutations, gone)
-  if (gone.people.size) await takeOut(tx, clock, rules, accountId, [...gone.people])
+  const results = await applyInOrder(tx, clock, rules, rights, accountId, origin, mutations, gone)
+  if (gone.people.size) await takeOut(tx, clock, rules, rights, accountId, [...gone.people])
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   return results
 }
 
-async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, people: readonly string[]): Promise<void> {
+async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, people: readonly string[]): Promise<void> {
   const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, data }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data }))
   for (let at = 0; at < changes.length; at += LIMITS.mutationsPerBatch) {
-    const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')
+    const results = await applyBatch(tx, clock, rules, rights, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')
     if (results.some(({ status }) => status !== 'applied')) throw new Error('Someone who left the workspace could not be taken out of a team or a project.')
   }
 }
 
-async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted): Promise<MutationResult[]> {
+async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, rights: Rights, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted): Promise<MutationResult[]> {
   const takerOf = (m: Mutation) => (origin === 'browser' ? rules.get(m?.collection)?.takes : undefined)
-  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, accountId, origin, mutations, null, gone)
+  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, rights, accountId, origin, mutations, null, gone)
   checkBatch(origin, mutations, rules, null)
   const results: MutationResult[] = []
   let ordinary: Mutation[] = []
   const applyOrdinary = async () => {
-    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, accountId, origin, ordinary, null, gone)))
+    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, rights, accountId, origin, ordinary, null, gone)))
     ordinary = []
   }
   for (const m of mutations) {

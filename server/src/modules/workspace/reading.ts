@@ -49,17 +49,18 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
   return member.sole && member.role === 'Owner'
 }
 
+export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
+  const places = await placesIn(tx, workspace)
+  return (reader: Reader, role: PersonRole | 'Owner') => (data: unknown): DocAccessRole | null => {
+    const value = document.safeParse(data)
+    return value.success ? roleOf(value.data, reader, { ...places, role }) : null
+  }
+}
+
 export async function readingIn(tx: Tx, reader: Reader, membershipIn: IdentityHandle['membershipIn']): Promise<Reading> {
   const member = await membershipIn(tx, reader)
   if (!member) return { role: null, sole: false, documentRole: () => null }
   if (soleOwner(member)) return { ...member, documentRole: () => 'Owner' }
-  const places = { ...await placesIn(tx, reader.workspace), role: member.role }
-  return {
-    ...member,
-    sole: false,
-    documentRole(data) {
-      const value = document.safeParse(data)
-      return value.success ? roleOf(value.data, reader, places) : null
-    },
-  }
+  const roles = await documentRolesIn(tx, reader.workspace)
+  return { ...member, sole: false, documentRole: roles(reader, member.role) }
 }
