@@ -4,7 +4,7 @@ import { Chip } from '../../components/data-display/Chip/Chip.tsx'
 import { PriorityIcon, priorityLabel, type PriorityId } from '../../components/data-display/Priority/Priority.tsx'
 import { ProgressRing } from '../../components/data-display/ProgressRing/ProgressRing.tsx'
 import { StatusIcon, statusLabel, type StatusId } from '../../components/data-display/Status/Status.tsx'
-import { isPlainText, useCutTip } from '../../hooks/useCut.ts'
+import { useCutTip, wordsOf } from '../../hooks/useCut.ts'
 import { Inline } from '../../components/primitives/Stack/Stack.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { Row, type RowProps } from '../Row/Row.tsx'
@@ -98,7 +98,7 @@ export const IssueRow = Object.assign(forwardRef(function IssueRow({
     <span ref={titleRef} className="issue-title">{title}</span>
     <span className="issue-parent"><Icon name="chevronRight" size={12} /><span ref={parentRef}>{parentTitle}</span></span>
   </> : title
-  const headingTip = () => titleTip() || parentTip() ? [title, parentTitle].filter(isPlainText).join(' › ') : ''
+  const headingTip = () => titleTip() || parentTip() ? [wordsOf(title, titleRef.current), wordsOf(parentTitle, parentRef.current)].filter(Boolean).join(' › ') : ''
   return <Row ref={ref} data-id={id} className={'issue-row ' + className} title={heading} titleTooltip={parentTitle ? headingTip : undefined} selectLabel={'Select ' + id}
     leading={leading} trailing={trailing} {...row} />
 }), { keyColumn, Key })

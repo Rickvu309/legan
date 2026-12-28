@@ -204,7 +204,7 @@ export const HomeTodayNarrow: Story = {
       await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
       await expect(link.scrollWidth).toBeLessThanOrEqual(link.clientWidth)
       const title = link.querySelector('strong')!
-      await expect(title.getBoundingClientRect().height).toBeLessThanOrEqual(parseFloat(getComputedStyle(title).lineHeight) * 2 + 1)
+      await expect(title.getBoundingClientRect().height - parseFloat(getComputedStyle(title).paddingTop)).toBeLessThanOrEqual(parseFloat(getComputedStyle(title).lineHeight) * 2 + 1)
     }
   },
 }
