@@ -135,3 +135,20 @@ test('a build that a hub ended says so and the way on', () => {
   assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
   assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })
+
+test('a build that an agent couldn’t finish says what happened and what to do next', () => {
+  const failed = (reason: string, more: Partial<WorkAttempt['target']> = {}) => failureOf({ ...attempt('failed', reason, 'The program’s own sentence.'), target: { ...target, ...more } })
+  assert.deepEqual(failed('model', { model: 'big-model' }), { title: 'Claude Code can’t use the model “big-model”', text: 'Choose another model on the work order, then build again.', about: 'm2' })
+  assert.deepEqual(failed('model', { agent: 'codex' }), { title: 'Codex can’t use the chosen model', text: 'Choose another model on the work order, then build again.', about: 'm2' })
+  assert.deepEqual(failed('conversation_too_long'), { title: 'The build got too long for Claude Code', text: 'Split the work order into smaller ones, then build those.', about: 'm1' })
+  assert.deepEqual(failed('source_unreachable'), { title: 'Workstation couldn’t reach the AI service', text: 'Check that Workstation is connected to the internet, then build again. If it is, wait a few minutes first.', about: 'm2' })
+  assert.deepEqual(failed('source_unreachable', { account: 'asrc_one', accountLabel: 'Team gateway' }), {
+    title: 'Workstation couldn’t reach “Team gateway”', text: 'Check that it’s on and that Workstation can connect to it, then build again.', action: { does: 'open_computers', label: 'Open computer', at: 'source' }, about: 'm2',
+  })
+})
+
+test('the reason of a build fits on one line for an agent the page doesn’t know', () => {
+  const other = { ...target, agent: 'quill' as WorkAttempt['target']['agent'] }
+  assert.equal(reasonOf({ ...attempt('failed', 'model'), target: other }), 'Another agent can’t use the chosen model')
+  assert.equal(reasonOf({ ...attempt('failed', 'conversation_too_long'), target: other }), 'The build got too long for another agent')
+})
