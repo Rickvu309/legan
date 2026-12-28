@@ -64,7 +64,7 @@ const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
-const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code)
+const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code) && code !== 'database_busy'
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -84,6 +84,7 @@ export function createRunner({
   state.folders ??= {}
   const runs = new Map()
   const jobs = new Set()
+  const saving = new Set()
   const lifetime = new AbortController()
   let woke = new AbortController()
   const journals = home.journals
@@ -181,7 +182,7 @@ export function createRunner({
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
-    if (run.copying && !READS_COPY.has(run.state)) removeCopy(run)
+    if (run.copying && !saving.has(run) && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
@@ -310,7 +311,7 @@ export function createRunner({
             tries.refused = 0
           }
         } else if (tries.refused >= TRIES) Object.assign(tries, { oneTo: run.pending[Math.min(BATCH, run.pending.length) - 1]?.seq ?? 0, refused: 0 })
-        if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
+        if (run.state === 'settling' && !run.pending.length && !saving.has(run)) dispatch(run, { type: 'acked' })
       }
     } finally {
       run.flushing = false
@@ -404,6 +405,8 @@ export function createRunner({
     const problem = hubProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
+    const waiting = [...saving].filter(r => r.folder === run.folder || (run.resumeSessionId && [r.sessionId, r.resumeSessionId].includes(run.resumeSessionId)))
+    if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
@@ -592,7 +595,7 @@ export function createRunner({
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
     const lent = host.working()
-    return [...new Set([...working, ...jobs])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
   }
 
   function jobEnded(run, event) {
@@ -747,11 +750,19 @@ export function createRunner({
       for (const event of parse(line)) {
         if (ending.take(event)) {
           const { outcome } = ending
-          if (event === outcome) run.spent = spentAt(event)
+          if (event === outcome) {
+            run.spent = spentAt(event)
+            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS) {
+              saving.add(run)
+              run.work.abort()
+              dispatch(run, { type: 'closed' })
+            }
+          }
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
         else {
+          if (event.type === 'started') run.sessionId = event.sessionId
           const shown = watchCheck(run, named(event))
           if (shown) emit(run, shown)
         }
@@ -762,6 +773,10 @@ export function createRunner({
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       void drop()
+      if (saving.delete(run)) {
+        if (run.copying) removeCopy(run)
+        if (!run.pending.length) dispatch(run, { type: 'acked' })
+      }
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
@@ -989,6 +1004,7 @@ export function createRunner({
     for (const run of [...runs.values()]) {
       watch(run)
       if (run.state === 'settling') {
+        if (run.kept && run.pending.at(-1)?.type === 'stopped') await endLeft(run.kept, killGraceMs)
         log(`run ${run.id}: sending what the last runner left unsent.`)
         void flush(run)
         continue
@@ -1292,7 +1308,7 @@ export function createRunner({
       stop('closed')
       for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
       if (saveTimer) saveAll()
       journals.closeAll()
     },
