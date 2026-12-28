@@ -6,6 +6,7 @@ import type { Block, BlockType } from '../../../../shared/index.ts'
 import { ConvertError, exportFile } from './convert.ts'
 import type { ExportableDocument } from './docx.ts'
 import { LIMITS } from './limits.ts'
+import { markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
 import { png } from './pictures.testkit.ts'
@@ -290,4 +291,35 @@ test('every layout gives a PDF with all its fields empty, and with any one of th
     }
     assert.equal(asked.size > 2, layout !== 'plain', `${layout}: ${[...asked].join()}`)
   }
+})
+
+test('a chart in a report is a PDF table with every name and number in order, under its own column, and the head on each page', async () => {
+  const long = 'Doanh thu từ khách hàng doanh nghiệp vừa và nhỏ tại các tỉnh miền Trung và Tây Nguyên, gồm cả hợp đồng ký lại trong quý và chưa trừ chiết khấu'
+  const categories = Array.from({ length: 72 }, (_, i) => (i === 20 ? long : `Kỳ ${i + 1}`))
+  const actual = categories.map((_, i) => (i === 3 ? null : i === 4 ? 0 : i === 5 ? -2.75 : i === 6 || i === 7 ? 616.25 : i + 0.5))
+  const plan = categories.map((_, i) => (i === 6 ? null : i === 2 || i === 3 ? 323.75 : i * 10))
+  const chart = { kind: 'line', categories, series: [{ name: 'Thực hiện (tỷ đồng)', values: actual }, { name: 'Kế hoạch (tỷ đồng)', values: plan }] }
+  const report = markdownToBlocks(`Trước.\n\n\`\`\`legan-chart\n${JSON.stringify(chart)}\n\`\`\`\n\nSau.\n`, { reportCharts: true })
+  assert.ok(report.ok)
+  const { pages, items } = await drawn({ title: 'Báo cáo doanh thu', body: report.value })
+
+  const waiting = categories.map((name, i) => flat([name, actual[i] ?? '', plan[i] ?? ''].join(' ')))
+  let withRows = 0
+  for (const page of pages) {
+    if (!waiting.length) break
+    const [, rest, ...more] = page.split('Thực hiện (tỷ đồng) Kế hoạch (tỷ đồng)')
+    assert.ok(rest !== undefined && !more.length, `the head is once on this page: ${page.slice(0, 200)}`)
+    let left = `${rest.trim()} `
+    const before = waiting.length
+    while (waiting[0] !== undefined && left.startsWith(`${waiting[0]} `)) left = left.slice((waiting.shift() ?? '').length + 1)
+    if (waiting.length < before) withRows++
+  }
+  assert.deepEqual(waiting, [])
+  assert.ok(withRows > 1, `${withRows} pages with rows`)
+
+  const lefts = (said: string) => items.flat().filter(item => item.str.includes(said)).map(item => item.transform[4] ?? NaN)
+  const [first, second] = [lefts('616.25'), lefts('323.75')]
+  assert.deepEqual([first.length, second.length], [2, 2])
+  for (const [one = NaN, two = NaN] of [first, second]) assert.ok(Math.abs(one - two) < 0.1, `${one} and ${two}`)
+  assert.ok((first[0] ?? NaN) < (second[0] ?? NaN))
 })

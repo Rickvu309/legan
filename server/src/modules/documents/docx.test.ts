@@ -7,9 +7,10 @@ import JSZip from 'jszip'
 import { exportDocx } from './docx.ts'
 import { pageFormat } from './docxLayout.ts'
 import { endsInTotal } from './docxText.ts'
-import { markdownToBlocks } from './markdown.ts'
+import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import { assertPackage, count, part, unzip } from './ooxml.testkit.ts'
+import type { ReportChart } from './reportChart.ts'
 
 const AT = new Date('2026-12-16T09:00:00Z')
 const twips = (mm: number) => Math.round(mm * 1440 / 25.4)
@@ -507,4 +508,67 @@ test('links in text, tables and lists keep their own addresses beside pictures, 
   assertPackage(undated)
   assert.ok(part(undated, 'word/document.xml') === xml)
   assert.ok(Buffer.from(file.bytes).equals((await exported('Garden', body)).file.bytes))
+})
+
+const chartReport = (chart: ReportChart) => `Trước.\n\n\`\`\`legan-chart\n${JSON.stringify(chart)}\n\`\`\`\n\nSau.\n`
+
+function chartBlocks(report: string): DocumentBody {
+  const read = markdownToBlocks(report, { reportCharts: true })
+  assert.ok(read.ok)
+  return read.value
+}
+
+const chartCells = ({ categories, series }: ReportChart) => [['', ...series.map(s => s.name)], ...categories.map((name, at) => [name, ...series.map(s => (s.values[at] ?? null) === null ? '' : String(s.values[at]))])]
+
+const SIGNS: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const wordRows = (xml: string) => /<w:tbl>[\s\S]*?<\/w:tbl>/.exec(xml)?.[0].match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []
+const wordCells = (row: string) => (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map(cell => textOf(cell).replace(/&(amp|lt|gt|quot|apos);/g, (_, sign: string) => SIGNS[sign] ?? '').replaceAll('\u00a0', ' '))
+
+test('a chart in a report is a Word table with every name and number in place, and its first row repeats on each page', async () => {
+  const long = 'Doanh thu từ khách hàng doanh nghiệp vừa và nhỏ tại các tỉnh miền Trung và Tây Nguyên, gồm cả hợp đồng ký lại trong quý và chưa trừ chiết khấu'
+  const categories = Array.from({ length: 72 }, (_, i) => (i === 20 ? long : `Kỳ ${i + 1}`))
+  const chart: ReportChart = {
+    kind: 'line', categories,
+    series: [
+      { name: 'Thực hiện (tỷ đồng)', values: categories.map((_, i) => (i === 3 ? null : i === 4 ? 0 : i === 5 ? -2.75 : i + 0.5)) },
+      { name: 'Kế hoạch (tỷ đồng)', values: categories.map((_, i) => (i === 6 ? null : i * 10)) },
+    ],
+  }
+  const { xml } = await exported('Báo cáo doanh thu', chartBlocks(chartReport(chart)))
+  const rows = wordRows(xml)
+  assert.deepEqual(rows.map(wordCells), chartCells(chart))
+  assert.deepEqual(rows.flatMap((row, at) => (row.includes('<w:tblHeader/>') ? [at] : [])), [0])
+})
+
+function madeUpCharts(seed: number, many: number): ReportChart[] {
+  let state = seed
+  const below = (n: number) => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) % n
+  }
+  const pick = <T>(from: readonly T[]): T => from[below(from.length)] as T
+  const names = ['', 'Kế hoạch', 'Thực hiện', '売上 📈', 'a "b" \\ c', 'x | y', '```legan-chart', '<b>*_~[1]</b> &amp;', ' two  spaces ', '2026', '1. Một', '- gạch', '# đầu', '5 triệu', 'https://example.com/a?b=1&c=2', 'Miền Trung và Tây Nguyên '.repeat(20).trim()]
+  const number = () => pick([() => null, () => 0, () => below(2_000_000) - 1_000_000, () => (below(2_000_000) - 1_000_000) / 100, () => pick([1e21, -1e-7, Number.MAX_SAFE_INTEGER])])()
+  return Array.from({ length: many }, () => {
+    const categories = Array.from({ length: 1 + below(below(20) ? 12 : 200) }, () => (below(3) ? pick(names) : `Kỳ ${below(100)}`))
+    const series = Array.from({ length: 1 + below(below(20) ? 4 : 30) }, () => ({ name: pick(names), values: categories.map(number) }))
+    return { kind: pick(['column', 'bar', 'line'] as const), categories, series }
+  })
+}
+
+test('many made-up charts go from a report to a table and back with the same bytes, and into Word with the same cells', async () => {
+  for (const [n, chart] of madeUpCharts(292, 1_000).entries()) {
+    const report = chartReport(chart)
+    const body = chartBlocks(report)
+    const table = body[1]
+    assert.ok(table?.type === 'table', `chart ${n}`)
+    assert.deepEqual(table.rows, chartCells(chart), `chart ${n}`)
+    const written = blocksToMarkdown(body)
+    assert.equal(written, report, `chart ${n}`)
+    if (n % 20) continue
+    const { xml } = await exported('Báo cáo', body)
+    assert.deepEqual(wordRows(xml).map(wordCells), chartCells(chart), `chart ${n}`)
+  }
 })
