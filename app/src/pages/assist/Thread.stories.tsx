@@ -296,6 +296,44 @@ const WORST = [
   'https://example.com/' + 'x'.repeat(240),
 ].join('\n')
 
+const fadesOf = (box: Element) => {
+  const style = getComputedStyle(box)
+  const width = (side: string) => Math.round(parseFloat(style.getPropertyValue('--table-fade-' + side)) || 0)
+  return { drawn: style.maskImage !== 'none', left: width('left'), right: width('right') }
+}
+const NO_FADE = { drawn: false, left: 0, right: 0 }
+
+const WIDE_AND_SHORT_TABLE = [
+  '| Client | Address | Status | Owner | Due | Notes |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| Riverside | Hanoi | In review | Legal | Jan 15 | Waiting on the new terms |',
+  '',
+  'Two dates are left.',
+  '',
+  '| Step | Due |',
+  '| --- | --- |',
+  '| Send | Jan 15 |',
+].join('\n')
+
+export const MarkdownTableFades: Story = {
+  name: 'A chat table wider than the chat fades each edge that hides columns, and no edge while it has the focus or when it fits',
+  render: () => <div className="as-prose" style={{ width: 320, padding: 24, boxSizing: 'border-box' }}><Markdown text={WIDE_AND_SHORT_TABLE} /></div>,
+  parameters: { layout: 'padded' },
+  play: async ({ canvasElement }) => {
+    const [wide, short] = within(canvasElement).getAllByRole('region', { name: 'Table' })
+    await expect(short!.scrollWidth, 'the short table fits the chat').toBeLessThanOrEqual(short!.clientWidth)
+    await waitFor(() => expect(fadesOf(wide!), 'at the start only the right edge fades').toEqual({ drawn: true, left: 0, right: 32 }))
+    await expect(fadesOf(short!), 'a table that fits has no fade').toEqual(NO_FADE)
+    wide!.scrollLeft = (wide!.scrollWidth - wide!.clientWidth) / 2
+    await waitFor(() => expect(fadesOf(wide!), 'in the middle both edges fade').toEqual({ drawn: true, left: 32, right: 32 }))
+    wide!.focus({ preventScroll: true })
+    await waitFor(() => expect(fadesOf(wide!), 'in focus no edge fades').toEqual(NO_FADE))
+    wide!.blur()
+    wide!.scrollLeft = wide!.scrollWidth
+    await waitFor(() => expect(fadesOf(wide!), 'at the end only the left edge fades').toEqual({ drawn: true, left: 32, right: 0 }))
+  },
+}
+
 export const MarkdownWorstCase: Story = {
   name: 'Markdown worst case',
   render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 560, padding: 24, boxSizing: 'border-box' }}><Markdown text={WORST} breaks /></div>,
