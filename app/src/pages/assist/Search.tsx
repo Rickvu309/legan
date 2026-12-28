@@ -100,7 +100,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
     if (!item) return
     if (item.type === 'clear') { update({ recents: [] }); input.current?.focus(); return }
     if (item.type === 'recent') { setText(item.title); commit(item.title); input.current?.focus(); return }
-    remember(typed)
+    commit(typed)
     navigate(item.to!)
   }
   const clear = () => { setText(''); set(''); input.current?.focus() }
