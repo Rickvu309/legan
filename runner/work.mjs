@@ -618,12 +618,12 @@ export async function tryChecks(job, context) {
   const { dir, kept, release } = await claimFolder(job, context)
   try {
     log(`tries the checks of ${repo.key} in ${dir}`)
-    const { commit, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
-      const { base, defaultBranch } = await startingPoint(repo, null, signal, log)
+    const { commit, branch, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
+      const { base, defaultBranch: branch } = await startingPoint(repo, null, signal, log)
       forgetTried(context, base)
       const problem = await unsupported(repo.path, base)
       if (problem) throw new WorkError('repo_unsupported', problem)
-      return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
+      return { commit: base, branch, place: blocked ? null : await checkout(repo, dir, { base, start: base }, branch, { signal, contain: contained, reads: openedTools(repo, log) }) }
     })
     const install = place && kept ? await installed(commit, place, kept, context) : null
     const ready = place && (!install || install.status === 'passed')
@@ -631,7 +631,7 @@ export async function tryChecks(job, context) {
     const checks = ready ? await runChecks(commit, place, install && kept, context, { ...THE_BUILD, yes: true }) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
     if (ready) keepPassed(context, commit, checks)
     const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], secrets, send)
-    return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
+    return { type: 'done', text: '', files: [], checked: { commit, branch, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
     await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
     await release(true)
