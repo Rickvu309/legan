@@ -713,3 +713,23 @@ for (const when of ['before', 'after'] as const) test(`a message goes to another
   const { rows: [last] } = await s.platform.db.query<{ text: string }>("select data->>'text' as text from runs_events where run_id = $1 and type = 'done'", [run.id])
   assert.equal(last?.text, `Done.\n\n${LEFT_OUT}`)
 })
+
+test('a person reads once that something is gone, however often the chat goes to another computer', { timeout: 30_000 }, async t => {
+  const s = await begin(t)
+  const plan = await s.file('plan.docx')
+  await s.send({ inputs: [plan] })
+  await s.end(await s.take(), { type: 'done', text: 'Earlier reply', files: [] })
+  await s.files.remove(s.accountId, plan.fileId)
+  const answers: (string | undefined)[] = []
+  for (const name of ['Desk', 'Shop']) {
+    const { machineId, token } = await s.pair(s.accountId, name)
+    const run = await s.send({ message: `Continue on ${name}`, machineId })
+    const spec = await s.take(token)
+    assert.equal(spec.prompt.split(OMITTED).length, 2)
+    const events = [{ seq: 1, type: 'started', sessionId: `agent-${name}` }, { seq: 2, type: 'done', text: 'Done.', files: [] }]
+    assert.equal((await s.report(token, run.id, spec.leaseToken, events)).status, 200)
+    const { rows: [last] } = await s.platform.db.query<{ text: string }>("select data->>'text' as text from runs_events where run_id = $1 and type = 'done'", [run.id])
+    answers.push(last?.text)
+  }
+  assert.deepEqual(answers, [`Done.\n\n${LEFT_OUT}`, 'Done.'])
+})
