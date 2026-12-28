@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { expect, fn, userEvent, waitFor, within, screen } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within, screen } from 'storybook/test'
 import { copyWithToast } from '../OverlayHost/OverlayHost.tsx'
 import { Inline, Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
@@ -938,6 +938,27 @@ export const DrillInterruptedAt390: Story = {
     await expect(args.onSelect).toHaveBeenCalledWith('Sales')
     await expect([...document.querySelectorAll('.menu-leaving')], 'the closing menu does not show the old level again').toEqual([])
     await expect(within(canvasElement).getByRole('button', { name: 'Actions' })).toHaveFocus()
+  }),
+}
+
+export const DrillDoubleTapAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 the second click of a double click picks nothing in the level that just opened',
+  play: async ({ canvasElement, args }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    await userEvent.click(moveRow())
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Advisory' }), { detail: 2 })
+    await expect(args.onSelect).not.toHaveBeenCalled()
+    await fireEvent.click(backRow()!, { detail: 2 })
+    await onlyLevel(pop, 'Move to')
+    await userEvent.click(backRow()!)
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }), { detail: 2 })
+    await expect(args.onSelect).not.toHaveBeenCalled()
+    await onlyLevel(pop, 'Actions')
+    await userEvent.click(moveRow())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sales' }))
+    await expect(args.onSelect).toHaveBeenCalledTimes(1)
+    await expect(args.onSelect).toHaveBeenCalledWith('Sales')
   }),
 }
 

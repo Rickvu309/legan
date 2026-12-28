@@ -146,6 +146,7 @@ export function Menu({
   const [drill, setDrill] = useState<number | null>(null)
   const stage = useRef<HTMLDivElement>(null)
   const leaving = useRef<Leaving | null>(null)
+  const untouched = useRef(!!back)
   const [offset, setOffset] = useState<number>()
   const intent = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(intent.current), [])
@@ -199,6 +200,7 @@ export function Menu({
 
   const swap = (next: number | null, dir: 1 | -1) => {
     leaving.current = leave(stage.current, dir)
+    untouched.current = true
     setDrill(next)
   }
   useLayoutEffect(() => {
@@ -247,6 +249,11 @@ export function Menu({
     if (item.submenu) return openSub(i)
     item.onSelect?.()
     if (!item.keepOpen) onComplete?.()
+  }
+  const press = (i: number, clicks: number) => {
+    if (clicks > 1 && untouched.current) return
+    untouched.current = false
+    choose(i)
   }
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest('.menu-around button')) return
@@ -321,7 +328,7 @@ export function Menu({
               if (sub && !inline) intent.current = setTimeout(enter, 150)
               else enter()
             }}
-            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
+            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={e => press(i, e.detail)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
             {typeof it.label === 'string' ? <CutText className={'menu-item-label' + (oneLine ? '' : ' wraps')}>{it.label}</CutText> : <span className="menu-item-label">{it.label}</span>}
