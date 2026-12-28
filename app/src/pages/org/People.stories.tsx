@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { feedTime } from '../../lib/feed.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 
@@ -16,6 +17,19 @@ type Story = StoryObj<typeof meta>
 
 export const Members: Story = page('/members')
 export const MemberProfile: Story = { ...page('/person/mv'), name: 'Member profile' }
+const posted = '2025-01-12T09:30:00.000Z'
+export const MemberActivity: Story = {
+  ...page('/person/mv', { setup: () => update({ activity: {
+    'ADV-1': [{ id: 'comment', kind: 'comment', who: 'mv', text: 'Ready for review', at: posted, time: '5:30 PM' }],
+  } }) }),
+  name: 'Member activity shows the same time as the issue',
+  play: async ({ canvasElement }) => {
+    const profile = within(canvasElement)
+    await userEvent.click(await profile.findByRole('tab', { name: 'Activity' }))
+    const entry = await profile.findByRole('link', { name: /Ready for review/ })
+    await expect(entry).toHaveTextContent(feedTime({ at: posted }))
+  },
+}
 export const Teams: Story = page('/teams')
 export const TeamOverview: Story = { ...page('/team/mkt'), name: 'Team home' }
 export const TeamDocuments: Story = { ...page('/team/mkt/documents'), name: 'Team documents' }
