@@ -204,7 +204,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
           <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}
-      <SettingsCard flush className="s-note-card">
+      <SettingsCard className="s-note-card">
         <Icon name={problem ? 'sSkip' : 'statusInProgress'} />
         <div>
           {problem ? <><div className="a">{problem}</div><div className="b">Pick a field for each column you want to bring in.</div></> :
