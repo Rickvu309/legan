@@ -32,6 +32,9 @@ const cleanIn = (value: unknown, clean: Clean): unknown =>
     : Array.isArray(value) ? value.map(one => cleanIn(one, clean))
       : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, cleanIn(one, clean)])) : value
 
+const stringsIn = (value: unknown): string[] =>
+  typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : []
+
 const isWritten = ({ type, data }: StoredEvent): boolean => (type === 'text' || type === 'textDelta') && typeof data['text'] === 'string'
 
 function lastText(events: readonly StoredEvent[]): string {
@@ -45,7 +48,7 @@ function lastText(events: readonly StoredEvent[]): string {
 }
 
 export const writtenIn = (page: readonly StoredEvent[], before: readonly StoredEvent[]): string =>
-  [lastText([...before, ...page]), ...page.filter(event => !isWritten(event)).map(({ data }) => JSON.stringify(data))].join('\n')
+  [lastText([...before, ...page]), ...page.filter(event => !isWritten(event)).flatMap(({ data }) => stringsIn(data))].join('\n')
 
 export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean): StoredEvent[] {
   const last = page.findLast(isWritten)
