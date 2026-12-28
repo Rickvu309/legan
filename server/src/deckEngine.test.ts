@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import JSZip from 'jszip'
-import { createDeckEngine, type DeckFile } from 'legan-deck-engine'
+import { createDeckEngine, type DeckFile, type PaintedDeck, type SourceSlide } from 'legan-deck-engine'
 
 const PACKAGE = join(dirname(fileURLToPath(import.meta.resolve('legan-deck-engine'))), '../..')
 const look = { font: 'Calibri', screenFont: 'Calibri,sans-serif', colors: { accent1: '#077045' }, boldStyles: ['title'] }
@@ -183,6 +183,211 @@ test('PowerPoint shares repeated icons and clears the drawing surface between di
   for (const icon of [star, arrow, small]) separate.push(...await exportIcons([icon]))
   assert.equal(together.length, 6)
   assert.deepEqual(together.toSorted(), separate.toSorted())
+})
+
+type PaintedSlide = PaintedDeck['slides'][number]
+const readable = (html: string) => html.replace(/<[^>]*>/g, '').replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+const chartIn = async (script: string) => {
+  const { held, run } = openDeck()
+  await run(script)
+  const slide = (await engine.paint(held.deck)).slides[1] as PaintedSlide
+  return { deck: held.deck, slide }
+}
+
+const BRIDGE = `insert({ kind: "block", block: "waterfall", parent: insert({ kind: "slide" }), box: { x: 120, y: 240, w: 1680, h: 640 }, title: "", subtitle: "Cash, $M", start: ["Dec", 0.1], steps: [["Sales", 0.2], ["Half year", 0.3], ["Rent", -0.4]], subtotals: ["Half year"], end: "Sep", source: "" })`
+
+test('a person edits the start and the steps of a waterfall, and its totals follow', async () => {
+  const { deck, slide } = await chartIn(BRIDGE)
+  const chart = slide.charts[0]
+  assert.ok(chart)
+  assert.deepEqual([chart.categories, chart.series], [['Dec', 'Sales', 'Rent'], [{ name: 'Cash, $M', values: [0.1, 0.2, -0.4] }]])
+  const edit = (values: (number | null)[]) => engine.edit(deck, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ name: 'Cash, $M', values }] })
+  const saved = await edit([0.7, 0.1, -0.5])
+  assert.equal(saved.status, 'saved', JSON.stringify(saved))
+  const next = (await engine.paint((saved as { deck: DeckFile }).deck)).slides[1] as PaintedSlide
+  assert.deepEqual(next.charts[0]?.series[0]?.values, [0.7, 0.1, -0.5])
+  for (const shown of ['0.7', '+0.1', '0.8', '−0.5', '0.3']) assert.ok(next.html.includes(`>${shown}<`), shown)
+  assert.deepEqual(await edit([0.7, null, -0.5]), { status: 'refused', why: 'Every step in this chart needs a number.' })
+})
+
+test('only the title that runs over the subtitle is marked as too long', async () => {
+  const { deck, slide } = await chartIn('const s = insert({ kind: "slide" }); insert({ parent: s, kind: "text", textStyle: "title", text: "Doanh thu", box: { x: 120, y: 80, w: 1680, h: 80 } }); insert({ parent: s, kind: "text", textStyle: "body", text: "Quý 1", box: { x: 120, y: 170, w: 1680, h: 60 } })')
+  const marks = ({ texts }: PaintedSlide) => texts.map(text => text.over ?? false)
+  assert.deepEqual(marks(slide), [false, false])
+  const long = await engine.edit(deck, { kind: 'text', node: slide.texts[0]?.node ?? '', was: 'Doanh thu', text: 'Doanh thu vượt kế hoạch ở mọi vùng '.repeat(6) })
+  assert.equal(long.status, 'saved')
+  assert.deepEqual(marks((await engine.paint((long as { deck: DeckFile }).deck)).slides[1] as PaintedSlide), [true, false])
+})
+
+test('a growth label keeps its comma when it is the only label written with one', async () => {
+  const { held, run } = openDeck()
+  await run('insert({ kind: "block", block: "column", parent: insert({ kind: "slide" }), box: { x: 120, y: 240, w: 1400, h: 600 }, title: "", subtitle: "Biên lãi", rows: [["2026", 10], ["2027", 13.5]], focus: "", change: "Tăng", suffix: "%", source: "" })')
+  const drawn = (await engine.paint(held.deck)).slides[1] as PaintedSlide
+  const label = [...drawn.html.slice(0, drawn.html.search(/Tăng\s\+3\.5\spts/)).matchAll(/data-node="([^"]+)"/g)].at(-1)?.[1]
+  const chart = drawn.charts[0]
+  assert.ok(label && chart)
+  await run(`update({ target: "${label}", text: "Tăng +3,5 pts" })`)
+  const saved = await engine.edit(held.deck, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ name: 'Biên lãi', values: [10, 14.2] }] })
+  assert.equal(saved.status, 'saved', JSON.stringify(saved))
+  const { html } = (await engine.paint((saved as { deck: DeckFile }).deck)).slides[1] as PaintedSlide
+  assert.match(html, />Tăng\s\+4,2\spts</)
+})
+
+const slideOf = (layout: SourceSlide['layout'], fields: Partial<SourceSlide> = {}): SourceSlide => ({ id: layout, layout, title: `Tiêu đề ${layout}`, body: '', source: '', notes: '', ...fields })
+const SIX: readonly SourceSlide[] = [
+  slideOf('title', { title: 'Báo cáo Quý 1', body: 'Hội đồng quản trị\nTháng 4', notes: 'Chào mọi người' }),
+  slideOf('section', { title: 'Kết quả', body: 'Phần một', source: 'Sổ cái' }),
+  slideOf('action', { body: 'Doanh thu tăng\nDoanh thu tăng\n\nChi phí <giảm> & ổn định', source: 'Sổ bán hàng', notes: 'Nói chậm\n\nDừng ở đây' }),
+  slideOf('twoColumn', { columns: [{ heading: 'Được', text: 'Nhanh hơn\nRẻ hơn' }, { heading: 'Mất', text: 'Phải học lại' }], source: 'Phỏng vấn' }),
+  slideOf('chart', { body: 'Tháng 2 lỗ', source: 'Sổ quỹ', chart: { label: 'Lãi ròng', unit: 'tỷ đồng', series: [{ label: 'Tháng 1', value: 12.25 }, { label: 'Tháng 2', value: -3.5 }, { label: 'Tháng 3', value: 0 }] } }),
+  slideOf('table', { source: 'Kho', table: { columns: ['Mặt hàng', 'Số lượng', ''], rows: [['Gạo', '1.200', ''], ['Gạo', '−35', 'trả lại'], ['', '', '']] } }),
+]
+const importedDeck = async (slides: readonly SourceSlide[]) => {
+  const deck = await engine.fromSlides({ name: 'Báo cáo', slides })
+  assert.ok(deck, 'the slides become a deck')
+  const { slides: painted } = await engine.paint(deck)
+  for (const { texts, title } of painted) assert.deepEqual(texts.filter(text => text.over), [], title)
+  return { deck, outline: engine.outline(deck), painted }
+}
+const partsOf = async (deck: DeckFile, pattern: RegExp) => {
+  const zip = await JSZip.loadAsync(await engine.pptx(deck))
+  return Promise.all(zip.file(pattern).toSorted((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })).map(file => file.async('string')))
+}
+const wordsOf = (slide: SourceSlide) => [slide.title, ...slide.body.split('\n'), slide.source, ...(slide.columns ?? []).flatMap(({ heading, text }) => [heading, ...text.split('\n')]), ...(slide.table ? [slide.table.columns, ...slide.table.rows].flat() : []), ...(slide.chart ? [slide.chart.label, ...slide.chart.series.map(point => point.label)] : [])].filter(Boolean)
+
+for (const slide of SIX) {
+  test(`a ${slide.layout} slide keeps its words, source and notes on the screen and in PowerPoint`, async () => {
+    const { deck, outline, painted } = await importedDeck([slide])
+    assert.deepEqual([outline.length, outline[0]?.title, outline[0]?.notes], [1, slide.title, slide.notes])
+    const [shown, xml] = [readable(painted[0]?.html ?? ''), readable((await partsOf(deck, /^ppt\/(slides\/slide|charts\/chart)\d+\.xml$/)).join(''))]
+    for (const word of wordsOf(slide)) {
+      assert.ok(shown.includes(word), `the slide shows ${word}`)
+      assert.ok(xml.includes(word), `PowerPoint holds ${word}`)
+    }
+  })
+}
+
+test('a mixed deck keeps its order and its notes, reads the same twice and leaves its source alone', async () => {
+  const source = structuredClone(SIX)
+  const { deck, outline } = await importedDeck(source)
+  assert.deepEqual(source, SIX)
+  assert.deepEqual(outline.map(({ title, notes }) => [title, notes]), SIX.map(({ title, notes }) => [title, notes]))
+  assert.deepEqual(await engine.fromSlides({ name: 'Báo cáo', slides: SIX }), deck)
+  assert.deepEqual(engine.check(deck), deck)
+  assert.deepEqual(await engine.drawnCharts(deck), [])
+  const notes = (await partsOf(deck, /^ppt\/notesSlides\/notesSlide\d+\.xml$/)).map(readable).join('|')
+  assert.match(notes, /Chào mọi người.*Nói chậm.*Dừng ở đây/s)
+})
+
+test('a chart keeps its label, unit and signed values, in PowerPoint too, and stays editable', async () => {
+  const { deck, painted } = await importedDeck([SIX[4] as SourceSlide])
+  const chart = painted[0]?.charts[0]
+  assert.ok(chart)
+  assert.deepEqual([chart.categories, chart.series], [['Tháng 1', 'Tháng 2', 'Tháng 3'], [{ name: 'Lãi ròng', values: [12.25, -3.5, 0] }]])
+  assert.ok(readable(painted[0]?.html ?? '').includes('−3.50\u00a0tỷ đồng'))
+  const zip = await JSZip.loadAsync(await engine.pptx(deck))
+  const book = await zip.file('ppt/embeddings/chart1.xlsx')?.async('uint8array')
+  const sheet = await (await JSZip.loadAsync(book ?? new Uint8Array())).file('xl/worksheets/sheet1.xml')?.async('string') ?? ''
+  assert.deepEqual([...sheet.matchAll(/<c r="B[234]"><v>([^<]*)</g)].map(found => Number(found[1])), [12.25, -3.5, 0])
+  const saved = await engine.edit(deck, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ name: 'Lãi ròng', values: [12.25, -4, 1] }] })
+  assert.equal(saved.status, 'saved', JSON.stringify(saved))
+})
+
+test('each kind of text of an imported deck can be edited', async () => {
+  const { deck, painted } = await importedDeck(SIX)
+  for (const was of ['Kết quả', 'Sổ bán hàng', 'Mất', 'Phải học lại', '1.200']) {
+    const node = painted.flatMap(({ texts }) => texts).find(({ text }) => text === was)?.node
+    assert.ok(node, was)
+    const saved = await engine.edit(deck, { kind: 'text', node, was, text: `${was} mới` })
+    assert.equal(saved.status, 'saved', JSON.stringify(saved))
+    assert.ok(JSON.stringify((saved as { deck: DeckFile }).deck).includes(`${was} mới`))
+  }
+})
+
+test('long text and tall tables go on over more slides, with nothing left out and before the next slide', async () => {
+  const lines = Array.from({ length: 60 }, (_, at) => `Ý ${at + 1}: doanh thu của vùng này đã tăng đều trong cả năm và còn có thể tăng thêm`)
+  const rows = Array.from({ length: 90 }, (_, at) => [`Hàng ${at + 1}`, String(at * -7), at % 9 ? 'đủ' : 'Cần đặt thêm vì kho sắp hết và nhà cung cấp giao chậm hơn hai tuần so với hợp đồng'])
+  const paragraph = `${'Một đoạn văn dài không xuống dòng. '.repeat(120)}Hết.`
+  const notes = 'Ghi chú dài. '.repeat(1_500)
+  const { deck, outline } = await importedDeck([slideOf('action', { body: lines.join('\n'), source: 'Sổ' }), slideOf('table', { table: { columns: ['Tên', 'Số', 'Ghi chú'], rows } }), slideOf('twoColumn', { columns: [{ heading: 'Dài', text: paragraph }, { heading: 'Ngắn', text: 'Một dòng' }], notes }), slideOf('title', { title: 'Hết' })])
+  const on = (title: string) => outline.filter(slide => slide.title === title)
+  assert.deepEqual([...new Set(outline.map(({ title }) => title))], ['Tiêu đề action', 'Tiêu đề table', 'Tiêu đề twoColumn', 'Hết'])
+  assert.deepEqual(on('Tiêu đề action').flatMap(({ texts }) => texts.slice(1, -1).join('\n').split('\n')), lines)
+  assert.deepEqual(on('Tiêu đề table').flatMap(({ texts }) => texts.slice(4)), rows.flat())
+  assert.equal(on('Tiêu đề twoColumn').flatMap(({ texts }) => texts.filter(text => text.startsWith('Một đoạn') || text.includes('dài không'))).join(' '), paragraph)
+  assert.equal(on('Tiêu đề twoColumn').map(slide => slide.notes).join(''), notes)
+  assert.ok(engine.check(deck))
+})
+
+test('blank slides stay blank, and an empty chart gets no points', async () => {
+  const blank = (['title', 'section', 'action', 'twoColumn', 'chart', 'table'] as const).map(layout => slideOf(layout, { title: '', ...(layout === 'twoColumn' && { columns: [{ heading: '', text: '' }, { heading: '', text: '' }] }), ...(layout === 'chart' && { chart: { label: '', unit: '', series: [] } }), ...(layout === 'table' && { table: { columns: ['', ''], rows: [] } }) }))
+  const { outline, painted } = await importedDeck([...blank, slideOf('chart', { chart: { label: 'Doanh thu', unit: 'tỷ', series: [] } })])
+  assert.deepEqual(outline.slice(0, 6).map(({ texts }) => texts), blank.map(() => []))
+  assert.deepEqual(outline[6]?.texts, ['Tiêu đề chart', 'Doanh thu', 'tỷ'])
+  assert.deepEqual(painted.flatMap(({ charts }) => charts), [])
+  for (const { texts } of painted) assert.ok(texts.some(({ title }) => title), 'the title can be typed into')
+})
+
+test('points without a name and points with the same name keep their values in order', async () => {
+  const series = [['Quý 1', 1], ['', 2], ['', -3], ['Quý 1', 4]] as const
+  const { painted } = await importedDeck([slideOf('chart', { chart: { label: 'Lãi', unit: '%', series: series.map(([label, value]) => ({ label, value })) } })])
+  const charts = painted.flatMap(slide => slide.charts)
+  assert.deepEqual(charts.flatMap(({ categories }) => categories.map(name => name.replaceAll('\u200b', ''))), series.map(([label]) => label))
+  assert.deepEqual(charts.flatMap(chart => chart.series.flatMap(({ values }) => values)), series.map(([, value]) => value))
+})
+
+test('words a slide keeps but its layout does not show go on the slide after it', async () => {
+  const { outline } = await importedDeck([slideOf('twoColumn', { body: 'Ý cũ', columns: [{ heading: 'A', text: 'Một' }, { heading: 'B', text: 'Hai' }] }), slideOf('title', { title: 'Hết' })])
+  assert.deepEqual(outline.map(({ texts }) => texts), [['Tiêu đề twoColumn', 'A', 'Một', 'B', 'Hai'], ['Tiêu đề twoColumn', 'Ý cũ'], ['Hết']])
+})
+
+test('a deck with a very long name still opens, with its slides whole', async () => {
+  const deck = await engine.fromSlides({ name: 'Báo cáo thẩm định\n'.repeat(40), slides: SIX })
+  assert.ok(deck)
+  assert.equal(engine.outline(deck).length, SIX.length)
+})
+
+const many = (count: number) => Array.from({ length: count }, (_, at) => slideOf('action', { title: `Trang ${at + 1}` }))
+
+test('a deck of 50 slides opens and can be edited, and one that needs more gives no deck', async () => {
+  const { deck, painted } = await importedDeck(many(50))
+  const last = painted.at(-1)?.texts[0]
+  assert.equal(last?.text, 'Trang 50')
+  assert.equal((await engine.edit(deck, { kind: 'text', node: last.node, was: last.text, text: 'Hết' })).status, 'saved')
+  assert.equal(await engine.fromSlides({ name: 'Báo cáo', slides: many(51) }), null)
+  const paged = many(30).map(slide => ({ ...slide, body: Array.from({ length: 30 }, (_, at) => `Ý ${at + 1}`).join('\n') }))
+  assert.ok((await importedDeck(paged.slice(0, 2))).outline.length > 3)
+  assert.equal(await engine.fromSlides({ name: 'Báo cáo', slides: paged }), null)
+})
+
+test('a deck with more parts than a design can hold gives no deck', async () => {
+  const full = Array.from({ length: 45 }, () => slideOf('table', { table: { columns: Array<string>(16).fill('A'), rows: Array.from({ length: 8 }, () => Array<string>(16).fill('1')) } }))
+  assert.equal((await importedDeck(full.slice(0, 2))).outline.length, 2)
+  assert.equal(await engine.fromSlides({ name: 'Báo cáo', slides: full }), null)
+})
+
+test('a title, a heading or a chart label that is far too long is refused before it is measured', async () => {
+  const words = 'Doanh thu vượt kế hoạch '.repeat(12_000)
+  const began = performance.now()
+  for (const slide of [
+    slideOf('action', { title: words }),
+    slideOf('title', { title: words }),
+    slideOf('twoColumn', { columns: [{ heading: words, text: '' }, { heading: 'Sau', text: '' }] }),
+    slideOf('chart', { chart: { label: words, unit: '', series: [] } }),
+  ]) assert.equal(await engine.fromSlides({ name: 'Dài', slides: [slide] }), null)
+  assert.ok(performance.now() - began < 5_000)
+})
+
+test('slides that cannot be kept whole give no deck', async () => {
+  const wide = Array.from({ length: 50 }, (_, at) => `Cột ${at}`)
+  const refused = [
+    [],
+    [SIX[0] as SourceSlide, slideOf('table', { table: { columns: wide, rows: [wide] } })],
+    [slideOf('table', { table: { columns: ['Một ô'], rows: [['rất dài '.repeat(900)]] } })],
+    [slideOf('chart', { chart: { label: '', unit: '', series: [{ label: 'Quá lớn', value: 1e16 }] } })],
+    [slideOf('action', { title: 'Tiêu đề quá dài '.repeat(400) })],
+  ]
+  for (const slides of refused) assert.equal(await engine.fromSlides({ name: 'Báo cáo', slides }), null)
 })
 
 test('what is not a deck is refused', () => {
