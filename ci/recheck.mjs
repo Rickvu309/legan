@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { checkTitle } from './title.mjs'
 
 export const DESCRIPTION_JOBS = ['title', 'pr-body']
 const RED = ['failure', 'cancelled', 'timed_out']
@@ -66,6 +67,8 @@ export async function recheck(sha, { pr, current = pullRequest, read = newestRun
     const pull = current(pr)
     if (pull.state !== 'open' || pull.head.sha !== sha) {
       verdict = { rerun: false, line: `Skipping ci run ${run.id} because the pull request closed or its tip changed.` }
+    } else if (typeof pull.title === 'string' && checkTitle(pull.title).length) {
+      verdict = { rerun: false, line: `Skipping ci run ${run.id} because the title still fails.` }
     }
   }
   out(verdict.line)
