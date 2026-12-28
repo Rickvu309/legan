@@ -4,13 +4,11 @@ import { forPdf } from './exportPictures.ts'
 import { CannotMake, fileNameFor, LANGUAGE_MARK, OVER_LIMIT, PDF_TYPE, type ExportedFile } from './files.ts'
 import { createFonts, type Drawn, type Fonts } from './pdfFonts.ts'
 import { readWord, type Block, type Cell, type Edge, type Letters, type Paragraph, type Picture, type Row, type Table, type WordFile } from './pdfWord.ts'
-import { DECODE_LIMITS, type DecodeLimits } from './limits.ts'
-import type { DocumentBody } from './model.ts'
+import { DECODE_LIMITS, tooManyPdfCells, type DecodeLimits } from './limits.ts'
 
 const EASE = 0.01
 const TAB = 36
 const MAX_PAGES = 500
-const MAX_CELLS = 20_000
 const LEAST_BODY = 72
 const RUNNING_HEIGHT = 36
 const LONGEST_RUNNING = 20_000
@@ -32,10 +30,6 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const signsOf = (text: string) => Array.from(new Intl.Segmenter('vi').segment(text), s => s.segment)
 
 const tooLarge = () => new CannotMake(OVER_LIMIT, 'too_large')
-
-function checkCells(body: DocumentBody) {
-  if (sum(body.map(b => (b.type === 'table' ? sum(b.rows.map(r => r.length)) : 0))) > MAX_CELLS) throw tooLarge()
-}
 
 const withPicture = ({ ascent, height }: { ascent: number; height: number }, picture: Picture | undefined) => (picture ? { ascent: Math.max(ascent, picture.height), height: Math.max(ascent, picture.height) + height - ascent } : { ascent, height })
 
@@ -478,7 +472,7 @@ function opens(jpg: Uint8Array): boolean {
 const since = (began: number) => () => performance.now() - began
 
 export async function exportPdf(document: ExportableDocument, { at, limits = DECODE_LIMITS, spent = since(performance.now()) }: { at: Date; limits?: DecodeLimits; spent?: () => number }): Promise<ExportedFile> {
-  checkCells(document.body)
+  if (tooManyPdfCells(document.body)) throw tooLarge()
   const word = await exportDocx({ ...document, body: forPdf(document.body, { limits, spent, opens }) }, { at })
   return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at, LANGUAGE_MARK[languageOf(document)]) }
 }
