@@ -135,8 +135,9 @@ export function cellHtmlOf(table: FormattedTable): (row: number, column: number)
 
 type ChartRows = { chartKind?: string | undefined; rows: string[][] }
 
+const VIETNAMESE = new Intl.NumberFormat('vi-VN', { useGrouping: false, maximumFractionDigits: 20 })
 const amountInVietnamese = (cell: string): string =>
-  cell.trim() && Number.isFinite(Number(cell)) ? Number(cell).toLocaleString('vi-VN', { useGrouping: false, maximumFractionDigits: 20 }) : cell
+  cell.trim() && Number.isFinite(Number(cell)) ? VIETNAMESE.format(Number(cell)) : cell
 
 export function chartInLanguage<T extends ChartRows>(table: T, language: DocumentLanguage): T {
   if (!table.chartKind || language !== 'vi') return table
