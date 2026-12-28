@@ -26,6 +26,19 @@ test('the same tree always splits the same way, and the slowest files with a rec
   assert.deepEqual(first.sort((a, b) => b - a), slowest.slice(0, first.length))
 })
 
+test('every server test file has a recorded time, and the eight parts finish within a few of those seconds', () => {
+  const listed = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', 'server'], { cwd: root, encoding: 'utf8' }).split('\0').filter(isTest).map(path => path.slice('server/'.length)).sort()
+  const seconds = JSON.parse(readFileSync(join(root, 'server/scripts/seconds.json'), 'utf8'))
+  assert.deepEqual(Object.keys(seconds).sort(), listed)
+  const finishOf = paths => {
+    const free = [0, 0, 0]
+    for (const path of paths.toSorted()) free[free.indexOf(Math.min(...free))] += seconds[path]
+    return Math.max(...free)
+  }
+  const finishes = partsOf(SERVER_PARTS).map(finishOf)
+  assert.ok(Math.max(...finishes) - Math.min(...finishes) <= 5, finishes.join(' '))
+})
+
 test('a wrong part is an error, never the whole lane', () => {
   for (const args of [[], ['0/5'], ['6/5'], ['x'], ['1/2', 'src/a.test.ts']]) {
     const r = spawnSync(process.execPath, [join(root, 'server/scripts/parts.mjs'), ...args], { encoding: 'utf8' })
