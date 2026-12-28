@@ -13,7 +13,7 @@ import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
-import { COMPUTER_LINK, canStartWork, followUp, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { COMPUTER_LINK, canStartWork, followUp, hostedRuns, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
@@ -541,7 +541,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
-  const remote = !available('localRunner')
+  const remote = !!hostedRuns()
   const session = useSessionOrPending(sessionId)
   const attach = useReplySources(session)
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))

@@ -783,7 +783,7 @@ export function startWork({ issue: issueId = null, prompt, quote, project = null
   const ask = prompt?.trim() || undefined
   if (tool && !canUseTools()) return null
   if (issue && toolDraft) saveDraft(toolDraftKey(issue.id), toolDraft)
-  if (tool || !available('localRunner')) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, addedByHand, files, factory, tool }) : null
+  if (hostedRuns()) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, addedByHand, files, factory, tool }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
