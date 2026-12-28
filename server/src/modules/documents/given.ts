@@ -5,6 +5,7 @@ import { noun, quote } from './words.ts'
 
 export const GIVEN_FOLDER = 'documents'
 export const GIVEN_TO_READ = 'documents-to-read'
+export const SLIDES_PDF_RULE = 'Make no PDF of the slides, and do not promise one.'
 
 export type GivenFile = { doc: DocState; path: string }
 export type GivenRow = { document_id: string; n: number; kind: DocumentKind; path: string | null; base_rev: string; base_sha256: string }
@@ -48,6 +49,10 @@ export function givenFileRules(given: readonly GivenFile[], left: number): strin
     kinds.has('deck') && 'Keep each .json file there valid JSON, and keep the "id" of each slide you change or move.',
     only && `Legan can’t change ${given.length ? only : 'the documents that came with this request'} in this work. If the person asks for a change to one that is not a file here, do not save it as a new document: tell them to open it in Legan and ask there.`,
     given.length > 0 && 'If these rules say that part of this work comes from someone else, Legan keeps your change as a version that the person can choose to use, and the document stays as it is. Say it that way in your reply.',
+    kinds.has('document') && 'If the person wants one of these documents as a PDF, make no PDF of it yourself, and do not write that a PDF is attached or missing: Legan makes PDFs from its documents.',
+    kinds.has('document') && 'If they want that PDF and you leave the document as it is, or save or change more than one document, tell them that they can download it as a PDF in Legan.',
+    kinds.has('document') && 'If they want that PDF and Legan keeps your change as a version, tell them that they can download the document as a PDF in Legan after they choose to use that version.',
+    kinds.has('deck') && SLIDES_PDF_RULE,
     'Say that a document was changed only if you saved the change in its own file here. In your reply, call each document by its title, never by a file name, an id or a version mark.',
   ].filter(Boolean).join('\n')
 }

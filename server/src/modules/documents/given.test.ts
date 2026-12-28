@@ -90,6 +90,32 @@ async function setup(t: TestContext) {
 const nine = (text: string) => text.replace('eight', 'nine')
 const MEMO = '# Memo for staff\n\nWe open at eight.\n'
 
+const documentPdf = [
+  'If the person wants one of these documents as a PDF, make no PDF of it yourself, and do not write that a PDF is attached or missing: Legan makes PDFs from its documents.',
+  'If they want that PDF and you leave the document as it is, or save or change more than one document, tell them that they can download it as a PDF in Legan.',
+  'If they want that PDF and Legan keeps your change as a version, tell them that they can download the document as a PDF in Legan after they choose to use that version.',
+]
+const slidesPdf = 'Make no PDF of the slides, and do not promise one.'
+
+for (const [what, sources, expected] of [
+  ['one document', ['doc-rules'], documentPdf],
+  ['slides alone', ['deck-1'], [slidesPdf]],
+  ['a document and slides', ['doc-rules', 'deck-1'], [...documentPdf, slidesPdf]],
+  ['no documents', [], []],
+] as const) {
+  test(`the PDF rules for files that came with the request cover ${what}`, async t => {
+    const s = await setup(t)
+    const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+    await s.write('documents', 'deck-1', 'put', { title: 'Opening', kind: 'deck', body: [], slides })
+    const { spec } = await s.start({ sources: [...sources] })
+    const lines = spec.prompt.split('\n')
+    const kept = lines.findIndex(line => line.startsWith('If these rules say that part of this work comes from someone else,'))
+    assert.equal(kept >= 0, sources.length > 0)
+    assert.deepEqual(lines.filter(line => documentPdf.includes(line) || line === slidesPdf), expected)
+    if (sources.length) assert.deepEqual(lines.slice(kept + 1, kept + 1 + expected.length), expected)
+  })
+}
+
 test('work on a document that came with it saves the change as the next version of that document, and makes no second one', async t => {
   const s = await setup(t)
   await s.write('issues', 'ISS-1', 'put', { title: 'Open later' })
