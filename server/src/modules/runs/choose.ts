@@ -3,7 +3,7 @@ import { HttpError } from '../../platform/index.ts'
 import { isHubKey, type MachinesHandle } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
-import { decide, mayUse, NEVER_WAITS, placeFor, usualFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
+import { decide, mayUse, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
@@ -116,7 +116,8 @@ function decided(all: Asked, known: Known): Decision {
   return near && anywhere.bound && !anywhere.bound.prefer ? { ...anywhere, waits: there.waits, bound: { ...anywhere.bound, prefer: near } } : anywhere
 }
 
-export function choose(asked: Asked, known: Known): Choice {
+export function choose(asked: Asked, given: Known): Choice {
+  const known = visibleFor(asked.kind, asked.starter, given)
   const decision = decided(asked, known)
   if ('refused' in decision) {
     const { reason, text } = refusal(asked, decision, known)
@@ -133,7 +134,8 @@ export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKin
   return names(decides?.source) && !(decides === latest && latest?.bound?.hubBecause)
 }
 
-export function answerFor(asked: Asked, known: Known): SourceAnswer {
+export function answerFor(asked: Asked, given: Known): SourceAnswer {
+  const known = visibleFor(asked.kind, asked.starter, given)
   const decision = decided(asked, known)
   if ('refused' in decision) return { chosen: null, waiting: null, refused: refusal(asked, decision, known) }
   const { agent, source, label, model, machine, reason, because, lender, bound, hubBecause } = decision

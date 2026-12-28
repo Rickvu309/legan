@@ -36,6 +36,9 @@ const holds = (place: SourcePlace, key: string): boolean => place.source === key
 
 export const mayUse = ({ owner }: { owner: string }, starter: string): boolean => owner === starter
 
+export const visibleFor = <T extends Pick<RuleFacts, 'computers' | 'places'>>(kind: WorkKind, starter: string, facts: T): T =>
+  NEVER_WAITS.has(kind) ? { ...facts, computers: facts.computers.filter(c => mayUse(c, starter)), places: facts.places.filter(p => mayUse(p, starter)) } : facts
+
 const mine = (facts: RuleFacts): RuleFacts => ({ ...facts, places: facts.places.filter(place => mayUse(place, facts.starter)) })
 
 export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { places, computers, starter }: Pick<RuleFacts, 'places' | 'starter'> & { computers: readonly { id: string; owner: string }[] }): boolean {
@@ -131,8 +134,9 @@ function picked({ earlier, setting }: RuleAsk, pick: SourcePick, { places }: Rul
   return { source: place?.source ?? (pick.machine ? null : usual), agent: pick.agent ?? null }
 }
 
-export function decide(ask: RuleAsk, all: RuleFacts): Decision {
-  const facts = mine(all)
+export function decide(ask: RuleAsk, given: RuleFacts): Decision {
+  const all = visibleFor(ask.kind, given.starter, given)
+  const facts = NEVER_WAITS.has(ask.kind) ? all : mine(all)
   const { kind, pick, earlier, setting } = ask
   if (NO_AI.has(kind)) {
     const machine = facts.computers.find(c => c.id === ask.machine && mayUse(c, facts.starter))
