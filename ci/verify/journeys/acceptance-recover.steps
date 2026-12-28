@@ -1,0 +1,122 @@
+sign-in
+note VII.a: a fresh account in a new workspace opens on Home, goes to Work and connects this computer from the Add computer dialog
+go /workbench
+drawn
+click button Add computer
+find dialog Add computer
+shot a-add-computer of dialog Add computer
+connect-computer
+see Claude Code is ready
+shot a-connected of dialog Add computer
+click button Done
+find-no dialog Add computer
+server computers has Verify computer
+note VII.b: make a project, upload the three sample sources, read the text Legan reads from each
+go /projects
+drawn
+click button New project
+fill textbox Project name = Q1 coffee shop review
+click button Create project
+url /project/
+drawn
+click button Add source
+click menuitem ~Upload files…
+upload ci/verify/fixtures/acceptance/sales-q1.csv, ci/verify/fixtures/acceptance/customer-notes.md, ci/verify/fixtures/acceptance/q1-targets.docx
+find button ~sales-q1.csv 222 B
+find button ~customer-notes.md 325 B
+find button ~q1-targets.docx 2 KB
+server projects has q1-targets.docx
+shot b-sources
+click button ~sales-q1.csv 222 B
+find dialog sales-q1.csv
+see March,Cold brew,1720,68800000
+shot b-csv-text of dialog sales-q1.csv
+click button Done
+click button ~customer-notes.md 325 B
+find dialog customer-notes.md
+see Cold brew sold out on 14 days in March
+click button Done
+click button ~q1-targets.docx 2 KB
+find dialog q1-targets.docx
+see Revenue target for the quarter: 420 million VND.
+shot b-docx-text of dialog q1-targets.docx
+click button Done
+note VII.g: stop a run and run it again, then lose the computer mid-run, bring it back and run again
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Q1 appendix
+fill textbox Description = {stand-in:wait-once} Write appendix.md with one detailed section per month of Q1, at least 800 words, from the project files.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 appendix
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+click button Build
+find button Stop
+shot g-running
+click button Stop
+wait run settled stopped
+see You stopped Legan.
+shot g-stopped
+click button More for this chat
+click menuitem Run again
+wait run settled done
+shot g-run-again
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Q1 checklist
+fill textbox Description = {stand-in:wait-once} Write checklist.md with a twenty-step opening checklist for the shop, each step with a short reason, from the project files.
+click button Create issue
+find-no dialog New issue
+click tab Issues
+click button Q1 checklist
+url /issue/
+drawn
+click button ~Build model:
+click menuitemradio Claude Haiku
+click button Build
+find button Stop
+stop-computer
+wait run settled lost
+shot g-lost
+go /settings/agents/computer
+drawn
+shot g-computer-offline
+start-computer
+server computers has "status":"online"
+go /projects
+drawn
+click cell Q1 coffee shop review
+click tab Issues
+click button Q1 checklist
+url /issue/
+drawn
+shot g-computer-back
+click button More for this chat
+click menuitem Run again
+wait run settled done
+shot g-recovered
+note VII.h: reload and reopen the stopped and recovered work items
+reload
+drawn
+go /projects
+drawn
+click cell Q1 coffee shop review
+url /project/
+drawn
+click tab Issues
+find button Q1 appendix
+find button Q1 checklist
