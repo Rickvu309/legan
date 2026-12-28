@@ -541,7 +541,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text: text + open, files: [] }, 'legan', n.inboundId)
+    const result = await sender.send(key, t, { text: text + open, files: [], ...(n.bare && !n.quiet && !n.created && !n.refused && { askingAbout: n.inboundId }) }, 'legan', n.inboundId)
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 

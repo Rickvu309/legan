@@ -52,7 +52,7 @@ export type BotHandle = {
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
-  byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
+  byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; key: string; itemId: string | null } | null>
   press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
@@ -62,6 +62,7 @@ export type BotHandle = {
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   look(): Promise<number>
+  retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
@@ -204,6 +205,7 @@ export const bot: Module<BotHandle> = {
         else await commands.run(tx, accountId, command, { ...message, key })
       },
       look: turns.look,
+      retryLink: notices.retryLink,
       lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,

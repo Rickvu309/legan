@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream'
 import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, takesUpTo, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
-import { replySubject, titleFrom } from '../text.ts'
+import { replySubject, retryLine, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
 import { answerLength } from './answer.ts'
 import { deliverMail } from './deliver.ts'
@@ -16,7 +16,7 @@ export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by em
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 
-type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true; titled?: readonly string[]; reviseUntil?: number }
+type EmailOut = { to: string; retry?: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true; titled?: readonly string[]; reviseUntil?: number }
 
 const REVISION_MS = 12 * 60 * 60_000
 
@@ -186,10 +186,25 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         }
         const replyTo = notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId)
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
+        const { accountId, workItemId } = thread
+        const told = outgoing.askingAbout && workItemId && (await db.query<{ id: string }>(
+          `select o.email_message_id as id from channels_inbound i join channels_outbound o on o.email_message_id = i.payload#>>'{parsed,inReplyTo,0}'
+           where i.account_id = $1 and i.id = $2 and i.continues_item_id = $3 and i.sender = $4 and i.text_deleted_at is null
+             and o.account_id = i.account_id and o.work_item_id = i.continues_item_id and o.channel = i.channel
+             and i.payload#>'{parsed,inReplyTo}' = jsonb_build_array(o.email_message_id)`,
+          [accountId, outgoing.askingAbout, workItemId, to],
+        )).rows[0]
+        const entry = told && await conversation.byRef(db, accountId, [emailRef(told.id)])
+        const delivered = entry && told && (await db.query(
+          "select 1 from channels_sends where key = $1 and account_id = $2 and payload->>'messageId' = $3 and payload->>'to' = $4 and status = 'sent' and text_deleted_at is null",
+          [entry.key, accountId, told.id, to],
+        )).rowCount
+        const retry = delivered && entry && workItemId && await isConnected(accountId, to) && await conversation.retryLink(accountId, workItemId, entry.key)
         const first: EmailOut = {
           to,
           titled: outgoing.titled ?? [],
           subject: notice?.subject ?? replySubject(thread.address.subject),
+          ...(retry && { retry }),
           text: kit.textWith(outgoing, fit) + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
@@ -237,7 +252,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           to: payload.to,
           from: c.taskEmailFrom,
           subject: payload.subject,
-          text: payload.text,
+          text: payload.text + (payload.retry && await isConnected(accountId, payload.to) ? retryLine(payload.retry) : ''),
           replyTo: payload.replyTo,
           headers: {
             ...payload.headers,

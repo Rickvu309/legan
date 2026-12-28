@@ -4,7 +4,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
-import { withLink } from './text.ts'
+import { retryLine, withLink } from './text.ts'
 import type { Channels, Outgoing } from './channel.ts'
 import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
@@ -138,7 +138,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   async function outgoingOf({ accountId, channel, text, titled, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
     const { adapter } = channels.of(channel)
     const read = answer && await docs.blocks(accountId, keepingLines(answer.markdown), [], docs.messageDeadline())
-    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(titled && { titled }), ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
+    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? retryLine(await again()) : ''), files: [], ...(titled && { titled }), ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
   }
 
   conversation.connect({
