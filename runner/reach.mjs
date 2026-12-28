@@ -1,6 +1,6 @@
-import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
@@ -13,8 +13,13 @@ const TOOLS = [
 ]
 const TOOL_HOMES = { NVM_DIR: '.nvm', VOLTA_HOME: '.volta', ASDF_DATA_DIR: '.asdf', MISE_DATA_DIR: '.local/share/mise', PYENV_ROOT: '.pyenv', RBENV_ROOT: '.rbenv', RUSTUP_HOME: '.rustup' }
 const SECRET_NAME = /token|secret|passw|credential|api_?key|private_?key|auth_sock|^(?:ANTHROPIC|OPENAI|CLAUDE|CODEX|LEGAN|AWS|DBUS)_/i
-const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT'])
-const SECRET_ADDRESS = /(?:^|_)(?:DATABASE|DB|PG|POSTGRES|POSTGRESQL|MYSQL|MARIADB|MONGO|MONGODB|REDIS|AMQP|RABBITMQ|WEBHOOK)(?:_[A-Z0-9]+)*_(?:URL|URI)$|(?:^|_)CONNECTION_?STRING$/
+const SECRET_WORDS = new Set(['KEY', 'KEYS', 'PAT', 'AUTH', 'PASS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'DSN', 'CREDS', 'JWT', 'BEARER', 'PEM', 'PFX', 'PGPASS', 'DBPASS'])
+const COOKIE = /(?:^|_)COOKIES?\d*(?:_(?:VALUE|HEADER|JAR))?$/
+const ADDRESSED = [
+  'DATABASE', 'DB', 'PG', 'POSTGRES', 'POSTGRESQL', 'MYSQL', 'MARIADB', 'MSSQL', 'SQLSERVER', 'CLICKHOUSE', 'COCKROACHDB', 'NEO4J', 'MONGO', 'MONGODB', 'REDIS', 'VALKEY',
+  'JDBC', 'R2DBC', 'ODBC', 'DATASOURCE', 'DATA_SOURCE', 'BROKER', 'AMQP', 'CLOUDAMQP', 'RABBITMQ', 'SMTP', 'MAILER', 'WEBHOOK',
+]
+const SECRET_ADDRESS = new RegExp(String.raw`(?:^|_)(?:${ADDRESSED.join('|')})\d*(?:_[A-Z0-9]+)*_UR[LI]S?\d*(?:_|$)|CONN(?:ECTION)?_?STR(?:ING)?S?\d*(?:_|$)|(?:^|_)(?:WEBHOOKS?\d*|RESULT_BACKEND)$`)
 const FOLDERS = new Set(['PWD', 'OLDPWD'])
 const OPEN_NAMES = new Set([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TERM', 'LANG', 'LANGUAGE', 'TZ', 'TMPDIR', 'TMP', 'TEMP',
@@ -27,7 +32,7 @@ const NAME = /^[a-z_][a-z0-9_]{0,99}$/i
 export function nameProblem(name) {
   if (!NAME.test(name)) return 'it isn’t the name of a variable'
   const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()
-  if (SECRET_NAME.test(name) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
+  if (SECRET_NAME.test(name) || COOKIE.test(parts) || (!FOLDERS.has(name) && parts.split('_').some(part => SECRET_WORDS.has(part.replace(/\d+$/, ''))))) return 'its name looks like a password, a key or a token'
   return SECRET_ADDRESS.test(parts) ? 'an address with such a name often holds a password' : null
 }
 export const namedEnv = env => Object.fromEntries(Object.entries(env).filter(([name]) => NAME.test(name)))
@@ -46,13 +51,21 @@ export const SHARED_ON_MAC = ['/private/tmp', '/private/var/tmp']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', ...SHARED_ON_MAC, '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
+const linkOf = path => { try { return readlinkSync(path) } catch { return null } }
+export function landing(path, links = 40) {
+  const at = real(path)
+  if (at || dirname(path) === path) return at ?? path
+  const above = landing(dirname(path), links)
+  const to = links > 0 && linkOf(path)
+  return to ? landing(resolve(above, to), links - 1) : join(above, basename(path))
+}
 const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
 export const holds = (outer, inner) => outer === '/' || inOneCase(`${inner}/`).startsWith(inOneCase(`${outer}/`))
 
 export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
-const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
+const both = paths => [...new Set(paths.flatMap(path => [path, landing(path)]))]
 export const sharedTemp = () => process.platform === 'darwin' ? SHARED_ON_MAC : []
 export function tempForRuns() {
   const usual = tmpdir()
@@ -146,6 +159,11 @@ export function folderProblem(asked = null) {
   return null
 }
 
+export function settingOf(path) {
+  const setTo = name => process.env[name] && holds(landing(resolve(process.env[name])), landing(path))
+  return KEEPS.map(([name]) => name).find(setTo) ?? null
+}
+
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
@@ -170,6 +188,8 @@ export function secretFiles() {
   const moved = signIns().filter(path => !usual.some(place => `${path}/`.startsWith(`${place}/`)))
   return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
 }
+
+export const workClosedIn = () => secretFiles().find(place => holds(landing(place.replace(/^~(?=\/)/, homedir())), landing(join(ownHome(), 'work')))) ?? null
 
 const within = (places, opened, inReach = () => true) => {
   const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))).filter(inReach))]

@@ -238,3 +238,24 @@ test('two calls at the same moment keep no more than a day may hold', async t =>
   await ctx.platform.db.query("create constraint trigger slow after insert on machines_hub_used deferrable initially deferred for each row when (new.model = 'm0') execute function slow()")
   assert.deepEqual((await Promise.all([full('ledger-03'), full('ledger-04')])).map(({ status }) => status).toSorted(), [200, 400])
 })
+
+test('one report says the system’s oldest version, the hub’s teammates and the use of another hub', async t => {
+  const ctx = await setup(t)
+  const person = await ctx.person()
+  const pair = async (name: string, os: string) => {
+    const { code } = await ctx.computers.createPairingCode(person.accountId)
+    return (await ctx.send<Paired>('POST', '/runner/pair', {}, { code, name, os })).body
+  }
+  const state = { address: '100.64.0.9:47820', version: '0.2.177', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [], guests: [{ id: 'guest_bo', by: 'code', name: 'Bo', computer: 'bos-computer', lastUsedAt: null }] }
+  for (const [os, problem] of [['macOS 15.6', 'outdated'], ['Linux', undefined]] as const) {
+    const machine = await pair('Desk', os)
+    const res = await ctx.send('POST', '/runner/poll', by(machine), { agents: [{ id: 'codex', name: 'Codex', version: '0.140.0' }], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, state, uses: use() } })
+    assert.equal(res.status, 200)
+    const mine = (await ctx.records(person)).filter(r => r.id === machine.machineId)
+    const data = (name: string) => mine.find(r => r.collection === name)?.data as Record<string, unknown> | undefined
+    const agent = (data('computers')?.['agents'] as { id: string; problem?: string }[] | undefined)?.find(one => one.id === 'codex')
+    assert.equal(agent?.problem ?? undefined, problem, os)
+    assert.deepEqual((data('hubs')?.['guests'] as { name: string }[] | undefined)?.map(({ name }) => name), ['Bo'])
+    assert.deepEqual([data('hubUses')?.['name'], data('hubUses')?.['state']], ['Mira', 'answers'])
+  }
+})

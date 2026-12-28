@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { processAlive } from '../app/scripts/heavy-slot.mjs'
 
 const MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status']
 export const RUNTIME_MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version']
@@ -120,19 +121,10 @@ const installedFrom = (dir, hash) => existsSync(join(dir, NX_BIN)) && readText(j
 
 const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 
-const alive = pid => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return error.code === 'EPERM'
-  }
-}
-
 export function staleLock(lock, now = Date.now()) {
   try {
     const owner = Number(readText(join(lock, 'owner'))?.trim())
-    if (Number.isInteger(owner) && owner > 0) return !alive(owner)
+    if (Number.isInteger(owner) && owner > 0) return !processAlive(owner)
     return now - statSync(lock).mtimeMs > STALE_LOCK_MS
   } catch {
     return false

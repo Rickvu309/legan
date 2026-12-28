@@ -8,7 +8,8 @@ import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { readingOf } from './controls.ts'
-import { markStart, marksIn, withoutMarks } from './marks.ts'
+import { beforeOpenId, type Shown } from './documentIds.ts'
+import { markStart, marksIn, unmarkWith, withoutMarks } from './marks.ts'
 import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
@@ -55,7 +56,7 @@ export type Turns = {
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
-  cleaner(accountId: AccountId, turnId: string): Promise<((text: string, isOpen: boolean) => string) | null>
+  cleaner(accountId: AccountId, turnId: string, written: string): Promise<((text: string, isOpen: boolean) => string) | null>
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
@@ -67,7 +68,7 @@ export type Turns = {
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
 }
 
-export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
+export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over; shown: Shown }
 
 const MOST_NAMED = 20
 
@@ -84,7 +85,7 @@ async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
   return (await tx.query("select 1 from bot_turns where id = $1 and state = 'waiting' and held_by is null for update", [turnId])).rowCount === 1
 }
 
-export function createTurns({ platform, records, work, documents, names, steps, buttons, computers, voice, isOn, thinking, needs, typing, over }: TurnDeps): Turns {
+export function createTurns({ platform, records, work, documents, names, steps, buttons, computers, voice, isOn, thinking, needs, typing, over, shown }: TurnDeps): Turns {
   const { db, clock, log } = platform
 
   async function waitingTurn(tx: Tx, accountId: AccountId, channel: string, at: Date, quietAt: Date): Promise<string> {
@@ -440,10 +441,13 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       return true
     },
 
-    async cleaner(accountId, turnId) {
+    async cleaner(accountId, turnId, written) {
       const { rows } = await db.query<{ marks: string[] }>("select marks from bot_turns where id = $1 and account_id = $2 and state = 'running'", [turnId, accountId])
       const marks = rows[0]?.marks
-      return marks ? (text, isOpen) => withoutMarks(isOpen ? text.slice(0, markStart(text, marks)) : text, marks) : null
+      if (!marks) return null
+      const show = await shown(accountId, [written])
+      const unmark = unmarkWith(marks)
+      return (text, isOpen) => show(unmark(isOpen ? beforeOpenId(text.slice(0, markStart(text, marks))) : text))
     },
 
     async close(tx, accountId) {

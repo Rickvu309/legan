@@ -2,7 +2,8 @@ import type { Hono } from 'hono'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { ZoneShown } from './controls.ts'
-import { COLUMNS, entryOf, type Choice, type Entry, type EntryFile, type EntryRow, type MailCard } from './entries.ts'
+import type { Shown } from './documentIds.ts'
+import { COLUMNS, entryOf, shownEntries, type Choice, type Entry, type EntryFile, type EntryRow, type MailCard } from './entries.ts'
 import { closedFactsOf, factsOf } from './facts.ts'
 
 const PAGE = 500
@@ -52,7 +53,7 @@ function linesOf(entry: Entry): string[] {
   ].flatMap(indented)
 }
 
-export async function* conversationText({ db, clock }: Pick<Platform, 'db' | 'clock'>, accountId: AccountId, zone: string): AsyncGenerator<string> {
+export async function* conversationText({ db, clock }: Pick<Platform, 'db' | 'clock'>, accountId: AccountId, zone: string, shown: Shown): AsyncGenerator<string> {
   const began = clock.now()
   const dayOf = new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeZone: zone })
   const timeOf = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone })
@@ -65,8 +66,9 @@ export async function* conversationText({ db, clock }: Pick<Platform, 'db' | 'cl
   for (;;) {
     const { rows } = await db.query<EntryRow>(`select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) > ($2, $3) and at <= $4 order by at, seq limit ${PAGE}`, [accountId, at, seq, began])
     let page = ''
-    for (const row of rows) {
-      const entry = entryOf(row)
+    const entries = await shownEntries(shown, accountId, rows.map(entryOf))
+    for (const [i, row] of rows.entries()) {
+      const entry = entries[i]!
       const today = dayOf.format(row.at)
       if (today !== day) page += `\n==== ${today} ====\n`
       day = today
@@ -102,12 +104,12 @@ function streamed(text: AsyncGenerator<string>, failed: (error: unknown) => void
   }, { highWaterMark: 0 })
 }
 
-export function exportRoute(app: Hono<Env>, platform: Pick<Platform, 'db' | 'clock' | 'log'>, requireAccount: IdentityHandle['requireAccount'], zoneShown: (accountId: AccountId, asked: string | undefined) => Promise<ZoneShown>): void {
+export function exportRoute(app: Hono<Env>, platform: Pick<Platform, 'db' | 'clock' | 'log'>, requireAccount: IdentityHandle['requireAccount'], zoneShown: (accountId: AccountId, asked: string | undefined) => Promise<ZoneShown>, shown: Shown): void {
   app.get('/bot/export', async ctx => {
     const accountId = await requireAccount(ctx)
     const { zone } = await zoneShown(accountId, ctx.req.query('zone'))
     const day = new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeZone: zone }).format(platform.clock.now())
-    const text = conversationText(platform, accountId, zone)
+    const text = conversationText(platform, accountId, zone, shown)
     return ctx.body(streamed(text, error => platform.log.warn('bot.export_failed', { accountId, error: error instanceof Error ? error.name : typeof error })), 200, {
       'content-type': 'text/plain; charset=utf-8',
       'content-disposition': `attachment; filename="legan-conversation-${day}.txt"`,

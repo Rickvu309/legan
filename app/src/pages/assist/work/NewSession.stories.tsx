@@ -705,6 +705,22 @@ const MANY_FILES = [
   ...Array.from({ length: 16 }, (_, i) => ({ key: `f${i}`, name: `appendix-${i + 1}.pdf`, state: 'ready', text: 'ok' })),
 ] as Parameters<typeof WorkFiles>[0]['files']
 
+const READING_FILES = [
+  { key: 'a', name: 'client-notes.md', state: 'ready', text: 'ok' },
+  { key: 'b', name: LONG_NAME, state: 'ready', text: 'waiting', reading: true },
+  { key: 'c', name: 'budget.xlsx', state: 'ready', text: 'waiting' },
+] as Parameters<typeof WorkFiles>[0]['files']
+
+export const WorkHomeFilesReading: Story = {
+  name: 'Work home, a file still being read',
+  render: () => <div className="as-hero-col" style={{ margin: '40px auto' }}><WorkFiles files={READING_FILES} onRemove={() => {}} /></div>,
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement).getByRole('group', { name: 'Attached files' })
+    await expect(within(row).getAllByText('Reading the text…')).toHaveLength(1)
+    await expect(within(row).getAllByText(/will try again/)).toHaveLength(1)
+  },
+}
+
 export const WorkHomeManyFiles: Story = {
   name: 'Work home, many files',
   render: () => <div className="as-hero-col" style={{ margin: '40px auto' }}><WorkFiles files={MANY_FILES} onRemove={() => {}} /></div>,

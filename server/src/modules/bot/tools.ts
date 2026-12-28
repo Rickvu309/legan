@@ -56,10 +56,10 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
 
 export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
-    const { text, outside, ownOnly = !outside, given = [] } = await reading
+    const { text, outside, ownOnly = !outside, given = [], opened = [] } = await reading
     const behind = await records.withOrigins(turn.account_id, given)
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set has_read = true, outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[] where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text)])
+      const { rowCount } = await tx.query("update bot_turns set has_read = true, outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[], opened = opened || array(select id from unnest($8::text[]) as id where id <> all(opened)) where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text), opened])
       if (!rowCount) throw closed()
       const { rows } = await tx.query<{ on: boolean }>('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at returning may_read as on', [turn.account_id, clock.now()])
       if (!rows[0]?.on) throw new ToolRefused('The person has just turned reading off.')
@@ -76,12 +76,12 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
   const noted = (turn: Turn, item: string | null, messages: readonly string[]) => whileOpen(turn, tx => steps.propose(tx, turn.account_id, turn.id, item, messages))
 
   const steering = (turn: Turn): Tool[] => [
-    tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words.', {
+    tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words. A yes to what you proposed is new work too, unless an open item is already about that same document or matter.', {
       reads: false,
       input: z.strictObject({ messages: asking }),
       use: given => noted(turn, null, given.messages),
     }),
-    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words.', {
+    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
       reads: false,
       input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking }),
       use: given => noted(turn, given.item, given.messages),

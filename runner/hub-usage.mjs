@@ -22,7 +22,8 @@ const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 const dayOf = date => [String(date.getFullYear()).padStart(4, '0'), ...[date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0'))].join('-')
-const firstKept = date => dayOf(new Date(date.getFullYear(), date.getMonth(), date.getDate() - KEEP_DAYS + 1, 12))
+export const firstOf = (days, date) => dayOf(new Date(date.getFullYear(), date.getMonth(), date.getDate() - days + 1, 12))
+const firstKept = date => firstOf(KEEP_DAYS, date)
 
 const isCount = value => Number.isSafeInteger(value) && value >= 0
 const isText = value => typeof value === 'string' && value !== ''

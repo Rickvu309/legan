@@ -16,6 +16,16 @@ type Scope = { visibility: string; team?: string; draft?: boolean }
 
 const EDIT_ROLES: readonly (DocAccessRole | null)[] = ['Owner', 'Can edit']
 
+export function visibleSelection(selected: Set<string>, ids: readonly string[]): Set<string> {
+  if (!selected.size) return selected
+  const missing = new Set(selected)
+  for (const id of ids) {
+    missing.delete(id)
+    if (!missing.size) return selected
+  }
+  return new Set([...selected].filter(id => !missing.has(id)))
+}
+
 export function documentRole(doc: Placed, me: string | null | undefined): DocAccessRole | null {
   if (doc.owner === me) return 'Owner'
   const shared = doc.access?.find(entry => entry.person === me)
