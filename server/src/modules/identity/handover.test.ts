@@ -1632,6 +1632,22 @@ for (const next of ['ada@example.com', 'ben@example.com']) {
   })
 }
 
+test('a page that names its login is asked to reload where each address has its own, and every login stays', async t => {
+  const stage = await setup(t)
+  const { state } = stage
+  const person = await other(stage, 'ada@example.com')
+  const session = async (origin: string) => (await (await person.ask(origin + '/api/auth/session', { headers: { 'x-legan-page-session': 'open' } })).json()) as { account: { id: string }; signIn?: string }
+  const opened = await session(TASK)
+  assert.equal(typeof opened.signIn, 'string')
+  state.said = 'anywhere'
+  for (const origin of ALL) {
+    const answer = await person.ask(origin + '/api/auth/sign-out', { method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-legan-account': opened.account.id, 'x-legan-page-session': opened.signIn! }, body: '{}' })
+    assert.deepEqual([answer.status, answer.headers.getSetCookie()], [412, []], origin)
+    assert.equal((await session(origin)).signIn, undefined, origin)
+  }
+  assert.deepEqual(await peopleAt(person), ALL.map(() => 'ada@example.com'))
+})
+
 test('after a logout every address refuses the session cookie the browser still holds', async t => {
   const stage = await setup(t)
   const { browser, state } = stage
@@ -1646,6 +1662,7 @@ test('after a logout every address refuses the session cookie the browser still 
   assert.equal((await person.post(TASK, '/api/auth/sign-out', {}, { 'x-legan-account': opened.account.id, 'x-legan-page-session': opened.signIn })).status, 204)
   assert.deepEqual(everywhere.map(origin => person.jar(origin).get(SESSION)), held)
   for (const [, origin, next] of apps) assert.equal((await person.follow(begin(origin, next))).end.split('?')[0], `${HUB}/login`)
+  assert.deepEqual(everywhere.map(origin => person.jar(origin).get(SESSION)), held)
   for (const said of [state.said, 'anywhere']) {
     state.said = said
     for (const origin of everywhere) {

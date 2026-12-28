@@ -412,7 +412,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json(c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
+    return c.json(typeof rule === 'object' && c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
   }
 
   async function createWorkspace(c: Context<Env>) {
@@ -489,7 +489,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
           const current = (await tx.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, clock.now()])).rows[0]
           if (!current) throw unauthenticated()
           if (named !== held.account_id) throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
-          if (!rules.counts(rule, madeOf(current)) || page !== pageSession(madeOf(current), hash)) throw new HttpError(412, 'another_sign_in', 'Reload the page, then log out.')
+          if (typeof rule !== 'object' || !rules.counts(rule, madeOf(current)) || page !== pageSession(madeOf(current), hash)) throw new HttpError(412, 'another_sign_in', 'Reload the page, then log out.')
         }
         const linked = await endLinkedSessions(tx, hash, named ?? null)
         if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, madeOf(held))) return linked
