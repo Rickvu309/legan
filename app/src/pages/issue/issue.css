@@ -173,7 +173,7 @@
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
 .cm-head-end { margin-left: auto; }
 .cm-tools { display: flex; align-items: center; gap: var(--space-0-5); margin-block: calc(-1 * var(--space-1)); opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
-.iss-cm .actfeed-card:hover .cm-tools, .cm-tools:focus-within, .cm-tools:has([aria-expanded=true]) { opacity: 1; }
+.iss-cm .actfeed-card:hover .cm-tools, .cm-tools:focus-within, .cm-tools:has([aria-expanded=true]), .cm-tools:has([aria-pressed=true]) { opacity: 1; }
 @media (hover: none) { .cm-tools { opacity: 1; } }
 .cm-edit { display: block; width: 100%; resize: none; overflow: hidden; }
 .iss-desc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-4) 0 0 calc(-1 * var(--space-1-5)); }
