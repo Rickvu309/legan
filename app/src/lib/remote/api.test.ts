@@ -113,6 +113,12 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
 })
 
+test('the answer about an earlier computer names it and goes to the new one', async () => {
+  const { calls, fetch } = recorder(() => json(204))
+  assert.equal(await createApi({ fetch }).machines.answerSame('mach_2', 'mach_1', true), undefined)
+  assert.deepEqual(calls.map(({ method, url, body }) => [method, url, body]), [['POST', '/api/machines/mach_2/same', { earlier: 'mach_1', same: true }]])
+})
+
 test('a mutating call refuses to run without a requestId, so a retry can never make a second run', async () => {
   const api = createApi({ fetch: async () => assert.fail('nothing is sent') })
   await assert.rejects(api.runs.start(withoutId({ sessionId: 's1', agent: 'claude' })), TypeError)

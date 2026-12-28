@@ -1,3 +1,4 @@
+import { norm } from './snippet.ts'
 import { itemFor } from './workList.ts'
 
 type HistoryState = Parameters<typeof itemFor>[0]
@@ -19,7 +20,7 @@ function dayLabel(at: string | null, now: string): string {
   return 'Earlier'
 }
 
-export function panelHistory(state: HistoryState, { issue = null, document = null, project = null, current = null, now = new Date().toISOString(), limit = 12 }: { issue?: string | null; document?: string | null; project?: string | null; current?: string | null; now?: string; limit?: number } = {}): HistoryGroup[] {
+export function panelHistory(state: HistoryState, { issue = null, document = null, project = null, current = null, now = new Date().toISOString(), limit, query }: { issue?: string | null; document?: string | null; project?: string | null; current?: string | null; now?: string; limit?: number; query?: string } = {}): HistoryGroup[] {
   const item = !!(issue || document || project)
   const about = (s: { issue?: string | null; document?: string | null; documents?: readonly string[]; project?: string | null }): boolean =>
     issue || document ? (!!issue && s.issue === issue) || (!!document && (s.document === document || !!s.documents?.includes(document))) : s.project === project
@@ -34,14 +35,38 @@ export function panelHistory(state: HistoryState, { issue = null, document = nul
     rows.push({ ...itemFor(state, r.id)!, icon: 'chat' })
   }
   rows.sort((a, b) => String(b.time ?? '').localeCompare(String(a.time ?? '')))
-  const shown = rows.slice(0, limit)
-  if (item) return shown.length ? [{ label: 'about', rows: shown }] : []
+  if (item) return historyPage([{ label: 'about', rows }], query, limit)
   const groups: HistoryGroup[] = []
-  for (const row of shown) {
+  for (const row of rows) {
     const label = dayLabel(row.time, now)
     const group = groups.find(g => g.label === label)
     if (group) group.rows.push(row)
     else groups.push({ label, rows: [row] })
   }
-  return groups
+  return historyPage(groups, query, limit)
+}
+
+export function historyPage(groups: HistoryGroup[], query = '', limit = 12): HistoryGroup[] {
+  const typed = query.trim().normalize('NFC').toLowerCase()
+  if (typed) {
+    const words = norm(typed)
+    const exact: Row[] = []
+    const folded: Row[] = []
+    for (const group of groups) {
+      for (const row of group.rows) {
+        const title = row.title.normalize('NFC').toLowerCase()
+        if (title.includes(typed)) exact.push(row)
+        else if (words && norm(title).includes(words)) folded.push(row)
+      }
+    }
+    const rows = [...exact, ...folded].slice(0, limit)
+    return rows.length ? [{ label: '', rows }] : []
+  }
+  let left = limit
+  return groups.flatMap(({ label, rows }) => {
+    if (!left) return []
+    const shown = rows.slice(0, left)
+    left -= shown.length
+    return shown.length ? [{ label, rows: shown }] : []
+  })
 }

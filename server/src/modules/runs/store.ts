@@ -22,7 +22,7 @@ import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } 
 import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { defaultAgent, movedRoutes } from './setting.ts'
+import { defaultAgent, defaultComputer, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnWait } from './turn.ts'
@@ -350,8 +350,11 @@ export type FilesLooked = { order: 'none'; account: AccountId; run: RunId }
 export type HubMoved = { accountId: AccountId; from: MachineId; to: MachineId }
 export const ISSUES_GONE_TOPIC = 'runs.issues.gone'
 export type IssuesGone = { owner: AccountId; issues: string[] }
+export const SOURCE_MOVED_TOPIC = 'machines.source.moved'
+export type SourceMoved = { accountId: AccountId; from: string; to: string }
 const HUB_MOVED_BATCH = 500
 const HUB_MOVED_RETRY_MS = 1000
+type Joining = Parameters<Parameters<MachinesHandle['onJoining']>[0]>[1]
 const hubMoveLater = (error: string) => Object.assign(new Error(error), { retryAfterMs: HUB_MOVED_RETRY_MS })
 
 const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string, what: string, again: string, page: string) => string> = {
@@ -1224,8 +1227,10 @@ export type Store = {
   kept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
+  computersJoin(tx: Tx, joining: Joining): Promise<{ busy: boolean }>
   computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   hubMoved(move: HubMoved): Promise<void>
+  sourceMoved(move: SourceMoved): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
   issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void>
   issuesGone(gone: IssuesGone): Promise<void>
@@ -1565,6 +1570,30 @@ async function retryRun(once: () => Promise<RunView | null>): Promise<RunView> {
   throw busy()
 }
 
+async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joining): Promise<{ busy: boolean }> {
+  const ids = [...pairs.keys()]
+  const { rows: [using] } = await tx.query(
+    `select 1 from runs_runs where account_id = $1
+       and ((claimed_by = $2 and state in ('running', 'stopping'))
+         or (work is not null and (claimed_by = $2 or split_part(work->>'account', '/', 1) = any($3)) and state = 'lost' and lease_hash is not null)
+         or (work is not null and split_part(work->>'account', '/', 1) = any($3) and state in ('queued', 'running', 'stopping'))) limit 1`,
+    [accountId, to, ids],
+  )
+  if (using) return { busy: true }
+  const { rows: open } = await tx.query<{ id: RunId; sign_in: string | null }>(
+    `select id, sign_in from runs_runs where account_id = $1
+       and ((claimed_by = any($2) and (state in ('running', 'stopping') or (state = 'lost' and lease_hash is not null))) or (machine_id = $3 and state = 'queued'))
+     order by n for update`,
+    [accountId, [from, to], from],
+  )
+  const { rows: late } = await tx.query<{ id: RunId; sign_in: string | null }>(`select id, sign_in from runs_runs where account_id = $1 and claimed_by = any($2) and ${LATE_OPEN} order by n for update`, [accountId, [from, to]])
+  for (const [dropped, id] of pairs) {
+    const mine = [...open, ...late].filter(row => row.sign_in === dropped).map(row => row.id)
+    if (mine.length) await tx.query('update runs_runs set sign_in = $2 where id = any($1)', [mine, id])
+  }
+  return { busy: false }
+}
+
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }): Store {
   const { db, clock } = platform
   const buildHolds = createHolds(platform, rules)
@@ -1575,12 +1604,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   const settingsOf = async (accountId: AccountId, tx?: Tx): Promise<Settings> => ({ settings: (await records.get(accountId, 'settings', 'computer', tx ? { tx } : {}))?.data ?? null })
 
-  async function chooserFacts(q: Queryable, accountId: AccountId, computers: readonly Computer[], { settings }: Settings, found?: SignIns): Promise<Known> {
-    const signIns = found ?? await machines.signIns(q, accountId)
+  async function chooserFacts(q: Queryable, accountId: AccountId, listed: readonly Computer[], { settings }: Settings, found?: SignIns): Promise<Known> {
+    const { state, uses } = await machines.hubs.others(q, accountId)
+    const refresh = uses.some(use => !listed.some(c => c.id === use.machine_id))
+    const computers = refresh ? await machines.list(accountId, q) : listed
+    const signIns = found && !refresh ? found : await machines.signIns(q, accountId)
     const own = machines.sources(computers, signIns)
     return {
       ...own,
-      places: [...own.places, ...await machines.hubs.places(q, accountId, computers), ...await machines.addresses.places(q, accountId, computers)],
+      places: [...own.places, ...await machines.hubs.places(q, accountId, computers, uses), ...await machines.addresses.places(q, accountId, computers)],
       settings,
       blocked: new Map(computers.flatMap(c => (Object.keys(AGENT_NAMES) as Agent[]).filter(agent => !holdsRuns(agent, c, triesWindows(accountId))).map(agent =>
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
@@ -1588,7 +1620,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),
-      ...await machines.hubs.others(q, accountId),
+      ...state,
     }
   }
 
@@ -3421,6 +3453,30 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function hubMoved({ accountId, from, to }: HubMoved): Promise<void> {
     if ((await platform.outbox.waiting<HubMoved>([HUB_MOVED_TOPIC])).some(earlier => earlier.to === from)) throw hubMoveLater('An earlier move of this hub is not done yet.')
+    await moveSettings(accountId, `machine:${to}`, settings => (defaultComputer(settings) === from ? { machine: to } : null))
+    await renameSources(accountId, from, to, (Object.keys(AGENT_NAMES) as Agent[]).map(agent => `${agent}/hub/${from}`))
+  }
+
+  async function sourceMoved({ accountId, from, to }: SourceMoved): Promise<void> {
+    if ((await platform.outbox.waiting<SourceMoved>([SOURCE_MOVED_TOPIC])).some(earlier => earlier.to === from)) throw hubMoveLater('An earlier move of this account is not done yet.')
+    await moveSettings(accountId, `source:${to.replace('/', ':')}`, settings => {
+      const routes = movedRoutes(settings, from, to, (_agent, at) => at)
+      return routes && { routes }
+    })
+    await renameSources(accountId, from, to, [from])
+  }
+
+  async function moveSettings(accountId: AccountId, key: string, moved: (settings: unknown) => Record<string, unknown> | null): Promise<void> {
+    await db.tx(async tx => {
+      let settings = await records.get(accountId, 'settings', 'computer', { tx })
+      for (let data; settings && (data = moved(settings.data));) {
+        const [result] = await records.mutate(accountId, ORIGIN, [{ mutationId: `runs:${key}:${settings.rev}`, collection: 'settings', id: 'computer', op: 'patch', baseRev: settings.rev, data }], { tx })
+        settings = result?.status === 'conflict' ? await records.get(accountId, 'settings', 'computer', { tx }) : null
+      }
+    })
+  }
+
+  async function renameSources(accountId: AccountId, from: string, to: string, names: string[]): Promise<void> {
     for (;;) {
       const { found, moved } = await db.tx(async tx => {
         const { rows } = await tx.query<{ found: number; moved: number }>(
@@ -3431,7 +3487,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
                work = case when work->>'account' = source then jsonb_set(work, '{account}', to_jsonb(replace(source, $2, $3))) else work end
                from free where r.id = free.id returning 1)
            select (select count(*) from named)::int as found, (select count(*) from moved)::int as moved`,
-          [accountId, from, to, (Object.keys(AGENT_NAMES) as Agent[]).map(agent => `${agent}/hub/${from}`), HUB_MOVED_BATCH],
+          [accountId, from, to, names, HUB_MOVED_BATCH],
         )
         const [batch = { found: 0, moved: 0 }] = rows
         if (batch.moved) await wake.notify(tx, accountId)
@@ -3607,7 +3663,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             const { look, waiting, removed } = change
             if (removed) logFor(row).info('runs.moved', { from: row.machine_id })
             const started = !row.queued_reason && waiting
-            const leaves = !!row.queued_reason && waiting?.cause === 'source_gone' && row.queued_cause !== 'source_gone' && !row.work && row.source_reason !== 'sent_by_hand' && known.ended(look.source)
+            const leaves = !!row.queued_reason && waiting?.cause === 'source_gone' && row.queued_cause !== 'source_gone' && !row.work && row.source_reason !== 'sent_by_hand' && look.hubEnded
             Object.assign(row, { source: look.source, source_label: look.label, bound: { ...row.bound, ...(!look.ended && { source: look.source }), ...(look.hubBecause && { hubBecause: look.hubBecause }), ...(removed && { only: null }) }, ...(removed && { machine_id: null }), queued_reason: waiting?.text ?? null, queued_cause: waiting?.cause ?? null })
             await show(tx, row, false)
             if (started) await announceWaiting(tx, row)
@@ -3683,8 +3739,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     kept,
     explain,
     computerChanged,
+    computersJoin,
     computerReplaced,
     hubMoved,
+    sourceMoved,
     accountEnded,
     issuesDeleted,
     issuesGone,

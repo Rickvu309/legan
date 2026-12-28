@@ -26,26 +26,41 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
   const leaving = new Set<string>()
 
   async function inbound(): Promise<void> {
-    while (!shutdown.aborted) {
-      const batch = await db.tx(async tx => {
-        const { rows } = await tx.query<{ id: string; raw_file_key: string | null }>(
-          `select id, raw_file_key from channels_inbound where ${EXPIRED} order by seq limit ${BATCH} for update skip locked`,
-          [heldBefore, storedBefore],
+    let after = '0'
+    let batch: { id: string; seq: string }[] = []
+
+    async function clear(inboundId?: string): Promise<void> {
+      const where = inboundId === undefined ? `seq > $3 order by seq limit ${BATCH}` : 'id = $3'
+      const removed = await db.tx(async tx => {
+        const { rows } = await tx.query<{ id: string; seq: string; raw_file_key: string | null }>(
+          `select id, seq, raw_file_key from channels_inbound where ${EXPIRED} and ${where} for update skip locked`,
+          [heldBefore, storedBefore, inboundId ?? after],
         )
-        if (!rows.length) return { count: 0, files: [] as string[] }
+        if (inboundId === undefined) batch = rows
         const { files } = await clearInboundBatch(tx, outbox, rows, now, { mark: true })
         return { count: rows.length, files }
-      }).catch((error: unknown) => {
-        log.warn('channels.text_not_deleted', { error })
-        return null
       })
-      if (!batch) return
-      deleted.inbound += batch.count
-      for (const file of batch.files) {
-        leaving.add(file)
-        deleted.files++
+      deleted.inbound += removed.count
+      for (const file of removed.files) leaving.add(file)
+      deleted.files = leaving.size
+    }
+
+    while (!shutdown.aborted) {
+      batch = []
+      try {
+        await clear()
+      } catch (batchError) {
+        if (!batch.length) {
+          log.warn('channels.text_not_deleted', { error: batchError })
+          return
+        }
+        for (const { id } of batch) {
+          if (shutdown.aborted) return
+          await clear(id).catch((error: unknown) => log.warn('channels.text_not_deleted', { inboundId: id, error }))
+        }
       }
-      if (batch.count < BATCH) return
+      if (batch.length < BATCH) return
+      after = batch.at(-1)!.seq
     }
   }
 

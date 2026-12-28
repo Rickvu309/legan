@@ -155,11 +155,89 @@ test('a raw file that two rows share goes with the last of them', async t => {
   assert.deepEqual(rawFiles(s), [])
 })
 
-const failCommits = (s: Setup) =>
+const failCommits = (s: Setup, when = 'true') =>
   s.platform.db.query(
     `create function fail_commit() returns trigger language plpgsql as $$ begin raise exception 'the commit fails'; end $$;
-     create constraint trigger fail_commit after update on channels_inbound deferrable initially deferred for each row execute function fail_commit()`,
+     create constraint trigger fail_commit after update on channels_inbound deferrable initially deferred for each row when (${when}) execute function fail_commit()`,
   )
+
+async function oldMail(s: Setup, count: number, file = (n: number) => n) {
+  const keys = Array.from({ length: count }, (_, i) => `channels/email/${file(i + 1)}.eml`)
+  await Promise.all([...new Set(keys)].map(key => s.platform.files.put(key, Buffer.from(key))))
+  await s.platform.db.query(
+    `insert into channels_inbound (id, channel, source_id, account_id, status, kind, payload, received_at, raw_file_key)
+     select 'inb_' || n, 'email', n::text, 'acct_x', 'processed', 'new', '{"text":"x"}', $1, key
+     from unnest($2::text[]) with ordinality as mail(key, n) order by n`,
+    [s.platform.clock.now(), keys],
+  )
+  s.platform.clock.advance(31 * DAY)
+}
+
+async function onlyThirdRemains(s: Setup) {
+  await s.platform.outbox.drain()
+  const rows = await inbound(s)
+  assert.equal(rows.length, 120)
+  for (const row of rows) {
+    const kept = row.id === 'inb_3'
+    assert.deepEqual([row.payload, row.raw_file_key, Boolean(row.text_deleted_at)], kept ? [{ text: 'x' }, 'channels/email/3.eml', false] : [{}, null, true])
+  }
+  assert.deepEqual(rawFiles(s), ['3.eml'])
+}
+
+test('one pass clears the other 119 messages and names only the one that remains, which a later pass clears', async t => {
+  const s = await setup(t)
+  await oldMail(s, 120)
+  await failCommits(s, "new.id = 'inb_3'")
+  assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 119, files: 119 })
+  await onlyThirdRemains(s)
+  const warnings = s.platform.logs.filter(entry => entry['event'] === 'channels.text_not_deleted')
+  assert.deepEqual(warnings.map(entry => [entry['level'], entry['inboundId']]), [['warn', 'inb_3']])
+  assert.deepEqual(await sweep(s), NOTHING)
+  await onlyThirdRemains(s)
+  await s.platform.db.query('drop trigger fail_commit on channels_inbound')
+  assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 1, files: 1 })
+  await s.platform.outbox.drain()
+  assert.deepEqual(rawFiles(s), [])
+})
+
+test('two simultaneous passes count each cleared message once and leave no raw file of it', async t => {
+  const s = await setup(t)
+  await oldMail(s, 120)
+  await failCommits(s, "new.id = 'inb_3'")
+  const [a, b] = await Promise.all([sweep(s), sweep(s)])
+  assert.equal(a.inbound + b.inbound, 119)
+  assert.ok(a.files <= 119 && b.files <= 119)
+  await onlyThirdRemains(s)
+})
+
+test('one pass reaches the five messages beyond 101 that must stay', async t => {
+  const s = await setup(t)
+  await oldMail(s, 106)
+  await failCommits(s, "new.source_id::int <= 101")
+  assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 5, files: 5 })
+  const cleared = (await inbound(s)).filter(row => row.text_deleted_at)
+  assert.deepEqual(cleared.map(row => row.id), ['inb_102', 'inb_103', 'inb_104', 'inb_105', 'inb_106'])
+})
+
+test('a shared file goes once with two cleared messages and stays if either message still names it', async t => {
+  const s = await setup(t)
+  await oldMail(s, 4, n => Math.ceil(n / 2))
+  await failCommits(s, "new.id = 'inb_3'")
+  assert.deepEqual(await sweep(s), { ...NOTHING, inbound: 3, files: 1 })
+  await s.platform.outbox.drain()
+  assert.deepEqual((await inbound(s)).map(row => row.raw_file_key), [null, null, 'channels/email/2.eml', null])
+  assert.deepEqual(rawFiles(s), ['2.eml'])
+})
+
+test('shutdown leaves the messages after the current row for the next pass', async t => {
+  const s = await setup(t)
+  await oldMail(s, 5)
+  await failCommits(s, "new.id = 'inb_3'")
+  const stop = new AbortController()
+  const log = { ...s.platform.log, warn: () => stop.abort() }
+  assert.deepEqual(await deleteOldText({ ...s.platform, shutdown: stop.signal, log }), { ...NOTHING, inbound: 2, files: 2 })
+  assert.deepEqual((await inbound(s)).map(row => Boolean(row.text_deleted_at)), [true, true, false, false, false])
+})
 
 async function mailInConversation(s: Setup) {
   const { headers } = await signIn(s, 'an@khachhang.vn')

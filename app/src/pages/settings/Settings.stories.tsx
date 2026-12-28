@@ -5,9 +5,10 @@ import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
 import { factoryOn } from '../../lib/available.ts'
-import { getState, update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { Input } from '../../design-system/index.ts'
+import { Workspace } from './personal.tsx'
 import { openAddComputer } from './addComputer.tsx'
 import type { Computer } from '../../../../shared/index.ts'
 
@@ -67,6 +68,35 @@ export const SettingsAppearance: Story = {
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
 export const Settings: Story = { ...page('/settings/workspace'), name: 'Workspace' }
+
+const workspaceWithZone = (timeZone: string): Story => ({
+  beforeEach: () => {
+    reset()
+    update(s => ({
+      session: { ...s.session, signedIn: true },
+      settings: { ...s.settings, workspace: { ...s.settings.workspace, timeZone } },
+    }))
+  },
+  render: () => <Workspace openDelete={false} local={false} />,
+  play: async ({ canvasElement }) => {
+    const description = timeZone
+      ? 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.'
+      : 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.'
+    await expect(await within(canvasElement).findByText(description)).toBeVisible()
+  },
+})
+
+export const WorkspaceTimeZone = workspaceWithZone('America/New_York')
+export const WorkspaceTimeZoneUnset = workspaceWithZone('')
+export const WorkspaceTimeZoneOldLabel = workspaceWithZone('Ho Chi Minh City (GMT+7)')
+export const WorkspaceTimeZoneAt320: Story = {
+  ...inFrame('pages--workspace-time-zone-old-label', 320, 'Workspace time zone at 320'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--workspace-time-zone-old-label', (found: Document) => found.body.textContent!.includes('Asia/Ho Chi Minh'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 export const SettingsMembers: Story = { ...page('/settings/members'), name: 'Members' }
 export const SettingsProjectStatuses: Story = {
   ...page('/settings/project-statuses'),
@@ -89,8 +119,12 @@ export const SettingsSearch: Story = {
   name: 'Search settings',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
     const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await userEvent.type(search, 'time zone')
+    await expect(nav.getByRole('link', { name: 'Time zone' })).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'email')
     await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))
