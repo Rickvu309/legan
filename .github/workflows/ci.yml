@@ -764,10 +764,48 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - *checkout-history
+      - &checkout-comments
+        id: checkout
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: &fetch-comments |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            git fetch --no-tags --depth=1 origin "+${GITHUB_SHA}:refs/remotes/origin/main"
+            git checkout -q --detach "$GITHUB_SHA"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test "$(git rev-parse origin/main)" = "$GITHUB_SHA"
+          else
+            git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main" "+${GITHUB_SHA}:refs/comments/head"
+            git checkout -q --detach "$GITHUB_SHA"
+            if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
+            base=$(git merge-base origin/main HEAD)
+            git rev-list "$base"..HEAD >/dev/null
+            while read -r commit; do git rev-parse "$commit"^@ >/dev/null; done < <(git rev-list "$base"..HEAD)
+          fi
       - *clean-checkout
-      - *retry-history
-      - *fallback-history
+      - &retry-comments
+        id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 2
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: *fetch-comments
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: *fetch-comments
       - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs

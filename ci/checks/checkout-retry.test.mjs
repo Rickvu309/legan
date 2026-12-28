@@ -112,3 +112,44 @@ test('Git keeps both parents for the pull request comparison at depth two', t =>
   assert.equal(git('rev-parse', 'HEAD^2'), head)
   assert.equal(git('rev-parse', '--is-shallow-repository'), 'true')
 })
+
+test('comments checkout keeps origin/main, the merge base and every pull request commit', t => {
+  const r = repo({ 'ci/title.mjs': 'base', other: 'base' })
+  t.after(r.cleanup)
+  const cwd = join(r.root, 'work')
+  const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  const source = (...args) => git(r.root, ...args)
+  source('switch', '-qc', 'topic')
+  r.write('one', 'one')
+  r.commit('first topic\n\nDestructive-migration: one.sql')
+  r.write('two', 'two')
+  r.commit('second topic')
+  r.write('three', 'three')
+  r.commit('third topic')
+  const head = source('rev-parse', 'HEAD')
+  source('switch', '-qc', 'merge', 'main')
+  source('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '--no-ff', 'topic', '-m', 'merge')
+  const merge = source('rev-parse', 'HEAD')
+  r.write('work/.git/index.lock', '')
+  const fallback = jobs.comments.steps[3]
+  const run = (sha, extra = {}) => execFileSync('bash', ['-eo', 'pipefail', '-c', fallback.run], {
+    cwd, stdio: 'pipe',
+    env: { PATH: process.env.PATH, GITHUB_SERVER_URL: 'file://', GITHUB_REPOSITORY: r.root.slice(1), GITHUB_SHA: sha, GITHUB_EVENT_NAME: 'pull_request', PR_HEAD: head, ...extra },
+  })
+  run(merge)
+  assert.equal(git(cwd, 'rev-parse', 'HEAD'), merge)
+  assert.equal(git(cwd, 'merge-base', 'origin/main', 'HEAD'), r.base)
+  assert.equal(git(cwd, 'rev-parse', '--is-shallow-repository'), 'false')
+  assert.match(git(cwd, 'log', '--format=%B', `${r.base}..HEAD`), /Destructive-migration: one\.sql/)
+  assert.equal(git(cwd, 'log', '--format=%s', `${r.base}..HEAD`).split('\n').filter(Boolean).length, 4)
+  assert.throws(() => run(merge, { PR_HEAD: r.base }), { status: 1 })
+})
+
+test('comments checkout on main keeps the pushed commit as origin/main', t => {
+  const { run, base, git } = fixture(t)
+  run(jobs.comments, base, { GITHUB_EVENT_NAME: 'push' })
+  assert.equal(git('rev-parse', 'HEAD'), base)
+  assert.equal(git('rev-parse', 'origin/main'), base)
+  assert.equal(git('merge-base', 'origin/main', 'HEAD'), base)
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'true')
+})
