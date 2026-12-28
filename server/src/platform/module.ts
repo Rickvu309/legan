@@ -23,11 +23,13 @@ export type Platform = {
 
 export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; atRunnerHost?: 'open' | 'refused' } }
 
+export type Closing = { again: boolean; leftMs: number; untold: Set<string> }
+
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void
   deviceKnown?(token: string): Promise<boolean>
   erase?: {
-    close?(accountId: AccountId, tell: (note: string) => void): Promise<void>
+    close?(accountId: AccountId, tell: (note: string) => void, closing?: Closing): Promise<void>
     stop?(accountId: AccountId, waitMs: number): Promise<void>
     signIn?: string
     addresses?: string
@@ -47,6 +49,10 @@ export type Module<H extends object = object> = {
   start(platform: Platform, use: Use): H & ModuleHandle
 }
 
+const names = new WeakMap<ModuleHandle, string>()
+
+export const moduleName = (handle: ModuleHandle): string => names.get(handle) ?? 'unknown'
+
 export function startModules(modules: readonly Module[], platform: Platform): ModuleHandle[] {
   const started = new Map<Module, ModuleHandle>()
   return modules.map(module => {
@@ -57,6 +63,7 @@ export function startModules(modules: readonly Module[], platform: Platform): Mo
     }
     const handle = module.start(platform, use)
     started.set(module, handle)
+    names.set(handle, module.name)
     return handle
   })
 }

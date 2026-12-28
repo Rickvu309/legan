@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type Platform, type Tx } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type Closing, type Platform, type Tx } from '../../../platform/index.ts'
 import { hookSecret, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
@@ -58,7 +58,8 @@ export type Bots = {
   state(accountId: AccountId): Promise<TelegramState>
   points(accountId: AccountId): Promise<Points>
   connect(accountId: AccountId, token: string, account?: (id: AccountId) => Promise<unknown>): Promise<TelegramBot>
-  disconnect(accountId: AccountId): Promise<'told' | 'not_told' | null>
+  disconnect(accountId: AccountId, expected?: string, closing?: Closing): Promise<'told' | 'not_told' | null>
+  silence(accountId: AccountId, closing: Closing): Promise<boolean>
   byHook(hookId: string): Promise<Hook | null>
   own(accountId: AccountId): Promise<OwnBot | null>
   renewNext(): Promise<boolean>
@@ -141,14 +142,14 @@ export function createBots(platform: Platform): Bots {
     }
   }
 
-  async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
+  async function retire(k: Uint8Array, row: BotRow, why: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<boolean> {
     const token = tokenOf(k, row)
-    if (!token) {
-      log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why, reason: 'token_unreadable' })
+    if (!token || timeoutMs < 1) {
+      log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why, reason: token ? 'out_of_time' : 'token_unreadable' })
       return false
     }
     try {
-      await api(token, CONNECT_TIMEOUT_MS).deleteWebhook()
+      await api(token, Math.floor(timeoutMs)).deleteWebhook()
       return true
     } catch (error) {
       log.warn('channels.telegram_retire_failed', { botId: row.bot_id, why, status: error instanceof TelegramError ? error.status : null })
@@ -164,12 +165,12 @@ export function createBots(platform: Platform): Bots {
     }
   }
 
-  function locked<T>(accountId: AccountId, botId: number | null, work: (tx: Tx) => Promise<T>) {
+  function locked<T>(accountId: AccountId, botId: number | null, work: (tx: Tx) => Promise<T>, endsAt = Infinity) {
     return db.tx(async tx => {
       await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
       if (botId !== null) await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(botId)])
       return work(tx)
-    }, BOT_LIMITS)
+    }, { ...BOT_LIMITS, endsAt })
   }
 
   async function followRecord(k: Uint8Array, bot: TelegramApi, accountId: AccountId, botId: number, hookId: string): Promise<BotRow | null> {
@@ -244,19 +245,35 @@ export function createBots(platform: Platform): Bots {
     return bot
   }
 
-  async function disconnect(accountId: AccountId, expected?: string): Promise<'told' | 'not_told' | null> {
+  async function disconnect(accountId: AccountId, expected?: string, closing?: Closing): Promise<'told' | 'not_told' | null> {
     const k = key()
     for (let attempt = 0; attempt < 3; attempt++) {
       const row = await locked(accountId, null, tx => currentBot(tx, accountId))
       if (!row || (expected && row.hook_id !== expected)) return null
-      const told = k !== null && (await retire(k, row, 'disconnected'))
+      const started = performance.now()
+      const told = k !== null && (await retire(k, row, 'disconnected', closing?.leftMs))
+      if (closing) closing.leftMs -= performance.now() - started
       if (!k) log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why: 'disconnected', reason: 'no_key' })
       const removed = await locked(accountId, null, tx => tx.query('delete from channels_telegram_bots where account_id = $1 and hook_id = $2', [accountId, row.hook_id]))
       if (!removed.rowCount) continue
       log.info('channels.telegram_disconnected', { accountId, botId: row.bot_id })
+      if (!told) closing?.untold.add(row.bot_id)
       return told ? 'told' : 'not_told'
     }
     throw new HttpError(503, 'database_busy', 'Legan is taking too long to answer. Try again in a minute.')
+  }
+
+  async function silence(accountId: AccountId, closing: Closing): Promise<boolean> {
+    const k = key()
+    const endsAt = performance.now() + closing.leftMs
+    const read = () => locked(accountId, null, tx => currentBot(tx, accountId), endsAt)
+    try {
+      const row = await read()
+      if (!row) return true
+      return k !== null && (await retire(k, row, 'erased', endsAt - performance.now())) && (await read())?.hook_id === row.hook_id
+    } finally {
+      closing.leftMs = endsAt - performance.now()
+    }
   }
 
   return {
@@ -367,6 +384,7 @@ export function createBots(platform: Platform): Bots {
     },
 
     disconnect,
+    silence,
 
     async byHook(hookId) {
       const k = key()
