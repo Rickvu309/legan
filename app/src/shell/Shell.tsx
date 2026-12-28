@@ -40,8 +40,6 @@ type NavItemProps = {
   keys?: string | undefined
 }
 
-const TEAM_MENU_WIDTH = 'max-content' as unknown as number
-
 const teamStyle = (color: string | undefined): TeamStyle | undefined => color ? { '--team': color } : undefined
 
 const RAIL = [
@@ -179,7 +177,7 @@ function TeamRow({ team, active, expanded, onToggle }: { team: Team; active: boo
         current={!expanded && active} onClick={onToggle} end={<Icon name="caretDown" className={'chev' + (expanded ? '' : ' shut')} />}>{team.name}</SidebarItem>
       <IconButton ref={button.ref} icon="more" size="sm" className="home-team-more" label={label('Team menu')} tooltip={false}
         aria-haspopup="menu" aria-expanded={button.open} onClick={() => { setPoint(null); button.toggle() }} />
-      {anchor && <Menu anchor={anchor} onClose={close} width={TEAM_MENU_WIDTH} className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
+      {anchor && <Menu anchor={anchor} onClose={close} width={200} className="team-menu" label={team.name} items={actions.teamItems?.(team) || []} />}
     </div>
   )
 }
