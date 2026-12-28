@@ -1,13 +1,13 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Reader, type WorkspaceRecord } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, needsConverter, notOpened, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
@@ -25,8 +25,8 @@ import { nameOf } from './templates.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
 import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
-import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
-import { VERSIONS_COLLECTION } from './versions.ts'
+import { DOCUMENTS_COLLECTION, createStore, docState, notFound } from './store.ts'
+import { VERSIONS_COLLECTION, type VersionSummary } from './versions.ts'
 
 export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
@@ -43,6 +43,7 @@ export type DocumentsHandle = {
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(accountId: AccountId, bodies: readonly Block[][]): Promise<string[]>
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
+  hasVersionPicture(reader: Reader, documentId: string, version: number, fileId: string): Promise<boolean>
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
   blocks(accountId: AccountId, markdown: string, previous: Block[], until?: number): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
@@ -85,6 +86,8 @@ function versionParam(c: Context<Env>): number {
   if (!Number.isInteger(n) || n < 1 || n > MAX_VERSION) throw notFound()
   return n
 }
+
+const shown = <V extends VersionSummary>(version: V, isAlone: boolean): V => (isAlone ? version : { ...version, run: null, checks: null })
 
 const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, until) => {
   const { held, back } = holdPictures(previous as DocumentBody)
@@ -135,6 +138,22 @@ export const documents: Module<DocumentsHandle> = {
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+    const opened = <T>(reader: Reader, id: string, read: (tx: Tx, live: WorkspaceRecord | null, isAlone: boolean) => Promise<T>): Promise<T> => platform.db.tx(async tx => {
+      await tx.query('set transaction isolation level repeatable read, read only')
+      const member = await accounts.membershipIn(tx, reader)
+      const isAlone = member?.sole === true && member.role === 'Owner'
+      const live = await records.get<string>(reader, DOCUMENTS_COLLECTION, id, { tx })
+      if (!live && !isAlone) throw notFound()
+      return read(tx, live, isAlone)
+    })
+    const stillOpen = (reader: Reader, id: string) => opened(reader, id, async () => {})
+    const hasVersionPicture: DocumentsHandle['hasVersionPicture'] = async (reader, id, n, fileId) => {
+      const version = await opened(reader, id, tx => store.versions.one(tx, reader.workspace, id, n)).catch((error: unknown) => {
+        if (error instanceof HttpError && error.status === 404) return null
+        throw error
+      })
+      return version?.body?.some(block => block.type === 'picture' && block.file === fileId) ?? false
+    }
     const exportFor = createExporter(store, pictures, records, engine, platform.clock, platform.db, platform.log)
     const ownDocument: DocumentsHandle['ownDocument'] = async (accountId, runId) => {
       const { rows } = await platform.db.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])
@@ -153,7 +172,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, hasVersionPicture, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
@@ -165,24 +184,34 @@ export const documents: Module<DocumentsHandle> = {
           return c.json(await store.save(accountId, id, accountId, body))
         })
         app.get('/documents/:id/versions', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const reader = await accounts.requireReader(c)
           const id = documentParam(c)
-          const versions = await store.versions.list(platform.db, accountId, id)
-          if (!versions.length && !(await store.read(accountId, id))) throw notFound()
+          const versions = await opened(reader, id, async (tx, live, isAlone) => {
+            const listed = await store.versions.list(tx, reader.workspace, id)
+            if (!listed.length && !live) throw notFound()
+            return listed.map(version => shown(version, isAlone))
+          })
           return c.json({ versions })
         })
         app.get('/documents/:id/versions/:n', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const version = await store.versions.one(platform.db, accountId, documentParam(c), versionParam(c))
+          const reader = await accounts.requireReader(c)
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const version = await opened(reader, id, async (tx, _live, isAlone) => {
+            const found = await store.versions.one(tx, reader.workspace, id, n)
+            return found && shown(found, isAlone)
+          })
           if (!version) throw notFound()
           return c.json({ version })
         })
         app.get('/documents/:id/slides', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const doc = await store.read(accountId, documentParam(c))
+          const reader = await accounts.requireReader(c)
+          const id = documentParam(c)
+          const doc = await opened(reader, id, async (_tx, live) => docState(live))
           if (!doc || !('design' in doc.content)) throw notFound()
+          const slides = await slidesOf(reader.workspace, { ...doc, content: doc.content })
+          await stillOpen(reader, id)
           c.header('cache-control', 'no-store')
-          return c.json(await slidesOf(accountId, { ...doc, content: doc.content }))
+          return c.json(slides)
         })
         app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
           const accountId = await accounts.requireAccount(c)
@@ -191,12 +220,14 @@ export const documents: Module<DocumentsHandle> = {
           return c.json({ status, deck: await slidesOf(accountId, doc) })
         })
         app.get('/documents/:id/versions/:n/slides', async c => {
-          const accountId = await accounts.requireAccount(c)
-          const id = documentParam(c)
-          const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
+          const reader = await accounts.requireReader(c)
+          const accountId = reader.workspace
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const version = await opened(reader, id, tx => store.versions.one(tx, accountId, id, n))
           if (!version?.design) throw notFound()
-          c.header('cache-control', 'no-store')
           const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          await stillOpen(reader, id)
+          c.header('cache-control', 'no-store')
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {

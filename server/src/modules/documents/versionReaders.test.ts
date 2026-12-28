@@ -8,7 +8,7 @@ import { identity, testSignIn, type IdentityHandle, type TestSignIn } from '../i
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
-import { documents } from './index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
 import { png } from './pictures.testkit.ts'
 
 const closers: Array<() => Promise<void>> = []
@@ -32,7 +32,7 @@ const DECK_PATHS = [`/documents/${DECK}/versions`, `/documents/${DECK}/versions/
 const PATHS = [...NOTE_PATHS, ...DECK_PATHS]
 
 async function setup() {
-  let h: { records: WorkspaceHandle; files: FilesHandle } | undefined
+  let h: { records: WorkspaceHandle; files: FilesHandle; documents: DocumentsHandle } | undefined
   let home: AccountId | null = null
   let meanwhile: (() => Promise<void>) | null = null
   const members = new Map<AccountId, Role>()
@@ -48,7 +48,7 @@ async function setup() {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      h = { records: use(workspace), files: use(files) }
+      h = { records: use(workspace), files: use(files), documents: use(documents) }
       const auth = use(identity)
       const { requireReader, membershipIn } = auth
       auth.requireReader = async c => {
@@ -137,7 +137,7 @@ async function setup() {
   const { sample: _sample, ...copy } = (await dataOf('sample-deck')) ?? {}
   await write({ op: 'put', id: DECK, data: copy })
   await save(DECK, { title: DECK_TITLE })
-  return { owner, picture, painting, seen, opens, isMissing, write, patch, remove, dataOf, save, joins, visits, share, during: (work: () => Promise<void>) => { meanwhile = work } }
+  return { home: owner.accountId, db: platform.db, hasPicture: h.documents.hasVersionPicture, owner, picture, painting, seen, opens, isMissing, write, patch, remove, dataOf, save, joins, visits, share, during: (work: () => Promise<void>) => { meanwhile = work } }
 }
 
 test('one person alone keeps every version of a deleted document, and its present slides are gone', async () => {
@@ -277,4 +277,26 @@ test('a picture that only an older version holds is named with that version and 
   await s.isMissing(other, NOTE_PATHS[1]!)
   await s.opens(s.owner, `/files/${s.picture.id}`)
   for (const who of [viewer, other]) assert.equal((await s.seen(who, `/files/${s.picture.id}`)).status, 404)
+
+  const asks = (who: TestSignIn, n = 1, file: string = s.picture.id, id = NOTE) => s.hasPicture({ workspace: s.home, person: who.accountId }, id, n, file)
+  assert.deepEqual([await asks(viewer), await asks(s.owner), await asks(other)], [true, true, false])
+  assert.deepEqual([await asks(viewer, 2), await asks(viewer, 99), await asks(viewer, 1, 'file_other'), await asks(viewer, 1, s.picture.id, 'nowhere')], [false, false, false, false])
+  await s.remove(NOTE)
+  assert.deepEqual([await asks(viewer), await asks(s.owner)], [false, false])
+})
+
+test('the run and the checks of a version are shown to an Owner who is alone, and its accepted issue to every reader', async () => {
+  const s = await setup()
+  const checks = { ran: true, entries: [] }
+  const proposals = [{ id: 'p1', title: 'Call the landlord', description: '', owner: '', date: '', decision: { kind: 'accepted', issue: 'ISS-7' } }]
+  await s.db.query('update documents_versions set run_id = $3, checks = $4, proposals = $5 where account_id = $1 and document_id = $2 and n = 1', [s.home, NOTE, 'run_walnut', JSON.stringify(checks), JSON.stringify(proposals)])
+  const given = async (who: TestSignIn) => {
+    const { versions } = JSON.parse((await s.opens(who, NOTE_PATHS[0]!)).body) as { versions: Record<string, unknown>[] }
+    const { version } = JSON.parse((await s.opens(who, NOTE_PATHS[1]!)).body) as { version: Record<string, unknown> }
+    return [versions.find(one => one['n'] === 1), version].map(one => [one?.['run'], one?.['checks'], one?.['proposals']])
+  }
+  assert.deepEqual(await given(s.owner), [['run_walnut', checks, proposals], ['run_walnut', checks, proposals]])
+  const viewer = await s.joins('Member')
+  await s.share({ who: viewer, role: 'Can view' })
+  for (const who of [s.owner, viewer]) assert.deepEqual(await given(who), [[null, null, proposals], [null, null, proposals]])
 })
