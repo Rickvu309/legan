@@ -1,0 +1,47 @@
+name: leg-939-three-systems
+
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-939-three-systems']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leg-939-three-systems
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: check (${{ matrix.system }})
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &checkout-options
+          persist-credentials: false
+      - if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *checkout-options
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - run: node ci/leg-939/check.mjs start
+        if: runner.os != 'Windows'
+      - run: node ci/leg-939/enable.mjs
+        if: runner.os == 'Linux'
+      - run: node ci/leg-939/check.mjs sandbox
