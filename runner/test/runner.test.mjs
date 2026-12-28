@@ -413,7 +413,7 @@ test('stopping a run ends everything the agent started, so no process is left be
   await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
-test('a stop reports the cost at the result and holds the folder and session until exit', UNIX, async t => {
+async function stoppedWhileSaving(t) {
   const { backend, start, commands, dir, home } = await setup(t)
   const session = 'b5a0c2d4-0000-4000-8000-000000000002'
   commands.claude = fakeAgent(dir, 'saving', `
@@ -431,7 +431,7 @@ else process.stdin.resume().on('end', () => {
   console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: '${session}', model: 'haiku' }))
   if (!saving) result()
 })`)
-  start({ killGraceMs: 5000 })
+  const { runner } = start({ killGraceMs: 5000 })
   const run = backend.queueRun({ prompt: 'write', folder: 'saving' })
   await started(backend, run.id)
   const pid = pidIn(join(home.tasks, 'saving', 'saved.md'))
@@ -439,6 +439,22 @@ else process.stdin.resume().on('end', () => {
   await backend.settled(run.id)
   assert.ok(alive(pid))
   assert.equal(backend.events(run.id).at(-1).costUsd, 0.01)
+  return { backend, home, runner, session, pid, run }
+}
+
+test('a queued resume leaves its folder untouched when the runner closes', UNIX, async t => {
+  const { backend, home, runner, session, pid } = await stoppedWhileSaving(t)
+  assert.ok(runner.busy().length)
+  const resume = backend.queueRun({ prompt: 'next', folder: 'other', resumeSessionId: session })
+  await eventually(() => runner.runs.get(resume.id)?.state === 'preparing', 'the queued resume')
+  await runner.close()
+  assert.equal(alive(pid), false)
+  await sleep(200)
+  assert.equal(existsSync(join(home.tasks, 'other')), false)
+})
+
+test('a stop reports the cost at the result and holds the folder and session until exit', UNIX, async t => {
+  const { backend, session, pid, run } = await stoppedWhileSaving(t)
   const same = backend.queueRun({ prompt: 'next', folder: 'saving' })
   const resume = backend.queueRun({ prompt: 'next', folder: 'other', resumeSessionId: session })
   const free = backend.queueRun({ prompt: 'next', folder: 'free' })
