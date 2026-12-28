@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Doc, ProjectFile } from '../../../../../shared/index.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
@@ -116,5 +117,19 @@ export const KeysMoveTheFocus: Story = {
     await waitFor(() => expect(second).toHaveFocus())
     await userEvent.keyboard('k')
     await waitFor(() => expect(first).toHaveFocus())
+  },
+}
+
+export const OIsNotOpen: Story = {
+  ...page(LIST),
+  name: 'O alone opens no document, so O then P can go on',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('group', { name: 'Documents' })
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(canvasElement.querySelector('.fac-doc-row.focused')).toBeVisible())
+    await userEvent.keyboard('o')
+    await expect(getRoute().path).toBe(LIST)
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(getRoute().path).not.toBe(LIST))
   },
 }
