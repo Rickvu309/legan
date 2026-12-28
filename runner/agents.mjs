@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
@@ -7,12 +8,15 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
-import { probeGrok } from './grok-account.mjs'
+import { OLDEST_GROK, grokReason, probeGrok } from './grok-account.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
+import { openGrokHome } from './grok-home.mjs'
+import { createGrokParser } from './grok-json.mjs'
+import { grokPrompt } from './grok-prompt.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -91,10 +95,26 @@ const claudeEnv = () => ({
   CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1',
 })
 
+const GROK_READS = ['read_file', 'list_dir', 'grep', 'todo_write']
+const GROK_WRITES = ['search_replace', 'write']
+
+export function grokArgs({ model, sessionId, newSession, closed = false, web = true }) {
+  const searches = web && !closed
+  return [
+    '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
+    '--tools', [...GROK_READS, ...(closed ? [] : GROK_WRITES), ...(searches ? ['web_search'] : [])].join(','),
+    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []),
+  ]
+}
+
+const grokReach = async ({ command, cwd, web, closed, signal }) => ({ newSession: randomUUID(), ...await openGrokHome({ command, cwd, web: web && !closed, closed, signal }) })
+
+const grokParser = ({ source, ...options }) => createGrokParser({ ...options, reasonOf: message => grokReason(message, { source }) })
+
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', defaultModel: null, probe: probeGrok },
+  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, stopSignal: 'SIGINT' },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -107,7 +127,7 @@ export function toolsOf(run, server) {
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
-const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0' }
+const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0', grok: OLDEST_GROK }
 const OLDEST_CODEX_ON_MAC = '0.156.0'
 const oldestOf = agent => agent === 'codex' && process.platform === 'darwin' ? OLDEST_CODEX_ON_MAC : OLDEST_IN_FOLDER[agent]
 const OLDEST_BUILDER = '2.1.341'
@@ -154,6 +174,7 @@ const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
   if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
+  if (agent === 'grok' && process.platform === 'win32') return `Legan can’t keep ${name} inside the folder of its work on Windows yet. Choose Claude Code or Codex, then start it again.`
   if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${oldestOf(agent)} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()
@@ -282,7 +303,7 @@ const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
 export function invalidRun(run, secrets) {
-  if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code or Codex.'
+  if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code, Codex or Grok Build.'
   if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${firstPart(redact(String(run.model), secrets), 40)}" is not a model name.`
   if (run.resumeSessionId != null && !(typeof run.resumeSessionId === 'string' && SESSION_ID.test(run.resumeSessionId))) return 'The session to resume has an id that is not valid.'
   if (typeof run.prompt !== 'string' || !run.prompt.trim()) return 'The run has no request.'

@@ -60,6 +60,7 @@ const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ?
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
+const KNOWN_EVERYWHERE = ['claude', 'codex']
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
@@ -74,7 +75,7 @@ async function commandLineOf(pid) {
 }
 
 export function createRunner({
-  home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
+  home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
@@ -113,6 +114,7 @@ export function createRunner({
   hideKeys(log)
   let polling = null
   let sourcesOpen = false
+  let knownThere = new Set(KNOWN_EVERYWHERE)
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
 
@@ -420,6 +422,7 @@ export function createRunner({
     if (run.job.action === 'deliver') return null
     if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
+    if (run.agent === 'grok') return 'Legan can’t build with Grok Build yet. Choose Claude Code or Codex, then start it again.'
     return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
   }
 
@@ -692,14 +695,14 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
       const problem = await run.checked
       if (lifetime.signal.aborted) return
       if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, web: run.web, closed: run.closed, signal: run.work.signal })
     } catch (error) {
       return preparing(run) && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
     }
@@ -707,6 +710,7 @@ export function createRunner({
     let source = null
     const drop = () => {
       source?.close()
+      if (reach.close) return reach.close()
       return temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
     }
     if (!preparing(run)) return drop()
@@ -728,7 +732,7 @@ export function createRunner({
     const tools = toolsOf(run, api.origin)
     let launched
     try {
-      launched = startKept(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: { ...(source ? source.env(process.env) : process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
+      launched = startKept(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
@@ -738,7 +742,7 @@ export function createRunner({
     const { child, identity: command, stop } = launched
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: run.resumeSessionId ?? reach.newSession, source: !!source })
     run.rest = parse.rest
     const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
@@ -773,10 +777,11 @@ export function createRunner({
       }
     })
     child.stderr.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
-    child.stdin.end(run.prompt + copyNote(run.seen))
+    child.stdin.end(promptOf(run.prompt + copyNote(run.seen)))
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
-      void drop()
+      const dropped = drop()
+      if (reach.close) await dropped
       if (saving.delete(run)) {
         if (run.copying) removeCopy(run)
         if (!run.pending.length) dispatch(run, { type: 'acked' })
@@ -1141,11 +1146,14 @@ export function createRunner({
     }, wakeCheckMs).unref()
   }
 
+  const isKnown = ({ agent, id }) => knownThere.has(agent ?? id)
+
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
-    return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
+    const shown = agents?.filter(isKnown).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
+    const agentsHeld = agents?.filter(agent => !isKnown(agent)).map(({ id }) => id)
+    return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report()?.filter(isKnown) ?? null, ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
   const newest = () => JSON.stringify([facts(), accounts.left()])
@@ -1240,7 +1248,7 @@ export function createRunner({
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
         polling = { sent: newest(), cut }
         const passed = notTaken()
-        const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
+        const left = accounts.left().filter(isKnown).map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking()]
         const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
@@ -1251,6 +1259,7 @@ export function createRunner({
         if (error instanceof Revoked) return revoke()
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
+        if (error instanceof Refused) knownThere = new Set(KNOWN_EVERYWHERE)
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
         await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
@@ -1270,6 +1279,7 @@ export function createRunner({
       }
       hub.heard(answer?.hub, asked)
       sourcesOpen = answer?.sources === true
+      if (Array.isArray(answer?.agents)) knownThere = new Set([...KNOWN_EVERYWHERE, ...answer.agents])
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }
