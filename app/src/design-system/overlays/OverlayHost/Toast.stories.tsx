@@ -172,3 +172,157 @@ export const OneColumnAtRest: Story = {
     return <Text tone="muted">Two toasts of different kinds share one width.</Text>
   },
 }
+
+const LONG_TITLE = 'Kế hoạch mở cửa các điểm bán hàng tại khu vực phía Nam trong dịp Tết Nguyên đán và lịch trực của từng cửa hàng'
+const LONG_WORDS = `“${LONG_TITLE}” wasn’t saved. This document is too large to save. Shorten the text or move some sections to another document, then try again.`
+const SHORT_WORDS = 'Your edit wasn’t saved'
+const TWO_LINES = 'CL-17 accepted into Northwind Holdings compliance'
+const LONG_FILE = `${'quarterly-report-'.repeat(6)}final.pdf could not be read.`
+const DISCARD = 'Discard changes'
+
+const atRest = (...messages: [string, ToastOptions][]) => function AtRest() {
+  useEffect(() => {
+    for (const [message, options] of messages) toast(message, { ...options, duration: 600000 })
+  }, [])
+  return <Text tone="muted">A message fits a phone.</Text>
+}
+
+const parts = async (message: string) => {
+  const words = await screen.findByText(message)
+  const card = words.closest<HTMLElement>('.toast')!
+  return { words, card, close: within(card).getByRole('button', { name: 'Dismiss notification' }) }
+}
+
+const inRoom = async (card: HTMLElement, width: number, check: () => Promise<void>) => {
+  const stack = card.closest<HTMLElement>('.toasts')!
+  stack.style.setProperty('--toast-room', width + 'px')
+  try {
+    await expect(card.getBoundingClientRect().width).toBe(Math.min(360, width - 32))
+    await check()
+  } finally {
+    stack.style.removeProperty('--toast-room')
+  }
+}
+
+const heightBeside = (words: HTMLElement, button: HTMLElement, close: HTMLElement) => {
+  const gaps = 24
+  const probe = document.createElement('div')
+  probe.textContent = words.textContent
+  probe.style.font = getComputedStyle(words).font
+  probe.style.overflowWrap = 'anywhere'
+  probe.style.width = close.getBoundingClientRect().left - words.getBoundingClientRect().left - button.getBoundingClientRect().width - gaps + 'px'
+  document.body.append(probe)
+  const { height } = probe.getBoundingClientRect()
+  probe.remove()
+  return height + 16
+}
+
+const staysInside = async (card: HTMLElement) => {
+  await expect(card.scrollWidth, 'nothing runs out of the message').toBeLessThanOrEqual(card.clientWidth)
+  const box = card.getBoundingClientRect()
+  for (const button of within(card).getAllByRole('button')) {
+    const { left, right, top, bottom } = button.getBoundingClientRect()
+    await expect(left >= box.left && right <= box.right && top >= box.top && bottom <= box.bottom, `${button.textContent || 'the close button'} is inside the message`).toBe(true)
+  }
+}
+
+const closesAtTheCorner = async (card: HTMLElement, close: HTMLElement) => {
+  const box = card.getBoundingClientRect()
+  const { top, right } = close.getBoundingClientRect()
+  await expect(Math.round(top - box.top), 'the close button is at the top').toBe(8)
+  await expect(Math.round(box.right - right), 'the close button is at the right').toBe(8)
+}
+
+const buttonBelow = async (words: HTMLElement, button: HTMLElement) => {
+  await expect(words.getBoundingClientRect().width, 'the words take the full width').toBeGreaterThanOrEqual(200)
+  await expect(button.getBoundingClientRect().top, 'the button is under the words').toBeGreaterThanOrEqual(words.getBoundingClientRect().bottom)
+}
+
+const buttonBeside = async (words: HTMLElement, button: HTMLElement) => {
+  await expect(words.getBoundingClientRect().right, 'the words end before the button').toBeLessThanOrEqual(button.getBoundingClientRect().left)
+  await expect(button.getBoundingClientRect().top, 'the button is beside the words').toBeLessThan(words.getBoundingClientRect().bottom)
+}
+
+export const LongWordsWithButton: Story = {
+  name: 'Long words, button on its own row',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'When the words need more than about two lines beside the button, the button moves to its own row and the words take the full width.' } } },
+  render: atRest([LONG_WORDS, { tone: 'error', action: DISCARD }]),
+  play: async () => {
+    const { words, card, close } = await parts(LONG_WORDS)
+    const button = within(card).getByRole('button', { name: DISCARD })
+    for (const width of [320, 390]) {
+      await inRoom(card, width, async () => {
+        await buttonBelow(words, button)
+        await closesAtTheCorner(card, close)
+        await staysInside(card)
+        if (width === 320) await expect(card.getBoundingClientRect().height, 'the message is at most half as high as with the button beside the words').toBeLessThanOrEqual(heightBeside(words, button, close) / 2)
+      })
+    }
+    button.focus()
+    await userEvent.tab()
+    await expect(close).toHaveFocus()
+  },
+}
+
+export const ShortWordsWithButton: Story = {
+  name: 'Short words, one row',
+  parameters: { controls: { disable: true } },
+  render: atRest([SHORT_WORDS, { tone: 'error', action: DISCARD }]),
+  play: async () => {
+    const { words, card, close } = await parts(SHORT_WORDS)
+    const button = within(card).getByRole('button', { name: DISCARD })
+    for (const width of [390, 1000]) {
+      await inRoom(card, width, async () => {
+        await buttonBeside(words, button)
+        await closesAtTheCorner(card, close)
+        await expect(card.getBoundingClientRect().height, 'the message is one row high').toBe(40)
+      })
+    }
+  },
+}
+
+export const TwoLinesWithButton: Story = {
+  name: 'Two lines, button beside the words',
+  parameters: { controls: { disable: true } },
+  render: atRest([TWO_LINES, { action: 'View' }]),
+  play: async () => {
+    const { words, card } = await parts(TWO_LINES)
+    const button = within(card).getByRole('button', { name: 'View' })
+    await inRoom(card, 390, () => buttonBeside(words, button))
+  },
+}
+
+export const SeveralOnAPhone: Story = {
+  name: 'Several messages on a phone',
+  parameters: { controls: { disable: true } },
+  render: atRest([LONG_WORDS, { tone: 'error', action: DISCARD }], [LONG_FILE, { tone: 'error' }], ['ADV-94 created', { action: 'View' }]),
+  play: async () => {
+    const all = [await parts(LONG_WORDS), await parts(LONG_FILE), await parts('ADV-94 created')]
+    const [long, file, short] = all as [typeof all[0], typeof all[0], typeof all[0]]
+    const everyCardFits = async () => {
+      for (const { card, words } of all) {
+        await staysInside(card)
+        await expect(words.scrollWidth, 'a long word breaks').toBeLessThanOrEqual(words.clientWidth)
+      }
+    }
+    await inRoom(long.card, 320, async () => {
+      await everyCardFits()
+      await buttonBelow(long.words, within(long.card).getByRole('button', { name: DISCARD }))
+      await buttonBeside(short.words, within(short.card).getByRole('button', { name: 'View' }))
+      await expect(file.words.getBoundingClientRect().width, 'words without a button take the full width').toBeGreaterThanOrEqual(200)
+      const boxes = all.map(({ card }) => card.getBoundingClientRect())
+      await expect(boxes[0]!.bottom).toBeLessThanOrEqual(boxes[1]!.top)
+      await expect(boxes[1]!.bottom).toBeLessThanOrEqual(boxes[2]!.top)
+      const stack = long.card.closest<HTMLElement>('.toasts')!
+      stack.style.setProperty('--text-sm', '19.5px')
+      stack.style.setProperty('--text-xs', '18px')
+      try {
+        await everyCardFits()
+        await buttonBelow(long.words, within(long.card).getByRole('button', { name: DISCARD }))
+      } finally {
+        stack.style.removeProperty('--text-sm')
+        stack.style.removeProperty('--text-xs')
+      }
+    })
+  },
+}
