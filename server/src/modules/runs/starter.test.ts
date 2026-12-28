@@ -752,3 +752,40 @@ for (const router of [true, false]) {
     assert.equal((await s.claim(on))[0]?.id, sent.body.run.id)
   })
 }
+
+for (const router of [true, false]) {
+  const named = router ? 'the rule on' : 'ROUTER=off'
+  for (const deleted of [true, false]) {
+    test(`${named}: a question waits for the person who started the work (${deleted ? 'deleted issue' : 'issue no longer shared'})`, async () => {
+      const { s, accountId, start, end } = await atIssue(router)
+      const first = await start({ requestId: 'first' })
+      await end(first.id, { type: 'question', text: 'Which floor?' })
+      const [change] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'close', collection: 'issues', id: issueId, ...(deleted ? { op: 'delete' as const } : { op: 'patch' as const, data: { importedPrivate: true, project: null } }) }])
+      assert.equal(change?.status, 'applied')
+      const before = await conversation(s)
+      const sent = await s.post('/api/runs', { sessionId: first.sessionId, issueId, message: answer.text })
+      assert.deepEqual([sent.status, sent.body.error], [403, { code: 'starter_answers', message: onlyStarter }])
+      assert.equal((await start({ requestId: 'first' })).id, first.id)
+      assert.deepEqual(await conversation(s), before)
+    })
+  }
+
+  for (const door of ['page', 'Factory chat'] as const) {
+    test(`${named}: the starter answers a question, with or without a tool (${door})`, async () => {
+      const { s, first } = await question(router, door)
+      const before = await conversation(s)
+      const where = door === 'page' ? { mode: 'chat' as const } : { factory: { record: null } }
+      await assert.rejects(s.start({ ...where, sessionId: first.sessionId, message: answer.text, tool: { id: 'draw' } }), { status: 403, code: 'starter_answers', message: onlyStarter })
+      assert.deepEqual(await conversation(s), before)
+    })
+  }
+
+  test(`${named}: an earlier request still returns its run when another person has a question`, async () => {
+    const { s, first } = await question(router, 'page')
+    const own = await s.start({ requestId: 'mine' })
+    const before = await conversation(s)
+    const repeat = await s.start({ requestId: 'mine', sessionId: first.sessionId, mode: 'chat', tool: { id: 'draw' } })
+    assert.equal(repeat.id, own.id)
+    assert.deepEqual(await conversation(s), before)
+  })
+}

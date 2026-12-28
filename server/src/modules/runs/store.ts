@@ -2169,6 +2169,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function queueOnce(accountId: AccountId, sent: QueueInput, limit: () => AbortSignal): Promise<RunView | null> {
+    if (!sent.previous) {
+      const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
+        `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
+      if (last?.state === 'waiting_input' && last.started_by !== sent.startedBy) {
+        const repeat = await db.tx(tx => byRequest(tx, accountId, sent))
+        if (repeat) return view(repeat)
+        requireStarter(last.started_by, sent.startedBy, 'answer')
+      }
+    }
     const [gathered, computers, settings] = await Promise.all([gather(accountId, sent), machines.list(accountId), settingsOf(accountId)])
     const input = { ...sent, ...await whereNow(accountId, sent, computers) }
     const { factory, earlier, chat, read, context, issue } = gathered
