@@ -384,8 +384,11 @@ test('a download that a person breaks off closes its picture and gives its place
   const { open } = s.platform.files
   t.mock.method(s.platform.files, 'open', (key: string) => waiting.shift()?.stream ?? open(key))
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const made = stalled.map(({ person }) => s.app.request('/api/documents/doc/export', { headers: s.who.headers, signal: person.signal }))
-  await Promise.all(stalled.map(({ started }) => started))
+  const made: ReturnType<typeof s.app.request>[] = []
+  for (const { person, started } of stalled) {
+    made.push(s.app.request('/api/documents/doc/export', { headers: s.who.headers, signal: person.signal }))
+    await started
+  }
   const next = s.call('GET', '/documents/plain/export')
   stalled[0]?.person.abort()
   assert.equal((await next).status, 200)
