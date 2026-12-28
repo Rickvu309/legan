@@ -83,7 +83,7 @@ export async function readTogether(factory: Factory, tx: Tx, accountId: AccountI
   const mine = await ordersAt(ids)
   const all = [...mine, ...await ordersAt(mine.flatMap(order => order.blockedBy ?? []))]
   await load('workDeliveries', all.flatMap(order => order.latestDelivery ?? []))
-  const attempts = await records.list(accountId, 'workAttempts', { tx, ids: mine.flatMap(({ id = '', attempts: made = 0 }) => Array.from({ length: made }, (_, i) => attemptId(id, i + 1))) })
+  const attempts = await records.list(accountId, 'workAttempts', { tx, ids: mine.flatMap(({ id = '', attempts: made = 0 }) => Array.from({ length: made + 1 }, (_, i) => attemptId(id, i + 1))) })
   await load('workReviews', attempts.flatMap(({ data }) => data?.review ?? []))
   const pins = new Map(mine.flatMap(({ pins: chosen }): SpecPin[] => (chosen ? [chosen.blueprint, ...chosen.requirements] : [])).map(pin => [revisionId(pin.id, pin.revision), pin]))
   const texts: ReadonlyMap<string, SpecRevisionContent> = pins.size ? await factory.revisions.several(accountId, [...pins.values()], tx) : new Map()

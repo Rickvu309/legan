@@ -102,7 +102,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     if (!attempt || !head) throw new HttpError(422, 'attempt_without_commit', 'This test run names no attempt with a commit, so there is nothing for the agent to test.')
     const order = (await store.require(accountId, 'workOrders', attempt.order, tx)).data
     if (BEING_BUILT.has(order.stage)) throw new HttpError(409, 'being_built', `${order.key} is being built. Wait for that build to end.`)
-    const latest = await results.latestIn(tx, accountId, id)
+    const latest = await results.latestIn(tx, accountId, id, testRun.cases)
     const turns = await lastTurns(tx, accountId, id)
     const found: Asked[] = []
     for (const one of new Set(testRun.cases)) {
