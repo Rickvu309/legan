@@ -5,7 +5,7 @@ import { available } from '../../lib/available.ts'
 import { navigate, hrefTo, useRoute } from '../../lib/router.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
-import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
+import { FieldError, Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.tsx'
 
 const FIELDS = ['first name', 'last name', 'company', 'meeting day', 'deliverable', 'due date', 'project', 'amount', 'invoice number', 'sender']
@@ -85,7 +85,7 @@ function TokenEditor({ initial, onChange, apiRef, label }: TokenEditorProps) {
 }
 
 const KINDS = [
-  { id: 'issue', label: 'Issue', menu: 'Issue template', icon: 'issue', empty: 'No issue templates yet', text: 'A template starts new issues with the same fields.' },
+  { id: 'issue', label: 'Issue', menu: 'Issue template', icon: 'issue', empty: 'No issue templates yet', text: 'A template starts new issues with the same title, description and team.' },
   ...available('reviews') ? [{ id: 'draft', label: 'Draft', menu: 'Draft template', icon: 'file', empty: 'No draft templates yet', text: 'A template starts new drafts with the same text.' }] : [],
   { id: 'document', label: 'Document', menu: 'Document template', icon: 'template', empty: 'No document templates yet', text: 'A template starts letters and memos in your house style.' },
 ]
@@ -165,6 +165,7 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
   const [team, setTeam] = useState(existing?.team ?? teams.find(t => !t.archived)?.id)
   const [err, setErr] = useState('')
   const api = useRef<EditorApi | null>(null)
+  const nameField = useRef<HTMLInputElement>(null)
   const fieldMenu = usePopover<HTMLButtonElement>()
   const teamMenu = usePopover<HTMLButtonElement>()
   const back = () => navigate(templatesPath(tType))
@@ -175,7 +176,7 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
   const ownerId = existing?.owner ?? me().id
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'
   const save = () => {
-    if (!name.trim()) { setErr('Enter a template name'); return }
+    if (!name.trim()) { setErr('Enter a template name'); nameField.current?.focus(); return }
     const rec = { name: name.trim(), subject, body, team, updated: stamped('Jan 15') }
     if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
     else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
@@ -194,8 +195,8 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
       <div className="s-form">
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-name">Name</label>
-          <Input id="tpl-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
-          {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
+          <Input ref={nameField} id="tpl-name" autoFocus={isNew} invalid={!!err} aria-describedby={err ? 'tpl-name-error' : undefined} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
+          {err && <FieldError id="tpl-name-error">{err}</FieldError>}
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="tpl-subject">{isDraft ? 'Subject' : 'Issue title'}</label>

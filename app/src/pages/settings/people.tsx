@@ -1,18 +1,19 @@
-import { useMemo, useState, type ComponentProps } from 'react'
+import { useMemo, useRef, useState, type ComponentProps } from 'react'
 import type { Person, PersonRole, Team } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
-import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
+import { copyWithToast, findsIn, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
+import { FieldError, Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { useMemberTable } from '../org/Members.tsx'
 import { inTriage } from '../../lib/triage.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { accessSaved } from './formDrafts.ts'
 import { useFeedingChannels } from './remoteChannelPages.tsx'
 import { CHANNELS } from './channels.ts'
+import { teamKey } from './teamKey.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 type MemberOptions = NonNullable<Parameters<typeof useMemberTable>[0]>
@@ -143,15 +144,17 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
   const [key, setKey] = useState(team?.key ?? '')
   const [touchedKey, setTouchedKey] = useState(!!team)
   const [vis, setVis] = useState('Workspace')
-  const [err, setErr] = useState('')
-  const autoKey = (n: string) => n.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase()
+  const [err, setErr] = useState<{ at: 'name' | 'key'; says: string } | null>(null)
+  const fields = { name: useRef<HTMLInputElement>(null), key: useRef<HTMLInputElement>(null) }
+  const refuse = (at: 'name' | 'key', says: string) => { setErr({ at, says }); fields[at].current?.focus() }
+  const errorAt = (at: 'name' | 'key') => err?.at === at && { invalid: true, 'aria-describedby': `team-${at}-error` }
   const submit = () => {
     const nm = name.trim()
-    if (!nm) return setErr('Enter a team name')
-    if (teams.some(t => t.id !== team?.id && t.name.toLowerCase() === nm.toLowerCase())) return setErr('A team with this name exists')
-    const k = (key || autoKey(nm)).toUpperCase()
-    if (!/^[A-Z0-9]{2,5}$/.test(k)) return setErr('Use 2 to 5 letters or numbers for the identifier')
-    if (teams.some(t => t.id !== team?.id && t.key === k)) return setErr(`The identifier ${k} is already used`)
+    if (!nm) return refuse('name', 'Enter a team name')
+    if (teams.some(t => t.id !== team?.id && t.name.toLowerCase() === nm.toLowerCase())) return refuse('name', 'A team with this name exists')
+    const k = (key || teamKey(nm)).toUpperCase()
+    if (!/^[A-Z0-9]{2,5}$/.test(k)) return refuse('key', 'Use 2 to 5 letters or numbers for the identifier')
+    if (teams.some(t => t.id !== team?.id && t.key === k)) return refuse('key', `The identifier ${k} is already used`)
     if (team) {
       patch('teams', team.id, { name: nm, key: k })
       toast('Team updated'); close(); return
@@ -168,16 +171,17 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
       footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" onClick={submit}>{team ? 'Save' : 'Create team'}</Button></>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <div className="fl">Team name</div>
-        <Input autoFocus invalid={!!(err && !name.trim())} value={name} placeholder="Team name" aria-label="Team name"
-          onChange={e => { setName(e.target.value); setErr(''); if (!touchedKey) setKey(autoKey(e.target.value)) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
+        <Input ref={fields.name} autoFocus {...errorAt('name')} value={name} placeholder="Team name" aria-label="Team name"
+          onChange={e => { setName(e.target.value); setErr(null); if (!touchedKey) setKey(teamKey(e.target.value)) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
+        {err?.at === 'name' && <FieldError id="team-name-error">{err.says}</FieldError>}
         <div className="fl">Identifier</div>
-        <Input value={key} placeholder="Identifier" aria-label="Team identifier" maxLength={5}
-          onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
+        <Input ref={fields.key} {...errorAt('key')} value={key} placeholder="Identifier" aria-label="Team identifier" maxLength={5}
+          onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr(null) }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
+        {err?.at === 'key' && <FieldError id="team-key-error">{err.says}</FieldError>}
         {!team && available('members') && <>
           <div className="fl">Visibility</div>
           <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
         </>}
-        {err && <div className="s-err" style={{ padding: '8px 0 0' }}>{err}</div>}
       </div>
     </Dialog>
   )
@@ -191,9 +195,9 @@ export function Teams() {
   const [dir, setDir] = useState(1)
 
   const rows = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const finds = findsIn(q.trim())
     return teams
-      .filter(x => !t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t))
+      .filter(x => !q.trim() || finds(x.name) || finds(x.key))
       .sort((a, b) => dir * a.name.localeCompare(b.name))
   }, [teams, q, dir])
   const active = rows.filter(t => !t.archived), archived = rows.filter(t => t.archived)
