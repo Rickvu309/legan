@@ -35,6 +35,30 @@ export const TEST_CONNECT_MS = 30_000
 
 export const NO_MIGRATIONS: URL = new URL('../fixtures/no-migrations/', import.meta.url)
 
+type WaitOptions = { during?: Promise<unknown>; seen?: () => string; intervalMs?: number }
+
+export function waitFor<T>(what: string, work: Promise<T>, options?: WaitOptions): Promise<T>
+export function waitFor(what: string, check: () => boolean | Promise<boolean>, options?: WaitOptions): Promise<void>
+export async function waitFor<T>(what: string, work: Promise<T> | (() => boolean | Promise<boolean>), { during, seen, intervalMs = 10 }: WaitOptions = {}): Promise<T | void> {
+  const stop = Promise.withResolvers<never>()
+  const failure = (why: string, cause?: unknown) => new Error(`${why} waiting for ${what}${seen ? `. Saw: ${seen()}` : ''}`, { cause })
+  const timer = setTimeout(() => stop.reject(failure('Timed out')), 20_000).unref()
+  during?.then(() => stop.reject(failure('Work ended while')), error => stop.reject(failure('Work failed while', error)))
+  let done = false
+  const look = async (check: () => boolean | Promise<boolean>) => {
+    while (!done) {
+      if (await check() || done) return
+      await new Promise<void>(resolve => setTimeout(resolve, intervalMs).unref())
+    }
+  }
+  try {
+    return await Promise.race([typeof work === 'function' ? look(work) : work, stop.promise])
+  } finally {
+    done = true
+    clearTimeout(timer)
+  }
+}
+
 export type TestPlatform = Platform & {
   clock: FixedClock
   mail: MemoryMail
