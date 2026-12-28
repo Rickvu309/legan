@@ -185,7 +185,7 @@ export const LogInLinkPress: Story = {
     await expect(pressed.verify).toHaveBeenLastCalledWith({ token: 'good-token' })
   },
 }
-const cameFrom = (product: string, at: { search: string; origin: string }): Story => ({
+const cameFrom = (product: string, docs: string, at: { search: string; origin: string }): Story => ({
   name: `Email, on the way to ${product}`,
   beforeEach: () => { pressed.session.mockReset().mockResolvedValue(unreached) },
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', hash: '', ...at }) }} />,
@@ -193,11 +193,13 @@ const cameFrom = (product: string, at: { search: string; origin: string }): Stor
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.getByText(`You’ll continue to ${product}.`)).toBeVisible()
+    await expect(c.getByRole('link', { name: `Learn more about ${product}, opens in a new tab` })).toHaveAttribute('href', 'https://docs.legan.app' + docs)
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
   },
 })
-export const LogInToOffice = cameFrom('Office', { search: '?app=task', origin: 'https://legan.app' })
+export const LogInToOffice = cameFrom('Office', '/get-started/quickstart', { search: '?app=task', origin: 'https://legan.app' })
 export const LogInToOfficeDark = { ...LogInToOffice, ...dark, name: 'Email, on the way to Office, dark' }
-export const LogInToFactory = cameFrom('Factory', { search: '?here', origin: 'https://factory.legan.test' })
+export const LogInToFactory = cameFrom('Factory', '/software-factory', { search: '?here', origin: 'https://factory.legan.test' })
 const toNoProduct = (name: string, search: string): Story => ({
   name,
   beforeEach: LogInToOffice.beforeEach!,
@@ -206,6 +208,7 @@ const toNoProduct = (name: string, search: string): Story => ({
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.queryByText(/You’ll continue to/)).toBeNull()
+    await expect(c.queryByRole('link', { name: /^Learn more/ })).toBeNull()
   },
 })
 export const LogInToChoose = toNoProduct('Email, on the way to no product yet', '')

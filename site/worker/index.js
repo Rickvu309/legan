@@ -1,9 +1,9 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
 import { handleEmail } from './email.js'
-import { AN_HOUR, APP_HEADERS, IMMUTABLE, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
+import { AN_HOUR, APP_HEADERS, IMMUTABLE, KEPT_HEADER_NAMES, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
@@ -261,19 +261,49 @@ async function pageSignOut(request, env, url) {
 }
 
 async function kept(request, env, url, at) {
-  const page = at.linked ? await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url)) : null
-  if (!page?.ok) return notFound()
+  const file = at.linked ? await keptFile(env, url) : null
+  if (!file) return notFound()
+  const asked = url.searchParams.get('v')
+  const { body, headers } = keptAnswer(file, at, asked !== null && asked === await nameOf(file, env))
+  return new Response(body, { headers })
+}
+
+async function keptFile(env, url) {
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'kept', url))
+  return page.status === 200 ? { html: await page.text(), headers: page.headers } : null
+}
+
+function keptAnswer(file, at, isNamed) {
   const others = at.others.join(' ')
-  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}`
-  const headers = new Headers(page.headers)
-  headers.delete('content-length')
-  return withHeaders(new Response((await page.text()).replace('<script ', tags + '<script '), { headers }), keptHeaders(others))
+  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}${at.isReady ? '<meta name="legan-ready" content="yes">\n' : ''}`
+  const headers = new Headers(file.headers)
+  for (const name of ['content-length', 'etag', 'last-modified']) headers.delete(name)
+  for (const [name, value] of Object.entries(keptHeaders(others, isNamed))) headers.set(name, value)
+  return { body: file.html.replace('<script ', tags + '<script '), headers }
+}
+
+async function nameOf(file, env) {
+  const answers = everyAddress(env).filter(at => at.linked).map(at => {
+    const { body, headers } = keptAnswer(file, at, true)
+    return [body, ...KEPT_HEADER_NAMES.map(name => headers.get(name))]
+  })
+  const print = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(answers)))
+  return Array.from(new Uint8Array(print, 0, 8), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function keptTag(env, url) {
+  try {
+    const file = await keptFile(env, url)
+    return file ? `<meta name="legan-kept" content="${await nameOf(file, env)}">` : ''
+  } catch {
+    return ''
+  }
 }
 
 async function landing(request, env, url, at) {
   if (!hasSession(request)) return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PUBLIC_LANDING)
   const session = await lookup(request, env, url)
-  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug))
+  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug) + (at.serves === 'hub' && url.searchParams.has('choose') ? '?choose' : ''))
   if (session) return redirect(url, '/login')
   return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PRIVATE_PAGE)
 }
@@ -411,10 +441,10 @@ async function withPreloads(response, extra, path = '/', tag = '') {
 
 async function choose(request, env, url, at) {
   if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
-  const page = await preparedPage(env, url, 'choose')
+  const [page, name] = await Promise.all([preparedPage(env, url, 'choose'), keptTag(env, url)])
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const headers = appHeadersFraming([...at.others, ...notOpenYet(env)].join(' '))
-  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n`)
+  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n${name && name + '\n'}`)
 }
 
 async function unsent(request, env, url, at) {
@@ -425,12 +455,12 @@ async function unsent(request, env, url, at) {
 }
 
 async function shell(request, env, url, at) {
-  const page = await preparedPage(env, url, '')
+  const [page, name] = await Promise.all([preparedPage(env, url, ''), at.textAt && keptTag(env, url)])
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
   const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
-  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
+  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.lateAt && `<meta name="legan-late-address" content="${at.lateAt}">`, at.places && placesTag(at.places), name]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
 
