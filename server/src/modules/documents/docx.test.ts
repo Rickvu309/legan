@@ -351,6 +351,28 @@ test('Vietnamese spacing: no space before punctuation or %, and a number never p
   assert.deepEqual(paragraphs(xml).map(textOf).filter(Boolean), ['Số liệu', 'Đạt 431,1\u00a0triệu đồng, tăng 34%.', 'a , b % c', 'Chạy a :b và .env'])
 })
 
+const cellsIn = (xml: string) => (xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []).map(row => (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map(textOf))
+
+test('a chart’s numbers in a Word file follow the language of the document, and its names, other tables and the document itself stay as written', async () => {
+  const amounts = [['-2.75', '1250000.5'], ['0', ''], ['12', '0.001']]
+  const report = (names: string[], text: string): DocumentBody => {
+    const rows = [['', 'Bản 1.5', 'Bản 2.5'], ...amounts.map((cells, i) => [names[i] ?? '', ...cells])]
+    return [{ id: 'a', type: 'p', text }, { id: 'b', type: 'table', chartKind: 'line', rows }, { id: 'c', type: 'table', rows }]
+  }
+  const vietnamese = report(['Miền 1.2', '-2.75', 'Hà Nội'], 'Doanh thu của công ty tăng trong quý này.')
+  const english = report(['Region 1.2', '-2.75', 'Boston'], 'The revenue of the company went up in this quarter.')
+  const before = structuredClone([vietnamese, english])
+  const written = (names: string[]) => [['', 'Bản 1.5', 'Bản 2.5'], ...amounts.map((cells, i) => [names[i], ...cells])]
+
+  assert.deepEqual(cellsIn((await exported('Báo cáo doanh thu', vietnamese)).xml), [
+    ['', 'Bản 1.5', 'Bản 2.5'], ['Miền 1.2', '-2,75', '1250000,5'], ['-2.75', '0', ''], ['Hà Nội', '12', '0,001'],
+    ...written(['Miền 1.2', '-2.75', 'Hà Nội']),
+  ])
+  const names = ['Region 1.2', '-2.75', 'Boston']
+  assert.deepEqual(cellsIn((await exported('Revenue report', english)).xml), [...written(names), ...written(names)])
+  assert.deepEqual([vietnamese, english], before)
+})
+
 const pgMar = (xml: string) => Object.fromEntries([...(/<w:pgMar [^>]*>/.exec(xml)?.[0] ?? '').matchAll(/w:(\w+)="(\d+)"/g)].map(([, k, v]) => [k, Number(v)]))
 const allText = (xml: string) => [...xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('')
 

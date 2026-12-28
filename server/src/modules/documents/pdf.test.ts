@@ -54,6 +54,21 @@ test('a row taller than a page goes on over the next pages and keeps every line'
   assert.ok(pages.at(-1)?.includes('Hai Hết'))
 })
 
+const chartIn = (title: string, said: string, name: string): ExportableDocument => ({ title, body: [
+  p('1', said),
+  { type: 'table', id: '2', chartKind: 'column', rows: [['', name], ['2026', '-2.75']] },
+  { type: 'table', id: '3', rows: [['', name], ['2027', '-3.25']] },
+] })
+
+test('a chart’s numbers in a PDF follow the language of the document, and another table stays as written', async () => {
+  const vietnamese = await drawn(chartIn('Báo cáo doanh thu', 'Doanh thu của công ty giảm trong quý này.', 'Thực hiện'))
+  assert.ok(vietnamese.text.includes('2026 -2,75'), vietnamese.text)
+  assert.ok(vietnamese.text.includes('2027 -3.25'), vietnamese.text)
+  const english = await drawn(chartIn('Revenue report', 'The revenue of the company went down in this quarter.', 'Actual'))
+  assert.ok(english.text.includes('2026 -2.75'), english.text)
+  assert.ok(english.text.includes('2027 -3.25'), english.text)
+})
+
 const PICTURE: DrawnPicture = { type: 'picture', id: 'picture', file: 'f', alt: 'Bản vẽ kho', width: 40, height: 30, image: { type: 'png', bytes: png(40, 30) } }
 const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
   picture: PICTURE,
