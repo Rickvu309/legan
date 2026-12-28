@@ -80,7 +80,7 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
   const spent = message => ({ ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) })
   const failed = (message, more) => {
     const known = reasonOf(message)
-    return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error.`)), ...(known?.reason && { reason: known.reason }), ...more }
+    return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
   }
 
   const called = ({ toolCallId: id, toolName, rawInput }) => {
