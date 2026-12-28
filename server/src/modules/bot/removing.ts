@@ -94,7 +94,8 @@ const formerWords = (text: string): string => {
 
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and text <> ''", [accountId, ids])
-  const quotes = rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(words => [words, safeTitle(words)]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
+  const words = new Set(rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(said => [said, safeTitle(said)]))
+  const quotes = [...words].flatMap(said => [`“${said}”`, `“${said} `, ` ${said}”`])
   const { rows: said } = await tx.query<{ id: string }>(
     `select id from bot_entries where account_id = $1 and author = 'legan' and (key like 'command:%' or key like 'step:%:refused' or key like 'turn:%:steps') and not content ? 'quotes'
        and exists (select 1 from unnest($2::text[]) as quote where strpos(text, quote) > 0)`,
