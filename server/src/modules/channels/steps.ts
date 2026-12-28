@@ -18,7 +18,9 @@ const SENT_TOGETHER_S = 2
 const ENDED = new Set(['canceled', 'duplicate'])
 const KEY = 'channels:'
 const ORIGIN = 'server:channels'
+const ONLY_STARTER = 'Legan didn’t use your answer, because only the person who started this work can answer.'
 const REASONS: ReadonlyMap<string, string> = new Map([
+  ['starter_answers', ONLY_STARTER],
   ['template_gone', 'The document template you chose was deleted. Choose another one.'],
   ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
   ['document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.'],
@@ -45,7 +47,7 @@ const whyStopped = (messages: number): string => {
 }
 
 const whyNot = (reason: string, messages: number): string =>
-  reason === STOPPED ? whyStopped(messages) : messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
+  reason === ONLY_STARTER ? reason : reason === STOPPED ? whyStopped(messages) : messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
 
 const FILES_ONLY = 'See the attached files.'
 
@@ -276,6 +278,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
         return { ...NOT_STARTED, isPrivate: true, privateNotice }
       }
       if (refused) {
+        if (refused === ONLY_STARTER) return { ...NOT_STARTED, refused, causes: ids }
         if (!(error instanceof HttpError) || error.code !== 'file_not_found') return { ...NOT_STARTED, refused }
         const causes = await withoutFile(accountId, members)
         if (causes.length) return { ...NOT_STARTED, refused, causes }

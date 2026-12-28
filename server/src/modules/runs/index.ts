@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
@@ -19,6 +19,7 @@ import { withoutEdges } from './outsideText.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
+  requireStarter,
   ACCOUNT_ENDED_TOPIC,
   createStore,
   FILES_LOOKED_TOPIC,
@@ -82,8 +83,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
-export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
+export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
+export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -358,7 +359,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; restart?: RunId; unlessMoved?: boolean } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, workOf(input))
@@ -371,6 +372,7 @@ export const runs: Module<RunsHandle> = {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
         insteadOf: input.insteadOf ?? [],
+        ...(options.restart && { restart: options.restart, unlessMoved: !!options.unlessMoved }),
         issueId: input.issueId ?? null,
         documentId: input.documentId ?? null,
         projectId: input.projectId ?? null,
@@ -399,12 +401,13 @@ export const runs: Module<RunsHandle> = {
     }
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
-      const run = await store.find(accountId, runId)
-      if (!run) throw notFound()
+      const person = input.startedBy ?? accountId
+      const { run, starter } = await store.forAction(accountId, runId)
+      requireStarter(starter, person, 'answer')
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
-      if (run.work) return store.answerWork(accountId, accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
+      if (run.work) return store.answerWork(accountId, person, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
@@ -435,22 +438,32 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
-        startedBy: accountId,
+        startedBy: person,
         startedFrom: input.startedFrom ?? null,
       })
     }
 
     const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
-      const run = await store.find(accountId, runId)
-      if (!run) throw notFound()
+      const person = input.startedBy ?? accountId
+      const { run, starter } = await store.forAction(accountId, runId)
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
-      if (input.pick && input.ifWaiting) return store.move(accountId, runId, input.pick, true)
-      if (!input.unlessMoved && (run.state === 'queued' || run.state === 'running' || run.state === 'stopping')) {
-        if (input.pick) return store.move(accountId, runId, input.pick)
+      const busy = run.state === 'queued' || run.state === 'running' || run.state === 'stopping'
+      if (input.pick && (input.ifWaiting || (!input.unlessMoved && busy))) {
+        requireStarter(starter, person, 'move')
+        return store.move(accountId, person, runId, input.pick, input.ifWaiting)
+      }
+      if (!input.unlessMoved && busy) {
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
       if (input.pick && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
+      if (starter !== person) {
+        if (!run.issueId) throw new HttpError(409, 'issue_required', 'Only the person who started this work can try it again. You can send a new request instead.')
+        return start(accountId, {
+          sessionId: randomUUID(), issueId: run.issueId, startedBy: person, requestId: input.requestId ?? null,
+          pick: input.pick ?? null, ...(input.agent && { agent: input.agent }), model: input.model ?? null, startedFrom: input.startedFrom ?? null,
+        }, { restart: run.id, unlessMoved: !!input.unlessMoved })
+      }
       const sameAgent = !input.agent || input.agent === run.agent
       return store.queue(accountId, {
         sessionId: run.sessionId,
@@ -480,7 +493,7 @@ export const runs: Module<RunsHandle> = {
         factory: run.factory,
         chat: run.mode === 'chat',
         tool: run.tool,
-        startedBy: accountId,
+        startedBy: person,
         startedFrom: input.startedFrom ?? null,
       })
     }
