@@ -2,12 +2,14 @@ import { createHmac } from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { changeFor, recordFor, WITH_AGENTS } from './forPage.ts'
 import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
-import { readLatestSeq } from './read.ts'
+import { readAgentsNamed, readLatestSeq } from './read.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -37,8 +39,8 @@ function cursor(value: string | undefined): number {
   return Number(value)
 }
 
-function etagOf(key: string, workspace: string, person: string, seq: number) {
-  const input = JSON.stringify(['legan.workspace.snapshot', 1, workspace, person, seq])
+function etagOf(key: string, workspace: string, person: string, seq: number, agents: string | null) {
+  const input = JSON.stringify(['legan.workspace.snapshot', 2, workspace, person, seq, agents])
   const tag = createHmac('sha256', key).update(input).digest().subarray(0, 16).toString('base64url')
   return `W/"${seq}-${tag}"`
 }
@@ -54,21 +56,23 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
-    const owner = person === accountId
+    const page = pageAgents(c)
+    const byNumber = person === accountId && page.key === null
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
-    const after = owner && afterParam ? cursor(afterParam) : null
+    const after = byNumber && afterParam ? cursor(afterParam) : null
     c.header('cache-control', 'no-store')
-    if (key && (owner || !afterParam) && (ifNoneMatch || after !== null)) {
+    if (key && (byNumber || !afterParam) && (ifNoneMatch || after !== null)) {
       const seq = await readLatestSeq(platform.db, accountId, person)
-      const etag = etagOf(key, accountId, person, seq)
-      if (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, owner ? seq : null))) {
+      const etag = etagOf(key, accountId, person, seq, page.key)
+      const sameByNumber = byNumber && (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)))
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (await readAgentsNamed(platform.db, accountId, person, WITH_AGENTS)).every(page.knows))) {
         return c.body(null, 304, { etag })
       }
     }
     const snapshot = await ws.snapshot(accountId, person)
-    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq))
-    return c.json(snapshot)
+    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq, page.key))
+    return c.json({ ...snapshot, records: snapshot.records.flatMap(record => recordFor(record, page) ?? []) })
   })
 
   app.get('/sync/project-history', async c => {
@@ -109,8 +113,9 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const { workspace: accountId, person } = await requireReader(c)
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
+    const page = pageAgents(c)
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person)
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person, change => changeFor(change, page))
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }

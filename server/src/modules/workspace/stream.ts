@@ -1,5 +1,5 @@
 import type { AccountId, Log } from '../../platform/index.ts'
-import type { WorkspaceHandle } from './index.ts'
+import type { Change, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 
 const encoder = new TextEncoder()
@@ -17,6 +17,7 @@ export function changeStream(
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
   person?: AccountId,
+  shown: (change: Change) => Change = change => change,
 ): ReadableStream<Uint8Array> {
   let cursor = after
   let visible = after
@@ -65,7 +66,7 @@ export function changeStream(
                 close()
                 return
               }
-              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
+              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(shown(change))}\n\n`)
               cursor = page.seq
               visible = page.visibleSeq ?? cursor
               if (!page.more) break
