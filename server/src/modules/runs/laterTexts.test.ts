@@ -19,6 +19,7 @@ const LOOK_MS = 1000
 const LIMIT_MS = 10 * 60_000
 const PAUSE_MS = 10_000
 const OMITTED = 'Something attached to this work has since been deleted or closed to Legan, so it isn’t here. If your answer may depend on it, say so.'
+const LEFT_OUT = 'Something attached to this work was deleted or is private now, so Legan worked without it.'
 const LEASE = ['inputs/lease.docx', 'inputs/lease.docx.txt']
 const MARKED = /<<<TEXT_FROM_OUTSIDE id="[a-f0-9]{16}">>>\n\s*([\s\S]*?)\n\s*<<<END_TEXT_FROM_OUTSIDE id="[a-f0-9]{16}">>>/g
 const NO_FILES = 'The person gave you no files for this request.'
@@ -672,4 +673,43 @@ test('a request goes only to a computer of the person who sent it after its file
   const spec = await s.take(theirs)
   assert.equal(spec.id, run.id)
   assert.deepEqual(pathsOf(spec.inputs), LEASE)
+})
+
+for (const [whose, own] of [['another chat', true], ['another workspace', false]] as const) test(`a message sent to another computer names and brings no file of ${whose}`, { timeout: 30_000 }, async t => {
+  const s = await begin(t)
+  const elsewhere = own ? s.accountId : newAccount()
+  const { id } = await s.files.put(elsewhere, { name: 'secret.docx', body: REPORT, source: 'upload' })
+  await s.files.text(elsewhere, id)
+  await s.start(elsewhere, { sessionId: own ? 'ses-other' : 'ses-files', inputs: [{ fileId: id, path: 'inputs/secret.docx' }] })
+  const lease = await s.file('lease.docx')
+  const first = await s.send({ inputs: [lease] })
+  await s.end((await s.claim()).find(run => run.id === first.id)!, { type: 'done', text: 'Earlier reply', files: [] })
+  const desk = await s.pair(s.accountId, 'Desk')
+  await s.send({ message: 'Continue', machineId: desk.machineId })
+  const { prompt, inputs } = await s.take(desk.token)
+  assert.deepEqual(pathsOf(inputs), LEASE)
+  assert.ok(!prompt.includes('secret.docx'))
+})
+
+for (const when of ['before', 'after'] as const) test(`a message goes to another computer without an earlier file deleted ${when} it was sent, and says that something is gone`, { timeout: 30_000 }, async t => {
+  const s = await begin(t)
+  const [lease, plan] = [await s.file('lease.docx'), await s.file('plan.docx')]
+  await s.send({ inputs: [lease, plan] })
+  await s.end(await s.take(), { type: 'done', text: 'Earlier reply', files: [] })
+  const desk = await s.pair(s.accountId, 'Desk')
+  if (when === 'before') await s.files.remove(s.accountId, plan.fileId)
+  const run = await s.send({ message: 'Continue', machineId: desk.machineId })
+  if (when === 'after') await s.files.remove(s.accountId, plan.fileId)
+  const spec = await s.take(desk.token)
+  assert.equal(spec.id, run.id)
+  assert.deepEqual(pathsOf(spec.inputs), LEASE)
+  assert.equal(spec.prompt.split(OMITTED).length, 2)
+  if (when === 'before') assert.ok(!spec.prompt.includes('plan.docx'))
+  s.platform.clock.advance(21_000)
+  const again = await s.take(desk.token)
+  assert.deepEqual([again.id, again.inputs, again.prompt], [run.id, spec.inputs, spec.prompt])
+  const events = [{ seq: 1, type: 'started', sessionId: 'agent-desk' }, { seq: 2, type: 'done', text: 'Done.', files: [] }]
+  assert.equal((await s.report(desk.token, run.id, again.leaseToken, events)).status, 200)
+  const { rows: [last] } = await s.platform.db.query<{ text: string }>("select data->>'text' as text from runs_events where run_id = $1 and type = 'done'", [run.id])
+  assert.equal(last?.text, `Done.\n\n${LEFT_OUT}`)
 })
