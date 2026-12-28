@@ -695,7 +695,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, answerOf, endsAfterFailure } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, answerOf, endsAfterFailure, unheld } = AGENTS[run.agent]
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
@@ -778,7 +778,17 @@ export function createRunner({
         }
       }
     })
-    child.stderr.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
+    let told = ''
+    child.stderr.on('data', chunk => {
+      stderr = hiding(child, secrets).tail(chunk, 2000)
+      if (!unheld || differs) return
+      told += chunk
+      if (unheld.words.test(told)) {
+        differs = unheld.failure
+        kill(run)
+      }
+      told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
+    })
     child.stdin.end(promptOf(run.prompt + copyNote(run.seen)))
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
