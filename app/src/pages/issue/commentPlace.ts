@@ -2,11 +2,13 @@ type Look = { focus: boolean; answered: boolean }
 
 export const commentPath = (issue: string, comment?: string): string => '/issue/' + issue + (comment ? '?comment=' + encodeURIComponent(comment) : '')
 
+const typing = (): boolean => !!document.activeElement?.matches('input, textarea, [contenteditable]:not([contenteditable=false])')
+
 function show(list: HTMLElement, comment: string, focus: boolean): boolean {
   const body = [...list.querySelectorAll<HTMLElement>('[data-comment]')].find(one => one.dataset['comment'] === comment)
   const place = body?.closest<HTMLElement>('.rp, article')
   if (!place) return false
-  if (focus) {
+  if (focus && !typing()) {
     place.tabIndex = -1
     place.dataset['pointed'] = ''
     place.focus({ preventScroll: true })

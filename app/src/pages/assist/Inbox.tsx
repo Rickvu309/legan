@@ -401,14 +401,14 @@ function LatestEvent({ events, opened }: { events: Note[]; opened: string | unde
       )}
       {earlier.open && (
         <Popover anchor={earlier.anchor} onClose={earlier.close} align="end" width={440} label={t('Notifications for this issue')}>
-          <Events events={events} opened={opened} />
+          <Events events={events} opened={opened} onOpen={earlier.close} />
         </Popover>
       )}
     </div>
   )
 }
 
-function Events({ events, opened }: { events: Note[]; opened: string | undefined }) {
+function Events({ events, opened, onOpen }: { events: Note[]; opened: string | undefined; onOpen: () => void }) {
   const t = useNavigationLabel()
   return (
     <ol className="in-events" aria-label={t('Notifications for this issue')}>
@@ -422,7 +422,7 @@ function Events({ events, opened }: { events: Note[]; opened: string | undefined
               {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
             </span>
             <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
-            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to}>{t(action.label)}</Button>}
+            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to} onClick={onOpen}>{t(action.label)}</Button>}
           </li>
         )
       })}

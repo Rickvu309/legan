@@ -22,6 +22,12 @@ const listOf = (places: Record<string, ReturnType<typeof place>>) => ({
 
 const open = { focus: true, answered: true }
 
+const focusOn = (field: string | null) => {
+  const activeElement = { matches: (selector: string) => field !== null && selector.split(', ').some(one => one.startsWith(field)) }
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { activeElement } })
+}
+focusOn(null)
+
 test('the address of a comment names its issue and the comment, whatever its id holds', () => {
   assert.equal(commentPath('ADV-1'), '/issue/ADV-1')
   for (const id of ['a4', 'a b&c=d?e#f', '50%+1/ổ']) {
@@ -44,6 +50,18 @@ test('a comment and a reply are found by their id, take the focus without a slid
     assert.deepEqual(other.seen, [])
     found.leave()
     assert.ok(!('pointed' in found.element.dataset))
+  }
+})
+
+test('a person who is typing keeps the focus, and the comment still comes into sight', () => {
+  for (const field of ['input', 'textarea', '[contenteditable]']) {
+    focusOn(field)
+    const a4 = place('comment'), list = listOf({ a4 }), seeker = commentSeeker()
+    assert.equal(seeker.look(list, 'a4', open), 'settled')
+    focusOn(null)
+    assert.equal(seeker.look(list, 'a4', open), 'settled')
+    assert.deepEqual(a4.seen, ['comment center instant'], field)
+    assert.ok(!('pointed' in a4.element.dataset), field)
   }
 })
 

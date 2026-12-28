@@ -99,6 +99,23 @@ export const InboxMentionAt320: Story = {
     await waitFor(() => expect(doc.activeElement).toBe(comment))
   },
 }
+export const InboxMentionEarlier: Story = {
+  ...page('/inbox/n-later', { setup: () => {
+    withMention()
+    prepend(notice('n-later', { who: 'ln', kind: 'mention', line: 'Lan replied', comment: 'talk-1', body: { text: 'Client group 2 is checked against the list.' } }))()
+    update(s => ({ inbox: s.inbox.map(n => n.id === 'n-comment' ? { ...n, at: new Date(Date.now() - 3_600_000).toISOString() } : n) }))
+  } }),
+  name: 'Open comment on an earlier notice closes the notices and leads to its comment',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /1 earlier/ }))
+    const notices = await screen.findByRole('dialog', { name: 'Notifications for this issue' })
+    await userEvent.click(within(notices).getByRole('link', { name: 'Open comment' }))
+    const comment = await atMention(doc)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Notifications for this issue' })).toBeNull())
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
 export const InboxMentionStepping: Story = {
   ...page('/inbox', { setup: withMention }),
   name: 'Stepping through the Inbox keeps the focus in the list',
