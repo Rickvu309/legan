@@ -845,3 +845,91 @@ test('a yes that was carried in from an earlier turn goes where it was put, and 
   await yes.reply('All right.')
   assert.deepEqual((await c.placed()).toSorted(), ['ISS-1', null])
 })
+
+type Said = string | { reply: string }
+
+async function answering(t: TestContext, messages: readonly Said[]) {
+  const c = await proposing(t)
+  await c.propose()
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
+  const all = messages.map(said => (typeof said === 'string' ? { text: said, when: {} } : { text: said.reply, when: { repliesTo: question } }))
+  const ids: string[] = []
+  for (const { text, when } of all.slice(0, -1)) ids.push(await c.write(text, when))
+  const { text, when } = all.at(-1) ?? { text: '', when: {} }
+  const turn = await c.turn(text, when)
+  ids.push(turn.id)
+  const agreed = async () => ids.indexOf((await c.history()).find(entry => entry.id === question)?.answer ?? '')
+  const remove = async (n: number) => assert.ok((await c.app.request(`/api/bot/entries/${ids[n]}`, { method: 'DELETE', headers: c.headers })).ok)
+  const taken = async () => {
+    assert.match(await turn.use('start_work', { messages: ids }), /^Noted, and what you proposed goes with it\./)
+    await turn.reply('All right.')
+    return stands()
+  }
+  const stands = () => c.db.tx(tx => c.handle.standing(tx, c.accountId, [{ agreed: true, keys: c.taken.at(-1) ?? [] }]))
+  return { ...c, ids, question, turnOf: turn, agreed, delete: remove, taken, stands }
+}
+
+for (const [messages, agrees] of [
+  [['And add a title', 'Yes'], 1],
+  [['Yes', 'And add a title'], 0],
+  [['Thêm tiêu đề nữa', 'Đồng ý'], 1],
+  [['Có, sửa đi nhé', 'Thêm tiêu đề nữa'], 0],
+] as const) for (const other of [false, true]) test(`work agreed to in “${messages.join('” and “')}” ${other ? 'stands without the message beside the yes' : 'stands no longer without the yes'}`, async t => {
+  const c = await answering(t, messages)
+  assert.equal(await c.taken(), true)
+  await c.delete(other ? 1 - agrees : agrees)
+  assert.equal(await c.stands(), other)
+})
+
+for (const [what, messages, agrees] of [
+  ['a plain yes before one with more words', ['Yes, but keep the proof', 'OK'], 1],
+  ['the first when a later one says more than yes', ['And add a title', 'Yes, but keep the proof'], 0],
+  ['the first when a later one says more than yes in Vietnamese', ['Thêm tiêu đề nữa', 'Được, nhưng giữ phần chứng minh'], 0],
+  ['the first of two', ['Yes', 'OK'], 0],
+  ['the one that replies to the question, of two', ['Yes', { reply: 'OK' }], 1],
+  ['a plain yes before a reply with more words', ['Yes', { reply: 'Yes, but keep the proof' }], 0],
+  ['no question', ['Yes?', 'OK, and the title?', 'Sure'], 2],
+  ['the first when none says yes', ['In the memo too', 'And add a title'], 0],
+  ['the first when the later one asks too', ['And add a title', 'Yes, do that. Can you cut the end?'], 0],
+  ['the first when none says yes, also beside a reply', ['In the memo too', { reply: 'And add a title' }], 0],
+] as const) test(`of the messages that answer a question, the one that agrees is ${what}, and the work gets the proposal`, async t => {
+  const c = await answering(t, messages)
+  assert.equal(await c.agreed(), agrees)
+  assert.match(await c.turnOf.start(), /^Noted, and what you proposed goes with it\./)
+})
+
+test('a message from before the question is never the one that agrees to it', async t => {
+  const c = await proposing(t)
+  const before = await c.turn('OK')
+  await before.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
+  const next = await c.turn('In the memo too')
+  assert.equal((await c.history()).find(entry => entry.kind === 'question')?.answer, next.id)
+  assert.match(await next.use('start_work', { messages: [before.id, next.id] }), /^Noted, and what you proposed goes with it\./)
+})
+
+test('an answer that was stored under the first message of its turn keeps that message', async t => {
+  const c = await answering(t, ['And add a title', 'Yes'])
+  assert.equal((await c.db.query('update bot_entries set answer = $1 where id = $2', [c.ids[0], c.question])).rowCount, 1)
+  assert.equal(await c.taken(), true)
+  await c.delete(0)
+  assert.equal(await c.stands(), false)
+})
+
+for (const reply of [false, true]) test(`only the person’s own words agree, also beside a forwarded yes${reply ? ' that replies to the question' : ''}`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
+  const title = await c.write('And add a title')
+  const forwarded = await c.db.tx(async tx => {
+    const at = c.platform.clock.now()
+    const id = await c.handle.record(tx, c.accountId, { key: 'forwarded', channel: 'telegram', kind: 'message', author: 'person', origin: 'outside', text: 'OK', content: { files: [] }, ...(reply && { belongsTo: question }), at })
+    await c.handle.hear(tx, c.accountId, 'forwarded', 'turn', at)
+    return id
+  })
+  c.at(5000)
+  const yes = await c.turn('Yes')
+  const { rows } = await c.db.query<{ id: string }>('select m.entry_id as id from bot_turn_entries m join bot_entries e on e.id = m.entry_id where e.id = any($1) order by e.at, e.seq', [[title, forwarded, yes.id]])
+  assert.deepEqual(rows.map(row => row.id), [title, forwarded, yes.id])
+  assert.equal((await c.history()).find(entry => entry.id === question)?.answer, yes.id)
+  assert.match(await yes.start(), /^Noted, and what you proposed goes with it\./)
+})

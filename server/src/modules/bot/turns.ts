@@ -13,7 +13,7 @@ import { markStart, marksIn, unmarkWith, withoutMarks } from './marks.ts'
 import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
-import { type Dropped, atHand, type Over, type Steps } from './steps.ts'
+import { agreeingIn, type Dropped, atHand, type Over, type Steps } from './steps.ts'
 import type { Voice } from './voice.ts'
 import { clockTime, givenIn, QUESTION_CLOSED, QUESTION_EXPIRED, withNothingStarted } from './words.ts'
 
@@ -259,10 +259,10 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     [accountId, clock.now()],
   )).rows[0] ?? null
 
-  async function closeQuestion(tx: Tx, accountId: AccountId, by: string): Promise<string[]> {
+  async function closeQuestion(tx: Tx, accountId: AccountId, by: (question: string) => Promise<string>): Promise<string[]> {
     const question = await openQuestion(tx, accountId)
     if (!question) return []
-    await answer(tx, accountId, question.id, question.reason === 'step' ? 'no' : by, clock.now())
+    await answer(tx, accountId, question.id, question.reason === 'step' ? 'no' : await by(question.id), clock.now())
     if (question.reason === 'step') await buttons.settle(tx, accountId, question.id, null)
     await steps.drop(tx, accountId, question.turn)
     return atHand(tx, question.turn)
@@ -397,7 +397,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         await end(tx, turnId, 'stopped')
         return null
       }
-      const carried = await closeQuestion(tx, accountId, first.id)
+      const carried = await closeQuestion(tx, accountId, async question => (await agreeingIn(tx, turnId, question)) ?? first.id)
       await tx.query("update bot_turns set state = 'running', started_at = $2, carried = $3, has_read = has_read is true or $4 where id = $1", [turnId, now, carried, mayRead])
       const { prompt, ownOnly, behind } = await writePrompt(tx, { records, documents, work }, accountId, { at: now, mayRead, zone: turn.now?.zone ?? null, answering, carried, now: turn.now && turn.now_at ? { at: turn.now_at, needs: turn.now.needs } : null, questionPrefix: mind.questionPrefix })
       const { rowCount: strangeBefore } = await tx.query(
@@ -514,7 +514,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     async closeAsked(tx, accountId, ids) {
       const question = await openQuestion(tx, accountId)
       if (!question || !ids.includes(question.id)) return
-      const asked = await closeQuestion(tx, accountId, 'no')
+      const asked = await closeQuestion(tx, accountId, async () => 'no')
       if (!asked.some(id => ids.includes(id))) return
       const { rows } = await tx.query<{ entry_id: string; channel: string; at: Date }>('select id as entry_id, channel, at from bot_entries where account_id = $1 and id = any($2) and id <> all($3) order by at, seq', [accountId, asked, ids])
       const last = rows.at(-1)
@@ -524,7 +524,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     async closeUnsent(tx, accountId, question) {
       const open = await openQuestion(tx, accountId)
       if (open?.id !== question) return
-      await closeQuestion(tx, accountId, 'no')
+      await closeQuestion(tx, accountId, async () => 'no')
       await tx.query('update bot_entries set expires_at = $2, changed_at = $2 where id = $1 and answered_at is null', [question, clock.now()])
     },
 

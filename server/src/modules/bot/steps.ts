@@ -90,14 +90,20 @@ async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnI
 }
 
 async function pointsAt(tx: Tx, turnId: string): Promise<{ id: string; given: 'yes' | 'no' | null; agrees: boolean; to: string | null; wasQuestion: boolean }[]> {
-  const { rows } = await tx.query<{ id: string; text: string | null; to: string | null; was_question: boolean }>(
-    `select e.id, e.text, ${repliedTo('e', 'b.id')} as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
+  const { rows } = await tx.query<{ id: string; text: string | null; own: boolean; to: string | null; was_question: boolean }>(
+    `select e.id, e.text, e.origin = 'own' as own, ${repliedTo('e', 'b.id')} as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
      from bot_turn_entries m join bot_entries e on e.id = m.entry_id
      left join bot_entries b on b.id = e.belongs_to and not exists (select 1 from bot_turn_entries own where own.turn_id = m.turn_id and own.entry_id = b.id)
-     where m.turn_id = $1`,
+     where m.turn_id = $1 order by e.at, e.seq`,
     [turnId],
   )
-  return rows.map(({ id, text, to, was_question: wasQuestion }) => ({ id, given: givenIn(text), agrees: onlyAgrees(text ?? ''), to, wasQuestion }))
+  return rows.map(({ id, text, own, to, was_question: wasQuestion }) => ({ id, given: givenIn(text), agrees: own && onlyAgrees(text ?? ''), to, wasQuestion }))
+}
+
+export async function agreeingIn(tx: Tx, turnId: string, question: string): Promise<string | null> {
+  const said = await pointsAt(tx, turnId)
+  const yes = said.filter(message => message.agrees)
+  return (yes.find(message => message.to === question) ?? yes[0] ?? said[0])?.id ?? null
 }
 
 const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string })[]> =>
