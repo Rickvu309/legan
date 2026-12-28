@@ -19,7 +19,7 @@ export type FilesHandle = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   marked(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<boolean>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
-  firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlySet<FileId>>
+  firstRead(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<ReadonlyMap<FileId, boolean>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   readLimitMs(): number
   isGone(error: unknown): boolean
