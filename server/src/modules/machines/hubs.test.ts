@@ -140,7 +140,7 @@ async function signInOn(ctx: Setup, machine: Paired) {
   return account.id
 }
 
-async function lists(ctx: Setup) {
+async function bothLists(ctx: Setup) {
   const response = await ctx.send('GET', '/machines', ctx.owner.headers)
   const targets = await ctx.send('GET', '/machines/targets', ctx.owner.headers)
   assert.equal(response.status, 200)
@@ -151,11 +151,11 @@ async function lists(ctx: Setup) {
 test('both lists show the person’s own computers and sign-ins', async t => {
   const ctx = await setup(t)
   await ctx.awake()
-  const own = await lists(ctx)
+  const own = await bothLists(ctx)
   const studio = await ctx.pair(ctx.owner.accountId, 'Studio', 'Linux', newId('acct'))
   await signInOn(ctx, studio)
   assert.equal((await ctx.computers.list(ctx.owner.accountId)).length, 3)
-  assert.deepEqual(await lists(ctx), own)
+  assert.deepEqual(await bothLists(ctx), own)
 })
 
 test('a hub record lists callers with the same owner as the hub', async t => {
@@ -173,7 +173,7 @@ test('one owner gets both computers, the sign-in and the hub with its caller', a
   const account = await signInOn(ctx, ctx.laptop)
   await ctx.platform.db.query('update machines_computers set owner_id = null where id = $1', [ctx.laptop.machineId])
   const join = await ctx.asked()
-  const { machines: listed, targets } = await lists(ctx)
+  const { machines: listed, targets } = await bothLists(ctx)
   const ids = [ctx.laptop.machineId, ctx.desktop.machineId].toSorted()
   assert.equal(listed.hubs, true)
   assert.deepEqual(listed.computers.map(c => c.id).toSorted(), ids)
