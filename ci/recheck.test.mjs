@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
-import { decide, recheck, settled } from './recheck.mjs'
+import { decide, recheck, runForPull, settled } from './recheck.mjs'
 
 const failed = { id: 7, status: 'completed', conclusion: 'failure' }
 const jobs = red => ['changes', 'comments', 'title', 'pr-body', 'server', 'ci'].map(name => ({ name, conclusion: red.includes(name) ? 'failure' : 'success' }))
@@ -50,6 +50,17 @@ async function edit(options = {}) {
 
 test('an edit repeats the failed check on the open pull request’s current tip', async () => {
   assert.deepEqual(await edit(), [7])
+})
+
+test('recheck uses this pull request’s ci run when another pull request shares the commit', () => {
+  const runs = [
+    { id: 9, pull_requests: [{ number: 2264 }] },
+    { id: 8, pull_requests: [{ number: 2255 }] },
+    { id: 7, pull_requests: [] },
+  ]
+  assert.equal(runForPull(runs, 2255).id, 8)
+  assert.equal(runForPull(runs, '2264').id, 9)
+  assert.equal(runForPull(runs, 3), null)
 })
 
 test('an edit that leaves the title failing does not rerun the halted jobs', async () => {

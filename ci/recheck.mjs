@@ -47,11 +47,12 @@ const api = (...args) => {
 }
 
 const pullRequest = pr => api(`repos/{owner}/{repo}/pulls/${pr}`)
-const newestRun = sha => api(`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=1`).workflow_runs[0] ?? null
+export const runForPull = (runs, pr) => runs.find(run => (run.pull_requests ?? []).some(pull => pull.number === Number(pr))) ?? null
+const newestRun = (sha, pr) => runForPull(api(`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=30`).workflow_runs ?? [], pr)
 const jobsOf = run => api(`repos/{owner}/{repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`).jobs
 
 export async function recheck(sha, { pr, current = pullRequest, read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), rerunAll = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun`), wait = () => sleep(WAIT_MS), rounds = WAIT_ROUNDS, out = console.log } = {}) {
-  let run = read(sha)
+  let run = read(sha, pr)
   for (let round = 0; run && run.status !== 'completed' && round < rounds; round += 1) {
     const early = settled(run, jobs(run))
     if (early) {
@@ -60,7 +61,7 @@ export async function recheck(sha, { pr, current = pullRequest, read = newestRun
     }
     out(`ci run ${run.id} is still running; checking again in ${WAIT_MS / 1000}s.`)
     await wait()
-    run = read(sha)
+    run = read(sha, pr)
   }
   let verdict = decide(run, run?.status === 'completed' ? jobs(run) : [])
   if (verdict.rerun) {
