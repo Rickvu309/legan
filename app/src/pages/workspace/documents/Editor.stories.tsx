@@ -1,8 +1,8 @@
 import { useState, type ComponentProps } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import { Button, Inline } from '../../../design-system/index.ts'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { Button, Inline, Sheet } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { Editor } from './Editor.tsx'
@@ -333,10 +333,38 @@ export const LeaveCodeByKeyboard: Story = {
   play: async ({ canvasElement }) => {
     const code = at(canvasElement, 'code')
     caretAt(code, 4)
+    fireEvent.keyDown(code, { key: 'Escape', isComposing: true })
+    await expect(code, 'Escape first belongs to the word that is being composed').toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect(code).not.toHaveFocus()
     await expect(saved).not.toHaveBeenCalled()
     await expect(code.textContent).toBe('only block')
+  },
+}
+
+const closed = fn<() => void>()
+
+export const LeaveCodeInASheet: Story = {
+  name: 'Document editor in a side sheet, Escape leaves the code block, and a second Escape closes the sheet',
+  args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },
+  beforeEach: () => { closed.mockClear() },
+  render: args => (
+    <div style={{ height: '100dvh' }}>
+      <Sheet id="code-sheet" label="Test case" onClose={closed} record={<Editor {...args} />}>{null}</Sheet>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const code = await waitFor(() => { const el = at(canvasElement, 'code'); expect(el).not.toBeNull(); return el })
+    caretAt(code, 4)
+    fireEvent.keyDown(code, { key: 'Escape', isComposing: true })
+    await expect(code, 'Escape first belongs to the word that is being composed').toHaveFocus()
+    await expect(closed).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(closed, 'the first Escape leaves the sheet open').not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    await expect(closed).toHaveBeenCalledTimes(1)
+    await expect(saved).not.toHaveBeenCalled()
   },
 }
 
