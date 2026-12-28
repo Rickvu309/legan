@@ -17,7 +17,7 @@ beforeEach(() => {
   scriptFiles(null)
 })
 
-test('files move with a new issue to its next team and keep what that team held', () => {
+test('files move with a new issue to its next team, beside the files that team held', () => {
   putBackFiles('issue:eng', [file('stock.csv')])
   putBackFiles('issue:ops', [file('old.csv')])
   moveFiles(filesKey('issue:eng'), filesKey('issue:ops'))

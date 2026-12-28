@@ -442,7 +442,7 @@ for (const gap of [0, 301, SETTLED]) test(`attachments made ${gap} ms apart surv
   }
 })
 
-test('the remove button retires a ready file while a storage event is on its way', async () => {
+test('the remove button removes a ready file while a storage event is on its way', async () => {
   const { browser, one, two, settle } = await bothShow('gone')
   const fire = one.page.fire.bind(one.page)
   one.page.fire = (type, event) => type === 'storage' ? void one.page.soon(() => fire(type, event), 5) : fire(type, event)
