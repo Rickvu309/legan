@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { moduleOrder } from './moduleOrder.ts'
+
+const modules = [
+  { id: 'home', group: 'top' },
+  { id: 'agents', group: 'top' },
+  { id: 'documents', group: 'start' },
+  { id: 'requirements', group: 'work' },
+  { id: 'blueprints', group: 'work' },
+  { id: 'work-orders', group: 'work' },
+  { id: 'tests', group: 'work' },
+  { id: 'feedback', group: 'work' },
+  { id: 'settings', group: 'setup' },
+] as const
+
+const ids = (rows: readonly { id: string }[]) => rows.map(row => row.id)
+
+test('an untouched project keeps every module in its original group', () => {
+  const { visible, movable } = moduleOrder(modules, undefined)
+  assert.deepEqual(visible, modules)
+  assert.deepEqual(movable, modules.slice(1, -1))
+})
+
+test('modules can move across groups while Home and Settings stay in place', () => {
+  const order = ['settings', 'tests', 'tests', 'agents', 'home', 'documents', 'unknown']
+  const { visible, movable } = moduleOrder(modules, { order, hidden: ['home', 'documents', 'settings'] })
+  assert.deepEqual(ids(movable), ['tests', 'agents', 'documents', 'requirements', 'blueprints', 'work-orders', 'feedback'])
+  assert.deepEqual(ids(visible), ['home', 'tests', 'agents', 'requirements', 'blueprints', 'work-orders', 'feedback', 'settings'])
+  assert.equal(visible[1]!.group, 'top')
+  assert.equal(visible[2]!.group, 'start')
+})
+
+test('new modules appear before Settings in registry order', () => {
+  const order = ['work-orders', 'requirements', 'agents', 'blueprints', 'documents']
+  const { visible } = moduleOrder(modules, { order, hidden: order })
+  assert.deepEqual(ids(visible), ['home', 'tests', 'feedback', 'settings'])
+})
+
+test('editing known modules preserves the position and visibility of newer modules', () => {
+  const order = ['agents', 'reports', 'documents', 'requirements', 'blueprints', 'work-orders', 'tests', 'feedback', 'plans']
+  const { movable, save } = moduleOrder(modules, { order, hidden: ['reports', 'tests'] })
+  assert.deepEqual(movable, modules.slice(1, -1))
+  const saved = save(['documents', 'agents', 'requirements', 'blueprints', 'work-orders', 'tests', 'feedback'], ['feedback'])
+  assert.deepEqual(saved.order, ['documents', 'reports', 'agents', 'requirements', 'blueprints', 'work-orders', 'tests', 'feedback', 'plans'])
+  assert.deepEqual(saved.hidden.toSorted(), ['feedback', 'reports'])
+})
