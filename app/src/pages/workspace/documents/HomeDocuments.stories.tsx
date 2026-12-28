@@ -35,7 +35,11 @@ function EveningPins() {
 }
 
 const atTen = () => { now = midnight - 2 * HOUR }
-const sleepUntilEight = () => withHiddenDocument(() => { now = midnight + 8 * HOUR })
+const timerStarted = () => new Promise(resolve => setTimeout(resolve, 100))
+const sleepUntilEight = async () => {
+  await timerStarted()
+  await withHiddenDocument(() => { now = midnight + 8 * HOUR })
+}
 
 const meta = {
   title: 'Pages/Home documents',
