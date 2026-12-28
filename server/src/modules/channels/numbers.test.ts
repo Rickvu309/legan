@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { an, settleAll, texts } from './testing/chatting.ts'
+import { untilWaiting } from './testing/holding.ts'
 import { linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const mail = (id: string, text: string) =>
@@ -95,17 +96,17 @@ test('one mail that two servers work on at the same time becomes one issue', asy
   const c = await bench(t, 'email')
   await c.post('Summarise the lease')
   const { everyId } = c.s.records
-  let other = false
+  let other: Promise<boolean> | undefined
   c.s.records.everyId = async (...args) => {
     const ids = await everyId(...args)
     if (!other) {
-      other = true
-      await c.s.platform.db.query("update channels_inbound set claimed_until = null where status = 'accepted'")
-      await c.s.handle.processNext()
+      other = c.s.platform.db.query("update channels_inbound set claimed_until = null where status = 'accepted'").then(() => c.s.handle.processNext())
+      await Promise.race([other, untilWaiting(c.s.platform, 1).catch(() => {})])
     }
     return ids
   }
   await c.said()
+  assert.notEqual(await other, undefined)
   assert.deepEqual(await c.issues(), [['ISS-1', 'Summarise the lease']])
   assert.equal((await c.computer.claim()).length, 1)
 })
