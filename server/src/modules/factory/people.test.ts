@@ -47,6 +47,14 @@ const SAVED: Record<string, Way> = {
 }
 
 for (const [name, { action, make, ask }] of Object.entries(SAVED)) {
+  const refused = async (s: Base) => {
+    const before = await everythingOf(s)
+    const said = saidBy(await ask(s))
+    assert.deepEqual([said.status, said.code], [409, 'machine_revoked'])
+    assert.deepEqual(await everythingOf(s), before)
+    return said
+  }
+
   test(`Legan sends ${name} to the same computer after it is linked again`, async () => {
     const s = await make()
     const next = await s.computer(s.person, 'New desk', s.desk.token)
@@ -62,13 +70,6 @@ for (const [name, { action, make, ask }] of Object.entries(SAVED)) {
   })
 
   test(`Legan gives the same reason for refusing ${name} when the computer is removed or its new entry belongs to someone else`, async () => {
-    const refused = async (s: Base) => {
-      const before = await everythingOf(s)
-      const said = saidBy(await ask(s))
-      assert.deepEqual([said.status, said.code], [409, 'machine_revoked'])
-      assert.deepEqual(await everythingOf(s), before)
-      return said
-    }
     const gone = await make()
     await removeDesk(gone)
     const expected = await refused(gone)
