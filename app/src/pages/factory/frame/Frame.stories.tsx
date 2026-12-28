@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import type { Computer, Hub } from '../../../../../shared/index.ts'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
+import { whenText } from '../../../lib/when.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { access } from '../api.ts'
@@ -401,7 +402,7 @@ export const OnAPhone: Story = {
 
 const note = () => {
   smallProject()
-  update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', time: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
+  update(s => ({ inbox: [{ id: 'build', issue: null, who: 'legan', kind: 'agent', line: 'Attempt 1 is ready for review', at: '2027-01-11T02:24:00.000Z', read: false, archived: false, snoozed: null, session: 'wo-wor-1' }, ...s.inbox] }))
 }
 
 export const NotificationsAndAccount: Story = {
@@ -413,6 +414,7 @@ export const NotificationsAndAccount: Story = {
     await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
     await userEvent.click(side.getByRole('button', { name: 'Notifications, 1 unread' }))
     const news = await screen.findByRole('link', { name: /Attempt 1 is ready for review/ })
+    await expect(news).toHaveTextContent(whenText('2027-01-11T02:24:00.000Z', { short: true }))
     await waitFor(() => expect(news, 'ready for the keyboard').toHaveFocus())
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))

@@ -6,7 +6,7 @@ import { page } from '../../src/pages/StoryPage.tsx'
 export default { title: 'Checks/Inbox', tags: ['!autodocs'], parameters: { layout: 'fullscreen' } }
 
 const notice = {
-  id: 'n-brief', issue: 'ADV-1', session: 'brief', who: 'legan', kind: 'agent', line: 'Legan asked a question', time: 'now', read: false, archived: false, snoozed: null,
+  id: 'n-brief', issue: 'ADV-1', session: 'brief', who: 'legan', kind: 'agent', line: 'Legan asked a question', at: new Date().toISOString(), time: 'now', read: false, archived: false, snoozed: null,
   body: { time: '9:02 AM', text: 'Keep the send on Jan 15, or move it to Jan 19 with the briefing?', actions: ['issue'], reply: 'Reply to Legan…' },
 }
 const brief = () => getState().agentSessions.find(s => s.id === 'brief')
