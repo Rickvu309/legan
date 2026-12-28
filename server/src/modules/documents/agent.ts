@@ -742,7 +742,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const read: typeof saved = saved.ok && !same && holdsNothing(saved.content) ? { ok: false, problems: [problem(name, 'is empty')] } : saved
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
-    const listed = await listsOf(accountId, run, null)
+    const listed = await listsOf(accountId, run, previous && saved.ok && !same ? { ...previous, content: saved.content } : null)
     const shown = read.ok && (await store.outside(accountId, read.content))
     await lockedWithConversation(accountId, run, documentId, async tx => {
       if (await store.remembered(tx, accountId, key)) return
