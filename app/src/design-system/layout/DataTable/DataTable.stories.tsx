@@ -249,6 +249,41 @@ export const Grouped: Story = {
   },
 }
 
+const fadesOf = (box: Element) => {
+  const style = getComputedStyle(box)
+  const width = (side: string) => Math.round(parseFloat(style.getPropertyValue('--table-fade-' + side)) || 0)
+  return { drawn: style.maskImage !== 'none', left: width('left'), right: width('right') }
+}
+const NO_FADE = { drawn: false, left: 0, right: 0 }
+
+export const ScrollsSideways: Story = {
+  name: 'A table wider than its box fades each edge that hides columns, and no edge while the focus is inside or when it fits',
+  args: { stackOnNarrow: false, minWidth: 870 },
+  render: args => (
+    <div style={{ width: 320 }}>
+      <DataTable {...args} />
+      <DataTable {...args} label="Short projects" columns={COLUMNS.slice(0, 2)} minWidth={undefined} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const table = c.getByRole('table', { name: 'Projects' })
+    const box = table.parentElement!
+    const short = c.getByRole('table', { name: 'Short projects' }).parentElement!
+    await expect(short.scrollWidth, 'the short table fits its box').toBeLessThanOrEqual(short.clientWidth)
+    await waitFor(() => expect(fadesOf(box), 'at the start only the right edge fades').toEqual({ drawn: true, left: 0, right: 32 }))
+    await expect(fadesOf(short), 'a table that fits has no fade').toEqual(NO_FADE)
+    box.scrollLeft = 200
+    await waitFor(() => expect(fadesOf(box), 'in the middle both edges fade').toEqual({ drawn: true, left: 32, right: 32 }))
+    const row = within(table).getByRole('row', { name: /Tax alert/ })
+    row.focus({ preventScroll: true })
+    await waitFor(() => expect(fadesOf(box), 'with a row in focus no edge fades').toEqual(NO_FADE))
+    row.blur()
+    box.scrollLeft = box.scrollWidth
+    await waitFor(() => expect(fadesOf(box), 'at the end only the left edge fades').toEqual({ drawn: true, left: 32, right: 0 }))
+  },
+}
+
 export const Narrow: Story = {
   args: { stackOnNarrow: true, minWidth: 870, showActions: true },
   render: function NarrowTable(args) {

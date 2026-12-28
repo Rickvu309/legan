@@ -2653,47 +2653,54 @@ const cueBox = (canvasElement: HTMLElement, selector: string) => waitFor(() => {
   return found
 })
 
+const fadesOf = (box: Element) => {
+  const style = getComputedStyle(box)
+  const width = (side: string) => Math.round(parseFloat(style.getPropertyValue('--table-fade-' + side)) || 0)
+  return { drawn: style.maskImage !== 'none', left: width('left'), right: width('right') }
+}
+const NO_FADE = { drawn: false, left: 0, right: 0 }
+const START = { drawn: true, left: 0, right: 32 }
+
 async function cueWhileMore(box: HTMLElement) {
   await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
   box.scrollIntoView({ block: 'center' })
   box.scrollLeft = 0
   await settle()
-  await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
-  await expect(getComputedStyle(box).maskImage, 'the right edge fades').not.toBe('none')
+  await waitFor(() => expect(fadesOf(box), 'at the start only the right edge fades').toEqual(START))
   const table = box.firstElementChild!
   const cell = table.querySelector('tbody td, tr:last-child td')!
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }
   const shown = { table: at(table), cell: at(cell) }
-  box.classList.remove('scrolls')
+  box.classList.remove('table-fade')
   const plain = { table: at(table), cell: at(cell) }
-  box.classList.add('scrolls')
+  box.classList.add('table-fade')
   await expect(shown, 'the cue moves neither the table nor its cells').toEqual(plain)
   const edge = box.getBoundingClientRect()
   const row = cell.getBoundingClientRect()
   const hit = box.ownerDocument.elementFromPoint(edge.right - 6, row.top + row.height / 2)
   await expect(!!hit && box.contains(hit), 'a press under the fade still lands in the table').toBe(true)
+  box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
+  await waitFor(() => expect(fadesOf(box), 'in the middle both edges fade').toEqual({ drawn: true, left: 32, right: 32 }))
   box.scrollLeft = box.scrollWidth
-  await waitFor(() => expect(box, 'at the right end the cue is gone').not.toHaveClass('scrolls'))
-  await expect(getComputedStyle(box).maskImage).toBe('none')
+  await waitFor(() => expect(fadesOf(box), 'at the end only the left edge fades').toEqual({ drawn: true, left: 32, right: 0 }))
   box.scrollLeft = 0
-  await waitFor(() => expect(box, 'scrolled back, the cue returns').toHaveClass('scrolls'))
+  await waitFor(() => expect(fadesOf(box), 'scrolled back, only the right edge fades').toEqual(START))
 }
 
 async function noCueWhenFits(box: Element) {
   await expect(box.scrollWidth, 'the table fits its box').toBeLessThanOrEqual(box.clientWidth + 1)
   await settle()
-  await expect(box).not.toHaveClass('scrolls')
-  await expect(getComputedStyle(box).maskImage).toBe('none')
+  await expect(fadesOf(box), 'a table that fits has no fade').toEqual(NO_FADE)
 }
 
 export const DeckReadingWideTableCueAt320: Story = {
-  name: 'Deck reading, a twelve-column table fades its right edge while there is more to see at 320px',
+  name: 'Deck reading, a twelve-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
 }
 
 export const DeckReadingWideTableEditingCueAt320: Story = {
-  name: 'Deck reading, an editor\'s twelve-column table fades its right edge while there is more to see at 320px',
+  name: 'Deck reading, an editor\'s twelve-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
 }
@@ -2705,7 +2712,7 @@ export const DeckReadingTableFitsNoCue: Story = {
 }
 
 export const ReportTableFiveColumnsCueAt320: Story = {
-  name: 'Report, a five-column table fades its right edge while there is more to see at 320px',
+  name: 'Report, a five-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.ed-table-scroll'))),
 }
@@ -2715,8 +2722,6 @@ export const ReportTableFitsNoCue: Story = {
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
   play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.ed-table-scroll')),
 }
-
-const fadeOf = (box: Element) => getComputedStyle(box).maskImage
 
 async function tabOnto(box: Element) {
   const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')]
@@ -2733,24 +2738,23 @@ export const DeckReadingTableFocusShowsRingAt320: Story = {
     const box = await cueBox(canvasElement, '.dr-table-scroll')
     box.scrollIntoView({ block: 'center' })
     box.scrollLeft = 0
-    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await waitFor(() => expect(fadesOf(box), 'more to the right fades the right edge').toEqual(START))
     await expect(box).toHaveAttribute('role', 'region')
     await tabOnto(box)
     await settle()
-    const focused = { fade: fadeOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
+    const focused = { fade: fadesOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
     await userEvent.tab()
     await settle()
-    const away = { inside: box.contains(document.activeElement), cue: box.classList.contains('scrolls'), fade: fadeOf(box) }
+    const away = { inside: box.contains(document.activeElement), fade: fadesOf(box) }
     await userEvent.tab({ shift: true })
     box.scrollIntoView({ block: 'center' })
     await settle()
-    const back = { active: document.activeElement === box, fade: fadeOf(box) }
+    const back = { active: document.activeElement === box, fade: fadesOf(box) }
     await expect(focused.ring, 'the table shows its keyboard ring').toBe('solid')
-    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toBe('none')
+    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toEqual(NO_FADE)
     await expect(away.inside, 'Tab moves off the table').toBe(false)
-    await expect(away.cue, 'off the table, more to the right still shows the cue').toBe(true)
-    await expect(away.fade, 'off the table, the fade comes back').not.toBe('none')
-    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: 'none' })
+    await expect(away.fade.drawn, 'off the table, the fade comes back').toBe(true)
+    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: NO_FADE })
   }),
 }
 
@@ -2763,16 +2767,13 @@ export const ReportTableCellTypingNoFadeAt320: Story = {
     const cell = within(box).getByRole('textbox', { name: 'Row 2, column 3' })
     cell.focus({ preventScroll: true })
     box.scrollLeft = 0
-    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
     await settle()
-    const editing = { active: document.activeElement === cell, fade: fadeOf(box) }
+    const editing = { active: document.activeElement === cell, fade: fadesOf(box) }
     cell.blur()
     box.scrollLeft = 0
-    await waitFor(() => expect(box).toHaveClass('scrolls'))
-    await settle()
-    const left = fadeOf(box)
-    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: 'none' })
-    await expect(left, 'once the cell loses focus, the fade comes back').not.toBe('none')
+    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: NO_FADE })
+    await waitFor(() => expect(fadesOf(box), 'once the cell loses focus, the fade comes back').toEqual(START))
   }),
 }
 
