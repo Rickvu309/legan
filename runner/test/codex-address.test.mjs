@@ -197,7 +197,7 @@ test('no key in the settings of Codex reaches a report, a file or a log', async 
   assert.deepEqual(machine().accounts.find(a => a.agent === 'codex').address, there)
   await runner.close()
   const files = readdirSync(ctx.home.home, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => [entry.name, readFileSync(join(entry.parentPath, entry.name), 'utf8')])
-  assert.ok(files.some(([name, text]) => name === 'accounts.json' && text.includes(HOST)))
+  assert.ok(files.some(([name, text]) => name === 'accounts.json' && text.split(HOST).length > 1))
   for (const [where, text] of [...files, ...machine().told.map(text => ['report', text]), ['log', lines.join('\n')], ['requests', JSON.stringify(ctx.backend.log)]]) assert.ok(!text.includes('PLANTED'), where)
 })
 
