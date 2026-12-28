@@ -83,13 +83,15 @@ class PastMost extends Error {
 
 export const isPastMost = (error: unknown): boolean => error instanceof PastMost
 
+export function mostFor(storage: DraftStorage, account: string, key: string, instead: string | null = null): number {
+  const own = [`${OWN}${account}.`, `${KEPT_PREFIX}${account}.`]
+  let size = key.length
+  for (const other of keysOf(storage)) if (other !== key && other !== instead && (other === PREFIX + account || own.some(prefix => other.startsWith(prefix)))) size += other.length + (storage.getItem(other)?.length ?? 0)
+  return MOST_TEXT - size
+}
+
 export function putText(storage: DraftStorage, account: string, key: string, text: string, instead: string | null = null): void {
-  if (text.length > (storage.getItem(key)?.length ?? 0)) {
-    const own = [`${OWN}${account}.`, `${KEPT_PREFIX}${account}.`]
-    let size = key.length + text.length
-    for (const other of keysOf(storage)) if (other !== key && other !== instead && (other === PREFIX + account || own.some(prefix => other.startsWith(prefix)))) size += other.length + (storage.getItem(other)?.length ?? 0)
-    if (size > MOST_TEXT) throw new PastMost('As much text is kept as may be.')
-  }
+  if (text.length > (storage.getItem(key)?.length ?? 0) && text.length > mostFor(storage, account, key, instead)) throw new PastMost('As much text is kept as may be.')
   storage.setItem(key, text)
 }
 
