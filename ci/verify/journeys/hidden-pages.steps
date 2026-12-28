@@ -32,7 +32,8 @@ find menuitem Docs
 see-no Contact us
 press Escape
 find link Members
-see-no Time zone
+find button ~Time zone
+see-no First month of the fiscal year
 go /settings/notifications
 find switch Agent needs input
 see-no Digest
