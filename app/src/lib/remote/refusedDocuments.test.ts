@@ -187,6 +187,7 @@ test('a late refusal leaves a newer edit free to save', async () => {
   assert.equal(first.calls.length, 1)
   first.edit({ body: body('New words') })
   await assert.rejects(saving, /too large/)
+  assert.equal(first.events.at(-1)?.discard, undefined)
   await first.saver.hide(true)
   assert.deepEqual(first.calls.map(input => input.body), [mine, body('New words')])
 })
