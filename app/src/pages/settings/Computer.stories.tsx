@@ -402,8 +402,8 @@ export const ComputerConnectedAgain: Story = {
     await withApi('remove', async () => { throw new ApiError({ code: 'computer_paired_again', message, status: 409 }) }, async () => {
       await userEvent.click(within(box).getByRole('button', { name: 'Remove computer' }))
       const refusal = await within(box).findByText(`Couldn’t remove this computer. ${message}`)
-      await expect(refusal).toBeVisible()
       await waitFor(() => expect(box).toBeVisible())
+      await expect(refusal).toBeVisible()
       await expect(screen.queryByText(/^“Studio Mac” (was )?removed$/)).toBeNull()
       for (const element of [box, refusal]) {
         const { left, right, top, bottom } = element.getBoundingClientRect()
