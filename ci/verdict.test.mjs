@@ -55,6 +55,7 @@ test('a failed title or body stops sibling jobs without cancelling the run, and 
   assert.match(halt, /node ci\/halt\.mjs report/)
   assert.doesNotMatch(workflow, /\/actions\/runs\/.*\/cancel/)
   assert.doesNotMatch(halt, /force-cancel/)
+  assert.doesNotMatch(readFileSync(join(import.meta.dirname, 'halt.mjs'), 'utf8'), /pkill|taskkill|Runner\.Worker|detached/)
   for (const name of ['static', 'ui', 'storybook', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'runner', 'site', 'docs', 'journeys', 'factory', 'image', 'install', 'windows', 'comments']) {
     const start = workflow.indexOf(`\n  ${name}:\n`)
     const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
