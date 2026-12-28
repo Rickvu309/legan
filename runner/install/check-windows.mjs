@@ -218,6 +218,73 @@ async function main() {
       assert.match(readFileSync(join(legan, 'runner.log'), 'utf8'), new RegExp(`Switching to Legan runner ${third.replaceAll('.', '\\.')}`))
     })
 
+    await step('a home folder that is a junction works for a start, a recovery and an update', async () => {
+      const storage = join(work, "Today's Dữ liệu")
+      const alias = join(work, 'alias')
+      mkdirSync(join(storage, 'bin'), { recursive: true })
+      symlinkSync(storage, alias, 'junction')
+      const start = join(alias, 'bin', 'start.mjs')
+      cpSync(join(legan, 'bin', 'start.mjs'), start)
+      const root = join(alias, 'runner')
+      const current = join(root, 'current')
+      cpSync(join(work, 'dist-2', 'runner', second), join(root, second), { recursive: true })
+      symlinkSync(join(root, second), current, 'junction')
+      const node = join(legan, 'node', 'node.exe')
+      const startVersion = () => asUser(work, { command: `"${node}" "${start}" version`, env: { LEGAN_HOME: alias } })
+      const expectVersion = async expected => {
+        const result = await startVersion()
+        assert.equal(result.status, 0)
+        assert.equal(result.output.trim(), expected)
+        assert.equal(realpathSync(current), realpathSync(join(storage, 'runner', expected)))
+      }
+      await expectVersion(second)
+      rmdirSync(current)
+      writeFileSync(join(root, 'last'), second)
+      await expectVersion(second)
+      const update = join(work, 'update.mjs')
+      writeFileSync(update, `import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+const [, , home, server, version] = process.argv
+const { createUpdater } = await import(pathToFileURL(join(home, 'runner', 'current', 'update.mjs')))
+const updater = createUpdater({ home: { home }, config: { server }, version, log: console.log })
+if (!await updater.takeNow()) process.exit(1)
+`)
+      writeFileSync(join(root, 'last'), first)
+      const result = await asUser(work, { command: `"${node}" "${update}" "${alias}" "${files.url}" "${second}"` })
+      assert.equal(result.status, 0)
+      assert.equal(readFileSync(join(root, 'last'), 'utf8'), second)
+      await expectVersion(third)
+      rmdirSync(current)
+      const redirected = join(root, first)
+      symlinkSync(join(root, third), redirected, 'junction')
+      symlinkSync(redirected, current, 'junction')
+      assert.match((await startVersion()).output, /install command/)
+      rmdirSync(redirected)
+      mkdirSync(redirected)
+      symlinkSync(join(root, third), join(redirected, 'cli.mjs'), 'junction')
+      assert.match((await startVersion()).output, /install command/)
+      rmdirSync(current)
+      rmdirSync(join(redirected, 'cli.mjs'))
+      rmdirSync(alias)
+    })
+
+    await step('Windows recognizes the task with an apostrophe or Vietnamese letters in the folder name', async () => {
+      const setup = readFileSync(join(legan, 'bin', 'legan-setup.ps1'), 'utf8')
+      const match = setup.match(/function TaskUses\([^]*?^  }/m)[0]
+      const script = `${match}
+foreach ($folder in @("C:\\Today's files", "C:\\Dữ liệu")) {
+  $cli = "$folder\\bin\\start.mjs"
+  $old = "$folder\\runner\\current\\cli.mjs"
+  $path = [Text.Encoding]::ASCII.GetString([Text.Encoding]::ASCII.GetBytes($folder))
+  $task = "<Arguments>--headless node.exe &quot;$path\\bin\\start.mjs&quot; background</Arguments>"
+  $legacy = "<Arguments>--headless node.exe $path\\runner\\current\\cli.mjs background</Arguments>"
+  if (!(TaskUses $cli $task) -or !(TaskUses $old $legacy) -or (TaskUses $cli $legacy)) { exit 1 }
+}
+exit 0`
+      const encoded = Buffer.from(script, 'utf16le').toString('base64')
+      assert.equal((await asUser(work, { command: `"${POWERSHELL}" -NoProfile -NonInteractive -EncodedCommand ${encoded}` })).status, 0)
+    })
+
     const root = join(legan, 'runner')
     const current = join(root, 'current')
     const active = join(root, third)
@@ -340,6 +407,10 @@ switchTo({ home }, staged)
       assert.equal(runnerPid(legan), null, 'nothing started it again')
       assert.equal(backend.machines.get(machineId).polls, polls)
       assert.equal(readFileSync(join(legan, 'runner.log'), 'utf8').match(/was disconnected in Legan, so the runner has stopped and will not start again by itself/g)?.length, 2)
+      const restart = await asUser(work, { command: `call "${launcher}" restart` })
+      assert.notEqual(restart.status, 0)
+      assert.match(restart.output, /disconnected in Legan/)
+      assert.equal(runnerPid(legan), null)
     })
 
     await step('uninstall removes the task and the runner, leaves no process behind, and keeps the task folders', async () => {
