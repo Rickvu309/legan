@@ -3,8 +3,8 @@ import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, anyAgent, can, firstAble, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
+import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { whenText } from '../../../lib/when.ts'
-import { agentsThat } from '../kit/agentsThat.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
@@ -113,7 +113,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: withCommand(n, 'Install', AGENTS[n.agent].install) }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', AGENTS[n.agent].update) }),
-  agent_cant_build: n => ({ says: `${agentName(n)} can’t build work orders yet.`, fix: { text: `Choose a ${agentsThat('builds')} account.`, action: CHOOSE.account } }),
+  agent_cant_build: n => ({ says: notYet(n.agent, 'builds') ?? '', short: `Can’t ${NOT_YET.builds} yet.`, fix: { text: '', action: CHOOSE.account } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),

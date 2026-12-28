@@ -1,6 +1,7 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { accountView } from '../../../lib/accounts/accountStates.ts'
 import { AGENTS, firstAble } from '../../../lib/agent/computer.ts'
+import { NOT_YET } from '../../../lib/notYet/notYet.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
@@ -46,7 +47,7 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_computer_folder: (_, home) => [`${home} uses a wrong folder`, 'How to fix'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
-  agent_cant_build: () => ['Can’t build work orders yet', 'Choose another'],
+  agent_cant_build: () => [`Can’t ${NOT_YET.builds} yet`, 'Choose another'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
   hub_limit: () => ['Your limit on this hub is reached', 'How to fix'],
   hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],

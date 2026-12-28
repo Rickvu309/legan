@@ -97,8 +97,8 @@ cantBuild('an account or address whose agent can’t build is never chosen by it
   assert.deepEqual(usualTarget(both, REPO, null), choose('a-first'))
   for (const id of ['a-other', 'asrc_one']) {
     const { blocked } = readTarget(both, REPO, choose(id))
-    assert.equal(blocked?.says, 'Codex can’t build work orders yet.', id)
-    assert.deepEqual(blocked.fix, { text: 'Choose a Claude Code account.', action: { does: 'choose_account', label: 'Choose account' } }, id)
+    assert.deepEqual([blocked?.says, blocked?.short], ['Codex can’t build work orders yet. Choose Claude Code.', 'Can’t build work orders yet.'], id)
+    assert.deepEqual(blocked?.fix, { text: '', action: { does: 'choose_account', label: 'Choose account' } }, id)
   }
   assert.equal(usualTarget(facts([OTHER]), REPO, null), null)
 })
