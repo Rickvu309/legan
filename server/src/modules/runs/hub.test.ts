@@ -1426,7 +1426,7 @@ test('work started from a page that was opened before a hub’s computer was con
   assert.equal((await s.stored(run.id))?.source, HUB)
 })
 
-for (const during of ['start', 'sweep', 'another person’s chat']) test(`a hub choice goes by the computer’s owner, also after it is paired again (${during})`, async () => {
+for (const during of ['start', 'sweep', 'another person’s chat']) test(`a hub choice goes by the computer’s owner, also when it is paired again (${during})`, async () => {
   const s = await guestBench(true, SIGNED_IN)
   const { accountId } = s.person
   const other = during === 'another person’s chat'

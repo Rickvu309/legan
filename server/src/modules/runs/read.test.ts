@@ -378,3 +378,36 @@ test('a chat preview uses the starter’s computers for both the setting and the
     assert.doesNotMatch(waiting!.text, /Mira/)
   }
 })
+
+const waitingComputer = (owner: string, status: 'ready' | 'offline' | 'paused') => ({ id: owner, owner, name: owner, state: status, repositories: [] })
+
+for (const [state, cause, text] of [
+  [null, 'no_computer', 'No computer is connected yet. Connect one in Router, and the work begins.'],
+  ['offline', 'all_offline', 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.'],
+  ['paused', 'all_paused', 'Your online computers are paused. Resume one in Router, and the work begins.'],
+] as const) for (const colleague of [false, true]) test(`a waiting message goes by the starter’s own computers (${state ?? 'none'}, ${colleague ? 'with a colleague' : 'alone'})`, () => {
+  const computers = state ? [waitingComputer('me', state)] : []
+  if (colleague) computers.push(waitingComputer('other', state === 'offline' ? 'paused' : 'ready'))
+  const facts = { ...known('offline', 'ready'), computers, places: [], settings: null }
+  const ask = { kind: 'chat' as const, starter: 'me' }
+  const bound = { agent: 'claude' as const, source: null, only: null, prefer: null, repository: null, lent: false }
+  const preview = answerFor(ask, facts)
+  if (!state && colleague) {
+    assert.equal(preview.refused?.reason, 'not_your_source')
+    assert.throws(() => choose(ask, facts), { code: 'not_your_source' })
+  } else {
+    assert.deepEqual(choose(ask, facts).waiting, { cause, text })
+    assert.deepEqual(preview.waiting, { cause, text })
+  }
+  if (state) {
+    const hand = { ...ask, byHand: true, pick: { agent: 'claude' as const } }
+    assert.deepEqual(choose(hand, facts).waiting, { cause, text })
+    assert.deepEqual(answerFor(hand, facts).waiting, { cause, text })
+    const build = { ...hand, kind: 'build' as const }
+    const message = text.replace('Router', 'Settings, Computers')
+    assert.throws(() => choose(build, facts), { code: 'cannot_start', message })
+    const refusal = answerFor(build, facts).refused
+    assert.deepEqual([refusal?.reason, refusal?.text], ['cannot_start', message])
+  }
+  assert.deepEqual(placeAgain('chat', bound, 'me', facts).waiting, { cause, text })
+})
