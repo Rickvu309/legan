@@ -3,6 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { grokAddressEnv, grokProxyProblem, grokRefusesKey } from './grok-account.mjs'
 import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
@@ -72,6 +73,11 @@ export function managedCodex({ folder = '/etc/codex', own = process.env.CODEX_HO
   return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
 }
 
+export function managedGrok({ folder = '/etc/grok' } = {}) {
+  const found = [join(folder, 'requirements.toml'), join(folder, 'managed_config.toml'), ...profilesOf('ai.x.grok')]
+  return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
+}
+
 function emptySettings(path) {
   try {
     return Object.keys(JSON.parse(readFileSync(path, 'utf8')) ?? {}).length === 0
@@ -82,8 +88,10 @@ function emptySettings(path) {
 
 const shellPath = path => `'${path.replaceAll("'", `'\\''`)}'`
 
-const MANAGED = { claude: managedSettings, codex: managedCodex }
-export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
+const MANAGED = { claude: managedSettings, codex: managedCodex, grok: managedGrok }
+export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build' }
+export const PROTOCOLS = { claude: 'anthropic-messages', codex: 'openai-responses', grok: 'openai-chat' }
+export const speaks = (agent, { protocol = PROTOCOLS[agent] }) => Object.hasOwn(PROTOCOLS, agent) && protocol === PROTOCOLS[agent]
 export const managedFor = agent => MANAGED[agent]()
 
 export const withoutNames = (path, { home = homedir(), user = userName() } = {}) =>
@@ -98,18 +106,22 @@ function statusOf(event) {
 
 export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
+  if ((source?.agent ?? agent) !== agent || !speaks(agent, source ?? {})) throw refused('Legan can’t use this AI address for this work.', 'source_unsupported')
   const { address, key } = checkedSource(source)
   if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${withoutNames(managed)}), so Legan sends no work to another source here.`, 'source_managed')
+  const proxied = agent === 'grok' && grokProxyProblem(address, { here: loopback(new URL(address).hostname) })
+  if (proxied) throw refused(proxied, 'source_unsupported')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
-  writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
+  if (agent !== 'grok') writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
   const added = { ...pastProxies(address, loads), ...(agent === 'claude' && !session && { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }) }
   let refusal = false
   return {
     secrets: secretsOf({ key }),
     refused: () => refusal,
     refuses(line) {
+      if (agent === 'grok') return refusal ||= grokRefusesKey(line)
       if (!line.includes(agent === 'codex' ? 'unexpected status' : '"api_retry"')) return false
       let event
       try { event = JSON.parse(line) } catch { return false }
@@ -127,7 +139,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
+    env: own => agent === 'grok' ? grokAddressEnv({ address, key }, { own, signIn: join(folder, 'auth.json') }) : ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
@@ -166,7 +178,7 @@ function pastProxies(address, files) {
 }
 
 const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
-const RUN_FILES = ['key', 'settings.json', 'agent']
+const RUN_FILES = ['key', 'settings.json', 'agent', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock']
 
 const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
 
