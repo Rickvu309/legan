@@ -76,6 +76,13 @@ test('a program that sends its requests to an address of the person’s own says
   assert.deepEqual(view({ address: null }).lines, ['t•••@k•••.com'])
 })
 
+test('Codex with a provider of its own says who can read the requests, and names no sign-in there', () => {
+  const own = { method: 'own_provider', label: 'own_provider', plan: null, address: { host: 'ai.example.net', custom: false } }
+  const said = 'Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.'
+  assert.equal(view(own).lines.at(-1), said)
+  assert.equal(rows([held('b', { machine: 'desktop', agent: 'codex', source: 'codex/own_provider/desktop', ...own })])[0]!.at(-1), `On Desktop, ${said}`)
+})
+
 test('an expired key asks for a new key, because signing in would not replace it', () => {
   const v = view({ state: 'expired', ...KEY })
   assert.equal(v.help, null)
