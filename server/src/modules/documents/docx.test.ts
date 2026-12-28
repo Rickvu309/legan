@@ -442,6 +442,46 @@ test('a template with a broken page format falls back to a plain A4 page, and a 
   assert.ok(allText(xml).startsWith('Thư mờiNội dung.'))
 })
 
+const OWN_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  plain: [],
+  'consulting-memo': ['to', 'from', 'date'],
+  'legal-memo': ['to', 'from', 'date', 're'],
+  'cong-van': ['parentOrg', 'org', 'number', 'place', 'date', 'subject', 'recipient', 'signerTitle', 'signer', 'cc'],
+}
+const withFields = (layout: string, listed: { id: string; name: string; value: string }[], body: DocumentBody = [{ id: 'p', type: 'p', text: 'Nội dung.' }]) =>
+  templated('Thư mời', body, { layout, format: pageFormat(MEMO_FORMAT), guidelines: [], fields: Object.fromEntries(listed.map(({ id, value }) => [id, value])), listed })
+const timesIn = (text: string, said: string) => text.split(said).length - 1
+
+test('a filled-in field that a layout does not print stands once above the text as name and value, and one that it prints stands once in its own place', async () => {
+  for (const [layout, own] of Object.entries(OWN_FIELDS)) {
+    const printed = own.map(id => ({ id, name: `Tên ${id}`, value: `Giá trị ${id};` }))
+    const text = allText((await withFields(layout, [...printed, { id: 'contract', name: 'Số hợp đồng', value: 'HĐ-2027-14' }, { id: 'term', name: 'Thời hạn:', value: '12 tháng' }])).xml)
+    const list = text.indexOf('Số hợp đồng:HĐ-2027-14Thời hạn:12 tháng')
+    assert.ok(list > 0 && list < text.indexOf('Nội dung.'), `${layout}: ${text}`)
+    if (['plain', 'consulting-memo'].includes(layout)) assert.ok(text.indexOf('Thư mời') < list, layout)
+    for (const { id, name, value } of printed) assert.deepEqual([timesIn(text, value), timesIn(text, `${name}:`)], [1, 0], `${layout}: ${id}`)
+  }
+})
+
+test('a template whose layout prints every filled-in field gives the same Word file as before, also with an empty field beside them', async () => {
+  for (const [layout, own] of Object.entries(OWN_FIELDS)) {
+    const printed = own.map(id => ({ id, name: `Tên ${id}`, value: `Giá trị ${id}` }))
+    const { file } = await withFields(layout, [...printed, { id: 'contract', name: 'Số hợp đồng', value: '' }, { id: 'term', name: 'Thời hạn', value: ' \n ' }])
+    const before = await templated('Thư mời', [{ id: 'p', type: 'p', text: 'Nội dung.' }], { layout, format: pageFormat(MEMO_FORMAT), guidelines: [], fields: Object.fromEntries(printed.map(({ id, value }) => [id, value])) })
+    assert.ok(Buffer.from(file.bytes).equals(before.file.bytes), layout)
+  }
+})
+
+test('the list of fields keeps a very long name and value whole, and never grows together with a table that opens the text', async () => {
+  const [name, value] = ['Tên dài '.repeat(120).trim(), 'Giá trị dài '.repeat(900).trim()]
+  for (const layout of Object.keys(OWN_FIELDS)) {
+    const { xml } = await withFields(layout, [{ id: 'contract', name, value }], [{ id: 't', type: 'table', rows: [['Quý', 'Số'], ['Q1', '1']] }])
+    const text = allText(xml)
+    assert.ok(text.includes(`${name}:`) && text.includes(value), layout)
+    assert.doesNotMatch(xml, /<\/w:tbl><w:tbl>/)
+  }
+})
+
 test('the wall clock never reaches a Word export: the same date gives the same bytes, and every part carries that date', async t => {
   const body = BODY.filter(b => !('html' in b))
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2027-03-01T10:00:00Z') })
