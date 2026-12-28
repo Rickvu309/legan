@@ -714,7 +714,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>
-        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment" allowEmpty={files.value.length > 0}
           leading={<Avatar id={meId} size={18} />}
           footerLeft={files.chips}
           footerRight={files.button} />
@@ -891,7 +891,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
       {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={([
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
         { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }), ...(isPrivate && { importedPrivate: true }) }) },
-        { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
+        !!c.text && { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
         mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: remove },
@@ -908,7 +908,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   }
   const reply = (
     <>
-      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply" allowEmpty={files.value.length > 0}
         leading={<Avatar id={meId} size={18} />}
         footerLeft={files.chips}
         footerRight={files.button} />
