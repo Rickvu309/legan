@@ -1,5 +1,5 @@
 import { retryWait } from './client.ts'
-import { newRequestId, refusedForNow } from './api.ts'
+import { ApiError, newRequestId, refusedForNow } from './api.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
@@ -17,7 +17,7 @@ type Held = { hold: number; fields: Data; baseRev: number; data: Data | null; ba
 
 export type SaveAnswer = { status: string; rev: number; version?: { n: number } & Data }
 
-type Refusal = { error: unknown; content: Content; baseRev: number | undefined; at: number }
+type Refusal = { error: unknown; content: Content; baseRev: number | undefined; at: number; reason?: string; notice?: AbortController }
 
 type Ask = { input: SaveInput; held: Held | null | undefined; n: number; movedOn?: boolean }
 
@@ -47,7 +47,7 @@ export type SaverClient = {
 
 export type SaverApi = { documents: { save(id: string, input: SaveInput, options?: { keepalive?: boolean }): Promise<unknown> } }
 
-export type SaveEvent = { id: string; status: string; error?: unknown; newVersion?: boolean; version?: SaveAnswer['version']; rev?: number; title?: unknown; at?: unknown; discard?: () => void; copyText?: string }
+export type SaveEvent = { id: string; status: string; error?: unknown; newVersion?: boolean; version?: SaveAnswer['version']; rev?: number; title?: unknown; at?: unknown; discard?: () => void; copyText?: string; partial?: boolean; signal?: AbortSignal }
 
 export type DocumentSaveState = { state: 'waiting' | 'saving' | 'refused' | 'saved'; error: unknown }
 
@@ -80,13 +80,16 @@ const textOf = (input: SaveInput): Data => ('slides' in input ? { slides: input.
 const intentOf = ({ requestId, baseRev, newVersion, ...content }: SaveInput): Content => content
 const SET_ASIDE_MS = 150
 const passed = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
-const UNHELD = ['kept', 'replay']
+const replayKey = (request: unknown) => `replay:${String(request)}`
 export const KEEPALIVE_BYTES = 60_000
 export const MOST_ASIDE = 10
 
 const requestOf = (entry: KeptDocument | null | undefined) => entry?.requestId
 const marked = (entry: KeptDocument | null | undefined) => typeof entry?.refused === 'string' && entry.refused
-const reason = (error: unknown) => (isData(error) && typeof error['message'] === 'string' && error['message']) || 'Could not save. Try again.'
+function refusalReason(error: unknown) {
+  if (!(error instanceof ApiError) || !Number.isInteger(error.status) || error.status < 400 || error.status >= 500 || error.signedOut || error.status === 403 || refusedForNow(error)) return undefined
+  return error.message && error.message !== error.code ? error.message : 'Legan gave no reason.'
+}
 
 async function openPlaces(locks: TabLocks, account: string, tab: string): Promise<(key: string) => boolean> {
   const others = async () => ((await locks.query()).held ?? []).map(({ name = '' }) => name)
@@ -315,44 +318,57 @@ export function createSaver({
     return typeof title === 'string' && title.trim() ? { ...content, title } : content
   }
 
-  function refusedAlready(id: string, content: Content, baseRev: number, kind = 'save') {
-    const refusal = refusals.get(id)?.[kind]
-    return !!refusal && refusal.baseRev === baseRev && same(refusal.content, content)
+  function sameEdit(id: string, a: Content | null | undefined, b: Content) {
+    if (!a || !same(a.body, b.body) || !same(a.slides, b.slides)) return false
+    if (a.title === b.title) return true
+    const title = client.copy(COLLECTION, id)?.data?.['title']
+    return (a.title ?? title) === (b.title ?? title)
   }
 
-  function refuse(id: string, kind: string, error: unknown, content: Content, baseRev?: number) {
-    refusals.set(id, { ...refusals.get(id), [kind]: { error, content, baseRev, at: ++refusedCount } })
+  function refusedAlready(id: string, content: Content, baseRev: number, kind = 'save') {
+    const refusal = refusals.get(id)?.[kind]
+    return !!refusal && (!!refusal.reason || refusal.baseRev === baseRev) && sameEdit(id, refusal.content, content)
+  }
+
+  function refuse(id: string, kind: string, error: unknown, content: Content, baseRev?: number, reason?: string) {
+    refusals.get(id)?.[kind]?.notice?.abort()
+    refusals.set(id, { ...refusals.get(id), [kind]: { error, content, baseRev, reason, at: ++refusedCount } })
     changed()
   }
 
-  function notice(id: string, kind: string, error: unknown, content: Content, request: unknown, held?: Held | null) {
-    const refusal = refusals.get(id)?.[kind]
+  function notice(id: string, kind: string, request: unknown, held?: Held | null) {
+    const refusal = refusals.get(id)![kind]!
+    const { content } = refusal
+    const controller = new AbortController()
+    refusal.notice = controller
     const discard = () => {
-      if (stopped || !refusal || refusals.get(id)?.[kind] !== refusal) return
+      if (stopped || controller.signal.aborted || refusals.get(id)?.[kind] !== refusal) return
       if (held) {
         const current = client.held(COLLECTION, id)
-        if (!current || current.hold !== held.hold || !same(intended(id, current.data!), content)) return
+        if (!current || current.hold !== held.hold || !sameEdit(id, intended(id, current.data!), content)) return
         cancel(id)
         titles.delete(id)
         pinned.delete(id)
         const own = wrote.get(id)
-        if (own?.hold === current.hold && same(left.all()[id]?.content, content)) left.done(own.requestId)
+        if (own?.hold === current.hold && sameEdit(id, left.all()[id]?.content, content)) left.done(own.requestId)
         wrote.delete(id)
         client.release(COLLECTION, id, current.fields, undefined, current.hold)
       }
       if (!held && typeof request === 'string') left.done(request)
       delete refusals.get(id)![kind]
+      controller.abort()
       changed()
     }
     const title = content.title ?? (held ? held.data : client.copy(COLLECTION, id)?.data)?.['title']
-    emit({ id, status: 'error', title, error, discard, copyText: held ? undefined : documentText(content) })
+    const partial = 'slides' in content || (Array.isArray(content.body) && content.body.some(block => block?.type === 'picture'))
+    emit({ id, status: 'error', title, error: new Error(refusal.reason), discard, copyText: held ? undefined : documentText(content), partial, signal: controller.signal })
   }
 
   function shownRefusal(id: string) {
     const all = refusals.get(id)
     if (!all) return null
     const held = client.held(COLLECTION, id) !== null
-    const shown = Object.entries(all).filter(([kind]) => held || UNHELD.includes(kind)).map(([, r]) => r)
+    const shown = Object.entries(all).filter(([kind]) => held || kind === 'kept' || kind.startsWith('replay:')).map(([, r]) => r)
     return shown.reduce<Refusal | null>((last, r) => (!last || r.at > last.at ? r : last), null)
   }
 
@@ -443,19 +459,23 @@ export function createSaver({
       if (forNow) doubted.add(input.requestId)
       if (!forNow && pinned.get(id)?.requestId === input.requestId) pinned.delete(id)
       const content = intentOf(input)
-      const kind = newVersion ? 'version' : held ? 'save' : 'replay'
-      if (!forNow) refuse(id, kind, error, content, input.baseRev)
+      const kind = newVersion ? 'version' : held ? 'save' : replayKey(input.requestId)
       const current = client.held(COLLECTION, id)
-      if (!forNow && !stopped && held && current && current.hold === held.hold && current.baseRev === input.baseRev && same(intended(id, current.data!), content)) {
+      const matches = held && current && current.hold === held.hold && sameEdit(id, intended(id, current.data!), content)
+      const message = !stopped && (matches || (!held && !newVersion)) ? refusalReason(error) : undefined
+      const signedOut = error instanceof ApiError && error.signedOut
+      if (signedOut) waitingOn.set(id, error)
+      else if (!forNow && !stopped) refuse(id, kind, error, content, input.baseRev, message)
+      if (message && matches) {
         if (storage && account) store(id)
-        if (!newVersion) notice(id, kind, error, content, input.requestId, current)
+        if (!newVersion) notice(id, kind, input.requestId, current)
         else emit({ id, status: 'error', error, newVersion })
-      } else if (!forNow && !held && !newVersion) {
+      } else if (message && !held) {
         for (const [slot, entry] of Object.entries(left.all())) {
-          if (entry?.requestId === input.requestId && same(entry.content, content)) left.put(slot, { ...entry, refused: reason(error) })
+          if (entry?.requestId === input.requestId && sameEdit(id, entry.content, content)) left.put(slot, { ...entry, refused: message })
         }
-        notice(id, kind, error, content, input.requestId)
-      } else emit({ id, status: forNow ? 'waiting' : 'error', error, newVersion })
+        notice(id, kind, input.requestId)
+      } else emit({ id, status: forNow || signedOut ? 'waiting' : 'error', error, newVersion })
       settle(forNow || doubted.has(input.requestId) ? 'unknown' : 'refused')
       letGoOfDraft(id)
       if ((forNow || doubted.has(input.requestId)) && !stopped && client.held(COLLECTION, id)) schedule(id)
@@ -498,8 +518,14 @@ export function createSaver({
       settle(doubted.has(input.requestId) ? 'unknown' : 'conflict')
     }
     doubted.delete(input.requestId)
-    if (refusals.has(id) && !refusedHeld(id)) {
-      refusals.delete(id)
+    const all = refusals.get(id)
+    if (all && !refusedHeld(id)) {
+      for (const [kind, refusal] of Object.entries(all)) {
+        if (kind.startsWith('replay:') && !sameEdit(id, refusal.content, intentOf(input))) continue
+        refusal.notice?.abort()
+        delete all[kind]
+      }
+      if (!Object.keys(all).length) refusals.delete(id)
       changed()
     }
     emit({ id, status: result.status, version: result.version, rev: result.rev, newVersion })
@@ -627,13 +653,14 @@ export function createSaver({
     const data = client.copy(COLLECTION, id)?.data
     const saved = ({ title, ...text }: Content) => (title === undefined || title === data?.['title']) && Object.entries(text).every(([field, value]) => same(data?.[field], value))
     const kind = ['save', 'version'].find(k => refusedAlready(id, content, baseRev, k))
-    const refused = kind ? reason(refusals.get(id)![kind]!.error) : undefined
+    const refused = kind ? refusals.get(id)![kind]!.reason : undefined
     if (left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now(), refused }, wrote.get(id)?.requestId, saved)) wrote.set(id, { requestId: ask, hold: held.hold })
     else {
       wrote.delete(id)
-      if (storage && account) emit({ id, status: 'full' })
+      if (storage && account) emit({ id, status: 'full', title: content.title ?? held.data?.['title'] })
     }
-    return !!refused
+    const waiting = waitingOn.get(id)
+    return !!kind || (waiting instanceof ApiError && waiting.signedOut)
   }
 
   function hide(refused = false): Promise<unknown[]> {
@@ -732,8 +759,27 @@ export function createSaver({
       await brought
       if (stopped) return out
     }
+    const reopen = (slot: string, entry: KeptDocument, confirmed: boolean) => {
+      const message = marked(entry)
+      if (!message || !entry.content || mine(slot, entry)) return false
+      const id = slot.split(ASIDE)[0]!
+      const data = client.copy(COLLECTION, id)?.data
+      if (data && Object.entries(entry.content).every(([field, value]) => same(data[field], value))) {
+        if (confirmed) left.forget(slot)
+        return true
+      }
+      reopening = id
+      const held = slot === id && putBack(id, entry, confirmed) ? client.held(COLLECTION, id) : null
+      reopening = null
+      if (!held && !confirmed) return true
+      const kind = held ? 'save' : replayKey(entry.requestId)
+      refuse(id, kind, new Error(message), entry.content, held?.baseRev ?? Number(entry.baseRev), message)
+      notice(id, kind, entry.requestId, held)
+      out.push(id)
+      return true
+    }
     if (check) {
-      for (const [id, entry] of Object.entries(left.all())) if (!id.includes(ASIDE) && entry && !marked(entry) && !mine(id, entry) && putBack(id, entry, false)) out.push(id)
+      for (const [id, entry] of Object.entries(left.all())) if (!id.includes(ASIDE) && entry && !mine(id, entry) && !reopen(id, entry, false) && putBack(id, entry, false)) out.push(id)
       draftsWait = check
       await check
     }
@@ -745,20 +791,7 @@ export function createSaver({
       left.forget(id)
     }
     const replay = (id: string, input: SaveInput) => sending.push(queue(id, async () => (stopped ? null : finish(id, input, null, send(id, input)))).then(answer => answer && left.done(input.requestId)).catch(() => null))
-    const kept = Object.entries(left.all()).filter(([slot, entry]) => {
-      const message = marked(entry)
-      if (!message || !entry?.content || mine(slot, entry)) return true
-      const id = slot.split(ASIDE)[0]!
-      reopening = id
-      const held = slot === id && putBack(id, entry, true) ? client.held(COLLECTION, id) : null
-      reopening = null
-      const kind = held ? 'save' : 'replay'
-      const error = new Error(message)
-      refuse(id, kind, error, entry.content, held?.baseRev ?? Number(entry.baseRev))
-      notice(id, kind, error, entry.content, entry.requestId, held)
-      out.push(id)
-      return false
-    })
+    const kept = Object.entries(left.all()).filter(([slot, entry]) => !entry || !reopen(slot, entry, true))
     for (const [slot, entry] of kept.filter(([slot]) => slot.includes(ASIDE))) {
       const id = slot.split(ASIDE)[0]!
       const content = entry?.content
@@ -820,6 +853,8 @@ export function createSaver({
 
   const off = client.onHeld((collection, id, edited = true) => {
     if (collection !== COLLECTION) return
+    const refusal = refusals.get(id)?.['save']
+    if (refusal?.notice && !refusedHeld(id)) refusal.notice.abort()
     if (!edited) return letGoOfDraft(id)
     touched.add(id)
     letGoOfDraft(id)
@@ -881,6 +916,7 @@ export function createSaver({
     },
     stop() {
       stopped = true
+      for (const all of refusals.values()) for (const refusal of Object.values(all)) refusal.notice?.abort()
       retry.stop()
       wrote.clear()
       off()
