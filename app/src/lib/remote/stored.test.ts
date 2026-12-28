@@ -13,7 +13,7 @@ test('reading what is stored loads nothing of sync, so the page of text left beh
   assert.deepEqual(loads('./device.ts'), [])
 })
 
-const DOCUMENT: Record<keyof KeptDocument, true> = { requestId: true, baseRev: true, content: true, base: true, conflict: true, at: true }
+const DOCUMENT: Record<keyof KeptDocument, true> = { requestId: true, baseRev: true, content: true, base: true, conflict: true, at: true, refused: true }
 const CONTENT: Record<keyof Content, true> = { body: true, slides: true, title: true }
 const BESIDE: Record<Exclude<keyof StoredDrafts, Slice>, true> = { over: true }
 const WRAPPER = [...Object.keys(BESIDE), 'format', 'changes']
