@@ -45,3 +45,78 @@ test('a chat preview keeps the refusal for another person’s source', async () 
   const { body } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'chat', pick: s.pick })
   assert.equal(body.refused?.reason, 'not_your_source')
 })
+
+const source = 'claude/hub/guest_anna'
+
+async function throughHub(setting: boolean, refused: boolean, removed: boolean) {
+  const accounts = new Set<string>()
+  const s = await setupPresses({ hub: { mode: 'list', accounts } })
+  const { accountId } = s.person
+  accounts.add(accountId)
+  const beat = (state = 'answers') => s.desk.claim([], { hub: { rev: null, state: null, uses: { mark: 'guest_anna', name: 'Mira', state, forms: [{ form: 'anthropic', kind: 'key' }] } } })
+  await beat()
+  const id = await s.add()
+  const pair = [await s.add(), await s.add()]
+  if (setting) {
+    const routes = { build: { agent: 'claude' as const, source, model: null } }
+    await s.records.mutate(accountId, 'browser', [{ mutationId: 'setting', op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: {}, routes } }])
+  } else {
+    for (const order of [id, ...pair]) {
+      assert.deepEqual((await s.pressAll([order], { pick: { source, machine: s.desk.machineId } })).body.press.started, [order])
+      const [run] = await beat()
+      assert.ok(run)
+      assert.equal(run.hub?.name, 'Mira')
+      assert.equal(await s.done(run), 200)
+      assert.equal((await s.decide(order)).status, 200)
+    }
+  }
+  const laptop = await s.computer(s.person, 'Laptop')
+  if (refused) await beat('refused')
+  if (removed) await s.settle(s.machines.revoke(accountId, s.desk.machineId))
+  else await giveDeskTo(s, somebodyElse())
+  const sessionId = sessionOfOrder(id)
+  const ask = { sessionId, repository: s.REPO }
+  const resolve = (kind: 'build' | 'test' | 'chat', extra: object = {}) => s.runs.resolve(accountId, { ...ask, kind, ...extra })
+  const preview = (answer: SourceAnswer) => {
+    if (answer.chosen?.machine) assert.equal(answer.chosen.machine, laptop.machineId)
+    return [answer.chosen?.reason, answer.chosen?.label, answer.refused?.reason, answer.refused?.text, answer.waiting?.text]
+  }
+  const check = async () => {
+    const { status, body } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'build', ...ask })
+    assert.equal(status, 200)
+    const build = preview(body)
+    const agentTest = preview(await resolve('test'))
+    const attempt = saidBy(await s.post<object>(`/factory/work-orders/${id}/attempts`))
+    const { status: pressed, body: { press } } = await s.pressAll(pair, { pick: undefined })
+    return { build, agentTest, attempt, pressed, started: press.started.length, refused: press.refused.map(({ reason, text }) => ({ reason, text })) }
+  }
+  return { check, resolve, machine: laptop.machineId }
+}
+
+for (const setting of [false, true]) test(`a hub named by ${setting ? 'the build setting' : 'an earlier build'} counts for the starter’s computers`, async () => {
+  const theirs = await (await throughHub(setting, false, false)).check()
+  const gone = await (await throughHub(setting, false, true)).check()
+  assert.equal(gone.attempt.status, 200)
+  assert.equal(gone.started, 2)
+  assert.deepEqual(theirs, gone)
+})
+
+const messages = async (removed: boolean) => {
+  const { resolve, machine } = await throughHub(false, true, removed)
+  const waiting = await resolve('build', { machine })
+  const refusal = await resolve('build', { machine, pick: { agent: 'claude' } })
+  assert.ok(waiting.waiting)
+  assert.ok(refusal.refused)
+  return [waiting.waiting.text, refusal.refused.text]
+}
+
+test('a hub that refused another person’s computer stays unnamed in waiting and refusal messages', async () => {
+  const theirs = await messages(false)
+  assert.deepEqual(theirs, await messages(true))
+  assert.doesNotMatch(theirs.join(' '), /Mira|guest_anna/)
+})
+
+test('a chat keeps the name of the hub that refused a computer in the account', async () => {
+  const { resolve } = await throughHub(false, true, false)
+  assert.match((await resolve('chat')).waiting?.text ?? '', /Mira’s hub/)
+})
