@@ -72,3 +72,71 @@ test('issue edits, replacements and moves match a full projection with an extra 
     }
   }
 })
+
+test('single-record inserts and deletes match a full projection', () => {
+  const a = { id: 'a', title: 'First' }
+  const b = { id: 'b', title: 'Second' }
+  const c = { id: 'c', title: 'Third' }
+  const d = { id: 'd', title: 'Fourth', tags: ['one'] }
+  const cases: Array<[readonly unknown[], readonly unknown[]]> = [
+    [[], [d]],
+    [[a, b, c], [d, a, b, c]],
+    [[a, b, c], [a, d, b, c]],
+    [[a, b, c], [a, b, c, d]],
+    [[a, b, c], [b, c]],
+    [[a, b, c], [a, c]],
+    [[a, b, c], [a, b]],
+    [[a], []],
+    [[a, b], [a, b, { id: 'a', title: 'Dup' }]],
+    [[a, b, { id: 'a', title: 'Dup' }], [a, b]],
+    [[a, b, { id: 'a', title: 'Dup' }], [b, { id: 'a', title: 'Dup' }]],
+    [[a, null], [a, null, d]],
+  ]
+  for (const [prev, next] of cases) {
+    assert.deepEqual(changes('issues', prev, next), changes('issues', prev, [...next, null]))
+  }
+  const inserted = changes('issues', [a, b], [a, d, b])
+  d.tags.push('later')
+  assert.deepEqual(inserted, [
+    { op: 'put', collection: 'issues', id: 'd', data: { id: 'd', title: 'Fourth', tags: ['one'] } },
+    { op: 'put', collection: ORDER, id: 'issues', data: { ids: ['a', 'd', 'b'] } },
+  ])
+})
+
+test('map diffs for activity and drafts match full projection', () => {
+  const unchanged = [{ id: 'act-1', issue: 'ISS-1', kind: 'comment', text: 'Keep' }]
+  const own = [{ id: 'local-1', kind: 'note', text: 'Local' }]
+  const commentA = { id: 'act-2', issue: 'ISS-2', kind: 'comment', text: 'Before' }
+  const commentB = { id: 'act-2', issue: 'ISS-2', kind: 'comment', text: 'After' }
+  const commentC = { id: 'act-3', issue: 'ISS-2', kind: 'comment', text: 'New' }
+  const cross = { id: 'act-4', issue: 'ISS-1', kind: 'comment', text: 'Cross' }
+  const prevActivity = { 'ISS-1': unchanged, 'ISS-2': [commentA, ...own], 'ISS-3': own }
+  const activityCases: Array<Record<string, unknown>> = [
+    { ...prevActivity },
+    { ...prevActivity, 'ISS-2': [commentB, ...own] },
+    { ...prevActivity, 'ISS-2': [commentA, commentC, ...own] },
+    { ...prevActivity, 'ISS-2': [...own] },
+    { ...prevActivity, 'ISS-2': [commentA] },
+    { ...prevActivity, 'ISS-2': [] },
+    { 'ISS-1': unchanged, 'ISS-2': [commentA, ...own] },
+    { ...prevActivity, 'ISS-4': [commentC] },
+    { ...prevActivity, 'ISS-2': [commentA, cross] },
+    { ...prevActivity, 'ISS-2': [{ id: 'ISS-1', issue: 'ISS-2', kind: 'comment', text: 'Collides with key' }] },
+  ]
+  for (const next of activityCases) {
+    const sentinel = { ...next, __ignored: undefined }
+    const direct = changes('activity', prevActivity, next)
+    const viaFallback = changes('activity', { ...prevActivity, __other: [{ id: '__other', issue: 'mismatch' }] }, { ...sentinel, __other: [{ id: '__other', issue: 'mismatch' }] })
+    assert.deepEqual(direct, viaFallback)
+  }
+
+  const prevDrafts = { a: { title: 'A' }, b: { title: 'B' }, gone: undefined }
+  const nextDrafts = { a: prevDrafts.a, b: { title: 'B2' }, c: { title: 'C' } }
+  assert.deepEqual(changes('drafts', prevDrafts, nextDrafts), [
+    { op: 'put', collection: 'drafts', id: 'b', data: { value: { title: 'B2' } } },
+    { op: 'put', collection: 'drafts', id: 'c', data: { value: { title: 'C' } } },
+  ])
+  assert.deepEqual(changes('drafts', prevDrafts, { a: prevDrafts.a }), [
+    { op: 'delete', collection: 'drafts', id: 'b' },
+  ])
+})
