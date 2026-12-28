@@ -317,7 +317,7 @@ const WIDE_AND_SHORT_TABLE = [
 
 export const MarkdownTableFades: Story = {
   name: 'A chat table wider than the chat fades each edge that hides columns, and no edge while it has the focus or when it fits',
-  render: () => <div className="as-prose" style={{ width: 320, padding: 24, boxSizing: 'border-box' }}><Markdown text={WIDE_AND_SHORT_TABLE} /></div>,
+  render: () => <div className="as-prose" style={{ width: '100%', maxWidth: 320, padding: 24, boxSizing: 'border-box' }}><Markdown text={WIDE_AND_SHORT_TABLE} /></div>,
   parameters: { layout: 'padded' },
   play: async ({ canvasElement }) => {
     const [wide, short] = within(canvasElement).getAllByRole('region', { name: 'Table' })
