@@ -3,8 +3,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, TableBlock } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
-import { reset } from '../../../lib/store.ts'
+import { getState, reset, update } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { DocumentSurface } from './index.ts'
 import { Editor } from './Editor.tsx'
 
 const saved = fn<(blocks: Block[]) => void>()
@@ -146,5 +147,28 @@ export const Narrow: Story = {
   render: args => <div style={{ width: 320, padding: 16 }}><Editor {...args} /></div>,
   play: async ({ canvasElement }) => {
     for (const plot of canvasElement.querySelectorAll<HTMLElement>('.rc-plot')) await expect(plot.scrollWidth).toBeLessThanOrEqual(plot.clientWidth + 1)
+  },
+}
+
+const REPORT = 'chart-report'
+function VietnameseLayout() {
+  useState(() => {
+    const me = getState().session.me
+    const body: Block[] = [
+      { id: 'a', type: 'p', text: 'Biên lợi nhuận giảm trong quý hai và đã phục hồi kể từ đó.' },
+      { id: 'c', type: 'table', chartKind: 'column', rows: [['', 'Biên lợi nhuận (%)', 'Kế hoạch (%)'], ['Quý I', '-2.75', '0'], ['Quý II', '', '3'], ['Quý III', '1250.5', '5']] },
+    ]
+    update(s => ({ documents: [{ id: REPORT, title: 'Báo cáo biên lợi nhuận', owner: me, pinned: false, body, team: 'mkt', visibility: 'Advisory', revision: 1, revisions: [{ n: 1, who: me, date: 'Jan 15, 2027', body }], updated: 'Jan 15', group: 'week', touched: Date.now() }, ...s.documents] }))
+  })
+  return <div style={{ display: 'flex', width: 'min(720px, 100vw)', height: 640, background: 'var(--panel)' }}><DocumentSurface id={REPORT} view="layout" onViewChange={() => {}} history={false} onHistoryChange={() => {}} onAskLegan={() => {}} onOpenPage={() => {}} /></div>
+}
+
+export const Layout: Story = {
+  name: 'Report chart, a Vietnamese report in Layout',
+  render: () => <VietnameseLayout />,
+  play: async ({ canvasElement }) => {
+    const first = await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
+    await expect(within(first).getByRole('cell', { name: '-2,75' })).toBeVisible()
+    await expect(within(first).getByRole('cell', { name: '1250,5' })).toBeVisible()
   },
 }
