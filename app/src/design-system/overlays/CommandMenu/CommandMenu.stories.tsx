@@ -134,6 +134,42 @@ export const NestedSubmenu: Story = {
   },
 }
 
+export const LongSubmenu: Story = {
+  name: 'A long submenu keeps the highlighted result in view and searches every row',
+  render: ({ onSelect, ...args }) => {
+    const children = Array.from({ length: 500 }, (_, i) => {
+      const id = 'ADV-' + (i + 1)
+      return { id, label: id + ' Review the vendor contract', onSelect: () => onSelect(id) }
+    })
+    return <CommandMenu {...args} items={[{ label: 'Open issue…', children }]} />
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    const input = canvas.getByRole('combobox')
+    const list = canvas.getByRole('listbox')
+    await userEvent.click(input)
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getAllByRole('option').length).toBeLessThan(60)
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => {
+      const last = canvas.getByRole('option', { selected: true })
+      expect(last).toHaveTextContent('ADV-500')
+      expect(last).toHaveAttribute('aria-setsize', '500')
+      expect(last).toHaveAttribute('aria-posinset', '500')
+      expect(input).toHaveAttribute('aria-activedescendant', last.id)
+      expect(last.getBoundingClientRect().top).toBeGreaterThanOrEqual(list.getBoundingClientRect().top - 1)
+      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(list.getBoundingClientRect().bottom + 1)
+    })
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(canvas.getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '1')
+    await userEvent.keyboard('ADV-417')
+    await expect(canvas.getByRole('option')).toHaveTextContent('ADV-417')
+    await expect(input).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('ADV-417')
+  },
+}
+
 export const NestedQueryIsReported: Story = {
   name: 'Opening or leaving a nested list reports the cleared query',
   args: { onQueryChange: fn() },
