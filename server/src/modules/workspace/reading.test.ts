@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId, type Tx } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
-import { personIn, readingIn } from './reading.ts'
+import { personIn, placesOf, readingIn } from './reading.ts'
 
 const workspace = newId('acct')
 const person = newId('acct')
@@ -103,6 +103,17 @@ test('a lead is in their team and project, whichever id names them, and an assig
     assert.deepEqual(await roles(tx, [...docs.slice(0, 3), { ...docs[3], assignee: lead }]), expected, String(lead))
   }
 }))
+
+test('a team or project nobody can read is closed, and one that is gone has no place', () => {
+  const places = placesOf(workspace)
+  const nobody = { access: 'private', members: [] }
+  for (const data of [{}, [], 'team', { members: 'all', lead: person }, { members: [person, 7] }, { access: 'else', members: [person] }]) assert.deepEqual(places.teams(data), nobody)
+  for (const team of ['board', '', 7, null, undefined]) {
+    assert.deepEqual(places.projects({ team, members: [person, 7], lead: person }), { team: team === 'board' ? team : undefined, members: [] }, String(team))
+  }
+  assert.deepEqual(places.projects('project'), { team: undefined, members: [] })
+  assert.deepEqual([places.teams(null), places.projects(null)], [null, null])
+})
 
 test('a lead that can’t be read closes no one out', t => fixture(t, async tx => {
   for (const lead of ['', ' ', 7, [], {}, null]) {
