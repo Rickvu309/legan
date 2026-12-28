@@ -25,6 +25,9 @@ const document = z.object({
   access: z.array(z.object({ person: id.nullish(), role: z.enum(['Owner', 'Can edit', 'Can view']) })).optional(),
 })
 
+export const projectPlace = (data: unknown) => project.safeParse(data).data ?? null
+export const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
+
 async function placesIn(tx: Tx, workspace: Reader['workspace']) {
   const teams = new Map<string, NonNullable<ReturnType<typeof teamPlace>>>()
   const projects = new Map<string, { team: string | null | undefined; members: string[] }>()
@@ -38,8 +41,8 @@ async function placesIn(tx: Tx, workspace: Reader['workspace']) {
       const value = teamPlace(row.data)
       if (value) teams.set(row.id, value)
     } else {
-      const value = project.safeParse(row.data)
-      if (value.success) projects.set(row.id, { team: value.data.team, members: value.data.members ?? [] })
+      const value = projectPlace(row.data)
+      if (value) projects.set(row.id, { team: value.team, members: value.members ?? [] })
     }
   }
   return { teams, projects }
@@ -52,8 +55,8 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
 export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
   const places = await placesIn(tx, workspace)
   return (reader: Reader, role: PersonRole | 'Owner') => (data: unknown): DocAccessRole | null => {
-    const value = document.safeParse(data)
-    return value.success ? roleOf(value.data, reader, { ...places, role }) : null
+    const value = documentPlace(data)
+    return value && roleOf(value, reader, { ...places, role })
   }
 }
 

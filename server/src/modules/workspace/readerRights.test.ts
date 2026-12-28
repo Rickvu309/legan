@@ -7,6 +7,7 @@ import { revisionLocks } from '../identity/testing/locks.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type Mutation } from './index.ts'
 import { syncRead } from './read.ts'
+import { documentRolesIn } from './reading.ts'
 
 const lockWorkspace = (tx: Tx, id: string) => tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id])
 
@@ -46,7 +47,10 @@ const ALL = ['admin', 'guest', 'member', 'owner']
 test('a change of document rights advances exactly the people whose role changes', async t => {
   const { owner, member, guest, write, advanced } = await setup(t)
   const cases: [string, Parameters<typeof write>, string[]][] = [
-    ['a private document', [['put', 'documents', 'd', { owner, visibility: 'Restricted', title: 'One' }]], ['owner']],
+    ['a new private document', [['put', 'documents', 'd', { owner, visibility: 'Restricted', title: 'One' }]], []],
+    ['a new shared document', [['put', 'documents', 'e', { owner, visibility: 'Workspace' }]], []],
+    ['a new document taken back at once', [['put', 'documents', 'f', { owner, visibility: 'Workspace' }], ['delete', 'documents', 'f']], []],
+    ['a new document opened in a second step', [['put', 'documents', 'g', { owner, visibility: 'Restricted' }], ['patch', 'documents', 'g', { visibility: 'Workspace' }]], ['admin', 'member']],
     ['words', [['patch', 'documents', 'd', { title: 'Two' }]], []],
     ['a guest is listed', [['patch', 'documents', 'd', { access: [{ person: guest, role: 'Can view' }] }]], ['guest']],
     ['a larger role', [['patch', 'documents', 'd', { access: [{ person: guest, role: 'Can edit' }] }]], ['guest']],
@@ -61,6 +65,94 @@ test('a change of document rights advances exactly the people whose role changes
     ['a computer view', [['put', 'savedViews', 'v', { name: 'Mine' }]], []],
   ]
   for (const [what, changes, expected] of cases) assert.deepEqual(await advanced(() => write(...changes)), expected, what)
+})
+
+const LOSSES: [string, [string, Record<string, unknown>][], string, Record<string, unknown>][] = [
+  ['no visibility', [['documents', { shared: true }]], 'documents', { visibility: null }],
+  ['no draft', [['documents', { visibility: 'Workspace' }]], 'documents', { draft: null }],
+  ['no access list', [['documents', { visibility: 'Workspace' }]], 'documents', { access: null }],
+  ['no project members', [['teams', { members: [] }], ['projects', { team: 'one' }], ['documents', { visibility: 'Studio', project: 'one' }]], 'projects', { members: null }],
+]
+
+for (const [what, before, collection, change] of LOSSES) {
+  test(`a page starts again when ${what} makes a record unreadable, and when it is mended`, async t => {
+    const { owner, member, records, write, sync } = await setup(t)
+    for (const [kind, { shared, ...data }] of before) {
+      await write(['put', kind, 'one', { ...data, ...(kind === 'documents' && { owner }), ...(shared === true && { access: [{ person: member, role: 'Can view' }] }) }])
+    }
+    const seen = async () => (await sync(member).snapshot())!.value.records.filter(record => record.collection === 'documents').length
+    const held = (await records.get(owner, collection, 'one'))!.data!
+    const starts = async (work: () => ReturnType<typeof write>, count: number) => {
+      const { continuation } = (await sync(member).snapshot())!
+      assert.equal((await work())[0]?.status, 'applied')
+      assert.equal(await seen(), count)
+      assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+    }
+    assert.equal(await seen(), 1)
+    await starts(() => write(['patch', collection, 'one', change]), 0)
+    await starts(() => write(['put', collection, 'one', held]), 1)
+  })
+}
+
+test('whenever a field decides differently who may read, exactly those people start again', async t => {
+  const { db, owner, admin, member, guest, write, revisions } = await setup(t)
+  const everyone = [[owner, 'owner'], [admin, 'admin'], [member, 'member'], [guest, 'guest']] as const
+  const roleNames = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' } as const
+  const missing = Symbol('missing')
+  const list = [{ person: guest, role: 'Can view' }]
+  const fields: Record<string, Record<string, unknown[]>> = {
+    documents: { owner: [owner, member, 7], visibility: ['Workspace', 'Restricted', ' ', 7], draft: [true, false, 'no'], team: ['t', 'gone', 7], project: ['p', 'gone', 7], access: [list, [], [{ person: guest }], 'all'] },
+    teams: { members: [[member], [], [''], 'all'], access: ['open', 'invite', 'private', 'else', 7] },
+    projects: { team: ['t', 'gone', 7], members: [[member], [], [7], 'all'] },
+  }
+  const plain: Record<string, Record<string, unknown>> = {
+    teams: { members: [member], access: 'invite' },
+    projects: { team: 't', members: [guest] },
+    documents: { owner, visibility: 'Workspace', draft: false, access: list },
+  }
+  const probes = [{ visibility: 'Workspace' }, { visibility: 'Studio', team: 't' }, { visibility: 'Studio', project: 'p' }]
+  const ids: Record<string, string> = { teams: 't', projects: 'p', documents: 'd' }
+  for (const [kind, data] of Object.entries(plain)) await write(['put', kind, ids[kind]!, data])
+  const rolesNow = async () => {
+    const documentRole = await db.tx(tx => documentRolesIn(tx, owner))
+    const { rows: [row] } = await db.query<{ data: unknown }>("select data from workspace_records where account_id = $1 and collection = 'documents' and id = 'd'", [owner])
+    return new Map(everyone.map(([person, name]) => [name, JSON.stringify([row?.data, ...probes].map(data => documentRole({ workspace: owner, person }, roleNames[name])(data)))]))
+  }
+  let moves = 0
+  for (const [kind, tried] of Object.entries(fields)) for (const [field, values] of Object.entries(tried)) {
+    for (const value of [missing, null, missing, ...values.flatMap(one => [one, null, one, missing])]) {
+      const { [field]: _, ...rest } = plain[kind]!
+      const [roles, before] = [await rolesNow(), await revisions()]
+      const data = value === missing ? rest : { ...rest, [field]: value }
+      const [result] = await write(['put', kind, ids[kind]!, data])
+      if (result?.status !== 'applied') continue
+      const [rolesAfter, after] = [await rolesNow(), await revisions()]
+      for (const [, name] of everyone) {
+        const [lost, moved] = [roles.get(name) !== rolesAfter.get(name), before.get(name) !== after.get(name)]
+        if (lost) assert.ok(moved, `${kind} ${field} ${String(value)} ${name}`)
+        if (kind === 'documents') assert.equal(moved, lost, `${kind} ${field} ${String(value)} ${name}`)
+        if (lost) moves++
+      }
+    }
+    await write(['put', kind, ids[kind]!, plain[kind]])
+  }
+  assert.ok(moves > 60, String(moves))
+})
+
+test('a new shared document arrives in the next page, and one that returns starts the page again', async t => {
+  const { owner, member, write, sync } = await setup(t)
+  const start = (await sync(member).snapshot())!.continuation
+  await write(['put', 'documents', 'd', { owner, visibility: 'Workspace' }], ['put', 'documents', 'gone', { owner, visibility: 'Workspace' }], ['delete', 'documents', 'gone'])
+  const page = await sync(member).changes(start, 9)
+  assert.ok(!page.resync)
+  assert.deepEqual(page.changes.map(change => change.id), ['d'])
+  await write(['delete', 'documents', 'd'])
+  assert.deepEqual(await sync(member).changes(page.continuation, 9), { resync: true })
+  const empty = (await sync(member).snapshot())!
+  assert.deepEqual(empty.value.records, [])
+  await write(['put', 'documents', 'd', { owner, visibility: 'Workspace' }])
+  assert.deepEqual(await sync(member).changes(empty.continuation, 9), { resync: true })
+  assert.deepEqual((await sync(member).snapshot())?.value.records.map(record => record.id), ['d'])
 })
 
 test('a change of a team or project place advances every member, and its words advance nobody', async t => {

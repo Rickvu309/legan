@@ -1,26 +1,31 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader } from './index.ts'
-import { documentRolesIn, soleOwner } from './reading.ts'
+import { documentPlace, documentRolesIn, projectPlace, soleOwner } from './reading.ts'
 import { teamPlace } from './teamAccess.ts'
 
 type Data = Readonly<Record<string, unknown>>
 export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'>
-export type Touched = Map<string, { collection: string; before: Data | null; after: Data | null }>
+type Row = { data: Data | null; deleted: boolean }
+type Entry = { collection: string; isNew: boolean; before: Data | null; after: Data | null }
+export type Touched = Map<string, Entry>
 
-const documentFields = ['owner', 'visibility', 'draft', 'team', 'project', 'access']
-const fieldsOf = (data: Data | null, fields: readonly string[]) => JSON.stringify(data && fields.map(field => data[field]))
+const places: Readonly<Record<string, (data: unknown) => object | null>> = { teams: teamPlace, projects: projectPlace, documents: documentPlace }
 
-const placeOf: Readonly<Record<string, (data: Data | null) => string>> = {
-  teams: data => JSON.stringify(teamPlace(data)),
-  projects: data => fieldsOf(data, ['team', 'members']),
-  documents: data => fieldsOf(data, documentFields),
+function moved({ collection, before, after }: Entry): boolean {
+  const [was, is] = [before, after].map(data => JSON.stringify(places[collection]!(data)))
+  return was !== is
 }
 
-export const holdsRights = (collection: string) => Object.hasOwn(placeOf, collection)
+export function noteRights(touched: Touched, key: string, collection: string, row: Row | null, after: Data | null): void {
+  if (!Object.hasOwn(places, collection)) return
+  const isNew = touched.get(key)?.isNew ?? (collection === 'documents' && !row)
+  if (isNew && !after) touched.delete(key)
+  else touched.set(key, { collection, isNew, before: touched.has(key) ? touched.get(key)!.before : isNew ? after : row?.deleted ? null : row?.data ?? null, after })
+}
 
 export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId, touched: Touched): Promise<void> {
-  const changed = [...touched.values()].filter(({ collection, before, after }) => placeOf[collection]!(before) !== placeOf[collection]!(after))
+  const changed = [...touched.values()].filter(moved)
   if (!changed.length) return
   const { rows } = await tx.query<{ transaction_isolation: string }>('show transaction_isolation')
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
