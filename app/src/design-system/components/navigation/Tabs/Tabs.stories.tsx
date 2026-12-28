@@ -91,16 +91,20 @@ function TabLooks({ look }: { look?: string }) {
 interface HoverRule {
   rule: CSSStyleRule
   media: string
+  groups: readonly CSSMediaRule[]
 }
 
 const HOVERED = '[data-hovered]'
 const EITHER = `:is(:hover, ${HOVERED})`
+const HOVER_ONLY = /^\(hover: ?hover\)$/
+const written = new WeakMap<CSSMediaRule, string>()
+const condition = (rule: CSSMediaRule) => written.get(rule) ?? rule.media.mediaText
 
-function hoverRules(rules: CSSRuleList, media = ''): HoverRule[] {
+function hoverRules(rules: CSSRuleList, groups: readonly CSSMediaRule[] = []): HoverRule[] {
   return [...rules].flatMap(rule => {
-    if (rule instanceof CSSStyleRule) return /^\.tabs?[.[: ]/.test(rule.selectorText) && rule.selectorText.includes(':hover') ? [{ rule, media }] : []
-    if (rule instanceof CSSMediaRule) return hoverRules(rule.cssRules, `${media} ${rule.media.mediaText}`)
-    return rule instanceof CSSGroupingRule ? hoverRules(rule.cssRules, media) : []
+    if (rule instanceof CSSStyleRule) return /^\.tabs?[.[: ]/.test(rule.selectorText) && rule.selectorText.includes(':hover') ? [{ rule, groups, media: groups.map(condition).join(' ') }] : []
+    if (rule instanceof CSSMediaRule) return hoverRules(rule.cssRules, [...groups, rule])
+    return rule instanceof CSSGroupingRule ? hoverRules(rule.cssRules, groups) : []
   })
 }
 
@@ -108,7 +112,12 @@ async function paintHover(canvasElement: HTMLElement) {
   const found = [...document.styleSheets].flatMap(sheet => {
     try { return hoverRules(sheet.cssRules) } catch { return [] }
   })
-  for (const { rule } of found) {
+  for (const { rule, groups } of found) {
+    for (const group of groups) {
+      if (!HOVER_ONLY.test(condition(group))) continue
+      written.set(group, condition(group))
+      group.media.mediaText = 'all'
+    }
     if (!rule.selectorText.includes(HOVERED)) rule.selectorText = rule.selectorText.replaceAll(':hover', EITHER)
   }
   for (const tab of within(canvasElement).getAllByRole('tab', { name: /hovered/i })) tab.dataset['hovered'] = ''
