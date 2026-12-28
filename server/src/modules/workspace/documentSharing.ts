@@ -3,6 +3,10 @@ import { z } from 'zod'
 import type { DocAccess, DocAccessRole } from '../../../../shared/index.ts'
 
 type Data = Readonly<Record<string, unknown>>
+type VerifiedBase = {
+  data: Data
+  intervening: readonly { owner: unknown; access: unknown }[] | null
+}
 type Actor = {
   person: string
   role: DocAccessRole | null
@@ -26,7 +30,10 @@ const sharing = z.object({
   project: id.nullish(),
 })
 type Sharing = z.infer<typeof sharing>
-type Decision = { status: 'write'; fields: Sharing } | { status: 'delete' | 'refused' | 'conflict' }
+type Decision =
+  | { status: 'write'; fields: Sharing }
+  | { status: 'delete' | 'refused' | 'conflict' }
+  | { status: 'conflict'; reason: 'recipient_changed'; person?: string; role?: DocAccessRole }
 const refused = { status: 'refused' } as const
 const conflict = { status: 'conflict' } as const
 
@@ -43,7 +50,21 @@ function indexed(fields: Sharing, workspaceOwner: string) {
 
 const rank = (item: DocAccess | undefined) => item ? ['Can view', 'Can edit', 'Owner'].indexOf(item.role) + 1 : 0
 
-function mergeAccess(current: Sharing, base: Sharing, wanted: Sharing, actor: Actor): Decision {
+function listedBetween(history: VerifiedBase['intervening'], workspaceOwner: string) {
+  if (!history) return null
+  const listed = new Set<string>()
+  for (const revision of history) {
+    if (!Object.hasOwn(revision, 'access') || !Object.hasOwn(revision, 'owner')) return null
+    const fields = sharing.safeParse(revision).data
+    const record = fields && indexed(fields, workspaceOwner)
+    if (!record) return null
+    listed.add('person ' + record.owner)
+    for (const key of record.entries.keys()) listed.add(key)
+  }
+  return listed
+}
+
+function mergeAccess(current: Sharing, base: Sharing, wanted: Sharing, actor: Actor, history: VerifiedBase['intervening']): Decision {
   const now = indexed(current, actor.workspaceOwner)
   const before = indexed(base, actor.workspaceOwner)
   const after = indexed(wanted, actor.workspaceOwner)
@@ -57,6 +78,7 @@ function mergeAccess(current: Sharing, base: Sharing, wanted: Sharing, actor: Ac
     fields.owner = after.owner
   }
   if (same(base.access, wanted.access)) return { status: 'write', fields }
+  const listed = listedBetween(history, actor.workspaceOwner)
   for (const key of new Set([...before.entries.keys(), ...after.entries.keys()])) {
     const was = before.entries.get(key)
     const next = after.entries.get(key)
@@ -69,9 +91,13 @@ function mergeAccess(current: Sharing, base: Sharing, wanted: Sharing, actor: Ac
       continue
     }
     if (next.person && !actor.members.has(next.person)) return refused
+    if (!was && !here && (!listed || listed.has(key))) return { status: 'conflict', reason: 'recipient_changed' }
     if (was && !here) continue
+    if (actor.role !== 'Owner' && here) {
+      if (here.role === next.role) continue
+      return { status: 'conflict', reason: 'recipient_changed', ...(here.person && { person: here.person }), role: here.role }
+    }
     if (here && rank(here) !== rank(was) && rank(here) <= rank(next) && next.role !== 'Owner') continue
-    if (actor.role !== 'Owner' && here) return conflict
     now.entries.set(key, next)
   }
   fields.access = [...now.entries.values()]
@@ -89,23 +115,23 @@ function place(fields: Sharing) {
   return [fields.team, fields.project, fields.draft]
 }
 
-export function documentSharing(locked: Data, verifiedBase: Data | null, sent: Data | null, actor: Actor): Decision {
+export function documentSharing(locked: Data, verifiedBase: VerifiedBase | null, sent: Data | null, actor: Actor): Decision {
   if (actor.role !== 'Owner' && actor.role !== 'Can edit') return refused
   const current = sharing.safeParse(locked).data
   if (!current || !indexed(current, actor.workspaceOwner)) return refused
   if (!sent) return actor.role === 'Owner' ? { status: 'delete' } : refused
-  const base = verifiedBase ? sharing.safeParse(verifiedBase).data : current
+  const base = verifiedBase ? sharing.safeParse(verifiedBase.data).data : current
   if (!base) return refused
   const wanted = sharing.safeParse({ ...base, ...sent }).data
   if (!wanted) return refused
-  if (same(base, wanted)) return { status: 'write', fields: current }
+  if (same(base, wanted) || same(current, wanted)) return { status: 'write', fields: current }
   if (!verifiedBase) return conflict
   if (actor.guest) return refused
   if ((current.owner ?? actor.workspaceOwner) !== (base.owner ?? actor.workspaceOwner)) return conflict
   const moved = !same(place(base), place(wanted))
   const visibilityChanged = base.visibility !== wanted.visibility
   if (actor.role !== 'Owner' && (moved || visibilityChanged || base.owner !== wanted.owner)) return refused
-  const result = mergeAccess(current, base, wanted, actor)
+  const result = mergeAccess(current, base, wanted, actor, verifiedBase.intervening)
   if (result.status !== 'write') return result
   if (moved || visibilityChanged) {
     if (!same(place(base), place(current)) || (moved && current.visibility !== base.visibility)) return conflict
