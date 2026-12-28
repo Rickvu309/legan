@@ -58,7 +58,7 @@ import {
   type Written,
   type HasMoreResults,
   type SlidesReady,
-  type BuildAsk,
+  type BuildAsk, type BuildSession, buildSessions,
   type HeldBuilds,
   type ToolCheck,
   type ToolsProvider,
@@ -94,11 +94,12 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
-  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
+  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
-  answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
+  buildSessions(tx: Tx, accountId: AccountId, person: AccountId, orders: string[]): Promise<Map<string, BuildSession>>
+  answersOf(tx: Tx, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
   workGrants(grants: WorkGrants): void
   buildGate(gate: BuildGate): void
@@ -281,7 +282,7 @@ const workOf = (input: StartInput): WorkInput => {
   if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
   return {
     sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy,
+    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, openBuilds: input.openBuilds, pick: input.pick ?? null, startedBy: input.startedBy,
   }
 }
 
@@ -569,7 +570,8 @@ export const runs: Module<RunsHandle> = {
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildStarters: store.buildStarters,
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
-      answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
+      buildSessions,
+      answersOf: store.answersOf,
       textAbove: (accountId, runId, { tx } = {}) => store.textAbove(tx ?? platform.db, accountId, runId),
       workGrants(grants) {
         rules.grants = grants
