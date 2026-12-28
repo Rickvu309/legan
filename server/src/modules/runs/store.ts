@@ -991,11 +991,16 @@ async function newestOn(q: Queryable, accountId: AccountId, issueId: string): Pr
 async function buildStarters(q: Queryable, accountId: AccountId, attempts: readonly string[] | null): Promise<ReadonlyMap<string, AccountId>> {
   if (attempts?.length === 0) return new Map()
   const { rows } = await q.query<{ attempt: string; build_starter: AccountId | null }>(
-    `select distinct on (work->>'order', work->>'attempt') (work->>'order') || ':' || (work->>'attempt') as attempt, started_by as build_starter
-     from runs_runs where account_id = $1 and work->>'action' = 'build' and (work->>'order') || ':' || (work->>'attempt') = any(coalesce($2::text[], array(
-       select (work->>'order') || ':' || (work->>'attempt') from runs_runs
-       where account_id = $1 and started_by is null and work is not null and state in ('queued', 'running', 'stopping')
-     )))
+    `with requested as (
+       select unnest(coalesce($2::text[], array(
+         select (work->>'order') || ':' || (work->>'attempt') from runs_runs
+         where account_id = $1 and started_by is null and work is not null and state in ('queued', 'running', 'stopping')
+       ))) as id
+     )
+     select distinct on (work->>'order', work->>'attempt') (work->>'order') || ':' || (work->>'attempt') as attempt, started_by as build_starter
+     from runs_runs where account_id = $1 and work is not null and work->>'action' = 'build'
+       and work->>'order' = any(array(select regexp_replace(id, ':[^:]+$', '') from requested))
+       and (work->>'order') || ':' || (work->>'attempt') = any(array(select id from requested))
      order by work->>'order', work->>'attempt', n`, [accountId, attempts],
   )
   return new Map(rows.flatMap(row => row.build_starter ? [[row.attempt, row.build_starter] as const] : []))
