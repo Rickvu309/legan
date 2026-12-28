@@ -547,6 +547,7 @@ export type DetectedAccount = {
   fingerprint: string | null
   mark?: string | null
   address?: AccountAddress | null
+  official?: boolean | undefined
   expiresAt: string | null
   refused?: boolean | undefined
 }

@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, claudeIsOfficial, keyCheck, limitNow, noLongerOfficial, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
@@ -81,7 +81,8 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
+  const official = () => claudeIsOfficial({ managed })
+  const accounts = watchAccounts({ official, commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
@@ -520,7 +521,7 @@ export function createRunner({
     const { agent, job } = run
     const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
-      const problem = await signInProblem(run)
+      const problem = await signInProblem(run) ?? (run.pictured && !official() ? noLongerOfficial : null)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
@@ -554,8 +555,23 @@ export function createRunner({
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       saved: event => delivered(run, event),
+      pictures: job.action === 'build' ? run.inputs : [], fetchPicture: (...given) => fetchPicture(run, ...given),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
+  }
+
+  async function fetchPicture(run, fileId, target, expected, signal) {
+    if (run.signIn?.official && !official()) throw new Error('Claude Code on this computer may now use another address than Anthropic’s own')
+    run.pictured = run.signIn?.official === true
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await writeInput(await api.input(run.id, fileId, signal), target, expected)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!(error instanceof Unreachable) || attempt >= TRIES - 1) throw error
+        await pause(retryMs[Math.min(attempt, retryMs.length - 1)], signal)
+      }
+    }
   }
 
   async function compareJob(run) {
@@ -703,6 +719,10 @@ export function createRunner({
     }
     await run.heard.promise
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (run.signIn?.official && !official()) {
+      void drop()
+      return dispatch(run, { type: 'fail', ...noLongerOfficial })
+    }
     try {
       source = await sourceOf(run)
     } catch (error) {

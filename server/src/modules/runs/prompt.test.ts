@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { blockLines } from './context.ts'
 import { EARLIER_CHARS, MESSAGE_CHARS, buildPrompt } from './prompt.ts'
 
 const RULES = [
@@ -204,4 +205,9 @@ test('a text from someone else that is cut keeps both its marks, and the cut is 
     assert.ok(prompt.length < limit + 5_000)
     assert.match(prompt, /<<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n[\s\S]*\n *<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\[Cut here, because it is too long for one message\./)
   }
+})
+
+test('the text of a document says where a picture stands and what it shows, and never names its file', () => {
+  const picture = { id: 'pic', type: 'picture', file: 'file_1', alt: ' The harbour\nat night ', width: 4, height: 3 }
+  assert.deepEqual(blockLines([{ id: 'a', type: 'p', text: 'Before' }, picture, { ...picture, alt: '' }]), ['Before', '[Picture: The harbour at night]', '[Picture]'])
 })

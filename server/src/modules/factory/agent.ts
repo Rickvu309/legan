@@ -8,7 +8,7 @@ import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseW
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
-import { section } from './prompt.ts'
+import { holdsPicture, section } from './prompt.ts'
 import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
 import type { Draft } from './store.ts'
@@ -107,6 +107,9 @@ function moreOf(data: Record<string, unknown>): string | false {
   return parts.length > 0 && parts.join('\n\n')
 }
 
+const picturesOf = ({ key }: OpenRecord): string =>
+  `[If Legan gave you pictures of ${key} with this request, the request names their files. If not, you have only the words under them: don’t guess what they show, and say so if the answer may depend on them. To let you see them, the person can mention ${key} in a message.]`
+
 const LISTED = new Set<FactoryRecordKind>(['requirement', 'blueprint', 'workOrder'])
 
 function listOf(rows: readonly Row[], room: number): string {
@@ -135,6 +138,8 @@ const linksOf = (record: OpenRecord, rows: readonly Row[]): string[] => {
   return rows.filter(row => row.id !== id && named.has(row.id)).map(rowText)
 }
 
+const openOf = (record: OpenRecord, mine: readonly FactorySuggestion[]) => mine.find(item => item.of === record.id && item.state === 'open') ?? null
+
 export function createAgentLane(factory: Factory): Lane {
   const { platform, records, store, runs, documents, revisions } = factory
   const { db, clock } = platform
@@ -152,7 +157,7 @@ export function createAgentLane(factory: Factory): Lane {
   }
 
   const shown = async (accountId: AccountId, record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {
-    const open = mine.find(item => item.of === record.id && item.state === 'open') ?? null
+    const open = openOf(record, mine)
     const waiting = open?.changes.filter(change => change.state === 'open').length ?? 0
     const text = withOpen(record, open)
     const words = (await documents.markdown(accountId, [text.body])).join('')
@@ -174,14 +179,19 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (place: Place, ids: readonly string[]): Promise<string> => {
-    const { rows, mine, open } = await db.tx(async tx => {
+  const contextOf = async (place: Place, ids: readonly string[]) => {
+    const { rows, mine, open, linked } = await db.tx(async tx => {
       const found: OpenRecord[] = []
       for (const id of ids) {
         const record = await suggestions.record(tx, place, id)
         if (record) found.push(record)
       }
-      return { rows: await rowsOf(tx, place.accountId, place.project), mine: await suggestions.mine(tx, place), open: found }
+      const answers: OpenRecord[] = []
+      for (const id of found[0]?.kind === 'blueprint' && Array.isArray(found[0].data['requirements']) ? found[0].data['requirements'].map(String) : []) {
+        const record = ids.includes(id) ? null : await suggestions.record(tx, place, id)
+        if (record && !record.archived) answers.push(record)
+      }
+      return { rows: await rowsOf(tx, place.accountId, place.project), mine: await suggestions.mine(tx, place), open: found, linked: answers }
     })
     const parts: string[] = []
     const leftOut: string[] = []
@@ -203,14 +213,15 @@ export function createAgentLane(factory: Factory): Lane {
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
     await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
-    return parts.join('\n\n')
+    const pictured = [...open.filter(({ key }) => !leftOut.includes(key)), ...linked].map(record => ({ of: record.key, body: withOpen(record, openOf(record, mine)).body }))
+    return { context: parts.join('\n\n'), pictured }
   }
 
   runs.promptRules(async (accountId, run) => {
     if (!run.factory || !run.projectId) return null
     const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
-    return { instructions: RULES, context: await contextOf(place, ids) }
+    return { instructions: RULES, ...(await contextOf(place, ids)) }
   })
 
   runs.tools(async (tx, run) => {
@@ -277,7 +288,8 @@ export function createAgentLane(factory: Factory): Lane {
       await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
       const rows = await rowsIn(tx)
-      return () => shown(place.accountId, record, mine, rows, READ_CHARS)
+      const { body } = withOpen(record, openOf(record, mine))
+      return async () => [await shown(place.accountId, record, mine, rows, READ_CHARS), ...(holdsPicture(body) ? [picturesOf(record)] : [])].join('\n\n')
     },
     uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsIn(tx), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {

@@ -148,8 +148,10 @@ const resultSection = (attempt: number) => (result: CheckResult): string =>
 
 const lengthOf = (texts: readonly string[]): number => texts.reduce((sum, text) => sum + text.length, 0)
 
+export const holdsPicture = (body: readonly Block[]): boolean => body.some(block => block.type === 'picture')
+
 export const bodiesOf = ({ body, blueprint, requirements }: BuildPrompt['inputs']): Block[][] =>
-  [body, body.filter(block => block.type !== 'quote'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
+  [body, body.filter(block => block.type !== 'quote' && block.type !== 'picture'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
 
 export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
   const { order, n, title, outOfScope, criteria, blueprint, requirements } = inputs

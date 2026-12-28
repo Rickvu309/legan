@@ -40,7 +40,7 @@ type MoreButtonProps = { items: MenuItems; label?: string }
 
 type EditorBlock = { text?: string }
 
-type DescriptionEditorBodyProps = { initial: unknown[]; placeholder: string; onChange: (blocks: EditorBlock[]) => void }
+type DescriptionEditorBodyProps = { initial: unknown[]; placeholder: string; takesPictures: boolean; onChange: (blocks: EditorBlock[]) => void }
 
 const DescriptionBody = Editor as ComponentType<DescriptionEditorBodyProps>
 
@@ -144,7 +144,7 @@ export function DescriptionEditor({ record, onChange }: DescriptionEditorProps) 
   const initial = record.descriptionBody || (record.description || '').split('\n').filter(Boolean).map(line => newBlock('p', line))
   return (
     <div className="ws-pdesc2">
-      <DescriptionBody key={record.id} initial={initial} placeholder="Add description…"
+      <DescriptionBody key={record.id} initial={initial} takesPictures={false} placeholder="Add description…"
         onChange={blocks => onChange({ descriptionBody: blocks, description: blocks.map(b => b.text).filter(Boolean).join('\n') })} />
     </div>
   )

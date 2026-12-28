@@ -68,12 +68,15 @@ const REPORT_FORMAT = [
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
 
+const PICTURE_RULE = '- A line that holds only ![what it shows](picture:ID) is a picture the person added. Keep that line as it is, or move or remove the whole line. You can’t add a picture or change its ID.'
+
 const REPORT_RULES = [
   'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
   'Make only the change the person asks for. Keep every other part as it is, word for word, including text the person wrote; never drop or reword a paragraph they did not ask you to change.',
   'Write it this way:',
   ...REPORT_FORMAT,
-  '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
+  PICTURE_RULE,
+  '- Other images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
 ].join('\n')
 
 const CHECK_FILE = '.legan-check.md'
@@ -198,6 +201,8 @@ function createRules(kind: DocumentKind, target: DocState): string {
 }
 
 type Reference = { doc: DocState; path: string }
+
+const picturedIn = (doc: DocState, of: string) => ('body' in doc.content ? [{ of, body: doc.content.body }] : [])
 
 function givenRules(given: readonly Reference[]): string {
   const named = given.map(r => `${r.path} is the ${noun(r.doc.kind)} ${quote(r.doc.title)}`).join('; ')
@@ -877,6 +882,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       check: sourced && tool.kind === 'document' ? checkRules('list') : null,
       slidesCheck: sourced && slides ? deckCheckRules('list') : null,
       inputs: read.inputs,
+      pictured: read.given.flatMap(({ doc: one, path }) => picturedIn(one, path)),
     }
   }
 
@@ -920,7 +926,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const sourced = run.hasSources || read.given.length > 0
     const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? deckCheckRules() : null
     const check = sourced && (slidesCheck || doc.kind === 'document' || creates === 'document') ? checkRules() : null
-    return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs, ...came.inputs] }
+    return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs, ...came.inputs], pictured: [...picturedIn(doc, name), ...read.given.flatMap(({ doc: one, path }) => picturedIn(one, path))] }
   }
 
   decks.targets(async (accountId, run, { tx }) => {

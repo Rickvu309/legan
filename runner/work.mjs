@@ -10,7 +10,8 @@ import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { newestOnRemote } from './newest.mjs'
-import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
+import { AGENT_HOME, PICTURE_FOLDER, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
+import { removePictures, withPictures } from './pictures.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
@@ -119,6 +120,7 @@ const PUT_BACK = 'git read-tree "$AT" && git checkout-index -a -f && { git updat
 const COPY = process.platform === 'darwin' ? 'cp -Rpc' : 'cp -a --reflink=auto'
 const KEEP = `rm -rf .git && ${COPY} ./. "$TO/code" && ${COPY} "$FROM_HOME/." "$TO/home" && cd "$TO/code" && GIT_WORK_TREE="$TO/code" git ls-files -z | xargs -0 rm -f --`
 const GIVE = `${COPY} "$FROM/code/." . && ${COPY} "$FROM/home/." "$TO_HOME"`
+const GIVE_PICTURES = `rm -rf ".git/${PICTURE_FOLDER}" && mkdir ".git/${PICTURE_FOLDER}" && cp "$FROM"/picture-* ".git/${PICTURE_FOLDER}/"`
 const GIVE_AGENT = `mkdir -p "$INTO/.cache" && ${COPY} "$FROM/home/." "$INTO"`
 
 async function copyCommits(objects, own, commits, signal) {
@@ -164,6 +166,7 @@ export async function checkout(repo, dir, { base, start }, branch, { signal, con
     await inside(GIVE_AGENT, { FROM: from, INTO: into }, 'Couldn’t copy the installed packages', { alsoReads: [from], alsoWrites: [temp] })
     return into
   }
+  const givePictures = from => inside(GIVE_PICTURES, { FROM: from }, 'Couldn’t copy the pictures', { alsoReads: [from] })
   const withFiles = async (onto, of, paths) => {
     const scratch = { env: { GIT_INDEX_FILE: join(dir, 'out/index') } }
     const what = 'Couldn’t prepare the code from before'
@@ -189,7 +192,7 @@ export async function checkout(repo, dir, { base, start }, branch, { signal, con
 
   await putBack(start, { ignored: true })
   await showCommit(start)
-  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, withFiles, setAside }
+  return { dir, code, own, temp, ownHome, env, mine, reads, showCommit, putBack, saveFiles, keepInstalled, givePackages, giveAgentHome, givePictures, withFiles, setAside }
 }
 
 async function identity(repo) {
@@ -469,6 +472,7 @@ export async function build(job, context) {
   await mayBuild(job, context, agent === 'codex' && !job.proxy?.address)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
+  const forgetPictures = () => removePictures(dir).catch(error => log(`couldn't remove the pictures of ${job.key}: ${error.message}`))
   let saved = null
   try {
     log(`builds ${job.key}, attempt ${job.attempt}, in ${dir}`)
@@ -482,10 +486,11 @@ export async function build(job, context) {
     })
     const packages = await packagesFor(job, base, place, kept, context)
     const agentHome = packages && await place.giveAgentHome(packages, agent)
+    const asked = await withPictures(prompt, place, context)
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log })
+    const outcome = await talk({ agent, model, prompt: asked, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }).finally(forgetPictures)
     const cost = spentOf(outcome)
     const { report, said } = saidIn(outcome.text, context)
     const question = questionOf(report)
@@ -500,6 +505,7 @@ export async function build(job, context) {
     onBuilt(built)
     return await checked(built, place, packages, context)
   } finally {
+    await forgetPictures()
     await release(!!saved)
   }
 }
@@ -772,8 +778,13 @@ export async function forgetOld(root, active, { olderThanMs, now = Date.now(), l
   const names = existsSync(root) ? readdirSync(root).filter(name => OWN_ENTRY.test(name)) : []
   for (const name of names) {
     const dir = join(root, name)
-    if (isHeld(dir) || active.some(id => name === id || name.startsWith(`${id}-`)) || now - statSync(dir).mtimeMs < olderThanMs) continue
+    if (isHeld(dir) || active.some(id => name === id || name.startsWith(`${id}-`))) continue
     try {
+      const { mtimeMs } = statSync(dir)
+      if (now - mtimeMs < olderThanMs) {
+        await removePictures(dir)
+        continue
+      }
       await removeTree(dir)
       log(`Removed the old build folder ${name}.`)
     } catch (error) {

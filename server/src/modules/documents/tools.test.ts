@@ -8,11 +8,13 @@ import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type IdentityHandle } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { PICTURES_FROM } from '../machines/testing/install.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { inTurn } from './convert.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import { CONVERT_LIMITS, CONVERT_TURNS, LIMITS } from './limits.ts'
+import { png } from './pictures.testkit.ts'
 import { TOOLS, toolsFor } from './tools.ts'
 import type { VersionSummary } from './versions.ts'
 
@@ -82,8 +84,8 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     return post('/api/runs', { requestId: `tool-${n}`, sessionId: `ses-${n}`, agent: 'claude', tool, message, ...more })
   }
   const start = async (tool: unknown, message: string, more?: Record<string, unknown>) => runOf(await ask(tool, message, more))
-  const claim = async (runId: string): Promise<RunSpec> => {
-    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION }) })
+  const claim = async (runId: string, more: object = {}): Promise<RunSpec> => {
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, ...more }) })
     const spec = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : [])).find(run => run.id === runId)
     if (!spec) throw new Error('the run was not handed out')
     return spec
@@ -1254,4 +1256,16 @@ test('in a conversation without a work item, the sentence that says why a docume
     assert.match(said[0]!, why)
     assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
   }
+})
+
+test('work on a document gets its pictures as files, named by their place in report.md', async () => {
+  const kept = await s.upload('kitchen.png', png(40, 30))
+  await s.put('documents', 'doc-kitchen', { title: 'Kitchen', body: [{ type: 'p', id: 'a', text: 'Before' }, { type: 'picture', id: 'b', file: kept.id, alt: 'The new kitchen', width: 40, height: 30 }] })
+  const run = await s.start(null, 'Describe the picture', { documentId: 'doc-kitchen', sources: ['doc-kitchen'] })
+  const spec = await s.claim(run.id, { version: PICTURES_FROM, accounts: [{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: null, address: null, official: true, expiresAt: null }] })
+  assert.deepEqual(spec.inputs.map(input => input.path), ['report.md', 'inputs/pictures/picture-1.png'])
+  assert.equal(spec.inputs[1]?.fileId, kept.id)
+  assert.match(await s.read(spec, 'report.md'), /!\[The new kitchen\]\(picture:/)
+  assert.match(parts(spec).rules, /- inputs\/pictures\/picture-1\.png: picture 1 of report\.md\n/)
+  await s.report(spec, { type: 'done', text: 'Done.' })
 })

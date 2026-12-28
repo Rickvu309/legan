@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { RunId, Tx } from '../../platform/index.ts'
-import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
+import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy, PICTURES_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { HUB_MOVED_TOPIC, type HubMoved } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
@@ -244,6 +244,25 @@ for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}
   s.platform.clock.advance(5_000)
   assert.deepEqual(await beat(HUB_JOBS_FROM), [], 'nor when the first hand-out got no answer')
   assert.equal((await s.run(build.id)).state, 'queued')
+})
+
+for (const [what, version, given] of [['takes its pictures along', PICTURES_FROM, true], ['with an older runner gets the words and the reason', oneBefore(PICTURES_FROM), false]] as const) test(`a build through the person’s own hub ${what}`, async () => {
+  const s = await hubBench()
+  await s.join()
+  const { id: fileId, sha256, size } = await s.files.put(s.person.accountId, { name: 'screen.png', body: new TextEncoder().encode('the screen'), source: 'upload' })
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
+  const beat = async () => (await s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  await beat()
+  await s.start({
+    sessionId: 'wo-1', prompt: 'Build it.', machineId: s.laptop.machineId, pick: { source: s.HUB, machine: s.laptop.machineId },
+    pictures: { shown: [{ of: 'WO-1', n: 1, file: { fileId, path: '.git/legan-pictures/picture-1.png', sha256, size } }], left: [] },
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const [spec] = await beat()
+  assert.ok(spec?.hub)
+  assert.deepEqual(spec.inputs.map(input => input.path), given ? ['.git/legan-pictures/picture-1.png'] : [])
+  assert.equal(/too old to be given pictures and needs an update/.test(spec.prompt), !given)
+  assert.equal(spec.signIn?.official, undefined)
 })
 
 for (const router of [true, false]) {
@@ -1312,4 +1331,26 @@ for (const drained of [true, false]) test(`work waits for a teammate’s hub whi
   await waits([picked.id, routed.id, next.id])
   assert.deepEqual(await beatStudio(), [])
   assert.ok((await s.beat()).every(spec => spec.hub?.join === 'guest_anna'))
+})
+
+test('work through the person’s own hub gets the pictures of its texts, and work through another person’s hub gets the words and the reason', async () => {
+  const s = await guestBench(true)
+  const { id: fileId, size, sha256 } = await s.files.put(s.person.accountId, { name: 'screen.png', body: new TextEncoder().encode('picture'), source: 'upload' })
+  s.runs.pictures(async () => ({ fileId, type: 'png', size, sha256 }))
+  await s.records.mutate<string>(s.person.accountId, 'browser', [{ mutationId: 'shown', op: 'put', collection: 'documents', id: 'doc-shown', data: { title: 'Plan', body: [{ type: 'picture', id: 'p', file: fileId, alt: 'The new screen', width: 1, height: 1 }] } }])
+  await s.beat()
+  await s.beat({ state: 'silent' })
+  await s.start({ sources: ['doc-shown'], pick: { source: 'claude/hub/guest_anna' } })
+  const [theirs] = await s.beat()
+  assert.deepEqual([theirs?.hub?.join, theirs?.inputs], ['guest_anna', []])
+  assert.match(theirs?.prompt ?? '', /because this work goes through a hub that is not the person’s own\./)
+  const own = await hubBench()
+  const added = await own.files.put(own.person.accountId, { name: 'screen.png', body: new TextEncoder().encode('picture'), source: 'upload' })
+  own.runs.pictures(async () => ({ fileId: added.id, type: 'png', size: added.size, sha256: added.sha256 }))
+  await own.records.mutate<string>(own.person.accountId, 'browser', [{ mutationId: 'shown', op: 'put', collection: 'documents', id: 'doc-shown', data: { title: 'Plan', body: [{ type: 'picture', id: 'p', file: added.id, alt: 'The new screen', width: 1, height: 1 }] } }])
+  await own.join()
+  await own.start({ sources: ['doc-shown'], pick: { source: own.HUB } })
+  const [mine] = await own.beat(own.laptop)
+  assert.ok(mine?.hub)
+  assert.deepEqual(mine.inputs.map(input => input.path), ['inputs/pictures/picture-1.png'])
 })

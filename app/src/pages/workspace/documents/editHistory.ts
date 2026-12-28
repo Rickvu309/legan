@@ -1,4 +1,4 @@
-type Typed = { id: string; text?: string }
+type Typed = { id: string; text?: string; alt?: string }
 
 type Step<B> = { blocks: B[]; id: string | null; typing: boolean; at: number }
 
@@ -17,7 +17,7 @@ function firstChange<B extends Typed>(before: readonly B[], after: readonly B[])
   return (at < 0 ? after.at(-1) : after[at])?.id ?? null
 }
 
-const shapeOf = ({ text: _text, html: _html, ...shape }: Typed & { html?: string }): string => JSON.stringify(shape)
+const shapeOf = ({ text: _text, html: _html, alt: _alt, ...shape }: Typed & { html?: string }): string => JSON.stringify(shape)
 
 export function createEditHistory<B extends Typed>(now: () => number = Date.now) {
   let past: Step<B>[] = []
@@ -42,7 +42,7 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
     note(before: B[], after: B[]) {
       const id = onlyChange(before, after)
       const was = before.find(b => b.id === id), is = after.find(b => b.id === id)
-      const typing = !!was && !!is && was.text !== is.text && shapeOf(was) === shapeOf(is)
+      const typing = !!was && !!is && (was.text !== is.text || was.alt !== is.alt) && shapeOf(was) === shapeOf(is)
       const at = now()
       const last = past.at(-1)
       future = []

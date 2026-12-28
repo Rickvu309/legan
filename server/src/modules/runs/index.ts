@@ -16,6 +16,7 @@ import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
+import { BUILD_FOLDER, gatherPictures, type Pictured, type PictureReader, type RunPictures } from './pictures.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
@@ -67,7 +68,7 @@ import type { BuildHold, HeldFor } from './holds.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
-export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
+export type { Agent, RunPictures, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled, RunState, RunView, StartInput }
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
@@ -114,6 +115,8 @@ export type RunsHandle = {
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
+  pictures(reader: PictureReader): void
+  buildPictures(accountId: AccountId, pictured: readonly Pictured[]): Promise<RunPictures | null>
   standing(provider: Standing): void
   namedFiles(names: NamedFiles): void
   startedIn(provider: StartedIn): void
@@ -282,7 +285,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; pictures: PictureReader | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, pictures: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -344,7 +347,7 @@ export const runs: Module<RunsHandle> = {
         if (!message || !computer) throw new Error('A work run needs a message and a computer.')
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
           sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
+          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, pictures: input.pictures ?? null, startedBy: input.startedBy ?? accountId,
         })
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
@@ -587,6 +590,14 @@ export const runs: Module<RunsHandle> = {
       material(provider) {
         if (rules.material) throw new Error('runs already has a provider of material')
         rules.material = provider
+      },
+      pictures(reader) {
+        if (rules.pictures) throw new Error('runs already has a reader of pictures')
+        rules.pictures = reader
+      },
+      async buildPictures(accountId, pictured) {
+        const read = rules.pictures
+        return read && gatherPictures(pictured, file => read(accountId, file), BUILD_FOLDER)
       },
       standing(provider) {
         if (rules.standing) throw new Error('runs already has a provider of standing')

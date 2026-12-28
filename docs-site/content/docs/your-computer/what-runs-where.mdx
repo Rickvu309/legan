@@ -79,7 +79,7 @@ Legan also stores a scrambled mark of your AI account, to tell that two of your 
 
 If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address you set with its own key.
 
-If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
+If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key. It also sends whether it is sure that Claude Code sends its work straight to Anthropic. It is not sure if company settings are there, or if a setting names another provider.
 
 What the runner sends about your accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
 
@@ -88,6 +88,8 @@ The runner checks about every ten minutes, when you select **Check again** in th
 ## What goes to Anthropic or OpenAI
 
 Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
+
+Pictures inside a document, requirement or blueprint go along only when the work runs on your own computer with Claude Code signed in at Anthropic's own address, or through your own hub. This holds for builds too. Any other work and work with Codex get only the words under them. So does work on a computer where Legan can't be sure of the address, such as one where your company manages the settings of Claude Code, one that runs Windows, or one where Legan needs an update. A picture file you attach to a request goes along like any other file.
 
 If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub or a teammate's, the requests go to that address first. Whoever runs it can read them.
 

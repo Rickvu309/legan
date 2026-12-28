@@ -16,7 +16,7 @@ const say = text => out({ type: 'assistant', message: { model: 'haiku', content:
 const done = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.002, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
 const wait = () => setInterval(() => {}, 1000)
 let prompt = ''
-process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }); eval(prompt) })
+process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: process.env.LEGAN_FAKE_KEY_SOURCE }); eval(prompt.split('\\n\\nLegan couldn’t get ')[0]) })
 `
 export const TOKENS = { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } }
 export const FIX = "fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n'); done('Fixed sum.')"

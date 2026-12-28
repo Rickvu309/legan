@@ -153,6 +153,7 @@
       "fingerprint": "It sends a fingerprint too",
       "mark": "a scrambled mark of your AI account",
       "address": "the runner sends the name of that server",
+      "official": "whether it is sure that Claude Code sends its work straight to Anthropic",
       "expiresAt": "when the sign-in expires",
       "refused": "whether the tool just refused it"
     }

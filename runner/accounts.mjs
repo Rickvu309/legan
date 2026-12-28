@@ -10,6 +10,7 @@ import { closeCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
+import { OUTRANKS_A_KEY, managedFor, settingsOfPerson } from './source.mjs'
 import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
@@ -94,9 +95,11 @@ const hmac = (key, value) => createHmac('sha256', key).update(value).digest('hex
 
 const ON_THIS_COMPUTER = /^(?:localhost|.+\.localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\])\.?$/
 
+const settingIn = (settings, env, name) => Object.hasOwn(settings.env ?? {}, name) ? settings.env[name] : env[name]
+
 export function claudeAddress(settings = personalSettings(), env = process.env) {
   const set = name => {
-    const value = Object.hasOwn(settings.env ?? {}, name) ? settings.env[name] : env[name]
+    const value = settingIn(settings, env, name)
     return typeof value === 'string' ? value.trim() : ''
   }
   const url = URL.parse(set('ANTHROPIC_BASE_URL'))
@@ -111,6 +114,34 @@ const PARTS_OF = {
   third_party: /^(?!.*REGION)(?:AWS_|GOOGLE_|GCLOUD_|AZURE_|CLAUDE_CODE_(?:USE|SKIP)_|ANTHROPIC_(?:AWS|BEDROCK|VERTEX|FOUNDRY)_)/,
 }
 const plain = value => String(value ?? '').trim().replace(/^(?:true|yes|on)$/i, '1').replace(/^(?:0|false|no|off)$/i, '')
+
+const ONLY_KEYS = new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_OAUTH_TOKEN'])
+const SENDS_ELSEWHERE = OUTRANKS_A_KEY.filter(name => !ONLY_KEYS.has(name))
+const OFFICIAL = 'https://api.anthropic.com'
+
+function settingsRead() {
+  try {
+    return JSON.parse(readFileSync(settingsOfPerson(), 'utf8')) ?? {}
+  } catch (error) {
+    return error.code === 'ENOENT' ? {} : null
+  }
+}
+
+function staysOfficial(settings, env) {
+  const address = String(settingIn(settings, env, 'ANTHROPIC_BASE_URL') ?? '').trim()
+  return (!address || URL.parse(address)?.origin === OFFICIAL) && !SENDS_ELSEWHERE.some(name => plain(settingIn(settings, env, name)))
+}
+
+export function claudeIsOfficial({ settings = settingsRead(), env = process.env, managed = managedFor, platform = process.platform } = {}) {
+  if (platform === 'win32' || !settings) return false
+  try {
+    return managed('claude') === null && [settings, {}].every(own => staysOfficial(own, env))
+  } catch {
+    return false
+  }
+}
+
+export const noLongerOfficial = { reason: 'account_changed', error: 'This work holds pictures, and Claude Code on this computer may now send them to another address than Anthropic’s own, so it did not start. Nothing else was tried. Try again, and Legan leaves the pictures out if that is still so.' }
 
 function ownSettingsDecide(method) {
   const own = personalSettings()
@@ -306,7 +337,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now, official = claudeIsOfficial }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -319,7 +350,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const left = {}
 
   const report = () => {
-    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean).map(account => account.agent === 'claude' ? { ...account, official: official() } : account)
     return settled || list.length ? list : null
   }
 
