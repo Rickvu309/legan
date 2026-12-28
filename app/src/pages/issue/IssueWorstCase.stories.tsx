@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { Button, Input, Popover, Stack, usePopover } from '../../design-system/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 import type { ProjectsView, Update } from '../../../../shared/index.ts'
@@ -334,5 +336,159 @@ export const NewProjectWorstChips: Story = {
     }
     const edge = box(dialog.querySelector('.ws-pchips')!).right + .5
     await expect([LONG_PERSON, LONG_INITIATIVE].filter(name => box(withText(dialog, '.ws-pchip', name)).right > edge), 'every chip ends inside the form').toEqual([])
+  },
+}
+
+export const IssueReactionByKeys: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'A reaction can be added with the keyboard alone',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [trigger] = await c.findAllByRole('button', { name: 'Add reaction' })
+    trigger!.focus()
+    await userEvent.keyboard('{Enter}')
+    const picker = within(await screen.findByRole('dialog', { name: 'Add reaction' }))
+    await waitFor(() => expect(picker.getByRole('button', { name: 'React with 👍' }), 'the first reaction has the focus').toHaveFocus())
+    await userEvent.tab()
+    await expect(picker.getByRole('button', { name: 'React with 👎' }), 'Tab goes to the next reaction').toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await c.findByRole('button', { name: '👎 1, remove your reaction' })).toBeVisible()
+    await waitFor(() => expect(trigger, 'the focus returns to the button').toHaveFocus())
+  },
+}
+
+function Suggesting() {
+  const [text, setText] = useState('')
+  const [field, setField] = useState<HTMLInputElement | null>(null)
+  const pointed = usePopover<HTMLButtonElement>()
+  return (
+    <Stack gap={3} style={{ padding: 24, width: 280 }}>
+      <Input ref={setField} aria-label="Message" value={text} onChange={e => setText(e.target.value)} />
+      {text && <Popover anchor={field} onClose={() => setText('')} label="Suggestions"><Button kind="ghost">First suggestion</Button></Popover>}
+      <Button ref={pointed.ref} aria-expanded={pointed.open} onClick={pointed.toggle}>Options</Button>
+      {pointed.open && <Popover anchor={pointed.anchor} onClose={pointed.close} label="Options"><Button kind="ghost">First option</Button></Popover>}
+    </Stack>
+  )
+}
+
+export const PopoverLeavesTyping: Story = {
+  render: () => <Suggesting />,
+  name: 'A popover that opens while somebody types leaves the focus in the field, and one opened with the pointer leaves it on its button',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox', { name: 'Message' })
+    await userEvent.click(field)
+    await userEvent.keyboard('a')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Suggestions' })).toBeVisible())
+    await userEvent.keyboard('n')
+    await expect(field, 'typing goes on in the field').toHaveFocus()
+    await expect(field).toHaveValue('an')
+    await userEvent.clear(field)
+    const options = c.getByRole('button', { name: 'Options' })
+    await userEvent.click(options)
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Options' })).toBeVisible())
+    await expect(options, 'the pointer leaves the focus on the button').toHaveFocus()
+  },
+}
+
+const MANY = 60
+const CHOSEN = 'many-55'
+const withManyProjects = () => update(s => ({
+  projects: [...s.projects, ...Array.from({ length: MANY }, (_, i) => ({ ...s.projects.find(p => p.id === 'q1-launch')!, id: `many-${i + 1}`, name: `Client ${i + 1}: yearly review` }))],
+  issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, project: CHOSEN } : i),
+}))
+
+export const IssueManyProjects: Story = {
+  ...page('/issue/ADV-1', { setup: withManyProjects }),
+  name: 'With sixty projects the project menu keeps its search field in view, and the marked project is never behind it',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /Project: Client 55/ }))
+    const field = await screen.findByRole('textbox', { name: 'Move to project…' })
+    const popover = box(field.closest('.popover')!)
+    await expect(field.closest('.popover')!.scrollHeight, 'the menu is longer than its window').toBeGreaterThan(popover.height)
+    const inView = (words: string) => waitFor(() => {
+      const frame = box(field.closest('.popover')!)
+      const search = box(field.closest('.menu-search')!)
+      const marked = document.getElementById(field.getAttribute('aria-activedescendant')!)!
+      expect(marked, 'the expected row is marked').toHaveTextContent(words)
+      expect(search.top, 'the search field starts inside the menu').toBeGreaterThanOrEqual(frame.top - .5)
+      expect(search.bottom, 'the search field ends inside the menu').toBeLessThanOrEqual(frame.bottom + .5)
+      expect(document.elementFromPoint(box(field).left + 4, (search.top + search.bottom) / 2), 'nothing covers the search field').toBe(field)
+      expect(box(marked).top, 'the marked row is below the search field').toBeGreaterThanOrEqual(search.bottom - .5)
+      expect(box(marked).bottom, 'the marked row ends inside the menu').toBeLessThanOrEqual(frame.bottom + .5)
+    })
+    await inView('Client 55: yearly review')
+    await userEvent.keyboard('{End}')
+    await inView('Create new project…')
+    await userEvent.keyboard('{Home}')
+    await inView('No project')
+  },
+}
+
+export const IssueMenuNames: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Each property menu of an issue is named after its property',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const names: (string | null)[] = []
+    for (const property of [/Status: /, /Priority: /, /Assignee: /, /, change labels$/, /Project: /]) {
+      await userEvent.click(await c.findByRole('button', { name: property }))
+      names.push((await screen.findByRole('menu')).getAttribute('aria-label'))
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+    await expect(names).toEqual(['Status', 'Priority', 'Assignee', 'Labels', 'Project'])
+  },
+}
+
+export const IssueAssigneeMenuNames: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'A person in the assignee menu is read by name, without the initials of the picture',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /Assignee: / }))
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: /^Lan Nguyễn/ })).toBeVisible())
+  },
+}
+
+export const IssueAssigneeRowName: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'The assignee of an issue is read as the property and the name, without the initials of the picture',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: /^Assignee: / })).toBeVisible()
+  },
+}
+
+export const IssueActivityNames: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Beside a name in the activity the initials of the picture are not read',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('article', { name: 'Comment by Lan Nguyễn' })
+    const rows = [...canvasElement.querySelectorAll('.actfeed-event, .actfeed-card-head')].filter(row => row.querySelector('.actfeed-glyph .avatar') && row.querySelector('.actfeed-actor'))
+    await expect(rows.some(row => row.matches('.actfeed-event')), 'an event has a picture and a name').toBe(true)
+    await expect(rows.some(row => row.matches('.actfeed-card-head')), 'a comment has a picture and a name').toBe(true)
+    await expect(rows.filter(row => !row.querySelector('.actfeed-glyph .avatar')!.closest('[aria-hidden=true]')).map(row => row.textContent)).toEqual([])
+  },
+}
+
+const LONG_PARENT = 'Đối chiếu công nợ và chuẩn bị biên bản nghiệm thu với toàn bộ khách hàng doanh nghiệp khu vực phía Nam trước khi gửi báo cáo tài chính hợp nhất quý IV năm 2026 cho kiểm toán độc lập và hội đồng quản trị'
+const withLongParent = () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, title: LONG_PARENT } : i) }))
+
+export const IssueLongParent: Story = {
+  ...page('/issue/ADV-91', { setup: withLongParent }),
+  name: 'A parent title that is cut is named in full in a tooltip, with the pointer and with the keyboard',
+  play: async ({ canvasElement }) => {
+    const parent = await within(canvasElement).findByRole('button', { name: /^ADV-1/ })
+    const title = parent.querySelector('.relchip-title')!
+    await expect(title.scrollWidth, 'the title is cut').toBeGreaterThan(title.clientWidth)
+    await userEvent.hover(parent)
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_PARENT)
+    await userEvent.unhover(parent)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    parent.focus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab()
+    await expect(parent).toHaveFocus()
+    await expect(await screen.findByRole('tooltip', {}, { timeout: 2000 })).toHaveTextContent(LONG_PARENT)
   },
 }
