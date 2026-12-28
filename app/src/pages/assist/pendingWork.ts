@@ -94,9 +94,10 @@ export const restartStart = (id: string, at: string) => (state: StartState): Par
 export type NewIds = ReadonlyMap<string, string | null>
 
 function movedInput(input: unknown, ids: NewIds): unknown {
-  const { issueId, sources, ...rest } = input as { issueId?: string | null; sources?: string[] }
+  const { issueId, sources, addedByHand, ...rest } = input as { issueId?: string | null; sources?: string[]; addedByHand?: string[] }
   if (issueId && ids.get(issueId) === null) return null
-  return { ...rest, ...(issueId !== undefined && { issueId: ids.get(issueId ?? '') ?? issueId }), ...(sources && { sources: sources.flatMap(id => (ids.has(id) ? ids.get(id) ?? [] : id)) }) }
+  const move = (id: string) => ids.has(id) ? ids.get(id) ?? [] : id
+  return { ...rest, ...(issueId !== undefined && { issueId: ids.get(issueId ?? '') ?? issueId }), ...(sources && { sources: sources.flatMap(move) }), ...(addedByHand?.some(id => ids.get(id) !== null) && { addedByHand: addedByHand.flatMap(move) }) }
 }
 
 export const movedStarts = (ids: NewIds) => (state: StartState): Partial<StartState> => {
