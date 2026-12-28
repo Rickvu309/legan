@@ -7,11 +7,9 @@ import { join, resolve } from 'node:path'
 const cli = resolve(import.meta.dirname, '..')
 export const repo = resolve(cli, '..')
 
-export function checkout(t) {
-  const root = mkdtempSync(join(tmpdir(), 'legan-cli-test-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+export function checkoutAt(root) {
   const app = join(root, 'app')
-  mkdirSync(app)
+  mkdirSync(app, { recursive: true })
   for (const path of ['src', 'scripts', '.storybook', 'public', 'index.html', 'vite.config.js', 'package.json', 'bun.lock']) {
     cpSync(join(repo, 'app', path), join(app, path), { recursive: true })
   }
@@ -19,6 +17,12 @@ export function checkout(t) {
   cpSync(join(repo, 'shared'), join(root, 'shared'), { recursive: true })
   symlinkSync(join(repo, 'app/node_modules'), join(app, 'node_modules'), 'junction')
   return { root, app, pages: join(app, 'src/pages') }
+}
+
+export function checkout(t) {
+  const root = mkdtempSync(join(tmpdir(), 'legan-cli-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return checkoutAt(root)
 }
 
 function options(cwd) {

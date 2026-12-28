@@ -8,6 +8,21 @@ import { validateFeature, validateSlug } from './create.js'
 
 const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+export function buildStorybook(app, output) {
+  const require = createRequire(join(app, 'package.json'))
+  const pkg = require.resolve('storybook/package.json')
+  const bin = require(pkg).bin
+  const storybook = join(dirname(pkg), typeof bin === 'string' ? bin : bin.storybook)
+  const result = spawnSync(process.execPath, ['scripts/heavy-slot.mjs', 'node cli check: Storybook build', '--', process.execPath, storybook, 'build', '--quiet', '--output-dir', output], {
+    cwd: app, encoding: 'utf8', env: process.env, maxBuffer: 8 * 1024 * 1024,
+  })
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    const text = [result.stdout, result.stderr].filter(Boolean).join('\n').trim()
+    throw new Error(`Storybook build failed\n${text || result.signal}`)
+  }
+}
+
 export async function check(app, slugs, progress, options = {}) {
   const checks = []
   const run = (name, args, env = {}) => {
@@ -62,14 +77,12 @@ export async function check(app, slugs, progress, options = {}) {
       throw new Error('No Storybook build at app/storybook-static. Run without --no-build or pass --storybook-dir <path>.')
     }
   } else {
-    const require = createRequire(join(app, 'package.json'))
-    const pkg = require.resolve('storybook/package.json')
-    const bin = require(pkg).bin
-    const storybook = join(dirname(pkg), typeof bin === 'string' ? bin : bin.storybook)
     output = mkdtempSync(join(tmpdir(), 'legan-stories-'))
     cleanup = true
+    progress('Storybook build')
     try {
-      run('Storybook build', ['scripts/heavy-slot.mjs', 'node cli check: Storybook build', '--', process.execPath, storybook, 'build', '--quiet', '--output-dir', output])
+      buildStorybook(app, output)
+      checks.push('Storybook build')
     } catch (error) {
       rmSync(output, { recursive: true, force: true })
       throw error

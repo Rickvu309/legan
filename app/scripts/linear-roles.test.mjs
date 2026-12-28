@@ -6,7 +6,7 @@ import { describeExpected, measuredAt, readFactorySpec, readSpec, readTable, res
 const spec = await readSpec()
 const table = await readTable()
 const built = new URL('../storybook-static/index.json', import.meta.url)
-const cliStories = readFileSync(new URL('../../cli/test/stories.test.js', import.meta.url), 'utf8')
+const cliStories = readFileSync(new URL('../../cli/test/stories-examples.js', import.meta.url), 'utf8')
 
 test('every role in the table names a measured value in linear-spec.json', () => {
   const roles = resolveRoles(spec, table)
