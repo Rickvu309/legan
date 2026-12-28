@@ -2,17 +2,18 @@ import type { AgentId, HubForm, HubReport, HubSource, SourcePlace, SourceState }
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_KEY, hubIn } from './names.ts'
 import { placeState } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
+
+export { hubIn }
 
 const FORM_OF: Record<AgentId, HubForm> = { claude: 'anthropic', codex: 'responses' }
 const THROUGH_A_HUB: readonly AgentId[] = ['claude']
 
-const HUB_KEY = /^(claude|codex)\/hub\/(.+)$/
 const hubKey = (agent: AgentId, hub: string): HubSource => `${agent}/hub/${hub}`
 
 export const isHubKey = (key: string | null | undefined): key is HubSource => HUB_KEY.test(key ?? '')
-export const hubIn = (key: string): string | null => HUB_KEY.exec(key)?.[2] ?? null
 
 function isGuestKey(key: string | null): boolean {
   const hub = hubIn(key ?? '')

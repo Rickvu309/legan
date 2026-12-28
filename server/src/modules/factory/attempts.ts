@@ -75,7 +75,10 @@ export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>>
 
 export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
   resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
-  owns: async machine => !!await machines.ownComputer(tx, accountId, person, machine),
+  owns: async asked => {
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
+    return !!await machines.ownComputer(tx, accountId, person, machine)
+  },
   target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx }),
 })

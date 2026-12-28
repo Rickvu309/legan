@@ -30,8 +30,9 @@ export function createTries({ requireAccount, platform, records, machines, runs,
     return found?.data && !found.deleted ? { ...found.data, id } : null
   }
 
-  const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
+  const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine: asked, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
     await requireOn(buildGate, tx, accountId)
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     const id = tryId(machine, repository)
     const last = await saved(tx, accountId, id)
     if (last?.state === 'running') return last
