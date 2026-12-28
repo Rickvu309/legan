@@ -356,13 +356,11 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
     }
   }
 
-  const askFile: typeof ask = async (call, job) => {
-    const reply = await ask(call, job)
-    return wasUsed(reply) ? ask(call, job) : reply
-  }
-
   const expect = async <O extends EngineReply['op']>(account: string, op: O, job: EngineJob, key = SHARED): Promise<Extract<EngineReply, { op: O }>> => {
-    const reply = await inSlot(account, key, call => (op === 'file' ? askFile : ask)(call, job))
+    const reply = await inSlot(account, key, async call => {
+      const first = await ask(call, job)
+      return key === SHARED && wasUsed(first) ? ask(call, job) : first
+    })
     if (reply.op === 'failed') {
       const error = new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
       if (OVER.test(reply.reason)) log.warn('decks.job_failed', { job: job.op, ...error.kind })
