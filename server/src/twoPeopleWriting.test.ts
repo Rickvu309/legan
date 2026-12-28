@@ -31,12 +31,12 @@ async function document(who: Person, id: string, data: Data): Promise<string[]> 
 
 async function whatChanges(who: Person, reader: Person, collection: string, id: string, tries: readonly Try[]): Promise<string[]> {
   const changed: string[] = []
+  const now = async () => ({ record: (await reader.all(collection)).find(one => one.id === id), versions: collection === 'documents' ? (await reader.ask('GET', { path: `/documents/${id}/versions` })).text : null })
   for (const [name, method, ask] of tries) {
-    const before = (await reader.all(collection)).find(one => one.id === id)
-    const { status, text } = await who.ask(method, ask(id, before?.rev ?? 0))
+    const before = await now()
+    const { status, text } = await who.ask(method, ask(id, before.record?.rev ?? 0))
     assert.ok(status < 500, `${name} answered ${status}: ${text}`)
-    const after = (await reader.all(collection)).find(one => one.id === id)
-    if (JSON.stringify(after) !== JSON.stringify(before)) changed.push(`${who.name}: ${name}`)
+    if (JSON.stringify(await now()) !== JSON.stringify(before)) changed.push(`${who.name}: ${name}`)
   }
   return changed
 }
@@ -65,10 +65,10 @@ test('D1 a person who can view a document changes nothing in it', async t => {
 })
 
 test('D2 a write to a closed document is answered like one to a document that does not exist', async t => {
-  const id = 'closed-plan'
-  await document(member, id, { visibility: 'Restricted' })
   const asks: readonly Try[] = [...WRITES, ['saves a form that is not whole', 'POST', one => ({ path: `/documents/${one}/save`, body: { requestId: fresh() } })], DELETES]
   const told = async (who: Person) => {
+    const id = `closed-to-${who.name}`
+    await document(member, id, { visibility: 'Restricted' })
     const differs: string[] = []
     for (const [name, method, ask] of asks) {
       const { theirs, none } = await asForNobody(who, id, one => ask(one, 1), method)
@@ -77,7 +77,7 @@ test('D2 a write to a closed document is answered like one to a document that do
     return differs
   }
   assert.deepEqual(await told(stranger), [])
-  assert.deepEqual(await whatChanges(member, member, 'documents', id, WRITES.slice(1, 2)), [`${member.name}: saves`])
+  assert.deepEqual(await whatChanges(member, member, 'documents', `closed-to-${stranger.name}`, WRITES.slice(1, 2)), [`${member.name}: saves`])
   await waitsFor(t, '3a', async () => assert.deepEqual([...await told(admin), ...await told(owner), ...await told(guest)], []))
 })
 
@@ -237,8 +237,10 @@ test('H15 a member and a guest change no role, no other person and no access of 
   await waitsFor(t, 'W2', async () => {
     const changed: string[] = []
     for (const who of [member, guest]) {
+      const other = `other-of-${who.name}`
+      await owner.put('people', other, { id: other, name: other, role: 'Member' })
       changed.push(...await whatChanges(who, owner, 'people', who.accountId, [patches('people', 'raises themselves', { role: 'Admin' })]))
-      changed.push(...await whatChanges(who, owner, 'people', colleague.accountId, [patches('people', 'changes another person', { name: 'Renamed' }), ['removes another person', 'POST', mutation('people', 'delete')]]))
+      changed.push(...await whatChanges(who, owner, 'people', other, [patches('people', 'changes another person', { name: 'Renamed' }), ['removes another person', 'POST', mutation('people', 'delete')]]))
       changed.push(...await whatChanges(who, owner, 'teams', 'studio', [patches('teams', 'closes the open team', { access: 'invite' })]))
     }
     assert.deepEqual(changed, [])

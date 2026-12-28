@@ -10,7 +10,7 @@ const { platform, channels, first: person, fresh } = two
 
 const QUERIES: Readonly<Record<string, string>> = { '/runs/tokens': '?from=2026-12-10&days=7&zone=UTC', '/sync/project-history': '?zone=UTC' }
 const paragraph = (text: string) => ({ id: 'b1', type: 'p', text })
-const masked = (text: string) => text.replace(/\b([a-z]+)_[0-9A-HJKMNP-TV-Z]{26}\b/g, '$1_<id>').replace(/task\+v-[a-z2-7]+/g, 'task+v-<id>').replace(/\b\d+\.\d+\.\d+\b/g, '<version>')
+const masked = (text: string) => text.replace(/\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, '<uuid>').replace(/\b([a-z]+)_[0-9A-HJKMNP-TV-Z]{26}\b/g, '$1_<id>').replace(/\bsess_[0-9a-f]{32}\b/g, 'sess_<id>').replace(/"person":"[0-9a-f]{32}"/g, '"person":"<mark>"').replace(/task\+v-[a-z2-7]+/g, 'task+v-<id>').replace(/\b\d+\.\d+\.\d+\b/g, '<version>')
 const digest = (text: string) => createHash('sha256').update(masked(text)).digest('hex').slice(0, 16)
 
 test('A8 a person alone in a workspace gets the saved answer from each address', async t => {
