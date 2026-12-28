@@ -41,7 +41,7 @@ export async function oneWorkspace(options: TestPlatformOptions = {}) {
     joined.set(who.accountId, { workspace: owner.accountId, role })
     return who
   }
-  return { ...two, owner, admin: await joins('admin', 'Admin'), member: await joins('member', 'Member'), colleague: await joins('colleague', 'Member'), guest: await joins('guest', 'Guest'), stranger }
+  return { ...two, owner, admin: await joins('admin', 'Admin'), member: await joins('member', 'Member'), colleague: await joins('colleague', 'Member'), guest: await joins('guest', 'Guest'), stranger, leaves: (who: Person) => joined.delete(who.accountId) }
 }
 
 export type Workspace = Awaited<ReturnType<typeof oneWorkspace>>
