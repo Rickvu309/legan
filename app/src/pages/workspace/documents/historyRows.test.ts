@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DocRevision } from '../../../../../shared/index.ts'
 import { authorName, changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionNote, versionTitle } from './historyRows.ts'
+import * as historyRows from './historyRows.ts'
 
 type Row = { n: number; author: string | null; reason: string; restoredFrom: number | null; applied: boolean; kept?: boolean; time?: string }
 
@@ -98,8 +99,26 @@ test('the autosaves since the last chosen version fold into one row, the newest,
   assert.deepEqual(foldAutosaves([]), [])
 })
 
+test('an autosave row carries its stored number quietly, and the folded row carries the first and the last it holds', () => {
+  const auto = (n: number) => v(n, { reason: 'saved', kept: false })
+  const numbers = (list: Row[]) => foldAutosaves(list).map(row => { const { title, number } = historyRow(row, ctx); return [title, number] })
+  assert.deepEqual(numbers([auto(7), auto(6), v(5, { reason: 'saved', kept: true }), auto(4), v(3)]), [['Autosaved', 'versions 6 to 7'], ['Version 5', undefined], ['Autosaved', 'version 4'], ['Version 3', undefined]])
+  assert.deepEqual(numbers([auto(9), auto(8), auto(7), auto(6), v(5)])[0], ['Autosaved', 'versions 6 to 9'])
+  assert.deepEqual(numbers([auto(6), v(5)])[0], ['Autosaved', 'version 6'])
+  assert.deepEqual(numbers([v(8), auto(7), auto(6), v(5)]).map(([, number]) => number), [undefined, 'version 7', 'version 6', undefined])
+})
+
+test('an address with the number of a folded autosave finds the row that holds it, and any other number finds only its own row', () => {
+  const auto = (n: number) => v(n, { reason: 'saved', kept: false })
+  const rows = foldAutosaves([auto(8), auto(7), auto(6), v(5), auto(4), v(3), v(1)])
+  const found = (n: number) => historyRows.rowOf(rows, n)?.n
+  assert.deepEqual([8, 7, 6].map(found), [8, 8, 8])
+  assert.deepEqual([5, 4, 3, 1].map(found), [5, 4, 3, 1])
+  assert.deepEqual([9, 2, 0].map(found), [undefined, undefined, undefined])
+})
+
 test('an autosave row reads Autosaved, never as a numbered save by you, and names someone else who typed it', () => {
-  assert.deepEqual(historyRow(v(7, { reason: 'saved', kept: false }), ctx), { n: 7, title: 'Autosaved', who: '', note: '' })
+  assert.deepEqual(historyRow(v(7, { reason: 'saved', kept: false }), ctx), { n: 7, title: 'Autosaved', number: 'version 7', who: '', note: '' })
   assert.equal(historyRow(v(7, { reason: 'saved', kept: false, author: 'ln' }), ctx).who, 'Lan Nguyễn')
   assert.deepEqual(historyRow(v(5, { reason: 'saved', kept: true }), ctx), { n: 5, title: 'Version 5', who: 'You', note: '' })
   assert.equal(versionName(v(7, { reason: 'saved', kept: false })), 'the autosave')
