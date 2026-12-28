@@ -5,9 +5,10 @@ import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
 import { factoryOn } from '../../lib/available.ts'
-import { getState, update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { Input } from '../../design-system/index.ts'
+import { Workspace } from './personal.tsx'
 import { openAddComputer } from './addComputer.tsx'
 import type { Computer } from '../../../../shared/index.ts'
 
@@ -67,6 +68,25 @@ export const SettingsAppearance: Story = {
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
 export const Settings: Story = { ...page('/settings/workspace'), name: 'Workspace' }
+
+const workspaceWithZone = (timeZone: string): Story => ({
+  beforeEach: () => {
+    reset()
+    update(s => ({
+      session: { ...s.session, signedIn: true },
+      settings: { ...s.settings, workspace: { ...s.settings.workspace, timeZone } },
+    }))
+  },
+  render: () => <Workspace openDelete={false} local={false} />,
+})
+
+export const WorkspaceTimeZone = workspaceWithZone('America/New_York')
+export const WorkspaceTimeZoneUnset = workspaceWithZone('')
+export const WorkspaceTimeZoneOldLabel = workspaceWithZone('Ho Chi Minh City (GMT+7)')
+export const WorkspaceTimeZoneAt320: Story = {
+  ...inFrame('pages--workspace-time-zone-old-label', 320, 'Workspace time zone at 320'),
+}
+
 export const SettingsMembers: Story = { ...page('/settings/members'), name: 'Members' }
 export const SettingsProjectStatuses: Story = {
   ...page('/settings/project-statuses'),

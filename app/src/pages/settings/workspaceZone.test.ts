@@ -42,6 +42,8 @@ test('an unreadable time zone shows the UTC default without changing the workspa
 })
 
 test('opening an old time zone label shows its real zone without saving it', () => {
+  assert.equal(picker({ timeZone: 'Berlin' }).row.value, 'Europe/Berlin')
+  assert.equal(picker({ timeZone: 'Berlin (GMT+2)' }).row.value, 'Europe/Berlin')
   const workspace = { timeZone: 'Ho Chi Minh City (GMT+7)' }
   const { row, writes } = picker(workspace)
   assert.equal(row.value, 'Asia/Ho_Chi_Minh')
