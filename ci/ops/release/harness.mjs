@@ -156,7 +156,7 @@ const PLACES = ['site', 'task', 'factory', 'room', 'before', 'next']
 const OTHERS = ['factory', 'room']
 
 export async function startPlatform({ site = null, backend = null, upDelayMs = 50, restartDownMs = 300, restartVersion = null, staleEvery = 0, mixedAnswers = 6 } = {}) {
-  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], asked: 0, careless: null, limitAfter: Infinity, used: 1200, counted: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
+  const state = { site, backend, siteHistory: [], siteFiles: {}, fileRequests: [], asked: 0, careless: null, limitAfter: Infinity, used: 1200, counted: [], previousSite: null, versionAnswers: 0, deployments: [], runner: null, pending: null, downUntil: 0, move: 'never', handsOver: true, mixed: false, next: null, answers: 0, siteUp: true, taskUp: true, factoryUp: true, roomUp: true, roomWaits: false, beforeUp: true, nextUp: true, switch: 'never', switching: null, onceAsked: null, withoutSwitch: null, lapseAt: 0, staleAt: 0, nextSays: null, keptGone: false, broken: null, flaky: 0, accepts: null, redirects: [], controls: [], writes: [], secrets: {} }
   let clock = Date.UTC(2026, 11, 18, 8, 0, 0)
   const timers = new Set()
   const later = (fn, ms) => timers.add(setTimeout(fn, ms))
@@ -194,6 +194,7 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
   let isLapsed = false
   const isObeyed = () => isLapsed || state.site?.commit !== state.withoutSwitch
   const role = place => {
+    if (place === 'room' && state.roomWaits) return 'before'
     if (place !== 'task' && place !== 'next') return place
     if (state.switching && ++state.switching.answers > mixedAnswers) Object.assign(state, { switch: state.switching.to, switching: null })
     const isOn = (state.switching && state.switching.answers % 2 ? state.switching.to : state.switch) === 'on' && isObeyed()
@@ -361,12 +362,12 @@ const APPS = [
   { key: 'task', name: 'Task', pages: '*' }, { key: 'factory', name: 'Factory', pages: ['factory'] }, { key: 'room', name: 'Room', pages: ['room'] },
 ]
 
-export function listed(platform, { open = ['task', 'factory', 'room'], before = true, next = 'none' } = {}) {
-  const products = APPS.map(app => ({ ...app, address: platform[app.key], open: open.includes(app.key), oldAddresses: app.key === 'task' && before ? [platform.before] : [] }))
+export function listed(platform, { open = ['task', 'factory', 'room'], ready = [], before = true, next = 'none' } = {}) {
+  const products = APPS.map(app => ({ ...app, address: platform[app.key], open: open.includes(app.key), ...(ready.includes(app.key) && { ready: true }), oldAddresses: app.key === 'task' && before ? [platform.before] : [] }))
   const [task] = products
   if (next === 'known') task.nextAddress = platform.next
   if (next === 'main') Object.assign(task, { address: platform.next, oldAddresses: [platform.task, ...task.oldAddresses] })
-  const answers = products.filter(product => product.open).flatMap(product => addressesOf(product))
+  const answers = products.filter(product => product.open || product.ready).flatMap(product => addressesOf(product))
   return {
     ...MOVED(platform),
     'site/wrangler.jsonc': JSON.stringify({ routes: answers.map(origin => ({ pattern: new URL(origin).host, custom_domain: true })), vars: { BACKEND_ORIGIN: platform.backend } }),

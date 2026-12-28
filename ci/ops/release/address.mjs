@@ -25,6 +25,8 @@ const CONFIG = 'server/src/platform/config.ts'
 function appsOf(products) {
   const open = products.filter(product => product.open).map(({ key, name, pages, address, nextAddress, oldAddresses }) => ({ key, name, main: pages === REST, link: pages === REST ? MAIN_LINK : linkTo(pages[0]), address, old: [...oldAddresses], ...(nextAddress && { next: nextAddress }) }))
   const main = open.find(app => app.main)
+  const ready = products.filter(product => !product.open && product.ready).map(({ key, name, address }) => ({ key, name, address }))
+  if (main && ready.length) main.ready = ready
   return main ? [main, ...open.filter(app => app !== main)] : []
 }
 
@@ -34,7 +36,7 @@ function appsPublished(list, wrangler) {
   const { vars = {}, routes = [] } = JSON.parse(wrangler)
   const products = list?.products ?? BEFORE_THE_LIST.map(product => ({ ...product, address: vars[settingOf(product.key)] && new URL(vars[settingOf(product.key)]).origin, open: true, oldAddresses: [] }))
   const isServed = address => Boolean(address) && routes.some(route => route.pattern === hostOf(address) && route.custom_domain)
-  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), nextAddress: isServed(product.nextAddress) ? product.nextAddress : null, oldAddresses: product.oldAddresses.filter(isServed) })))
+  return appsOf(products.map(product => ({ ...product, open: product.open && isServed(product.address), ready: product.ready && isServed(product.address), nextAddress: isServed(product.nextAddress) ? product.nextAddress : null, oldAddresses: product.oldAddresses.filter(isServed) })))
 }
 
 const fileAt = (root, commit, path) => execFileSync('git', ['show', `${commit}:${path}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
@@ -56,15 +58,27 @@ export function addressesAt(root, commit) {
   }
 }
 
-export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true })), ...(app.next ? [{ name: `${app.name}, next`, address: app.next, app, isOld: true, isNext: true }] : [])])
+export const placesOf = apps => apps.flatMap(app => [{ name: app.name, address: app.address, app, isOld: false }, ...app.old.map(address => ({ name: `${app.name}, before`, address, app, isOld: true })), ...(app.next ? [{ name: `${app.name}, next`, address: app.next, app, isOld: true, isNext: true }] : []), ...(app.ready ?? []).map(({ name, address }) => ({ name: `${name}, ready`, address, app, isOld: true, isReady: true }))])
 export const switched = apps => apps.map(({ next, ...app }) => (next ? { ...app, address: next, old: [app.address, ...app.old] } : app))
 export const asSwitched = (apps, { state, main }) => (state === 'on' || (state === 'none' && main && apps[0]?.next === main) ? switched(apps) : apps)
-export const isNeeded = (place, state) => (place.isNext ? false : place.app.main ? isUsed(state) : isSplit(state))
-export const untilOf = place => (place.isNext ? 'the switch to the next address' : place.app.main ? 'the move' : 'the split')
+export const isNeeded = (place, state) => (place.isNext || place.isReady ? false : place.app.main ? isUsed(state) : isSplit(state))
+export const untilOf = place => (place.isNext ? 'the switch to the next address' : place.isReady ? 'it opens' : place.app.main ? 'the move' : 'the split')
 export const sendsTo = (place, apps, state) => {
   if (place.isOld) return isSplit(state) ? place.app.address : apps[0].address
   return place.app.main || isSplit(state) ? null : apps[0].address
 }
+
+export const isOpenAt = (apps, address) => apps.some(app => app.address === address)
+
+const commitsOfList = (root, from, to) => {
+  try {
+    return execFileSync('git', ['log', '--format=%H', `${from}..${to}`, '--', LIST], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean)
+  } catch {
+    return null
+  }
+}
+export const wasOpen = (root, from, to, address) => commitsOfList(root, from, to)?.some(commit => isOpenAt(addressesAt(root, commit), address)) ?? true
+export const readyBefore = (root, from, to, address) => commitsOfList(root, from, to)?.find(commit => placesOf(addressesAt(root, commit)).some(place => place.isReady && place.address === address)) ?? null
 
 export function knowsCommit(root, sha) {
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) return false

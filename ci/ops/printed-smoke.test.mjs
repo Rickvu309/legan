@@ -16,10 +16,10 @@ test('the smoke check that a plan prints passes as printed, in every state of th
   const repo = makeRepo({ backendOrigin: platform.backend })
   const fakes = fakeTools(platform)
   t.after(async () => { await platform.close(); repo.remove(); fakes.remove() })
-  const commit = repo.commit(listed(platform, { next: 'known', open: ['task', 'factory'] }))
+  const commit = repo.commit(listed(platform, { next: 'known', open: ['task', 'factory'], ready: ['room'] }))
   repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
   platform.seed([commit])
-  Object.assign(platform.state, { site: { commit, dirty: false }, runner: '0.2.2', move: 'split' })
+  Object.assign(platform.state, { site: { commit, dirty: false }, runner: '0.2.2', move: 'split', roomWaits: true })
   for (const state of ['never', 'back', 'on']) {
     platform.state.switch = state
     const plan = collect(repo.work, fakes.env)

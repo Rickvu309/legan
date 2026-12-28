@@ -257,8 +257,6 @@ export const ReviewLimit: Story = {
   },
 }
 
-export const ReviewLimitDark: Story = { ...page(GENERAL, { setup: fill }), name: 'General, dark', globals: { theme: 'dark' } }
-
 export const Empty: Story = {
   ...page(GENERAL, { setup: () => update({ ...NO_RECORDS, computers: [], labels: [] }) }),
   name: 'Nothing set up yet',

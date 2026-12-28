@@ -6,6 +6,7 @@ export const COPY = {
   emailTitle: 'Log in to Legan',
   signupTitle: 'Create your account',
   emailLead: (product: string) => `You’ll continue to ${product}.`,
+  aboutLink: 'Learn more',
   mayBeLeft: 'Some unsent work may still be in this browser.',
   codeHelp: 'Check your spam folder or resend the code. Only the latest email works, for 10 minutes.',
   remembers: 'This browser remembers how you last signed in.',

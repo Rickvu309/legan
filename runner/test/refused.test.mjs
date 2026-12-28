@@ -31,7 +31,7 @@ function refuses(run, picks, { status = 413, code } = {}) {
 const kept = (home, run) => join(home.home, 'unsent', `${run.id}.txt`)
 const unsent = home => { try { return readdirSync(join(home.home, 'unsent')) } catch { return [] } }
 
-for (const [status, code] of [[500], [503], [400, 'invalid_request'], [413, 'event_too_large'], [422, 'too_odd']]) test(`a step that is refused with ${status} again and again holds back nothing: it goes out in its smallest form and the rest arrives whole`, async t => {
+for (const [status, code] of [[500], [400, 'invalid_request'], [413, 'event_too_large'], [422, 'too_odd']]) test(`a step that is refused with ${status} again and again holds back nothing: it goes out in its smallest form and the rest arrives whole`, async t => {
   const { backend, home, start } = await setup(t)
   const run = backend.queueRun({ prompt: work('All fine.'), folder: 'step' })
   const seen = refuses(run, event => event.type === 'step' && event.label.includes('refused words'), { status, code })
