@@ -1,11 +1,13 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import processes, { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { legan } from '../home.mjs'
+import { firstOutput } from './hub-provider.mjs'
 import { REMOVE } from './remove.mjs'
 
 const HOME = new URL('../home.mjs', import.meta.url).href
@@ -16,10 +18,11 @@ function place(t) {
   return { dir, home: legan(dir), lock: join(dir, 'runner.lock') }
 }
 
-function other(t, script = '') {
+async function other(t, script = '') {
   const child = spawn(process.execPath, ['--input-type=module', '-e', `${script}; console.log('ready'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(() => child.kill('SIGKILL'))
-  return new Promise(ok => child.stdout.once('data', () => ok(child)))
+  await firstOutput(child, 'the other program to announce its start')
+  return child
 }
 
 const WINDOWS_WAITS_MS = 9500
@@ -38,19 +41,40 @@ function lockOnceAnswered(home) {
 
 const locking = dir => `import { legan } from ${JSON.stringify(HOME)}; const held = legan(${JSON.stringify(dir)}).lock(); if (held) throw new Error('held by ' + held)`
 
-test('a lock left by a runner that is gone does not stop the start when another program now has its number', async t => {
+async function reused(t) {
   const { dir, home, lock } = place(t)
   execFileSync(process.execPath, ['--input-type=module', '-e', locking(dir)])
   const left = readFileSync(lock, 'utf8')
   const { pid } = await other(t)
   for (const name of readdirSync(dir)) writeFileSync(join(dir, name), readFileSync(join(dir, name), 'utf8').replace(left, String(pid)))
   assert.equal(readFileSync(lock, 'utf8'), String(pid))
-  const { holder, late } = lockOnceAnswered(home)
-  if (late) return t.skip(late)
-  assert.equal(holder, null)
+  return { dir, home, lock, pid }
+}
+
+test('a lock left by a runner that is gone does not stop the start when another program now has its number', async t => {
+  const { dir, home, lock, pid } = await reused(t)
+  if (process.platform === 'win32') {
+    const saved = Number(readFileSync(join(dir, 'runner.lock.started'), 'utf8').split(' ')[1])
+    const query = t.mock.method(processes, 'spawnSync', (file, args) => {
+      assert.match(file, /powershell\.exe$/i)
+      assert.ok(args.at(-1).includes(`ProcessId=${pid}'`))
+      return { status: 0, stdout: String(saved + 1000) }
+    })
+    syncBuiltinESMExports()
+    t.after(() => { query.mock.restore(); syncBuiltinESMExports() })
+  }
+  assert.equal(home.lock(), null)
   assert.equal(readFileSync(lock, 'utf8'), String(process.pid), 'the installer reads the number alone')
   home.unlock()
   assert.deepEqual(readdirSync(dir), [])
+})
+
+test('Windows reports when the program that took the old runner number started', { skip: process.platform !== 'win32' }, async t => {
+  const { home } = await reused(t)
+  const { holder, late } = lockOnceAnswered(home)
+  if (late) return t.skip(late)
+  assert.equal(holder, null)
+  home.unlock()
 })
 
 test('a runner that is working keeps its lock, also one whose lock says only its number', async t => {
@@ -64,11 +88,7 @@ test('a runner that is working keeps its lock, also one whose lock says only its
 })
 
 test('a lock counts as held when Windows can’t say when its holder started', { skip: process.platform !== 'win32' && 'Only Windows asks another program' }, async t => {
-  const { dir, home, lock } = place(t)
-  execFileSync(process.execPath, ['--input-type=module', '-e', locking(dir)])
-  const left = readFileSync(lock, 'utf8')
-  const { pid } = await other(t)
-  for (const name of readdirSync(dir)) writeFileSync(join(dir, name), readFileSync(join(dir, name), 'utf8').replace(left, String(pid)))
+  const { dir, home, pid } = await reused(t)
   const root = process.env.SystemRoot
   t.after(() => { process.env.SystemRoot = root })
   process.env.SystemRoot = dir

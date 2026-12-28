@@ -1,3 +1,4 @@
+import { retryWait } from './client.ts'
 import { newRequestId, refusedForNow } from './api.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
@@ -57,6 +58,7 @@ export type SaverOptions = {
   storeWithin?: number
   settleWithin?: number
   checkWithin?: number
+  online?: (fn: () => void) => () => void
   retries?: number[]
   patience?: number
   wait?: ((ms: number) => Promise<unknown>) | undefined
@@ -206,6 +208,7 @@ export function createSaver({
   storeWithin = 700,
   settleWithin = 10_000,
   checkWithin = 2000,
+  online,
   retries = [1000, 3000, 8000, 15_000, 30_000],
   patience = 3,
   wait,
@@ -219,6 +222,7 @@ export function createSaver({
   locks = null,
   now = () => Date.now(),
 }: SaverOptions) {
+  const retry = retryWait(online)
   const left = leftBehind(storage, account, tab, locks)
   const timers = new Map<string, unknown>()
   const storing = new Map<string, unknown>()
@@ -361,7 +365,7 @@ export function createSaver({
             if (!endless) throw error
             if (!stuck.has(id)) giveUpOn(id, error)
           }
-          await pause(retries[Math.min(attempt, retries.length - 1)]!).promise
+          await retry.until(pause(retries[Math.min(attempt, retries.length - 1)]!))
           if (stopped) throw error
         }
       }
@@ -819,6 +823,7 @@ export function createSaver({
     },
     stop() {
       stopped = true
+      retry.stop()
       wrote.clear()
       off()
       for (const id of [...timers.keys()]) cancel(id)

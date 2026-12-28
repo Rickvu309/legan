@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Hono } from 'hono'
 import { HttpError, type Env, type MailMessage, type Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp, type TestPlatform } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN, testApp, type TestPlatform, waitFor } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
 
 const MINUTE = 60_000
@@ -74,9 +74,10 @@ function holdMail(platform: TestPlatform & { mail: { send(message: MailMessage):
     platform.mail.send = send
     await send(message)
     reached.resolve()
-    await answer.promise
+    await waitFor('the held sign-in mail to receive an answer', answer.promise)
   }
-  return { reached: reached.promise, answer: () => answer.resolve(), fail: () => answer.reject(new Error('no answer in 10000 ms')) }
+  const reachedMail = (request: Response | Promise<Response>) => waitFor('the sign-in request to send its mail', reached.promise, { during: Promise.resolve(request), seen: () => `${platform.mail.sent.length} messages sent` })
+  return { reached: reachedMail, answer: () => answer.resolve(), fail: () => answer.reject(new Error('no answer in 10000 ms')) }
 }
 
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
@@ -301,7 +302,7 @@ test('a failed send answers 503, opens no code, counts for the limits, and leave
   platform.clock.advance(MINUTE)
   const held = holdMail(platform)
   const starting = start(app, 'down@example.com', ip)
-  await held.reached
+  await held.reached(starting)
   held.fail()
   const failed = await starting
   assert.equal(failed.status, 503)
@@ -330,7 +331,7 @@ test('until its email is sent, a new code is not checked: wrong codes spend the 
   platform.clock.advance(MINUTE)
   const held = holdMail(platform)
   const starting = start(app, to)
-  await held.reached
+  await held.reached(starting)
   const next = lastMail(platform, to)
   const neither = Array.from({ length: 3 }, (_, i) => String(i).padStart(6, '0')).find(code => code !== before.code && code !== next.code) ?? ''
   assert.equal(await errorCode(await post(app, '/api/auth/link', { token: next.token })), 'auth_code_invalid')
@@ -354,7 +355,7 @@ test('the code before still signs in while the next email is being sent', async 
   platform.clock.advance(MINUTE)
   const held = holdMail(platform)
   const starting = start(app, to)
-  await held.reached
+  await held.reached(starting)
   assert.equal((await post(app, '/api/auth/verify', { email: to, code: before.code })).status, 200)
   held.answer()
   assert.equal((await starting).status, 204)
@@ -366,7 +367,7 @@ test('an email whose answer comes after a newer one was sent opens nothing, and 
   const to = 'order@example.com'
   const held = holdMail(platform)
   const slow = start(app, to)
-  await held.reached
+  await held.reached(slow)
   const older = lastMail(platform, to)
   platform.clock.advance(MINUTE)
   assert.equal((await start(app, to)).status, 204)
@@ -382,12 +383,12 @@ test('an email whose answer comes after a newer one failed still opens its code'
   const to = 'slow@example.com'
   const slow = holdMail(platform)
   const starting = start(app, to)
-  await slow.reached
+  await slow.reached(starting)
   const older = lastMail(platform, to)
   platform.clock.advance(MINUTE)
   const failing = holdMail(platform)
   const newer = start(app, to)
-  await failing.reached
+  await failing.reached(newer)
   failing.fail()
   assert.equal((await newer).status, 503)
   slow.answer()

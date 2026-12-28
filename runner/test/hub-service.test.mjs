@@ -18,7 +18,7 @@ import { ciOnly } from './real-processes.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
-import { WITH_ME } from './hub-provider.mjs'
+import { firstOutput, WITH_ME } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 import { nodeOptions } from './node-options.mjs'
 
@@ -534,7 +534,7 @@ test('a service that starts again is stopped by its own manager, and only what n
   await here.make().start()
   const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => { console.log("ended"); process.exit() }); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
-  await once(child.stdout, 'data')
+  await firstOutput(child, 'the stand-in hub to start')
   here.store.setLive({ pid: child.pid, started: await bornAt(child.pid), address: null })
   let before = null
   const { run } = here.options
@@ -544,7 +544,7 @@ test('a service that starts again is stopped by its own manager, and only what n
   }
   const gone = once(child, 'exit')
   await hubServiceOf(here.home, here.store, { ...here.options, env: { PATH: '/usr/bin' } }).start()
-  await gone
+  await within(30_000, gone, 'the previous hub to exit during restart')
   assert.deepEqual([before, child.exitCode], [null, 0])
   assert.match(here.calls.join('\n'), /stop legan-hub[^]*restart legan-hub/)
 })
@@ -572,7 +572,7 @@ test('only the process that was written down is ended, never another that has it
   assert.equal(child.exitCode ?? child.signalCode, null)
   const gone = once(child, 'exit')
   await endLeft([{ pid: child.pid, started }], 5000)
-  assert.deepEqual(await gone, [null, 'SIGTERM'])
+  assert.deepEqual(await within(30_000, gone, 'the recorded hub to exit'), [null, 'SIGTERM'])
   assert.deepEqual([other.exitCode, other.signalCode, alive(other.pid)], [null, null, true])
 })
 
@@ -595,7 +595,7 @@ test('one hub knows another, whatever the clock does, also one of the version be
 const stubborn = async (t, onTerm) => {
   const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => { ${onTerm} }); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
-  await once(child.stdout, 'data')
+  await firstOutput(child, 'the stand-in hub to start')
   return child
 }
 
@@ -604,7 +604,7 @@ test('a hub that was ended is gone when the wait is over', POSIX, async t => {
     const child = await stubborn(t, '')
     assert.equal(await endLeft([await recordOf(child.pid)], 100), null)
     assert.equal(alive(child.pid), false)
-    if (child.signalCode === null) await once(child, 'exit')
+    if (child.exitCode === null && child.signalCode === null) await within(30_000, once(child, 'exit'), 'the stopped hub to exit')
     assert.equal(child.signalCode, 'SIGKILL')
   }
 })
@@ -616,7 +616,7 @@ for (const [name, ...moves] of [['ahead', HOURS], ['back', -HOURS], ['ahead and 
     const child = await stubborn(t, 'setTimeout(() => process.exit(), 800)')
     jump()
     assert.equal(await within(5000, endLeft([await recordOf(child.pid)]), 'the wait'), null)
-    if (child.exitCode === null && child.signalCode === null) await once(child, 'exit')
+    if (child.exitCode === null && child.signalCode === null) await within(30_000, once(child, 'exit'), 'the stopped hub to exit')
     assert.deepEqual([child.exitCode, child.signalCode], [0, null])
     setClock(0)
     const deaf = await stubborn(t, '')
@@ -650,7 +650,7 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
       try { process.kill(${child.pid}, 0) } catch { there = false }
       console.log(JSON.stringify({ stuck: stuck?.pid ?? null, there }))`
     const run = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
-    const [said] = await once(run.stdout, 'data')
+    const [said] = await firstOutput(run, 'the process start check to answer')
     await sleep(100)
     return { ...JSON.parse(said), asked, me: child.pid }
   }
@@ -689,7 +689,7 @@ test('on macOS a hub writes itself down only with its start, and asks again when
       const { recordOf } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
       console.log(JSON.stringify(await recordOf(process.pid).catch(error => error.message)))`
     const run = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
-    return JSON.parse(String((await once(run.stdout, 'data'))[0]))
+    return JSON.parse(String((await firstOutput(run, 'the process start check to answer'))[0]))
   }
   const [slow, never] = await Promise.all([recorded('look => look < 4'), recorded('look => true')])
   assert.deepEqual([slow.start, slow.started], [START, Date.parse(`${START} UTC`) / 1000])
@@ -705,14 +705,14 @@ test('a start time that isn’t told in time is not known', POSIX, async t => {
     console.log(JSON.stringify(await bornAt(${process.pid})))`
   const run = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(() => run.kill('SIGKILL'))
-  const [said] = await within(10_000, once(run.stdout, 'data'), 'the answer')
+  const [said] = await firstOutput(run, 'the start time check to answer', 10_000)
   assert.equal(String(said), 'null\n')
 })
 
 test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
   const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
   t.after(() => parent.kill('SIGKILL'))
-  const [said] = await once(parent.stdout, 'data')
+  const [said] = await firstOutput(parent, 'the parent to report its child number')
   const pid = Number(said)
   await eventually(() => readFileSync(`/proc/${parent.pid}/comm`, 'utf8') === 'sleep\n', 'the parent that never looks after its child')
   const from = performance.now()
@@ -779,6 +779,6 @@ test('the loop starts a hub that crashed again, and ends with its hub', POSIX, a
   const next = store.live().pid
   const gone = once(loop, 'exit')
   loop.kill('SIGTERM')
-  assert.deepEqual(await gone, [0, null])
+  assert.deepEqual(await within(30_000, gone, 'the hub loop to exit'), [0, null])
   assert.deepEqual([alive(next), store.live(), store.loop()], [false, null, null])
 })

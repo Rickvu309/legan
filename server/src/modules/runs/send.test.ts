@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -225,11 +226,11 @@ test('a job moved after a computer looked at the line is not handed out for its 
     await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [desk.machineId])
     const claiming = s.claim(desk)
     const waits = async () => Number((await tx.query<{ n: string }>(`select count(*) as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)).rows[0]?.n)
-    while (!(await waits())) await new Promise(resolve => setImmediate(resolve))
+    await waitFor('the claim to wait for the advisory lock', async () => (await waits()) > 0, { during: claiming, seen: () => 'no waiting advisory lock' })
     assert.equal((await send(s, run.id, SECOND)).status, 200)
     return { claiming }
   })
-  assert.deepEqual(await claimed.claiming, [])
+  assert.deepEqual(await waitFor('the claim after the job moved', claimed.claiming), [])
   assert.deepEqual(await given(s, laptop), [run.id])
 })
 
