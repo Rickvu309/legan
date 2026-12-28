@@ -28,6 +28,9 @@ export const MemberActivity: Story = {
     await userEvent.click(await profile.findByRole('tab', { name: 'Activity' }))
     const entry = await profile.findByRole('link', { name: /Ready for review/ })
     await expect(entry).toHaveTextContent(feedTime({ at: posted }))
+    const time = document.createRange()
+    time.selectNodeContents(within(entry).getByText(feedTime({ at: posted })))
+    await expect(time.getClientRects(), 'the time stays on one line').toHaveLength(1)
   },
 }
 export const Teams: Story = page('/teams')
