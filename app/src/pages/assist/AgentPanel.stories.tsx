@@ -515,6 +515,43 @@ export const AgentPanelHistory: Story = {
 
 export const AgentPanelHistoryDark: Story = { ...AgentPanelHistory, name: 'Agent panel history, dark', globals: { theme: 'dark' } }
 
+export const AgentPanelHistorySearch: Story = {
+  ...page(PATH, { now: atClock(STORY_NOW), setup: () => {
+    const runs = Array.from({ length: 13 }, (_, i) => {
+      const title = i === 12 ? 'Báo cáo kho' : 'Bao cao ' + (i + 1)
+      const at = day(i, 9)
+      return { ...chatRun('history-' + i, title, answered), createdAt: at, updatedAt: at }
+    })
+    return openWith(PATH, { issue: ISSUE }, { runs, agentSessions: [] })()
+  } }),
+  name: 'Find a chat reaches the oldest title and Enter respects typed accents',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Chat history' }))
+    const field = screen.getByRole('textbox', { name: 'Find a chat…' })
+    expect(menu.queryByRole('menuitem', { name: /Báo cáo kho/ })).toBeNull()
+    await userEvent.type(field, 'kho')
+    await waitFor(() => expect(menu.getByRole('menuitem', { name: /Báo cáo kho/ })).toBeVisible())
+    await userEvent.clear(field)
+    expect(menu.queryByRole('menuitem', { name: /Báo cáo kho/ })).toBeNull()
+    await userEvent.type(field, 'báo{Enter}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Báo cáo kho, chat history' })).toBeVisible())
+  },
+}
+
+export const AgentPanelHistoryFound: Story = {
+  ...AgentPanelHistorySearch,
+  name: 'Find a chat with typed accents, open',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Chat history' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find a chat…' }), 'báo')
+    await waitFor(() => expect(menu.getAllByRole('menuitem')[0]).toHaveTextContent('Báo cáo kho'))
+  },
+}
+
 const until = async <T,>(find: () => T | null | undefined): Promise<T | null> => {
   for (let i = 0; i < 400; i++) {
     const found = find()

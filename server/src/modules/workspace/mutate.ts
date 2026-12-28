@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { cut, newId, whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
-import { LIMITS } from './limits.ts'
+import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
@@ -144,7 +144,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  if (!takingOut && Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
+  if (!takingOut && recordTooLarge(next, current)) return { outcome: refused('too_large') }
   return { data: next }
 }
 

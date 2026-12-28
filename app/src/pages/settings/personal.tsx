@@ -10,6 +10,7 @@ import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
+import { workspaceZone } from './workspaceZone.ts'
 import { MOVED } from './oldAddress.ts'
 
 function useMe() {
@@ -204,7 +205,22 @@ async function moveWorkspace(slug: string): Promise<Refusal | void> {
   toast('Workspace URL updated')
 }
 
-export function Workspace({ openDelete }: { openDelete: boolean }) {
+function WorkspaceTimeZone() {
+  const workspace = useStore(s => s.settings.workspace)
+  const [zones] = useState(() => Intl.supportedValuesOf('timeZone'))
+  const { description, ...picker } = workspaceZone(workspace, zones, setIn)
+  return (
+    <SettingsSection>
+      <SettingsCard>
+        <SettingsRow label="Time zone" description={description} control={
+          <Pick {...picker} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
+        } />
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
+export function Workspace({ openDelete, local = available('localSettings') }: { openDelete: boolean; local?: boolean }) {
   const ws = useStore(s => s.workspace)
   const w = useStore(s => s.settings.workspace)
   const set = (k: keyof WorkspaceSettings, v: string) => setIn('workspace', { [k]: v })
@@ -228,7 +244,7 @@ export function Workspace({ openDelete }: { openDelete: boolean }) {
         </SettingsCard>
       </SettingsSection>
 
-      {available('localSettings') && (
+      {local ? (
         <SettingsSection size="sm" title="Time & region">
           <SettingsCard>
             <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={
@@ -240,9 +256,9 @@ export function Workspace({ openDelete }: { openDelete: boolean }) {
             <SettingsRow label="Region" description="Set when a workspace is created and cannot be changed." control={w.region} />
           </SettingsCard>
         </SettingsSection>
-      )}
+      ) : <WorkspaceTimeZone />}
 
-      {available('billing') && (
+      {local && available('billing') && (
         <SettingsSection size="sm" title="Member onboarding">
           <SettingsCard>
             <SettingsRow label="Welcome message" locked />
@@ -252,7 +268,7 @@ export function Workspace({ openDelete }: { openDelete: boolean }) {
         </SettingsSection>
       )}
 
-      {available('localWorkspace') && (
+      {local && available('localWorkspace') && (
         <SettingsSection size="sm" title="Danger zone">
           <SettingsCard>
             <SettingsRow label="Delete workspace" description="Permanently removes issues, documents, drafts and connections." control={

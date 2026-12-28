@@ -86,8 +86,8 @@ function stateOf(uses: readonly UseRow[]): HubState {
 
 export type HubPlaces = {
   open(accountId: AccountId): boolean
-  places(q: Queryable, accountId: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]>
-  others(q: Queryable, accountId: AccountId): Promise<OthersHubs>
+  places(q: Queryable, accountId: AccountId, computers: readonly Computer[], uses?: readonly UseRow[]): Promise<SourcePlace[]>
+  others(q: Queryable, accountId: AccountId): Promise<{ state: OthersHubs; uses: readonly UseRow[] }>
   hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
   holdAll(tx: Tx, accountId: AccountId, callers: readonly string[] | null): Promise<void>
 }
@@ -96,15 +96,15 @@ const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: us
 
 export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces => ({
   open,
-  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
+  places: async (q, accountId, computers, uses) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (uses ?? await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
   async others(q, accountId) {
     if (!open(accountId)) {
       const closed = { left: new Map<string, string>(), guests: isGuestKey, ended: () => false }
-      return { ...closed, forComputers: () => closed }
+      return { uses: [], state: { ...closed, forComputers: () => closed } }
     }
     const uses = await usesOf(q, accountId, null, '')
     const all = stateOf(uses)
-    return { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) }
+    return { uses, state: { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) } }
   },
   async hold(tx, accountId, machineId) {
     if (!open(accountId)) return null

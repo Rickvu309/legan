@@ -8,7 +8,7 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
-import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
+import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
 import { underlinedHeadings } from './underline.ts'
 
@@ -120,13 +120,30 @@ export function pastLimit(lines: readonly string[], first = 0): Refusal | null {
   return found
 }
 
-function guard(markdown: string): string | null {
-  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
+function certainBlocks(lines: readonly string[]): number {
+  let count = 0
+  let boundary = true
+  let inList = false
+  for (const line of lines) {
+    if (/<|`{3}|~{3}/.test(line)) break
+    const root: boolean = (boundary || inList) && /^[-+*] \p{L}/u.test(line)
+    const child: boolean = inList && /^  [-+*] \p{L}/u.test(line)
+    inList = root || child
+    if (inList || (boundary && /^\p{L}/u.test(line))) count++
+    boundary = line === ''
+  }
+  return count
+}
+
+function guard(markdown: string): Problem | null {
+  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return problem('report.md', `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`)
   const lines = markdown.split('\n')
   const nested = nestedTooDeep(lines)
   const readable = nested ? lines.slice(0, nested.line) : lines
   const found = pastLimit(readable) ?? nested
-  return found && `line ${found.line + 1} ${found.says}`
+  if (found) return problem('report.md', `line ${found.line + 1} ${found.says}`)
+  if (certainBlocks(lines) > LIMITS.blocks) return { path: [], where: 'document', message: `document ${itemLimit(LIMITS.blocks)}` }
+  return null
 }
 
 type Walk = { src: string; defs: Map<string, string>; out: Draft[]; misplaced?: string }
@@ -310,7 +327,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   if (typeof markdown !== 'string') return { ok: false, problems: [problem('report.md', 'must be text')] }
   const source = nfc(withoutControls(markdown.replace(/\r\n?/g, '\n')))
   const refused = guard(source)
-  if (refused) return { ok: false, problems: [problem('report.md', refused)] }
+  if (refused) return { ok: false, problems: [refused] }
   const tree = parseTree(source)
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)

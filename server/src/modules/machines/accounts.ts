@@ -7,7 +7,7 @@ import { HttpError, newId, parseId, type AccountId, type Env, type Id, type Mach
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import { CODEX_ADDRESS_FROM, isBehind } from './install.ts'
-import type { MachineRef, Part, PartContext } from './parts.ts'
+import { EARLIER_ENTRIES, holdLater, sourceMoved, type MachineRef, type Part, type PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
@@ -120,6 +120,14 @@ export function followSignIn<S extends SignIn>({ choice, connected }: Standing<S
   return { choice, connected }
 }
 
+export function joinedSignIn(earlier: Pick<Row, 'choice' | 'connected' | 'version' | 'held'>, newer: Pick<Row, 'choice' | 'connected' | 'detected' | 'held'>): Pick<Row, 'choice' | 'connected' | 'version' | 'held'> {
+  const { version, connected } = earlier
+  if (newer.held || (earlier.choice !== 'off' && newer.choice !== 'off')) return { ...followSignIn(earlier, newer.detected), version, held: earlier.held }
+  if (newer.choice === 'off') return { choice: 'off', connected, version, held: false }
+  const replaces = connected !== null && newer.connected !== null && !sameSignIn(connected, newer.connected)
+  return { choice: newer.choice, connected: newer.connected, version: version + (replaces ? 1 : 0), held: false }
+}
+
 export function accountState(facts: { online: boolean; choice: Choice; detected: Pick<DetectedAccount, 'expiresAt'> | null; now: Date }): AgentAccountState {
   const { online, choice, detected, now } = facts
   if (choice === 'off') return 'disconnected'
@@ -144,6 +152,7 @@ type Row = {
   machine_id: MachineId
   agent: Detected['agent']
   choice: Choice
+  held: boolean
   version: number
   detected: Detected | null
   connected: Detected | null
@@ -156,7 +165,7 @@ type Row = {
 }
 type Shown = Omit<AgentAccount, 'id'>
 
-const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
+const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
 const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
@@ -206,6 +215,9 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.account_mirror_refused', { machineId: row.machine_id, status: result.status })
   }
 
+  const announce = (tx: Tx, row: Row, state: AgentAccountState, key: string) =>
+    platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${key}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
+
   async function reconcile(tx: Tx, row: Row, before: Detected | null = row.detected): Promise<Shown | null> {
     const next = shownOf(row)
     const was = row.shown?.state
@@ -215,7 +227,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     if (row.shown || next) await mirror(tx, row, next)
     await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     if (was && (was !== state || worse) && was !== 'disconnected' && state !== 'ready' && state !== 'unknown') {
-      await platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${row.shown_rev + 1}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
+      await announce(tx, row, state, `${row.shown_rev + 1}`)
     }
     return next
   }
@@ -231,7 +243,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       }
       const replaces = row.connected !== null && !sameSignIn(row.connected, row.detected)
       const change = { choice: 'on' as const, version: row.version + (replaces ? 1 : 0), connected: row.detected, connected_at: row.choice === 'on' ? row.connected_at : clock.now() }
-      await tx.query('update machines_accounts set choice = $2, version = $3, connected = $4, connected_at = $5 where id = $1', [row.id, change.choice, change.version, JSON.stringify(change.connected), change.connected_at])
+      await tx.query('update machines_accounts set choice = $2, version = $3, connected = $4, connected_at = $5, held = false where id = $1', [row.id, change.choice, change.version, JSON.stringify(change.connected), change.connected_at])
       const next = await reconcile(tx, { ...row, ...change })
       if (!next) throw missing()
       return { id: row.id, ...next }
@@ -241,11 +253,22 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
   async function disconnect(accountId: AccountId, machineId: MachineId, wanted: (row: Row) => boolean): Promise<boolean> {
     return db.tx(async tx => {
       if (!(await lockMachine(tx, accountId, machineId))) return false
+      const later = await holdLater(tx, machineId)
       const row = (await rowsOf(tx, machineId)).find(wanted)
       if (!row) return false
-      if (row.choice === 'off') return true
+      if (row.choice === 'off') {
+        await tx.query('update machines_accounts set held = false where id = $1 and held', [row.id])
+        return true
+      }
       await tx.query("update machines_accounts set choice = 'off', connected_at = null where id = $1", [row.id])
       await reconcile(tx, { ...row, choice: 'off', connected_at: null })
+      for (const each of later) {
+        for (const one of await rowsOf(tx, each)) {
+          if (one.agent !== row.agent || one.choice === 'off') continue
+          await tx.query("update machines_accounts set choice = 'off', connected_at = null, held = true where id = $1", [one.id])
+          await reconcile(tx, { ...one, choice: 'off', connected_at: null, held: true })
+        }
+      }
       return true
     })
   }
@@ -272,8 +295,11 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const found = reportedAccounts(report.agents, report.accounts.map(account => withoutUnreadAddress(account, report.version ?? null)), new Map(before.map(row => [row.agent, row.detected])))
       for (const detected of found) {
         await tx.query(
-          'insert into machines_accounts (id, account_id, machine_id, agent, checked_at) values ($1, $2, $3, $4, $5) on conflict (machine_id, agent) do nothing',
-          [newId('agac', now.getTime()), machine.accountId, machine.machineId, detected.agent, now],
+          `${EARLIER_ENTRIES} insert into machines_accounts (id, account_id, machine_id, agent, checked_at, choice, held)
+           select $2, $3, $1, $4, $5, case when off then 'off' else 'on' end, off
+           from (select coalesce((select a.choice = 'off' from earlier join machines_accounts a on a.machine_id = earlier.id and a.agent = $4 order by earlier.step limit 1), false) as off) nearest
+           on conflict (machine_id, agent) do nothing`,
+          [machine.machineId, newId('agac', now.getTime()), machine.accountId, detected.agent, now],
         )
       }
       for (const row of await rowsOf(tx, machine.machineId)) {
@@ -285,13 +311,47 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       }
     },
     async replaced(tx, before, after) {
-      await tx.query('update machines_accounts set machine_id = $2, detected = null, checked_at = $3 where machine_id = $1', [before.machineId, after.machineId, clock.now()])
-      for (const row of await rowsOf(tx, after.machineId)) await reconcile(tx, row)
+      const own = await rowsOf(tx, after.machineId)
+      for (const row of await rowsOf(tx, before.machineId)) {
+        const newer = own.find(one => one.agent === row.agent)
+        if (newer) {
+          await tx.query('delete from machines_accounts where id = $1', [newer.id])
+          if (newer.shown) await mirror(tx, newer, null)
+        }
+        const joined = newer ? joinedSignIn(row, newer) : { choice: row.choice, connected: row.connected, version: row.version, held: row.held }
+        const connected_at = joined.choice === 'off' ? null : row.connected_at ?? newer?.connected_at ?? null
+        const next = { ...row, ...joined, connected_at, machine_id: after.machineId, detected: newer?.detected ?? null, checked_at: newer?.checked_at ?? clock.now() }
+        await tx.query(
+          'update machines_accounts set machine_id = $2, detected = $3, checked_at = $4, choice = $5, connected = $6, connected_at = $7, version = $8, held = $9 where id = $1',
+          [row.id, next.machine_id, next.detected && JSON.stringify(next.detected), next.checked_at, next.choice, next.connected && JSON.stringify(next.connected), next.connected_at, next.version, next.held],
+        )
+        if (newer) await sourceMoved(platform, tx, row.account_id, newer, next)
+      }
+      for (const row of await rowsOf(tx, after.machineId)) {
+        const newer = own.find(one => one.agent === row.agent && one.id !== row.id && !one.held)
+        const state = (await reconcile(tx, row))?.state
+        if (newer && row.shown?.state === 'disconnected' && state && state !== 'ready' && state !== 'unknown') await announce(tx, row, state, newer.id)
+      }
     },
     async changed(tx, machine, change) {
       if (change !== 'revoked') return
       const { rows } = await tx.query<Row>('delete from machines_accounts where machine_id = $1 returning *', [machine.machineId])
       for (const row of rows) if (row.shown) await mirror(tx, row, null)
+    },
+    async settled(tx, { machineId }, turnOn) {
+      const { rows } = await tx.query<{ id: string }>(
+        `${EARLIER_ENTRIES} update machines_accounts own set held = false where own.machine_id = $1 and own.held
+           and not coalesce((select a.choice = 'off' from earlier join machines_accounts a on a.machine_id = earlier.id and a.agent = own.agent order by earlier.step limit 1), false) returning own.id`,
+        [machineId],
+      )
+      if (!turnOn || !rows.length) return
+      const connected_at = clock.now()
+      for (const row of await rowsOf(tx, machineId)) {
+        if (!rows.some(({ id }) => id === row.id)) continue
+        const standing = followSignIn({ choice: 'on', connected: row.connected }, row.detected)
+        await tx.query('update machines_accounts set choice = $2, connected = $3, connected_at = $4 where id = $1', [row.id, standing.choice, standing.connected && JSON.stringify(standing.connected), connected_at])
+        await reconcile(tx, { ...row, ...standing, connected_at })
+      }
     },
     routes(app) {
       app.post('/machines/:id/accounts', async c => {

@@ -446,7 +446,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
          where h.machine_id = $1 and c.account_id = $2 and coalesce(c.owner_id, c.account_id) = (select coalesce(owner_id, account_id) from machines_computers where id = $3)`,
         [before.machineId, after.accountId, after.machineId],
       )
-      if (!earlier) return
+      if (!earlier || (await tx.query('select 1 from machines_hubs where machine_id = $1', [after.machineId])).rowCount) return
       await tx.query('update machines_hubs set machine_id = $2, shown = null where machine_id = $1', [before.machineId, after.machineId])
       if (earlier.shown) await mirror(tx, after.accountId, before.machineId, null)
       await reconcile(tx, after.machineId)
