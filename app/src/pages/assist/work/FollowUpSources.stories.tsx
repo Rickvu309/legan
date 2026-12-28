@@ -221,6 +221,7 @@ export const FollowUpSourcesChoiceRead = followStory('Follow-up sources, the ans
   const { creator } = getState().agentSessions.find(x => x.id === ID)!
   changeChat(() => ({ creator: 'ln' }))
   await onlyWords()
+  await expect(c.queryByRole('button', { name: 'Reply to this question' })).toBeNull()
   changeChat(() => ({ creator: creator! }))
   await c.findByRole('button', { name: CHOICES[0]! })
   changeChat(x => ({ runs: x.runs.map(run => ({ ...run, state: 'stopped', endedAt: ago(1) })) }))

@@ -10,7 +10,7 @@
 .tone-review .callout-icon { color: var(--review); }
 .tone-pending .callout-icon { color: var(--pending); }
 .tone-error .callout-icon { color: var(--error); }
-.callout-body { flex: 1; min-width: 0; }
+.callout-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .callout-title { font-weight: var(--weight-semibold); color: var(--heading); }
 .callout-text { text-wrap: pretty; }
 .callout-text b, .callout-text strong { font-weight: var(--weight-semibold); color: var(--heading); }

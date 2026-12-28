@@ -41,6 +41,7 @@ import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
 import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
+import { keepFocus, useKeepFocus } from './kit/keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
@@ -167,6 +168,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
+  const me = useStore(s => s.session.me)
+  const mine = !session.creator || session.creator === me
+  const waitsForMe = mine && last?.state === 'waiting_input'
   const held = useRef<ResultDraft | null>(null)
   const draft = held.current = draftOf(session.activities, last?.id, held.current)
   const waiting = useWaiting(session)
@@ -250,7 +254,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(line && run?.saving ? [<SavingTurn key="doc:saving" line={line} run={run} draft={draft?.run === run.id && !made.byRun.get(run.id)?.some(item => item.kind === draft.kind) ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(line && !run?.saving ? [<NotKeptTurn key="doc:saving" line={line} />] : []),
           ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={mine ? onReply : null} onChoose={waitsForMe && a.runId === last.id ? onChoose : null} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
         ]
@@ -410,19 +414,6 @@ function atLimit(run: Run, a: Shown | null | undefined) {
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
-function keepFocus(button: HTMLElement) {
-  const thread = button.closest<HTMLElement>('.ses-thread')
-  const place = button.closest('.as-sess, .ap, .ses-card, .ses-threaded')
-  requestAnimationFrame(() => {
-    if (document.activeElement !== document.body) return
-    const box = place?.querySelector<HTMLElement>('textarea:not(:disabled)')
-    if (box) return box.focus({ preventScroll: true })
-    if (!thread) return
-    thread.tabIndex = -1
-    thread.focus({ preventScroll: true })
-  })
-}
-
 function RunEnd({ session, kind, run, a, onAgain, elsewhere, refused, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; elsewhere: ReactNode; refused: string | null; className?: string }) {
   const others = useElsewhere(session, run.id)
   const hubEnd = useHubEnd(run, a, !!onAgain && !!elsewhere && others.length > 0)
@@ -579,6 +570,16 @@ function writtenLine(items: readonly Shown[], runId: string) {
 
 const YOU_DECIDE = 'You decide'
 
+function Answers({ choices, onChoose }: { choices: string[]; onChoose: (choice: string) => void }) {
+  const group = useRef<HTMLDivElement>(null)
+  useKeepFocus(group)
+  return (
+    <div ref={group} className="ses-choices" role="group" aria-label="Answers">
+      {[...choices, YOU_DECIDE].map(choice => <Button key={choice} size="sm" className="ses-choice" onClick={() => onChoose(choice)}>{choice}</Button>)}
+    </div>
+  )
+}
+
 const READABLE = /\.(md|markdown|txt)$/i
 
 function Writing({ text, label }: { text: string; label: string }) {
@@ -646,12 +647,8 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
       ? <div className={'ses-response ' + className}><Markdown text={a.body!} breaks /></div>
       : (
         <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
-          <p>{a.body}</p>
-          {onChoose && a.choices && (
-            <div className="ses-choices" role="group" aria-label="Answers">
-              {[...a.choices, YOU_DECIDE].map(choice => <Button key={choice} size="sm" className="ses-choice" onClick={() => onChoose(choice)}>{choice}</Button>)}
-            </div>
-          )}
+          <Markdown text={a.body ?? ''} breaks />
+          {a.choices && (onChoose ? <Answers choices={a.choices} onChoose={onChoose} /> : <div className="as-md"><ul aria-label="Answers">{a.choices.map(choice => <li key={choice}>{choice}</li>)}</ul></div>)}
           <div className="ses-callout-actions">
             {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link!.to)}>{a.link.label}</Button>}
             {onReply && !(onChoose && a.choices) && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}
