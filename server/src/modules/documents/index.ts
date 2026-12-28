@@ -29,6 +29,7 @@ import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
+import { closesWithoutPlace } from './visibility.ts'
 
 export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
@@ -116,7 +117,8 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    const keeps = keepsOrigins(records)
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)

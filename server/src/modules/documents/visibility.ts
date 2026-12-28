@@ -1,5 +1,5 @@
 import type { AccountId } from '../../platform/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Policy, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 
 const SETTINGS = { collection: 'storeValues', id: 'settings' }
 
@@ -51,4 +51,25 @@ export async function documentScope(records: WorkspaceHandle, accountId: Account
   const joined = access === 'Team' ? teams.find(t => available(t) && t.joined) : undefined
   if (joined) return { team: joined.id, visibility: joined.name }
   return { visibility: access === 'Workspace' ? 'Workspace' : 'Only you' }
+}
+
+type Change = Parameters<NonNullable<Policy['rewrite']>>[0]
+
+const CLOSED = ['Only you', 'Restricted']
+const timeOf = (value: unknown): number => (typeof value === 'number' ? value : 0)
+
+async function namesPlace({ before, next, read }: Change): Promise<boolean> {
+  const [team, visibility] = [str(next['team']), str(next['visibility'])]
+  const isMove = timeOf(next['movedAt']) > timeOf(before?.['movedAt'])
+  if (!team) return visibility === 'Workspace' && (isMove || visibility !== str(before?.['visibility']))
+  if (!isMove && team === str(before?.['team'])) return false
+  const target = await read('teams', team)
+  return target !== null && target['archived'] !== true
+}
+
+export async function closesWithoutPlace(change: Change): Promise<Change['next']> {
+  const { before, next } = change
+  if (!str(before?.['project']) || str(next['project']) || await namesPlace(change)) return next
+  const { team: _team, ...rest } = next
+  return { ...rest, visibility: CLOSED.includes(str(next['visibility'])) ? next['visibility'] : 'Restricted', ...(next['pinnedToTeam'] ? { pinnedToTeam: null } : {}) }
 }
