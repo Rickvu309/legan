@@ -542,6 +542,9 @@ function chartBlocks(report: string): DocumentBody {
 
 const chartCells = ({ categories, series }: ReportChart) => [['', ...series.map(s => s.name)], ...categories.map((name, at) => [name, ...series.map(s => (s.values[at] ?? null) === null ? '' : String(s.values[at]))])]
 
+const IN_FULL: Readonly<Record<string, string>> = { '1e+21': '1000000000000000000000', '-1e-7': '-0,0000001' }
+const vietnameseCells = (chart: ReportChart) => chartCells(chart).map((row, r) => row.map((cell, c) => (r && c ? IN_FULL[cell] ?? cell.replace('.', ',') : cell)))
+
 const SIGNS: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
 const wordRows = (xml: string) => /<w:tbl>[\s\S]*?<\/w:tbl>/.exec(xml)?.[0].match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []
 const wordCells = (row: string) => (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map(cell => textOf(cell).replace(/&(amp|lt|gt|quot|apos);/g, (_, sign: string) => SIGNS[sign] ?? '').replaceAll('\u00a0', ' '))
@@ -558,7 +561,7 @@ test('a chart in a report is a Word table with every name and number in place, a
   }
   const { xml } = await exported('Báo cáo doanh thu', chartBlocks(chartReport(chart)))
   const rows = wordRows(xml)
-  assert.deepEqual(rows.map(wordCells), chartCells(chart))
+  assert.deepEqual(rows.map(wordCells), vietnameseCells(chart))
   assert.deepEqual(rows.flatMap((row, at) => (row.includes('<w:tblHeader/>') ? [at] : [])), [0])
 })
 
@@ -580,7 +583,8 @@ function madeUpCharts(seed: number, many: number): ReportChart[] {
   })
 }
 
-test('many made-up charts go from a report to a table and back with the same bytes, and into Word with the same cells', async () => {
+test('many made-up charts go from a report to a table and back with the same bytes, and into Word with the same cells, their numbers in the language of the report', async () => {
+  const languages = new Set<string>()
   for (const [n, chart] of madeUpCharts(292, 1_000).entries()) {
     const report = chartReport(chart)
     const body = chartBlocks(report)
@@ -590,7 +594,10 @@ test('many made-up charts go from a report to a table and back with the same byt
     const written = blocksToMarkdown(body)
     assert.equal(written, report, `chart ${n}`)
     if (n % 20) continue
-    const { xml } = await exported('Báo cáo', body)
-    assert.deepEqual(wordRows(xml).map(wordCells), chartCells(chart), `chart ${n}`)
+    const { xml, parts } = await exported('Báo cáo', body)
+    const language = /<w:lang w:val="([^"]+)"/.exec(part(parts, 'word/styles.xml'))?.[1] ?? ''
+    languages.add(language)
+    assert.deepEqual(wordRows(xml).map(wordCells), language === 'vi-VN' ? vietnameseCells(chart) : chartCells(chart), `chart ${n}`)
   }
+  assert.deepEqual([...languages].toSorted(), ['en-US', 'vi-VN'])
 })

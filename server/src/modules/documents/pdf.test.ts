@@ -318,7 +318,7 @@ test('a chart in a report is a PDF table with every name and number in order, un
   assert.ok(report.ok)
   const { pages, items } = await drawn({ title: 'Báo cáo doanh thu', body: report.value })
 
-  const waiting = categories.map((name, i) => flat([name, actual[i] ?? '', plan[i] ?? ''].join(' ')))
+  const waiting = categories.map((name, i) => flat([name, ...[actual[i], plan[i]].map(value => String(value ?? '').replace('.', ','))].join(' ')))
   let withRows = 0
   for (const page of pages) {
     if (!waiting.length) break
@@ -333,7 +333,7 @@ test('a chart in a report is a PDF table with every name and number in order, un
   assert.ok(withRows > 1, `${withRows} pages with rows`)
 
   const lefts = (said: string) => items.flat().filter(item => item.str.includes(said)).map(item => item.transform[4] ?? NaN)
-  const [first, second] = [lefts('616.25'), lefts('323.75')]
+  const [first, second] = [lefts('616,25'), lefts('323,75')]
   assert.deepEqual([first.length, second.length], [2, 2])
   for (const [one = NaN, two = NaN] of [first, second]) assert.ok(Math.abs(one - two) < 0.1, `${one} and ${two}`)
   assert.ok((first[0] ?? NaN) < (second[0] ?? NaN))
