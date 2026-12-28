@@ -26,6 +26,7 @@ async function testing(t, { change = FIXED, ...options } = {}) {
   return { ...b, tested, ask, events, testAll }
 }
 
+const logsIn = ({ home }) => readdirSync(home.work, { recursive: true }).filter(name => /(?:test-\d+|found)\.log$/.test(name))
 const short = ({ case: id, exitCode, blocked }) => [id, exitCode, blocked]
 
 test('an agent chooses, the plan is sent once, and each command runs on a fresh copy of the attempt with its packages', UNIX, async t => {
@@ -38,6 +39,7 @@ test('an agent chooses, the plan is sent once, and each command runs on a fresh 
   assert.deepEqual(results.map(one => one.command), plan.map(one => one.command))
   assert.match(b.fileOf(results[0].log), /installed/)
   assert.match(b.fileOf(results[2].log), /wrong/)
+  assert.deepEqual(logsIn(b), [])
   assert.equal(b.events(task, 'testPlan').length, 1)
   assert.equal(run(b.folder, 'branch', '--list'), branches, 'no branch is made')
   assert.ok(!readdirSync(b.home.work).some(name => name.startsWith('order-') && existsSync(join(b.home.work, name, 'code'))), 'the copy does not stay')
@@ -113,6 +115,7 @@ test('a command that never started, was not found, ran too long or needs the int
     'This check needs the internet, and the agent’s commands run without it.', 'The agent chose no command. Nothing here covers it.', null, null,
   ])
   assert.deepEqual([results[2].exitCode, results[5].exitCode, results[6].exitCode, results[7].exitCode, results[8].exitCode], [127, null, null, 126, 7])
+  assert.deepEqual(logsIn(b), [])
 })
 
 test('commands lose their sandbox halfway: what ran keeps its result, and nothing runs without it', UNIX, async t => {

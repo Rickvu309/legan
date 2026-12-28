@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
-import { createApi, Unreachable } from '../api.mjs'
+import { createApi, Refused, Unreachable } from '../api.mjs'
 
 const hooks = registerHooks({
   resolve(name, context, next) {
@@ -31,15 +31,15 @@ function job(t, commands, { prepare = () => {}, status = () => 200 } = {}) {
   t.mock.method(globalThis, 'fetch', async (_, { body }) => {
     const file = body.get('file')
     uploads.push({ name: file.name, text: await file.text() })
-    return Response.json({ fileId: String(uploads.length) }, { status: status(uploads.length) })
+    return Response.json({ fileId: String(uploads.length), error: { code: 'file_too_large', message: 'Too large.' } }, { status: status(uploads.length) })
   })
   const context = {
     id: 'run', home: { work }, repo: { checks: [], prepare }, checkMs: 5000, limitMs: 30000,
     signal: controller.signal, secrets: ['hidden phrase'], onAgent() {}, onDone() {}, log() {}, saved() {},
     prompt: ['```legan', JSON.stringify({ commands: commands.map((command, i) => ({ command, n: i + 1 })) }), '```'].join('\n'),
     emit(event) { if (event.type === 'testResult') results.push(event.result) },
-    contained(command) {
-      if (command === 'blocked') throw new NotArranged('No sandbox')
+    contained(command, { folder }) {
+      if (command === 'blocked') throw new NotArranged(`No sandbox for hidden phrase in ${folder}`)
       const chunks = command === 'large' ? ['start', ...Array(40).fill('x'.repeat(65536)), 'end'] : [command + ' hidden phrase']
       const after = () => { if (command === 'stop') controller.abort() }
       return { file: { chunks, code: command === 'missing' ? 127 : 0, after } }
@@ -100,11 +100,20 @@ test('the first result stays when a later upload ends early', async t => {
   assert.deepEqual(readdirSync(out), [])
 })
 
+test('a test keeps its first result, and its output is stored once', async t => {
+  const { run, out, uploads, results } = job(t, ['first', 'second', 'third'], { status: n => n === 1 ? 200 : 413 })
+  await assert.rejects(run(), Refused)
+  assert.deepEqual(uploads.map(one => one.name), ['test-1.log', 'test-2.log'])
+  assert.deepEqual(results.map(one => one.log), ['1'])
+  assert.deepEqual(readdirSync(out), [])
+})
+
 test('a command that cannot start sends the reason', async t => {
   const { run, out, results, uploads } = job(t, ['blocked'])
   await run()
-  assert.equal(results[0].blocked, 'No sandbox')
-  assert.equal(uploads[0].text, 'No sandbox\n')
+  assert.match(results[0].blocked, /^No sandbox for \[redacted\]/)
+  assert.equal(uploads[0].text, 'No sandbox for [redacted] in .\n')
+  assert.ok(!uploads[0].text.includes(dirname(out)))
   assert.deepEqual(readdirSync(out), [])
 })
 
