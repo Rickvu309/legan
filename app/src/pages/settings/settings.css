@@ -94,7 +94,7 @@
 .s-table .dtable-th { height: 29px; font-weight: var(--weight-normal); }
 .s-table .dtable-sort.active { color: var(--muted); }
 .s-table .dtable-td { font-size: var(--text-xs); font-weight: var(--weight-normal); }
-.s-table .dtable-td .s-cell-desc { display: block; overflow: var(--shorten); text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); }
+.s-table .dtable-td .s-cell-desc { display: block; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--body); }
 .s-table .badge.s-role { height: 19px; border-radius: var(--r-xs); }
 .s-table .dtable-td:last-child { padding-right: var(--space-10); }
 .s-table .dtable-td .dtable-more { right: var(--space-3); }
