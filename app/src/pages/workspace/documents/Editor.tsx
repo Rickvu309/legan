@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
-import type { Block, BlockType, PictureBlock } from '../../../../../shared/index.ts'
+import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -19,13 +19,15 @@ import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
+import { ReportChart } from './ReportChart.tsx'
+import { documentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
 import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
+type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -896,7 +898,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'table':
+        if (b.chartKind) return <ReportChart key={b.id} block={b as ChartBlock} locale={documentLanguage({ body: blocks }) === 'vi' ? 'vi-VN' : 'en-US'} readOnly={readOnly} changed={marked ? CHANGED : undefined} onRows={rows => replace(b.id, { ...b, rows })} onRemove={() => remove(b.id)} />
+        return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
       case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
