@@ -605,3 +605,32 @@ test('a reply added to a start Legan had already finished does not run the first
   assert.deepEqual(told(await s.post('/api/runs', { requestId: 'second', insteadOf: ['first'], sessionId: 'talk', message: 'Count the pages\n\nAnd the words.' })), [409, 'start_arrived'])
   assert.equal(await count(s), 1)
 })
+
+for (const [timing, when] of [['finished', 'the first has finished'], ['working', 'the first is working'], ['together', 'both arrive together']] as const) {
+  test(`a start and its edited copy make one run when ${when}`, async () => {
+    const { s, desk } = await two()
+    const first = Promise.withResolvers<void>()
+    const edited = Promise.withResolvers<void>()
+    const input = { sessionId: 'talk', requestId: 'first', message: 'Count the pages.' }
+    const original = first.promise.then(() => s.post('/api/runs', input))
+    const replacement = edited.promise.then(() => s.post('/api/runs', { ...input, requestId: 'second', insteadOf: ['first'], message: input.message + '\n\nAnd the words.' }))
+    first.resolve()
+    if (timing !== 'together') {
+      const sent = await original
+      assert.equal(sent.status, 200)
+      const [spec] = await s.claim(desk)
+      assert.equal(spec?.id, sent.body.run.id)
+      if (timing === 'finished') await s.finish(desk, spec!.id, spec!.leaseToken)
+      assert.equal((await s.run(spec!.id)).state, timing === 'finished' ? 'done' : 'running')
+    }
+    edited.resolve()
+    const [one, twoSent] = await Promise.all([original, replacement])
+    if (one.status === 200) assert.deepEqual(told(twoSent), [409, 'start_arrived'])
+    else {
+      assert.equal(timing, 'together')
+      assert.deepEqual(told(one), [409, 'session_busy'])
+      assert.equal(twoSent.status, 200)
+    }
+    assert.equal(await count(s), 1)
+  })
+}

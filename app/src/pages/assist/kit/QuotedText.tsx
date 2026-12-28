@@ -1,6 +1,7 @@
 import type { KeyboardEvent, MouseEventHandler } from 'react'
 import { Icon, ResourceLink } from '../../../design-system/index.ts'
-import { splitQuote, titledBy } from './quote.ts'
+import { splitQuote } from './quote.ts'
+import { titledBy } from './titledBy.ts'
 import { RecordText } from './RecordText.tsx'
 import './quoted-text.css'
 

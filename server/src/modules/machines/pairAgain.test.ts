@@ -68,7 +68,7 @@ async function setup(t: TestContext) {
     db.tx = tx
     assert.equal((await send(given, previousToken)).status, 400)
   }
-  const shown = async () => (await records.snapshot(accountId)).records
+  const shown = async (person?: AccountId) => (await records.snapshot(accountId, person)).records
   const listed = async () => (await hub.list(accountId)).map(({ id }) => id as string).toSorted()
   const choices = async () => (await shown())
     .filter(r => r.collection === 'agentAccounts' || r.collection === 'aiSources')
@@ -585,4 +585,32 @@ test('an erasure can be repeated, and then finishes', async t => {
   assert.equal((await s.left()).rows['machines_pairing_codes'], 1)
   await s.erase()
   await s.check()
+})
+
+test('a colleague’s computer stays on the colleague’s list when it is paired again, goes offline and comes back', async t => {
+  const s = await setup(t)
+  const owner = newId('acct')
+  const check = async () => {
+    const mine = await s.shown(owner)
+    assert.deepEqual(mine, await s.shown())
+    assert.ok(mine.some(r => r.collection === 'computers' && r.data?.['name'] === 'Studio'))
+    for (const path of ['/machines', '/machines/targets', '/sync/snapshot']) {
+      const response = await s.call('GET', path, s.headers)
+      assert.equal(response.status, 200)
+      assert.doesNotMatch(await response.text(), /Studio|Attic model|m•••@e•••/)
+    }
+  }
+  const first = await s.send(await s.code(s.accountId, owner))
+  assert.ok(first.token)
+  await s.report(first.token)
+  await check()
+  const next = await s.send(await s.code(s.accountId, owner), first.token)
+  assert.ok(next.token)
+  await s.report(next.token)
+  await check()
+  s.platform.clock.advance(10 * 60_000)
+  await s.hub.sweep()
+  await check()
+  await s.report(next.token)
+  await check()
 })
