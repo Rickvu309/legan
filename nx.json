@@ -58,6 +58,7 @@
     ],
     "appTestReads": [
       "{workspaceRoot}/cli/test/stories.test.js",
+      "{workspaceRoot}/cli/test/stories-examples.js",
       "{workspaceRoot}/server/src/modules/runs/states.ts",
       "{workspaceRoot}/server/src/modules/channels/index.ts",
       "{workspaceRoot}/server/src/modules/documents/docxText.ts",
