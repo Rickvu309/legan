@@ -1685,7 +1685,14 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
 
 class AnswerEnded extends Error {}
 
-const documentAnswer = (document: Readonly<Record<string, unknown>> | null | undefined): unknown => (document && !document['issue'] ? document['web'] : null)
+type Place = Pick<RunRow, 'issue_id' | 'document_id' | 'project_id'>
+
+function webFor(now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined, isOutside: WorkspaceHandle['isOutside']): unknown {
+  const data = record?.data
+  if (!data || now.issue_id) return data?.['web']
+  const isOnlyAbout = [...earlier, now].every(run => !run.issue_id && run.document_id === record.id && (!run.project_id || run.project_id === data['project']))
+  return isOnlyAbout && !data['issue'] && isOutside(data) ? data['web'] : null
+}
 
 async function retryRun(once: () => Promise<RunView | null>): Promise<RunView> {
   for (let tries = 0; tries < QUEUE_TRIES; tries++) {
@@ -2251,7 +2258,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answer: input.issueId ? issue?.['web'] : documentAnswer(read.find(record => record.collection === 'documents' && record.id === input.documentId)?.data) }
+    const answerOf = (record: WorkspaceRecord | null | undefined) => webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
+    const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder) }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -2526,7 +2535,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         return view(first)
       }
       await showNew(tx, inserted, asking, context.document !== null)
-      if (reach.mode === 'outside' && reach.web && !input.issueId && input.documentId && !documentAnswer((await records.get(accountId, 'documents', input.documentId, { tx }))?.data)) throw new AnswerEnded()
+      const holder = input.issueId ?? input.documentId
+      if (reach.mode === 'outside' && reach.web && holder && !gathered.answerOf(await records.get(accountId, input.issueId ? 'issues' : 'documents', holder, { tx }))) throw new AnswerEnded()
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }

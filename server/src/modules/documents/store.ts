@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
+import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 import { HttpError, whole, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
@@ -140,7 +140,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     }
     const latest = await versions.latest(tx, accountId, doc.id)
     const at = clock.now()
-    const endsWeb = !!doc.data['web'] && how.outside === true && (how.reason !== 'saved' || !doc.outside)
+    const web = doc.data['web'] as Doc['web']
+    const endsWeb = !!web && (web.by !== how.by || (how.outside === true && (how.reason !== 'saved' || !doc.outside)))
     const [ended] = endsWeb ? await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${randomUUID()}`, collection: DOCUMENTS_COLLECTION, id: doc.id, op: 'patch', baseRev: doc.rev, data: { web: null } }], { tx }) : []
     const [result] = await records.mutate(accountId, how.origin, [{
       mutationId: `documents:${randomUUID()}`,
