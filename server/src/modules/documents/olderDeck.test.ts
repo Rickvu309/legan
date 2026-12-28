@@ -181,6 +181,23 @@ test('slides that cannot be kept whole are restored as they are stored, and the 
   assert.deepEqual(await titles('old-back-many'), ['Nine', '2'])
 })
 
+test('a table with a cell taller than a slide keeps every word of its version and its notes, as they are stored', async () => {
+  const tall = [{ ...blank, id: 'tall', layout: 'table', title: 'Giá', notes: 'Nói về giá', table: { columns: ['Mục', 'Ghi chú'], rows: [['Bánh', 'Giao mỗi sáng. '.repeat(300).trim()], ['Trà', '- 35']] } }]
+  await older('old-tall', tall)
+  const before = await stored('old-tall')
+  const told = s.platform.logs.length
+  assert.equal((await s.get('/api/documents/old-tall/versions/1/slides')).status, 404)
+  assert.match((await wordsOf((await s.documents.exportFor(accountId, 'old-tall', 1))!.bytes)).words, /Nói về giá/)
+  assert.equal(await stored('old-tall'), before)
+  assert.ok(s.platform.logs.slice(told).some(log => log['event'] === 'decks.stays_old' && log['reason'] === 'not_whole'))
+  const { version } = (await (await s.get('/api/documents/old-tall/versions/1')).json()) as { version: { slides: object[] } }
+  assert.equal((await restore('old-tall', 1)).status, 'restored')
+  const { data } = (await s.records.get(accountId, 'documents', 'old-tall'))!
+  assert.deepEqual([data!['slides'], 'design' in data!], [version.slides, false])
+  for (const said of ['Nói về giá', 'Giao mỗi sáng. Giao mỗi sáng.', '- 35']) assert.ok(JSON.stringify(data!['slides']).includes(said), said)
+  assert.deepEqual(await designs('old-tall'), [{ n: 2, design: await oneDesign() }])
+})
+
 test('restoring a version of a deck that is still old keeps it old', async () => {
   await older('old-back-still', SLIDES, { designed: false })
   const { rev } = (await s.records.get(accountId, 'documents', 'old-back-still'))!
