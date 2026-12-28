@@ -112,7 +112,7 @@ test('a slide can use a locally declared relationship prefix', async () => {
   assert.deepEqual(result, { status: 'ok', truncated: false, lines: [{ text: 'one', slide: 1 }] })
 })
 
-test('a workbook with prefixed tags is unmarked', async () => {
+test('an empty workbook with prefixed tags is unmarked', async () => {
   const result = await read({ ...single, [BOOK]: '<x:workbook xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheets/></x:workbook>', [FIRST]: '<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData/></x:worksheet>' })
   assert.equal(result.status, 'none')
   assert.equal(result.damaged, undefined)
