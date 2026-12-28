@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentId, AiSource, Computer } from '../../../../shared/index.ts'
-import { arrives, type Arriving } from '../remote/testing/arrives.test.ts'
-import { getState } from '../store.ts'
-import { accountsOf, choicesFor, readyWithoutSignIn } from './accounts.ts'
-import { sourcesOf } from './accountStates.ts'
+import { arrives, type Arriving } from '../../lib/remote/testing/arrives.test.ts'
+import { getState } from '../../lib/store.ts'
+import { accountsOf, choicesFor, readyWithoutSignIn } from '../../lib/accounts/accounts.ts'
+import { sourcesOf } from '../../lib/accounts/accountStates.ts'
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {

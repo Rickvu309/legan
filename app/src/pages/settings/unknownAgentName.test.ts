@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
-import { arrives } from '../remote/testing/arrives.test.ts'
-import { getState, startStore } from '../store.ts'
-import { AGENT_NAME } from './agentSession.ts'
-import { AGENTS, AGENT_IDS, agentChoice, agentOf, isEnabled, modelOf, modelsOf, said, workTarget } from './computer.ts'
+import { arrives } from '../../lib/remote/testing/arrives.test.ts'
+import { getState, startStore } from '../../lib/store.ts'
+import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
+import { AGENTS, AGENT_IDS, agentChoice, agentOf, isEnabled, modelOf, modelsOf, said, workTarget } from '../../lib/agent/computer.ts'
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {

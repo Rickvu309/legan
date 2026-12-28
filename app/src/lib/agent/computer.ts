@@ -135,7 +135,7 @@ export function workTarget(setting: ThisComputer, listed: Computer[] | undefined
 }
 
 export const setComputer = (changes: Partial<ThisComputer>): void => update(s => ({ computer: { ...s.computer, ...changes } }))
-export const computerOf = (): ThisComputer => getState().computer
+const computerOf = (): ThisComputer => getState().computer
 
 const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
 const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
