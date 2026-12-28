@@ -110,149 +110,7 @@ click button Document options
 click menuitem Download
 click menuitem Download as Word
 see-download docx
-note VII.đ: make the deck on its own work item, edit content and layout, ask Legan to edit, save a version, restore, export PowerPoint
-go /projects
-drawn
-click cell Q1 coffee shop review
-url /project/
-drawn
-click button New issue
-find dialog New issue
-fill textbox Issue title = Q1 review deck
-fill textbox Description = {stand-in:deck} Make a slide deck of 4 to 6 slides that presents the Q1 results to the shop owner, from the project files. Title the first slide "Q1 in numbers". Do not ask me any questions.
-click button Create issue
-find-no dialog New issue
-click tab Issues
-click button Q1 review deck
-url /issue/
-drawn
-click button ~Build model:
-click menuitemradio Claude Haiku
-find button Build model: Claude Haiku
-click button Build
-wait run settled done
-find article ~Deck Created Version 1
-shot e-deck-card
-in article ~Deck Created Version 1: click button ~Open
-url /document/
-drawn
-find option ~Slide 2,
-shot e-deck
-click option ~Slide 1,
-fill textbox Slide title = Q1 at a glance
-find option ~Q1 at a glance
-click option ~Slide 2,
-click button ~Layout:
-click menuitemradio Two columns
-find button Layout: Two columns
-shot e-hand-edit
-click button Save version
-see saved
-click button Agent
-find complementary Agent
-fill textbox Reply to Legan = {stand-in:deck-edit} Add one last slide titled "Monday checklist" with three short points.
-press Enter
-wait run settled done
-find option ~Monday checklist
-find option ~Q1 at a glance
-shot e-agent-edit
-click button Version history
-find listbox Versions
-find option ~Current , Legan
-click option ~Version 1 ,
-in region Version 1: find-no heading ~Q1 at a glance
-click option ~You
-in region ~Version: find heading ~Q1 at a glance
-in region ~Version: find heading Removed slide: Monday checklist
-shot e-history
-click button Restore version
-find-no dialog History for Q1 in numbers
-find option ~: Q1 at a glance
-find option ~Two columns:
-find-no option ~Monday checklist
-click button Version history
-find listbox Versions
-find option ~Current , You , Restored version
-press Escape
-find-no dialog History for Q1 in numbers
-shot e-restored-saved
-downloads
-click button Document options
-click menuitem Download
-click menuitem Download as PowerPoint
-see-download pptx
-downloads
-click button Download as PowerPoint
-see-download pptx
-note VII.g: stop a run and run it again, then lose the computer mid-run, bring it back and run again
-go /projects
-drawn
-click cell Q1 coffee shop review
-url /project/
-drawn
-click button New issue
-find dialog New issue
-fill textbox Issue title = Q1 appendix
-fill textbox Description = {stand-in:wait-once} Write appendix.md with one detailed section per month of Q1, at least 800 words, from the project files.
-click button Create issue
-find-no dialog New issue
-click tab Issues
-click button Q1 appendix
-url /issue/
-drawn
-click button ~Build model:
-click menuitemradio Claude Haiku
-click button Build
-find button Stop
-shot g-running
-click button Stop
-wait run settled stopped
-see You stopped Legan.
-shot g-stopped
-click button More for this chat
-click menuitem Run again
-wait run settled done
-shot g-run-again
-go /projects
-drawn
-click cell Q1 coffee shop review
-url /project/
-drawn
-click button New issue
-find dialog New issue
-fill textbox Issue title = Q1 checklist
-fill textbox Description = {stand-in:wait-once} Write checklist.md with a twenty-step opening checklist for the shop, each step with a short reason, from the project files.
-click button Create issue
-find-no dialog New issue
-click tab Issues
-click button Q1 checklist
-url /issue/
-drawn
-click button ~Build model:
-click menuitemradio Claude Haiku
-click button Build
-find button Stop
-stop-computer
-wait run settled lost
-shot g-lost
-go /settings/agents/computer
-drawn
-shot g-computer-offline
-start-computer
-server computers has "status":"online"
-go /projects
-drawn
-click cell Q1 coffee shop review
-click tab Issues
-click button Q1 checklist
-url /issue/
-drawn
-shot g-computer-back
-click button More for this chat
-click menuitem Run again
-wait run settled done
-shot g-recovered
-note VII.h: reload and reopen the work items, the report, the deck and their saved versions
+note VII.h: reload and reopen the report and its saved versions
 reload
 drawn
 go /projects
@@ -262,9 +120,6 @@ url /project/
 drawn
 click tab Issues
 find button Q1 review report
-find button Q1 review deck
-find button Q1 appendix
-find button Q1 checklist
 click button Q1 review report
 url /issue/
 drawn
@@ -279,15 +134,3 @@ click button Document options
 click menuitem Version history
 find listbox Versions
 shot h-report-history
-go /documents
-drawn
-click link Q1 in numbers
-url /document/
-drawn
-find option ~Q1 at a glance
-find-no option ~Monday checklist
-click button Version history
-find listbox Versions
-find option ~Current , You , Restored version
-find option ~Version 1 ,
-shot h-deck-history

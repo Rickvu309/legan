@@ -56,24 +56,26 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 })
 
 const SECONDS = {
-  'acceptance': 148, 'factory-deliver': 140, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
+  'acceptance-report': 80, 'acceptance-deck': 75, 'acceptance-recover': 70, 'factory-deliver': 90, 'factory-faults': 80,
+  'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 77, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'move-ready-and-back': 30, 'live-thread': 27, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6, 'move-office-opens': 44, 'move-office-old-tab': 17, 'move-office-and-back': 25, 'move-office-text-left': 27, 'move-office-old-text': 30, 'move-office-older-tab': 21,
   'bot-conversation': 16, 'bot-panel': 9,
 }
 
-test('the lane is 7 to 11 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {
+test('the lane is 7 to 20 groups that hold each journey once, and no group takes longer than the longest journey alone', () => {
   const groups = Object.entries(GROUPS)
-  assert.ok(groups.length >= 7 && groups.length <= 11, `${groups.length} groups`)
+  const longest = Math.max(...Object.values(SECONDS))
+  assert.ok(groups.length >= 7 && groups.length <= 20, `${groups.length} groups`)
   assert.equal(new Set(LANE).size, LANE.length)
   assert.deepEqual(Object.keys(SECONDS).sort(), [...LANE].sort(), 'give each journey in the lane its median CI time in SECONDS here')
   for (const [group, names] of groups) {
     assert.ok(!journeyNames().includes(group), `${group} is a journey name`)
     const total = names.reduce((sum, name) => sum + SECONDS[name], 0)
-    assert.ok(total <= SECONDS.acceptance, `${group} takes ${total} s, longer than acceptance alone`)
+    assert.ok(total <= longest, `${group} takes ${total} s, longer than the longest journey alone`)
   }
-  assert.deepEqual(journeysOf(['group-2', 'inbox']), [...GROUPS['group-2'], 'inbox'])
+  assert.deepEqual(journeysOf(['group-18', 'inbox']), [...GROUPS['group-18'], 'inbox'])
   assert.ok(runnable('group-1') && runnable('inbox') && !runnable('nope') && !runnable('constructor'))
 })
 
@@ -84,7 +86,7 @@ test('a group runs its journeys on one stack and writes each journey name into i
     const ran = []
     const code = await runLane({
       io,
-      journeys: ['group-3'],
+      journeys: ['group-18'],
       up: async () => ({ run: 'v-fake01', evidence }),
       down: async () => {},
       driveSteps: async ([, , name], sink) => {
@@ -95,9 +97,9 @@ test('a group runs its journeys on one stack and writes each journey name into i
       },
     })
     assert.equal(code, 1)
-    assert.deepEqual(ran, GROUPS['group-3'])
+    assert.deepEqual(ran, GROUPS['group-18'])
     assert.deepEqual(ran.map((_, i) => readFileSync(join(evidence, `0${i + 1}-drive`, 'journey.txt'), 'utf8')), ran.map(name => `${name} ${name === 'project-update' ? 'failed' : 'passed'}\n`))
-    assert.match(lines.join('\n'), /FAIL project-update in \d+ s[\s\S]*1 of 3 journeys failed: project-update/)
+    assert.match(lines.join('\n'), /FAIL project-update in \d+ s[\s\S]*1 of 4 journeys failed: project-update/)
   } finally {
     rmSync(evidence, { recursive: true, force: true })
   }
