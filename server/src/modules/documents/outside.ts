@@ -4,8 +4,9 @@ import type { FilesHandle } from '../files/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { FILE_FOR, REFERENCE_FOLDER, startOf, startedAfter } from './agent.ts'
-import { writeReports, type ConvertTurn } from './convert.ts'
+import { ConvertError, writeReports, type ConvertTurn } from './convert.ts'
 import { deckToJson } from './deckJson.ts'
+import { OVER_LIMIT, TIMEOUT } from './files.ts'
 import { DOCUMENTS_COLLECTION, type WroteOutside } from './store.ts'
 import type { DocumentBody, Slide } from './model.ts'
 import type { DocumentKind, VersionContent } from './versions.ts'
@@ -19,9 +20,21 @@ const HOLDS = `(v.reason not in ('conflict', 'agent_not_applied')
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex')
 
+async function reportHashes(bodies: readonly DocumentBody[], turn: ConvertTurn): Promise<string[]> {
+  try {
+    return (await writeReports(bodies, turn)).map(sha256)
+  } catch (error) {
+    if (bodies.length <= 1 || !(error instanceof ConvertError) || (error.reason !== OVER_LIMIT && error.reason !== TIMEOUT)) throw error
+    const middle = Math.floor(bodies.length / 2)
+    const first = await reportHashes(bodies.slice(0, middle), turn)
+    const second = await reportHashes(bodies.slice(middle), turn)
+    return first.concat(second)
+  }
+}
+
 type Handed = { document_id: string; kind: DocumentKind; file_id: string | null }
 type CandidateRow = { document_id: string; n: number; run_id: string | null; content_sha256: string | null }
-type ContentRow = { document_id: string; n: number; content: VersionContent }
+type ContentRow = { document_id: string; n: number; content_sha256: string | null; content: VersionContent }
 
 const versionKey = (documentId: string, n: number): string => `${documentId}\0${n}`
 
@@ -36,7 +49,7 @@ export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHan
     )
     const eligible = rows.filter(row => row.run_id === null || startedAfter(runId, row.run_id))
     const wanted = new Set(wantedHashes)
-    const byContentHash = new Map<string, string | null>()
+    const byContentHash = new Map<string, string>()
     const allFoundFor = (id: string): boolean => {
       for (const set of found.values()) if (!set.has(id)) return false
       return true
@@ -66,47 +79,42 @@ export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHan
       }
       if (!toFetch.length) continue
       const { rows: loaded } = await db.query<ContentRow>(
-        `select v.document_id, v.n, v.content
+        `select v.document_id, v.n, v.content_sha256, v.content
          from documents_versions v
          join unnest($2::text[], $3::int[]) as pick(document_id, n)
            on v.document_id = pick.document_id and v.n = pick.n
          where v.account_id = $1`,
         [accountId, toFetch.map(r => r.document_id), toFetch.map(r => r.n)],
       )
-      const contentByKey = new Map<string, VersionContent>(loaded.map(r => [versionKey(r.document_id, r.n), r.content]))
-      const bodyRows: CandidateRow[] = []
+      const computedByKey = new Map<string, string | null>(toFetch.map(row => [versionKey(row.document_id, row.n), null]))
+      const remember = (row: ContentRow, hash: string): void => {
+        computedByKey.set(versionKey(row.document_id, row.n), hash)
+        if (row.content_sha256 !== null) byContentHash.set(row.content_sha256, hash)
+      }
+      const bodyRows: ContentRow[] = []
       const bodies: DocumentBody[] = []
-      const computedByKey = new Map<string, string | null>()
-      for (const row of toFetch) {
-        const key = versionKey(row.document_id, row.n)
-        const content = contentByKey.get(key)
-        if (!content || 'design' in content) {
-          computedByKey.set(key, null)
-          if (row.content_sha256 !== null) byContentHash.set(row.content_sha256, null)
-          continue
-        }
+      for (const row of loaded) {
+        const { content } = row
+        if ('design' in content) continue
         if ('slides' in content) {
-          const hash = sha256(deckToJson({ slides: content.slides as Slide[] }))
-          computedByKey.set(key, hash)
-          if (row.content_sha256 !== null) byContentHash.set(row.content_sha256, hash)
+          remember(row, sha256(deckToJson({ slides: content.slides as Slide[] })))
           continue
         }
         bodyRows.push(row)
         bodies.push(content.body)
       }
       if (bodies.length) {
-        const texts = await writeReports(bodies, { line, account: accountId })
-        for (let i = 0; i < bodyRows.length; i++) {
-          const row = bodyRows[i]!
-          const hash = sha256(texts[i]!)
-          computedByKey.set(versionKey(row.document_id, row.n), hash)
-          if (row.content_sha256 !== null) byContentHash.set(row.content_sha256, hash)
-        }
+        const hashes = await reportHashes(bodies, { line, account: accountId })
+        for (let i = 0; i < bodyRows.length; i++) remember(bodyRows[i]!, hashes[i]!)
       }
+      const retry: CandidateRow[] = []
       for (const row of batch) {
-        const textHash = row.content_sha256 !== null ? byContentHash.get(row.content_sha256) ?? null : computedByKey.get(versionKey(row.document_id, row.n)) ?? null
-        record(row.document_id, textHash)
+        const own = computedByKey.get(versionKey(row.document_id, row.n))
+        if (own !== undefined) record(row.document_id, own)
+        else if (row.content_sha256 !== null && byContentHash.has(row.content_sha256)) record(row.document_id, byContentHash.get(row.content_sha256)!)
+        else retry.push(row)
       }
+      for (let i = retry.length - 1; i >= 0; i--) eligible[--cursor] = retry[i]!
     }
     return found
   }
