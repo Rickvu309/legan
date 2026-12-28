@@ -54,11 +54,18 @@ test('a device that cannot store it leaves no mark, so the other tab puts it bac
   for (const name of ['one', 'two']) {
     let over = false
     const back = putBackOnce('req-full', [], full(name)).finally(() => { over = true })
-    while (!over) {
-      await settled()
-      t.mock.timers.tick(50)
+    const advance = async () => {
+      const deadline = performance.now() + 4000
+      for (let ticks = 0; ; ticks++) {
+        if (over) return
+        if (performance.now() >= deadline) {
+          throw new Error(`Timed out waiting for tab ${name} to finish restoring a draft that cannot be stored. Saw ${did.join(', ') || 'no tab activity'} after ${ticks} clock ticks`)
+        }
+        await settled()
+        t.mock.timers.tick(50)
+      }
     }
-    await back
+    await Promise.all([back, advance()])
   }
   assert.deepEqual(did, ['one put', 'two put'])
 })

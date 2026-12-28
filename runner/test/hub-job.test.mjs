@@ -421,18 +421,21 @@ test('a document that is stopped while the door opens starts no program', UNIX, 
   await eventually(() => c.backend.log.some(({ route }) => route === 'POST /api/runner/poll'), 'the first poll')
   const { listen: opens } = Server.prototype
   const held = Promise.withResolvers()
-  const asked = Promise.withResolvers()
+  let asked = false
   t.mock.method(Server.prototype, 'listen', function (...given) {
-    asked.resolve()
+    asked = true
     void held.promise.then(() => opens.apply(this, given))
     return this
   })
   const run = c.send('document')
-  await asked.promise
-  c.backend.askStop(run.id)
-  assert.equal((await c.endOf(run)).type, 'stopped')
-  held.resolve()
-  t.mock.restoreAll()
+  try {
+    await eventually(() => asked, 'the document job to open its door', undefined, { during: c.ended })
+    c.backend.askStop(run.id)
+    assert.equal((await c.endOf(run)).type, 'stopped')
+  } finally {
+    held.resolve()
+    t.mock.restoreAll()
+  }
   await sleep(300)
   assert.deepEqual(c.calls(), [])
   await c.shut()

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once as event } from 'node:events'
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,7 @@ import test, { after } from 'node:test'
 import { claudeAddress, follow, maskEmail, markSignedIn, readAccount, signInRefused, signedInNow, watchAccounts } from '../accounts.mjs'
 import { ANYWHERE } from '../command.mjs'
 import { UNIX } from './builder.mjs'
+import { within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { alive, CACHED, NO_TAILSCALE, setup, withEnv } from './harness.mjs'
 
@@ -36,8 +38,12 @@ async function cli(ctx, args, env = {}) {
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
-  const code = await new Promise(ok => child.on('close', ok))
-  return { code, output }
+  try {
+    const [code] = await within(30_000, event(child, 'close'), `the ${args[0]} command to close`)
+    return { code, output }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  }
 }
 
 test('a sign-in is reported as a masked label, a plan, an end date and a fingerprint that only this computer can make', async t => {

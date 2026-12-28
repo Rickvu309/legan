@@ -136,7 +136,7 @@ function zip(entries: Array<{ name: string; data: Buffer; declaredSize?: number 
   return Buffer.concat([...locals, directory, end])
 }
 
-const documentXml = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>${body}</w:body></w:document>`)
+const documentXml = (body: string) => Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`)
 
 describe('text from each kind of file', () => {
   const cases: Array<{ file: string; kind: string; lines: TextLine[] }> = [
@@ -418,7 +418,7 @@ describe('hostile files fail and stay stored', () => {
 
   test('XML with a DTD is refused, so entities never expand', async () => {
     const xml = Buffer.from(
-      '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>',
+      '<?xml version="1.0"?><!DOCTYPE w [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">]><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>&b;</w:t></w:r></w:p></w:body></w:document>',
     )
     assert.equal((await putAndRead('dtd.docx', zip([{ name: 'word/document.xml', data: xml }]))).text.status, 'failed')
   })

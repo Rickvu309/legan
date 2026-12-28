@@ -116,7 +116,8 @@ test('a hub that refused another person’s computer stays unnamed in waiting an
   assert.doesNotMatch(theirs.join(' '), /Mira|guest_anna/)
 })
 
-test('a chat keeps the name of the hub that refused a computer in the account', async () => {
-  const { resolve } = await throughHub(false, true, false)
-  assert.match((await resolve('chat')).waiting?.text ?? '', /Mira’s hub/)
+test('a chat uses the starter’s hub names in the preview', async () => {
+  const theirs = await throughHub(false, true, false)
+  const gone = await throughHub(false, true, true)
+  assert.deepEqual((await theirs.resolve('chat')).waiting, (await gone.resolve('chat')).waiting)
 })

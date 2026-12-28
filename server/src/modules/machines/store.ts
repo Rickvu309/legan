@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
+import { presentEntry } from './entries.ts'
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
@@ -59,7 +60,7 @@ export type Store = {
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
-  revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
+  revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<{ pairedAgain: boolean } | null>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
@@ -205,17 +206,17 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return rows[0] ? toComputer(rows[0]) : null
     },
 
-    async revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean> {
+    async revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<{ pairedAgain: boolean } | null> {
       return db.tx(async tx => {
-        const { rows } = await tx.query<{ revoked_at: Date | null; name: string }>(
-          'select revoked_at, name from machines_computers where account_id = $1 and id = $2 for update',
+        const { rows } = await tx.query<{ revoked_at: Date | null; name: string; owner: AccountId }>(
+          'select revoked_at, name, coalesce(owner_id, account_id) as owner from machines_computers where account_id = $1 and id = $2 for update',
           [accountId, machineId],
         )
         const row = rows[0]
-        if (!row) return false
-        if (row.revoked_at) return true
+        if (!row) return null
+        if (row.revoked_at) return { pairedAgain: (await presentEntry(tx, accountId, row.owner, machineId)) !== null }
         await drop(tx, { accountId, machineId, name: row.name }, onRevoked)
-        return true
+        return { pairedAgain: false }
       })
     },
 

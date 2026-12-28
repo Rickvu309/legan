@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
+import { watchChild } from '../testing/child.mjs'
 import { MOVED, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 
 const OPS = join(import.meta.dirname, '../ops.mjs')
@@ -21,25 +22,29 @@ async function setup(t) {
   const other = join(mkdtempSync(join(tmpdir(), 'legan-ops-other-')), 'work')
   repo.git('worktree', 'add', '--quiet', '--detach', other, moved)
   const children = []
-  t.after(async () => { children.forEach(child => child.kill('SIGKILL')); await platform.close(); repo.remove(); fakes.remove() })
+  t.after(async () => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    }
+    await platform.close()
+    repo.remove()
+    fakes.remove()
+  })
+  const watch = (child, command) => {
+    children.push(child)
+    return watchChild(child, command, () => ({ controls: platform.state.controls }))
+  }
   const start = (args, cwd = repo.work, limit = 'unlimited') => {
     const child = spawn('/bin/sh', ['-c', `ulimit -f ${limit}; exec "$@"`, 'sh', process.execPath, OPS, ...args, '--site-url', platform.site], { cwd, env: { ...fakes.env, HOME: home } })
-    children.push(child)
-    let text = ''
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
-    const ended = new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal, text })))
-    return { child, ended }
+    return watch(child, args.join(' '))
   }
   const file = join(home, '.config/legan/release.lock')
   const holding = async () => {
     const one = start(['move', 'on', '--settle-gap', '30'])
-    while (!platform.state.controls.includes('move')) {
-      assert.equal(one.child.exitCode, null, 'the first command still runs')
-      await new Promise(resolve => setTimeout(resolve, 20))
-    }
+    await one.wait('send the move request', () => platform.state.controls.includes('move'))
     return one
   }
-  return { platform, repo, fakes, home, other, file, start, holding }
+  return { platform, repo, fakes, home, other, file, start, holding, watch }
 }
 
 describe('the release lock', { concurrency: 4 }, () => {
@@ -100,7 +105,7 @@ describe('the release lock', { concurrency: 4 }, () => {
   })
 
   test('a deploy refused by the day\'s count, or stopped by the daily limit, gives the lock back', async t => {
-    const { platform, repo, file, home, fakes } = await setup(t)
+    const { platform, repo, file, home, fakes, watch } = await setup(t)
     repo.commit({ 'app/src/App.jsx': 'export const a = 7\n' })
     fakes.set({ token: 'stand-in-token' })
     const script = `import { existsSync } from 'node:fs'
@@ -113,10 +118,7 @@ process.exitCode = await run(['--site-url', ${JSON.stringify(platform.site)}], i
     for (const [state, said] of [[{ used: 99_500 }, /^refuse {2}Cloudflare counts 99,500 requests today/m], [{ used: 1200, limitAfter: 0 }, /^stopped .*Error 1027/m]]) {
       Object.assign(platform.state, state)
       const child = spawn(process.execPath, ['--input-type=module', '-e', script], { cwd: repo.work, env: { ...fakes.env, HOME: home } })
-      t.after(() => child.kill('SIGKILL'))
-      let text = ''
-      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { text += chunk })
-      const code = await new Promise(resolve => child.on('close', resolve))
+      const { code, text } = await watch(child, 'the deploy at the daily limit').ended
       assert.equal(code, 1, text)
       assert.match(text, /^held true$/m)
       assert.match(text, said)
