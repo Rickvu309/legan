@@ -2,8 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { addCongVan } from './storySetups.ts'
-import type { Block, Doc, HeadingBlock } from '../../../../../shared/index.ts'
+import { addCongVan, addDeck } from './storySetups.ts'
+import type { Block, Doc, DocAccess, HeadingBlock, Person } from '../../../../../shared/index.ts'
 
 const meta = {
   title: 'Pages/Document worst case',
@@ -226,3 +226,151 @@ export const TemplateLongLabel: Story = {
     await expect(label.right <= field.left || label.bottom <= field.top, `the label ends at ${Math.round(label.right)}px, its value starts at ${Math.round(field.left)}px`).toBe(true)
   },
 }
+
+const LONG_PROJECT = 'Tư vấn điều chỉnh chủ trương đầu tư và cấp phép môi trường cho tổ hợp kho lạnh ven sông giai đoạn hai, gồm hồ sơ mời thầu và biên bản nghiệm thu'
+const LONG_PERSON = 'Nguyễn Hoàng Phương Uyên Thảo'
+const LONG_EMAIL = 'accounts.payable.and.receivable@finance.riverside-cold-storage.example'
+
+const person = (id: string, name: string, email: string): Person => ({ ...getState().people[0]!, id, name, email })
+
+function addShared(shared: number, more: Partial<Doc> = {}) {
+  const me = getState().session.me
+  const people = [
+    person('long', LONG_PERSON, LONG_EMAIL),
+    ...Array.from({ length: 60 }, (_, i) => person('guest-' + i, `Trần Văn ${i + 1}`, `guest${i + 1}@clients.example`)),
+  ]
+  const access: DocAccess[] = [{ person: me, role: 'Owner' }, ...people.slice(1, shared + 1).map((p): DocAccess => ({ person: p.id, role: 'Can view' }))]
+  update(s => ({
+    people: [...s.people, ...people],
+    documents: [{ id: 'shared', title: TITLE, owner: me, visibility: 'Restricted', body: [{ id: 'p', type: 'p', text: 'Kho giữ được âm mười tám độ.' }], access, ...more } as Doc, ...s.documents],
+  }))
+}
+
+const longPlace = () => {
+  const project = getState().projects[0]!.id
+  update(s => ({ projects: s.projects.map(p => (p.id === project ? { ...p, name: LONG_PROJECT } : p)) }))
+  return project
+}
+
+export const FortyPeople: Story = { ...page('/document/shared', { setup: () => addShared(40) }), name: 'A document forty people can open' }
+export const FewPeople: Story = { ...page('/document/shared', { setup: () => addShared(2) }), name: 'A document three people can open' }
+export const LongPlace: Story = { ...page('/document/shared', { setup: () => addShared(2, { project: longPlace() }) }), name: 'A document in a project with a long name' }
+export const LongPlaceDeck: Story = {
+  ...page('/document/market-entry-deck', { setup: () => {
+    addDeck()
+    const project = longPlace()
+    update(s => ({ documents: s.documents.map(d => (d.id === 'market-entry-deck' ? { ...d, project } : d)) }))
+  } }), name: 'A deck in a project with a long name',
+}
+
+const inWindow = (id: string, width: number, height: number, title: string) => ({
+  render: () => <iframe title={title} src={`iframe.html?id=pages-document-worst-case--${id}&viewMode=story`} style={{ display: 'block', width, height, border: 0 }} />,
+})
+
+const opened = async (canvasElement: HTMLElement, id: string) => {
+  const { doc, win } = await frameReady(canvasElement, 'pages-document-worst-case--' + id, found => !!within(found.body).queryByRole('button', { name: 'Share' }))
+  const user = userEvent.setup({ document: doc })
+  await user.click(within(doc.body).getByRole('button', { name: 'Share' }))
+  const dialog = await within(doc.body).findByRole('dialog', { name: 'Share' })
+  return { doc, win, user, dialog, d: within(dialog) }
+}
+
+const isWhollyIn = (inner: Element, outer: DOMRect) => {
+  const box = inner.getBoundingClientRect()
+  return box.width > 0 && box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1 && box.left >= outer.left - 1 && box.right <= outer.right + 1
+}
+
+const everyoneInReach = (width: number, height: number): Story => ({
+  ...inWindow('forty-people', width, height, `Sharing at ${width} by ${height}`),
+  name: `Sharing with forty people in a ${width} by ${height} window, the list scrolls and everything stays in reach`,
+  play: async ({ canvasElement }) => {
+    const { win, dialog, d } = await opened(canvasElement, 'forty-people')
+    const screen = new DOMRect(0, 0, win.innerWidth, win.innerHeight)
+    const inside = () => dialog.getBoundingClientRect()
+    await waitFor(() => expect(isWhollyIn(dialog, screen), 'the window holds the whole box').toBe(true))
+    await expect(isWhollyIn(d.getByRole('button', { name: 'Copy link' }), inside()), 'Copy link is in the box').toBe(true)
+    await expect(isWhollyIn(d.getByRole('combobox', { name: 'Add people' }), inside()), 'Add people is in the box').toBe(true)
+    for (const name of ['Access for Trần Văn 40', /^Access for anyone in/]) {
+      const control = d.getByRole('button', { name })
+      control.focus()
+      await waitFor(() => expect(isWhollyIn(control, inside()), `${name} comes into the box`).toBe(true))
+    }
+    await expect(isWhollyIn(d.getByRole('button', { name: 'Copy link' }), inside()), 'Copy link stays').toBe(true)
+  },
+})
+
+export const FortyPeopleZoomed: Story = everyoneInReach(720, 450)
+export const FortyPeopleOnPhone: Story = everyoneInReach(360, 700)
+
+export const FindPeople: Story = {
+  ...inWindow('few-people', 360, 700, 'Finding people'),
+  name: 'Adding people finds a name typed without accents, shows it beside a long address and says who is highlighted',
+  play: async ({ canvasElement }) => {
+    const { win, user, d } = await opened(canvasElement, 'few-people')
+    const field = d.getByRole('combobox', { name: 'Add people' })
+    await expect(field, 'at rest').toHaveAttribute('aria-expanded', 'false')
+    await user.type(field, 'uyen t')
+    const found = await d.findByRole('option', { name: new RegExp(LONG_PERSON) })
+    const name = found.querySelector<HTMLElement>('.wx-n')!, address = found.querySelector<HTMLElement>('small')!
+    await expect(name.clientWidth, 'the name has more room than the address').toBeGreaterThan(address.clientWidth)
+    await expect(address.clientWidth, 'the address shows its start').toBeGreaterThan(40)
+    await expect(found.scrollWidth, 'nothing scrolls sideways').toBeLessThanOrEqual(found.clientWidth + 1)
+
+    await user.clear(field)
+    await user.type(field, 'tran van')
+    const options = await d.findAllByRole('option')
+    await expect(options.length).toBeGreaterThan(20)
+    const says = (option: HTMLElement, when: string) => {
+      expect(field, when).toHaveAttribute('aria-activedescendant', option.id)
+      expect(option, when).toHaveAttribute('aria-selected', 'true')
+    }
+    says(options[0]!, 'opened')
+    const at = options[4]!.getBoundingClientRect()
+    for (const type of ['mouseover', 'mousemove']) options[4]!.dispatchEvent(new (win as Window & typeof globalThis).MouseEvent(type, { bubbles: true, clientX: at.left + 20, clientY: at.top + 8 }))
+    await user.keyboard('{ArrowDown}'.repeat(12))
+    await waitFor(() => says(options[12]!, 'twelve down, the pointer at rest'))
+    await expect(isWhollyIn(options[12]!, d.getByRole('listbox').getBoundingClientRect()), 'the highlighted person is in view').toBe(true)
+
+    await user.clear(field)
+    await user.type(field, 'zzz')
+    await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('No one found. Type an email to invite.'))
+    await expect(field).toHaveAttribute('aria-expanded', 'false')
+    await expect(field).not.toHaveAttribute('aria-activedescendant')
+  },
+}
+
+export const RemoveByKeyboard: Story = {
+  ...inWindow('few-people', 720, 450, 'Removing access'),
+  name: 'Removing a person by keyboard keeps the focus in the sharing box',
+  play: async ({ canvasElement }) => {
+    const { doc, user, dialog, d } = await opened(canvasElement, 'few-people')
+    d.getByRole('button', { name: 'Access for Trần Văn 1' }).focus()
+    await user.keyboard('{Enter}')
+    const remove = await within(doc.body).findByRole('menuitem', { name: 'Remove access' })
+    await user.keyboard('{ArrowUp}')
+    await waitFor(() => expect(remove.classList.contains('active') || remove === doc.activeElement || doc.activeElement?.getAttribute('aria-activedescendant') === remove.id).toBe(true))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(d.queryByText('Trần Văn 1')).toBeNull())
+    await waitFor(() => expect(dialog.contains(doc.activeElement), 'the focus is in the box').toBe(true))
+  },
+}
+
+const headAt = (id: string, what: string): Story => ({
+  ...inWindow(id, 1280, 800, `The head of ${what}`),
+  name: `The head of ${what} in a project with a long name keeps every button in reach`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-document-worst-case--' + id, found => !!found.querySelector('.ws-doc-panel .crumb'))
+    await doc.fonts.ready
+    const head = doc.querySelector<HTMLElement>('.ws-doc-panel > .panel-head')!, h = within(head)
+    const place = head.querySelector<HTMLElement>('.crumb-parent')!, title = head.querySelector<HTMLElement>('.ws-crumb-title')!
+    const buttons = [/favorite/i, 'Document options', 'Share', 'Copy link'].map(name => h.getByRole('button', { name }))
+    await waitFor(() => { for (const button of buttons) expect(isWhollyIn(button, head.getBoundingClientRect()), button.textContent || button.getAttribute('aria-label')!).toBe(true) })
+    await expect(head.getBoundingClientRect().right).toBeLessThanOrEqual(win.innerWidth)
+    await expect(place.getBoundingClientRect().right, 'the place ends before the title').toBeLessThanOrEqual(title.getBoundingClientRect().left)
+    await expect(title.clientWidth, 'the title keeps its room').toBeGreaterThan(80)
+    await expect(place.querySelector('[title]')).toHaveAttribute('title', LONG_PROJECT)
+  },
+})
+
+export const PlaceHead: Story = headAt('long-place', 'a document')
+export const PlaceDeckHead: Story = headAt('long-place-deck', 'a deck')
