@@ -375,3 +375,14 @@ const headAt = (id: string, what: string): Story => ({
 
 export const PlaceHead: Story = headAt('long-place', 'a document')
 export const PlaceDeckHead: Story = headAt('long-place-deck', 'a deck')
+
+const pictured = (id: string, width: number, height: number, typed = ''): Story => ({
+  ...inWindow(id, width, height, 'Sharing'),
+  play: async ({ canvasElement }) => {
+    const { user, d } = await opened(canvasElement, id)
+    if (typed) await user.type(d.getByRole('combobox', { name: 'Add people' }), typed)
+    await settled()
+  },
+})
+export const PicturePeople: Story = pictured('forty-people', 720, 450)
+export const PictureFind: Story = pictured('few-people', 360, 700, 'uyen t')
