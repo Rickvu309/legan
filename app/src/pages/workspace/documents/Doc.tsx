@@ -291,7 +291,7 @@ const removed = (s: AppState, id: string, projects: string[]) => ({
 })
 
 async function deleteSample(doc: Doc, then?: () => void) {
-  if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', danger: true })) return
+  if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', tone: 'danger' })) return
   update(s => removed(s, doc.id, []))
   toast('Sample deleted')
   then?.()
