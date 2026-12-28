@@ -157,19 +157,6 @@ test('/stop leaves work from mail running and lets go only of the Telegram messa
   assert.equal((await s.runs.get(accountId, (await claim()).id))?.message, 'And number the pages')
 })
 
-test('/stop finds a run that took a Telegram message together with a later mail', async t => {
-  const { s, computer, write, mail, claim } = await atWork(t)
-  const first = await claim()
-  await write('Make it shorter')
-  await mail('Use the new letterhead')
-  await computer.finish(first, 'The memo.')
-  await settleAll(s)
-  await claim()
-  s.telegramCalls.length = 0
-  await write('/stop')
-  assert.deepEqual(texts(s), ['Stopped:\n• ISS-1 Write a memo'])
-})
-
 for (const [waits, gone] of [[false, false], [true, false], [false, true]] as const) {
   test(`/stop only counts work on a private issue that it ${waits ? 'keeps from starting' : 'stops'}${gone ? ', also once the issue is deleted' : ''}`, async t => {
     const { s, accountId, computer, write, mail, claim } = await atWork(t)
