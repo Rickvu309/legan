@@ -4,6 +4,7 @@ import { migrate, newId, type Row, type Tx } from '../../platform/index.ts'
 import { testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type Reader } from './index.ts'
+import { personCollections } from './policy.ts'
 
 const account = newId('acct')
 const reader = { workspace: account, person: newId('acct') }
@@ -15,7 +16,7 @@ async function fixture(t: TestContext) {
   const { db } = platform
   await migrate(db, [identity, workspace])
   const signedIn = identity.start(platform, () => { throw new Error() })
-  const start = (before?: (tx: Tx) => Promise<void>, onlyGuest = false) => {
+  const start = (before?: (tx: Tx) => Promise<void>, onlyGuest = false, ownerAlone = true, role: 'Admin' | 'Member' | 'Guest' = 'Member') => {
     const service = {
       ...signedIn,
       async membershipIn(tx: Tx, who: Reader) {
@@ -25,8 +26,8 @@ async function fixture(t: TestContext) {
         }
         if (who.workspace !== account) return null
         if (onlyGuest && who.person === reader.person) return { role: 'Guest', sole: true, rightsRevision: '0' } as const
-        if (who.person === account) return { role: 'Owner', sole: true, rightsRevision: '0' } as const
-        return who.person === reader.person ? { role: 'Member', sole: false, rightsRevision: '0' } as const : null
+        if (who.person === account) return { role: 'Owner', sole: ownerAlone, rightsRevision: '0' } as const
+        return who.person === reader.person ? { role, sole: false, rightsRevision: '0' } as const : null
       },
     }
     return workspace.start(platform, <H extends object>() => service as unknown as H)
@@ -193,4 +194,44 @@ test('historical values follow current document and file rights before field sel
     assert.deepEqual(await records.known(reader, ['open'], { tx }), [])
     assert.deepEqual(await records.everyId(reader, 'documents', { tx }), ['unknown'])
   })
+})
+
+async function found<T>(read: (id: string) => Promise<T>, has: (value: T) => boolean) {
+  const ids: string[] = []
+  for (const id of ['earlier', 'own', 'theirs']) if (has(await read(id))) ids.push(id)
+  return ids
+}
+
+test('every person reads only their own rows, also the owner who stays alone', async t => {
+  const { db, start } = await fixture(t)
+  const alone = start()
+  const together = start(undefined, false, false)
+  for (const kind of personCollections) {
+    await db.query(`with written as (
+        insert into workspace_records(account_id,collection,id,data,rev,person) values
+        ($1,$2,'earlier','{"name":"earlier"}',1,null), ($1,$2,'own','{"name":"own"}',1,$1), ($1,$2,'theirs','{"name":"theirs"}',1,$3) returning *)
+      insert into workspace_changes(account_id,collection,id,op,data,rev,origin,mutation_id,created_at,person)
+      select account_id,collection,id,'put',data,1,'server:machines',$2::text||id,now(),person from written`, [account, kind, reader.person])
+    for (const [records, who, expected] of [[alone, owner, ['earlier', 'own']], [together, owner, ['earlier', 'own']], [together, reader, ['theirs']]] as const) {
+      assert.deepEqual(await found(id => records.get(who, kind, id), row => row !== null), expected)
+      assert.deepEqual((await records.list(who, kind, { fields: ['name'] })).map(row => row.data?.['name']), expected)
+      assert.deepEqual((await records.everyId(who, kind)).toSorted(), expected)
+      assert.deepEqual(await records.known(who, ['earlier', 'own', 'theirs']), [])
+      assert.deepEqual(await found(id => records.past(who, kind, id, ['name']), rows => rows.length > 0), expected)
+    }
+    assert.equal((await alone.list(account, kind)).length, 3)
+  }
+})
+
+test('issues are read by the workspace owner only, imported private ones included', async t => {
+  const { db, start } = await fixture(t)
+  await db.query(`insert into workspace_records(account_id,collection,id,data,rev) values ($1,'teams','closed','{"access":"private","members":[$2]}',1), ($1,'issues','team','{"team":"closed"}',1)`.replace('$2', `"${reader.person}"`), [account])
+  for (const role of ['Admin', 'Member', 'Guest'] as const) {
+    const records = start(undefined, false, false, role)
+    assert.deepEqual(await records.list(reader, 'issues'), [], role)
+    assert.deepEqual(await records.everyId(reader, 'issues'), [], role)
+    assert.deepEqual(await records.known(reader, ['private', 'team']), [], role)
+    assert.equal(await records.get(reader, 'issues', 'private'), null, role)
+    assert.deepEqual((await records.list(owner, 'issues')).map(row => row.id), ['private', 'team'], role)
+  }
 })

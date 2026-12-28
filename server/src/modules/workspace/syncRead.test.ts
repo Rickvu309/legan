@@ -297,6 +297,19 @@ test('complete replay ends on the snapshot across kinds, readers and hidden head
   }
 })
 
+test('a guest alone in a workspace gets guest rows from every sync read', async t => {
+  const { db, put } = await fixture(t)
+  await put('documents', 'closed', { owner: account, visibility: 'Restricted' })
+  const shown = await put('documentTemplates', 'open', {})
+  await put('settings', 'one', {})
+  const guest = reads.syncRead(db, { membershipIn: async () => ({ role: 'Guest', sole: true, rightsRevision: '0' }) }, reader)
+  const snapshot = (await guest.snapshot())?.value
+  assert.deepEqual(snapshot?.records.map(record => record.id), ['open'])
+  const page = await guest.changes('fresh', 9)
+  assert.ok(!page.resync)
+  assert.deepEqual(page.changes.map(change => change.seq), [shown])
+})
+
 test('the pages after a snapshot start behind every change before it, hidden ones too', async t => {
   const { db, put, sync } = await fixture(t)
   await put('documentTemplates', 'shown', {})
