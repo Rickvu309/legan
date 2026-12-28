@@ -17,7 +17,7 @@ import { PUBLISHED } from './published.mjs'
 import { pageWithTasks } from './show-product-pages.mjs'
 import { unusedFiles } from './unused.mjs'
 
-const GROUPS = ['home', 'read', 'rest', 'sign', 'skew', 'parts', 'move']
+const GROUPS = ['landing', 'home', 'lab', 'legal', 'products', 'held', 'sign', 'skew', 'parts', 'move']
 const group = process.argv[2]
 if (process.argv.length > 3 || (group !== undefined && !GROUPS.includes(group))) {
   console.error(`Usage: node scripts/check-browser.mjs [${GROUPS.join('|')}]`)
@@ -177,22 +177,22 @@ const cdp = {
 
 const browser = await launch()
 try {
-  const homeChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerLateOrigin, 'the former page ')]]),
-    ['reduced-motion', checkReducedMotion],
-    ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openLateOrigin, 'with every page published, ')]]),
+  const landingChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerLateOrigin, 'the former page ')]]),
+    ['reduced-motion', checkReducedMotion]]
+  const homeChecks = [...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openLateOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)])]
-  const readChecks = [...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labLateOrigin, true))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openLateOrigin, true))]])]
-  const restChecks = [...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
-    ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
-    ['held-pages', checkHeld]]
+  const labChecks = [...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labLateOrigin, true))]])]
+  const legalChecks = [...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openLateOrigin, true))]])]
+  const productsChecks = [...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
+    ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)])]
+  const heldChecks = [['held-pages', checkHeld]]
   const signChecks = [['sign-in', checkSignIn], ['api', checkApi]]
   const skewChecks = [['deploy-skew', checkDeploySkew]]
   const partsChecks = [['page-parts', checkPageParts]]
   const moveChecks = [['move', checkMove]]
-  const checks = { home: homeChecks, read: readChecks, rest: restChecks, sign: signChecks, skew: skewChecks, parts: partsChecks, move: moveChecks }
-  const publicSet = new Set([...homeChecks, ...readChecks, ...restChecks])
+  const checks = { landing: landingChecks, home: homeChecks, lab: labChecks, legal: legalChecks, products: productsChecks, held: heldChecks, sign: signChecks, skew: skewChecks, parts: partsChecks, move: moveChecks }
+  const publicSet = new Set([...landingChecks, ...homeChecks, ...labChecks, ...legalChecks, ...productsChecks, ...heldChecks])
   const parallel = []
   const sequential = []
   let index = 0
