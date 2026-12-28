@@ -35,6 +35,8 @@ test('a run gets the prompt on its input and only the tools its work may use', (
   const next = grokArgs({ newSession: NEW, sessionId: OLD, model: 'grok-one', web: true })
   assert.deepEqual([after(next, '-r'), after(next, '--model'), next.includes('-s'), next.includes('--disable-web-search')], [OLD, 'grok-one', false, false])
   assert.ok(after(next, '--tools').split(',').includes('web_search'))
+  const fence = ['--deny', 'Read(//elsewhere/**)']
+  for (const more of [{}, { sessionId: OLD }]) assert.deepEqual(grokArgs({ newSession: NEW, fence, ...more }).slice(-2), fence)
   const closed = grokArgs({ newSession: NEW, web: true, closed: true })
   assert.deepEqual(after(closed, '--tools').split(',').sort(), ['grep', 'list_dir', 'read_file', 'todo_write'])
   assert.deepEqual([closed.includes('--allow'), closed.includes('--disable-web-search')], [false, true])
@@ -223,6 +225,16 @@ test('an answer that can’t be checked is kept with its files and says so, also
   assert.equal(alone.queued.status, 'done')
   assert.equal(alone.events.at(-1).text, `Half an Whole answer.\n\n${NOT_CHECKED}`)
   assert.deepEqual([later.queued.status, later.events.at(-1).text], ['done', `Half an Whole answer.\n\n${NOT_CHECKED}`])
+})
+
+test('a run whose limits don’t hold is ended at once and fails, whatever it answers', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  for (const [i, prompt] of ['[unheld]', '[unheld] [slow]'].entries()) {
+    const { queued, events } = await run({ prompt, folder: `n${i}` })
+    assert.deepEqual([queued.status, events.at(-1).reason, queued.uploads], ['failed', 'sandbox_unavailable', []], prompt)
+    assert.equal(alive(calls(dir, 'grok')[i].pid), false)
+  }
 })
 
 test('a program that has said why it failed and stays open is ended, and the reason stands', UNIX, async t => {
