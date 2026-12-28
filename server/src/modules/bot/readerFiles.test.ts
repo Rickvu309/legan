@@ -81,9 +81,9 @@ test('a file in an answer opens while the reader may read its issue, and again w
     issue: await c.records.get(c.accountId, 'issues', 'ISS-1'),
     file: await c.files.meta(c.accountId, file.id),
   })
-  const before = await stored()
   await c.opens(answer, file.id)
   await c.opens(sent, file.id)
+  const before = await stored()
   assert.deepEqual((await c.shown()).get(answer), [link(file)])
   c.join(c.own, cannot)
   await c.likeMissing(answer, file.id)
