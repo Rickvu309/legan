@@ -134,6 +134,10 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
   const [drag, setDrag] = useState<Drag | null>(null)
   const index = Math.max(0, slides.findIndex(s => s.id === selected))
   const focusAt = (i: number) => requestAnimationFrame(() => list.current?.querySelectorAll<HTMLElement>('[role=option]')[i]?.focus({ preventScroll: true }))
+  const removeAt = (i: number) => {
+    edits?.onDelete(slides[i]!.id)
+    focusAt(Math.min(i, slides.length - 2))
+  }
   const order = slides.map(s => s.id).join()
   useLayoutEffect(() => { keepInView(list.current, list.current?.querySelector('[aria-selected=true]')) }, [selected, order, row])
 
@@ -153,7 +157,7 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
       focusAt(to)
     } else if (edits && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault()
-      edits.onDelete(slides[i]!.id)
+      removeAt(i)
     } else if (edits && e.key.toLowerCase() === 'd' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       edits.onDuplicate(slides[i]!.id)
@@ -161,13 +165,13 @@ function SlideStrip({ slides, selected, onSelect, edits, railRef, row = false, g
     }
   }
 
-  const itemsFor = (slide: AnySlide, i: number, { onDuplicate, onMove, onLayout, onDelete }: SlideEdits) => [
+  const itemsFor = (slide: AnySlide, i: number, { onDuplicate, onMove, onLayout }: SlideEdits) => [
     { id: 'dup', label: 'Duplicate slide', icon: 'copy', shortcut: '⌘ D', onSelect: () => onDuplicate(slide.id) },
     { id: 'up', label: row ? 'Move left' : 'Move up', shortcut: row ? '⌥ ←' : '⌥ ↑', disabled: i === 0, onSelect: () => onMove(i, i - 1) },
     { id: 'down', label: row ? 'Move right' : 'Move down', shortcut: row ? '⌥ →' : '⌥ ↓', disabled: i === slides.length - 1, onSelect: () => onMove(i, i + 1) },
     ...(isPainted(slide) ? [] : [{ id: 'layout', label: 'Layout', icon: 'dkLayoutAction', submenu: layoutItems(slide, onLayout), submenuWidth: 200 }]),
     { separator: true },
-    { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => onDelete(slide.id) },
+    { id: 'del', label: 'Delete slide', icon: 'trash', danger: true, shortcut: '⌫', disabled: slides.length === 1, onSelect: () => removeAt(i) },
   ]
 
   const drop = (to: number) => {
@@ -561,6 +565,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
   const go = (to: number) => { root.current!.focus(); setAt(Math.min(slides.length, Math.max(0, to))) }
   const next = () => { if (end) onClose(); else go(at + 1) }
   const keyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === ' ' && (e.target as Element).closest('button')) return
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); next() }
     else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(at - 1) }
     else if (e.key === 'Home') { e.preventDefault(); go(0) }
@@ -583,7 +588,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         )}
       </div>
       {notes && !end && (
-        <aside className="dk-present-notes" aria-label="Speaker notes">
+        <aside key={slide!.id} className="dk-present-notes" aria-label="Speaker notes">
           {slide!.notes ? <p>{slide!.notes}</p> : <p className="dk-present-notes-empty">No notes for this slide.</p>}
         </aside>
       )}
@@ -592,7 +597,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         <span className="dk-present-count" aria-live="polite">{Math.min(at + 1, slides.length)} / {slides.length}</span>
         <IconButton icon="arrowRight" label="Next slide" keys="→" className="on-fill" disabled={end} onClick={() => go(at + 1)} />
         <span className="dk-present-sep" />
-        <Button kind="ghost" size="sm" className="dk-present-btn" aria-pressed={notes} onClick={() => setNotes(v => !v)}>Notes</Button>
+        <Button kind="ghost" size="sm" className="dk-present-btn" aria-pressed={notes} onClick={e => { if (e.detail) root.current!.focus(); setNotes(v => !v) }}>Notes</Button>
         <Button kind="ghost" size="sm" className="dk-present-btn" kbd="Esc" onClick={onClose}>End show</Button>
       </div>
     </div>,
