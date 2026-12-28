@@ -471,7 +471,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
                         <StatusIcon status={c.status} />
                       </button>
                       <SubIssueTitle id={c.id} title={c.title} />
-                      {c.assignee && <Avatar id={c.assignee} size={18} />}
+                      {c.assignee && <SubIssueAssignee id={c.assignee} />}
                     </div>
                   ))}
                 </div>
@@ -731,6 +731,11 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
 function SubIssueTitle({ id, title }: { id: string; title: string }) {
   const [ref, cut] = useCut<HTMLAnchorElement>()
   return <Tooltip label={cut ? title : ''}><a ref={ref} href={hrefTo('/issue/' + id)} className="iss-sub-title">{title}</a></Tooltip>
+}
+
+function SubIssueAssignee({ id }: { id: string }) {
+  const nameOf = usePersonName()
+  return <span role="img" aria-label={'Assignee: ' + nameOf(id)} style={{ display: 'inline-flex' }}><Avatar id={id} size={18} /></span>
 }
 
 function SessionEntry({ a }: { a: FeedItem }) {
