@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fence } from './grok-fence.mjs'
 import { limitsFile } from './grok-guard.mjs'
 import { resolveCommand } from './launch.mjs'
 import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv, tempForRuns } from './reach.mjs'
@@ -104,8 +105,13 @@ export async function openGrokHome({ command, cwd, web = false, closed = false, 
   const folder = realpathSync(cwd)
   const never = [...new Set([...grokHomes(), home])]
   if ([...never, grokSignIn()].map(place => landing(place)).some(place => holds(place, folder) || holds(folder, place))) throw problem(`${NOT_CLOSED} The folder of the work holds a sign-in or lies beside one.`, 'computer_folder')
+  const given = reads.map(path => landing(resolve(path)))
+  const read = [folder, ...given]
+  const shut = [...new Set([...never, ...closedPlaces(), grokSignIn()].map(place => landing(place)))].filter(place => given.some(open => holds(open, place)))
+    .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
+  const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
   makeHome(home)
-  const limits = { folder, reads: reads.map(path => landing(resolve(path))), writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn() }
+  const limits = { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn() }
   const file = limitsFile(join(home, 'limits'), folder)
   const mine = JSON.stringify({ ...limits, run: randomUUID() })
   const close = () => { try { if (readFileSync(file, 'utf8') === mine) rmSync(file, { force: true }) } catch {} }
@@ -113,7 +119,7 @@ export async function openGrokHome({ command, cwd, web = false, closed = false, 
   try {
     const env = grokEnv(home)
     if (!guardInForce(await printed(command, ['inspect', '--json'], { cwd: folder, env, signal }), home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
-    return { env, close }
+    return { env, args, close }
   } catch (error) {
     close()
     throw error

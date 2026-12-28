@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fence } from '../grok-fence.mjs'
 import { limitsFile } from '../grok-guard.mjs'
 import { grokEnv, grokHome, guardInForce, openGrokHome } from '../grok-home.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -84,6 +85,24 @@ test('a proxy of this computer is kept, and what runs on the computer itself goe
   assert.deepEqual(around({ HTTPS_PROXY: 'x', NO_PROXY: 'one.example' }), Array(2).fill('one.example,127.0.0.1,localhost'))
   assert.deepEqual(around({ HTTPS_PROXY: 'x', NO_PROXY: 'one.example', no_proxy: 'two.example,localhost' }), Array(2).fill('one.example,two.example,localhost,127.0.0.1'))
   assert.deepEqual(around({ HTTPS_PROXY: 'x', no_proxy: '*' }), ['*', '*'])
+})
+
+test('a run also starts with rules for its own folder and its given places', UNIX, async t => {
+  const { at, open } = computer(t)
+  const [one, two] = [at('legan/tasks/one'), at('legan/tasks/two')]
+  const flags = places => fence(places).flatMap(rule => ['--deny', rule])
+  const opened = [await open({ reads: [at('given')] }), await open({ cwd: two, closed: true })]
+  for (const { close } of opened) close()
+  assert.deepEqual(opened[0].args, flags({ read: [one, at('given')], write: [one] }))
+  assert.deepEqual(opened[1].args, flags({ read: [two], write: [] }))
+  withEnv(t, { GROK_AUTH_PATH: at('given/keys/auth.json') })
+  const { args, close } = await open({ reads: [at('given')] })
+  close()
+  assert.deepEqual(args, flags({ read: [one, at('given')], write: [one], never: [at('given/keys/auth.json')] }))
+  mkdirSync(at('odd {a,b}'))
+  const before = readdirSync(at('legan/grok/limits'))
+  for (const more of [{ cwd: at('odd {a,b}') }, { reads: [at('odd {a,b}')] }]) await assert.rejects(open(more), error => error.reason === 'computer_folder' && error.message.includes('odd {a,b}'))
+  assert.deepEqual(readdirSync(at('legan/grok/limits')), before)
 })
 
 test('the hook keeps each run to its own limits, several side by side', UNIX, async t => {
