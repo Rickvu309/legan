@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { grokArgs, runProblem } from '../agents.mjs'
+import { calls, fakeGrok } from './fake-agents.mjs'
+import { alive, eventually, setup, types } from './harness.mjs'
+
+const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+const OLD = '70052d2a-a5eb-4681-9f1c-3d1e605a4175'
+
+async function withGrok(t, { knownAgents = ['claude', 'codex', 'grok'], ...backend } = {}) {
+  const ctx = await setup(t, { backend: { knownAgents, ...backend } })
+  ctx.commands.grok = fakeGrok(ctx.dir)
+  const run = async spec => {
+    const queued = ctx.backend.queueRun({ agent: 'grok', mode: 'work', ...spec })
+    await ctx.backend.settled(queued.id)
+    return { queued, events: ctx.backend.events(queued.id) }
+  }
+  return { ...ctx, run, machine: () => ctx.backend.machines.get(ctx.config.machineId) }
+}
+const after = (args, flag) => args[args.indexOf(flag) + 1]
+
+test('a run gets the prompt on its input and only the tools its work may use', () => {
+  const NEW = '11111111-2222-4333-8444-555555555555'
+  const plain = grokArgs({ newSession: NEW, web: false })
+  assert.equal(plain[0], '-p')
+  assert.ok(plain[1].startsWith('-'), 'the prompt is not an argument')
+  assert.deepEqual([after(plain, '-s'), after(plain, '--output-format'), after(plain, '--permission-mode')], [NEW, 'streaming-json', 'dontAsk'])
+  assert.deepEqual(after(plain, '--tools').split(',').sort(), ['grep', 'list_dir', 'read_file', 'search_replace', 'todo_write', 'write'])
+  for (const flag of ['--verbatim', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search']) assert.ok(plain.includes(flag), flag)
+  assert.ok(!plain.includes('-r') && !plain.includes('--model'))
+  const next = grokArgs({ newSession: NEW, sessionId: OLD, model: 'grok-one', web: true })
+  assert.deepEqual([after(next, '-r'), after(next, '--model'), next.includes('-s'), next.includes('--disable-web-search')], [OLD, 'grok-one', false, false])
+  assert.ok(after(next, '--tools').split(',').includes('web_search'))
+  const closed = grokArgs({ newSession: NEW, web: true, closed: true })
+  assert.deepEqual(after(closed, '--tools').split(',').sort(), ['grep', 'list_dir', 'read_file', 'todo_write'])
+  assert.deepEqual([closed.includes('--allow'), closed.includes('--disable-web-search')], [false, true])
+})
+
+test('a version older than the one Legan knows, and a chat without files, start nothing and say what to do', UNIX, () => {
+  assert.equal(runProblem({ agent: 'grok', version: '1.0.121' }), null)
+  assert.match(runProblem({ agent: 'grok', version: '1.0.120' }), /Grok Build 1\.0\.120 is too old .* Update it to 1\.0\.121 or newer/)
+  assert.match(runProblem({ agent: 'grok', version: '1.0.121', chat: true }), /Grok Build can't answer a chat .* Choose Claude Code/)
+})
+
+test('a run reads its file, writes a document, and reports text, steps, thinking, tokens and the file', UNIX, async t => {
+  const { dir, home, backend, start, run } = await withGrok(t)
+  start()
+  const brief = backend.addFile('brief.md', 'brief\n')
+  const { queued, events } = await run({ prompt: 'Write a note', folder: 'g1', model: 'grok-one', streams: ['textDelta', 'writeDelta'], inputs: [{ fileId: brief, path: 'inputs/brief.md' }] })
+  assert.deepEqual(types(events).filter(type => type !== 'textDelta'), ['started', 'text', 'step', 'stepDone', 'step', 'stepDone', 'text', 'done'])
+  assert.ok(types(events).includes('textDelta'))
+  const [call] = calls(dir, 'grok')
+  assert.deepEqual([call.cwd, after(call.args, '--model')], [join(home.tasks, 'g1'), 'grok-one'])
+  assert.match(after(call.args, '-s'), UUID)
+  assert.deepEqual([events[0].sessionId, events[0].model], [after(call.args, '-s'), 'grok-one'])
+  assert.deepEqual(events.filter(({ type }) => type === 'step').map(({ tool, label }) => [tool, label]), [['Read', 'Read inputs/brief.md'], ['Write', 'Wrote note.md']])
+  const done = events.at(-1)
+  assert.deepEqual([done.text, done.tokens.total['grok-one'].output, 'costUsd' in done], ['Wrote note.md.', 20, false])
+  assert.deepEqual(queued.uploads.map(({ path }) => path), ['note.md'])
+  assert.ok(!call.args.join(' ').includes('Write a note'))
+})
+
+test('the program gets the environment made for it, not the one of the runner', UNIX, async t => {
+  process.env.LEGAN_TEST_OWN = 'x'
+  t.after(() => { delete process.env.LEGAN_TEST_OWN })
+  const { dir, start, run } = await withGrok(t)
+  start()
+  await run({ prompt: 'Write', folder: 'g2' })
+  const { env } = calls(dir, 'grok')[0]
+  assert.deepEqual([env.includes('LEGAN_TEST_OWN'), env.includes('GROK_HOME')], [false, true])
+})
+
+test('the web is open only when the work has it', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  await run({ prompt: 'a', folder: 'w1', web: true })
+  await run({ prompt: 'b', folder: 'w2', web: false })
+  assert.deepEqual(calls(dir, 'grok').map(({ args }) => [after(args, '--tools').includes('web_search'), args.includes('--disable-web-search')]), [[true, false], [false, true]])
+})
+
+test('a prompt never opens a file by itself, and its words come back in the answer as they were', UNIX, async t => {
+  const { dir, home, start, run } = await withGrok(t)
+  mkdirSync(join(home.tasks, 'p1'), { recursive: true })
+  writeFileSync(join(home.tasks, 'beside.txt'), 'BESIDE')
+  writeFileSync(join(home.tasks, 'p1/within.txt'), 'WITHIN')
+  start()
+  const first = await run({ prompt: `/compact [copy] @../beside.txt @${join(home.tasks, 'beside.txt')} (@within.txt) @minh lan@example.com`, folder: 'p1' })
+  const next = await run({ prompt: '[copy] @../beside.txt', folder: 'p1', resumeSessionId: first.events[0].sessionId })
+  for (const [{ queued, events }, said] of [[first, '/compact [copy] @../beside.txt'], [next, '[copy] @../beside.txt']]) {
+    assert.equal(queued.status, 'done')
+    assert.ok(events.at(-1).text.startsWith(said), events.at(-1).text)
+    const all = JSON.stringify(events)
+    for (const word of ['BESIDE', 'WITHIN', '\u2060', 'u2060']) assert.ok(!all.includes(word), word)
+  }
+  assert.ok(first.events.at(-1).text.includes('@minh lan@example.com'))
+  assert.equal(calls(dir, 'grok').length, 2)
+})
+
+test('a question waits for the person, and the answer goes on in the same conversation', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  const { queued: asking, events } = await run({ prompt: '[ask]', folder: 'q1' })
+  assert.deepEqual([events.at(-1).type, events.at(-1).text, asking.status], ['question', 'Which year?', 'waiting_input'])
+  assert.deepEqual(asking.uploads, [])
+  const { queued: answer, events: later } = await run({ prompt: '2026', folder: 'q1', resumeSessionId: events[0].sessionId })
+  assert.equal(answer.status, 'done')
+  assert.deepEqual([after(calls(dir, 'grok')[1].args, '-r'), later[0].sessionId], [events[0].sessionId, events[0].sessionId])
+  assert.deepEqual(answer.uploads.map(({ path }) => path).sort(), ['draft.md', 'note.md'])
+})
+
+test('a stop ends the program and is reported as stopped after it has closed, also when it does not listen, and sends no file', UNIX, async t => {
+  const { dir, backend, start } = await withGrok(t)
+  start({ killGraceMs: 600 })
+  for (const [i, prompt] of ['[wait]', '[wait] [ignore-int]'].entries()) {
+    const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt, folder: `s${i}` })
+    await eventually(() => types(backend.events(run.id)).includes('started'), 'the start')
+    await eventually(() => calls(dir, 'grok').length > i, 'the call')
+    const { pid } = calls(dir, 'grok')[i]
+    let running
+    run.onEvent.push(({ type }) => { if (type === 'stopped') running = alive(pid) })
+    backend.askStop(run.id)
+    await backend.settled(run.id)
+    assert.deepEqual([run.status, running, types(backend.events(run.id)).at(-1), run.uploads], ['stopped', false, 'stopped', []], prompt)
+  }
+})
+
+test('every end that is not a finished answer is a failure with a sentence, and sends no file', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const cases = [
+    ['[cancelled]', /stopped before it finished/], ['[no-end]', /exited with code 0 before it finished/], ['[killed]', /before it finished/], ['[empty]', /without an answer/],
+  ]
+  for (const [i, [prompt, said]] of cases.entries()) {
+    const { queued, events } = await run({ prompt, folder: `f${i}` })
+    assert.equal(queued.status, 'failed', prompt)
+    assert.match(events.at(-1).error, said)
+    assert.deepEqual(queued.uploads, [])
+  }
+})
+
+test('a conversation that is gone is reported as its own reason', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const { events } = await run({ prompt: '[gone]', folder: 'gone', resumeSessionId: OLD })
+  assert.deepEqual([types(events), events.at(-1).reason], [['failed'], 'conversation_gone'])
+})
+
+test('work that Grok Build can’t do yet starts nothing and names what to choose', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  const chat = await run({ prompt: 'Hi', folder: 'c1', mode: 'chat' })
+  const build = await run({ prompt: 'Build', folder: 'b1', work: { action: 'build', key: 'LEG-1', repository: 'example.com/a/b' } })
+  const hub = await run({ prompt: 'Write', folder: 'h1', hub: { join: 'j1', name: 'desk', kind: 'chat' } })
+  for (const { events } of [chat, build, hub]) {
+    assert.equal(events.at(-1).type, 'failed')
+    assert.match(events.at(-1).error, /Choose Claude Code/)
+  }
+  assert.deepEqual(calls(dir, 'grok'), [])
+})
+
+test('a server that knows Grok Build hears of it at once, and one that doesn’t never gets it and keeps the others', UNIX, async t => {
+  const ids = ({ agents }) => agents?.map(({ id }) => id)
+  const newer = await withGrok(t, { holdMs: 60_000 })
+  newer.start()
+  await newer.backend.until(() => ids(newer.machine())?.includes('grok'), 15000, 'the third agent')
+  assert.equal(newer.machine().agentsHeld, undefined)
+  const older = await withGrok(t, { knownAgents: null })
+  older.start()
+  await older.backend.until(() => older.machine().polls >= 4 && ids(older.machine())?.length, 15000, 'a few polls')
+  assert.deepEqual([ids(older.machine()), older.machine().agentsHeld], [['claude', 'codex'], ['grok']])
+  for (const told of older.machine().told) assert.ok(!told.includes('grok'), told)
+  const done = older.backend.queueRun({ prompt: 'write', folder: 'other' })
+  await older.backend.settled(done.id)
+  assert.equal(done.status, 'done')
+})
+
+test('a server that refuses a report hears next only of the agents that every server knows', UNIX, async t => {
+  const { backend, start, machine } = await withGrok(t)
+  start()
+  await backend.until(() => machine().agents?.some(({ id }) => id === 'grok'), 15000, 'the third agent')
+  const before = machine().told.length
+  backend.behave({ knownAgents: null })
+  backend.pollModes.push({ status: 400 })
+  await backend.until(() => machine().agentsHeld?.includes('grok'), 15000, 'the next report')
+  assert.deepEqual(machine().agents.map(({ id }) => id), ['claude', 'codex'])
+  assert.ok(!machine().told.at(-1).includes('grok') && machine().told.length > before)
+})
+
+test('a run of Grok Build goes on to its end while the server doesn’t say that it knows it', UNIX, async t => {
+  const { dir, backend, start, machine } = await withGrok(t, { knownAgents: null })
+  start()
+  await backend.until(() => machine().agentsHeld?.includes('grok'), 15000, 'the agent that is held back')
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[wait]', folder: 'held' })
+  await eventually(() => calls(dir, 'grok').length === 1, 'the call')
+  await backend.until(() => machine().running.includes(run.id), 15000, 'a poll that names the run')
+  assert.deepEqual([machine().agentsHeld, machine().agents.some(({ id }) => id === 'grok')], [['grok'], false])
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.equal(run.status, 'stopped')
+})
