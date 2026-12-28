@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { randomUUID } from 'node:crypto'
 import { createApp, migrate, newId } from '../../platform/index.ts'
 import { testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
@@ -63,7 +64,7 @@ test('membership follows the workspace and the signed-in person in one transacti
   const response = await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })
   assert.equal(response.status, 201)
   await platform.db.tx(async tx => {
-    const owner = { role: 'Owner', sole: true }
+    const owner = { role: 'Owner', sole: true, rightsRevision: '0' }
     assert.deepEqual(await handle.membershipIn(tx, { workspace, person: workspace }), owner)
     assert.deepEqual(await handle.membershipIn(tx, { workspace: person, person }), owner)
     assert.equal(await handle.membershipIn(tx, { workspace: unknown, person: unknown }), null)
@@ -71,5 +72,23 @@ test('membership follows the workspace and the signed-in person in one transacti
     assert.equal(await handle.membershipIn(tx, { workspace, person }), null)
     await tx.query('delete from identity_members where account_id = $1', [workspace])
     assert.equal(await handle.membershipIn(tx, { workspace, person: workspace }), null)
+  })
+})
+
+test('a membership carries the exact rights revision of this person in this workspace, and zero without one', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  await migrate(platform.db, [identity])
+  const service = identity.start(platform, () => { throw new Error('Unexpected dependency') })
+  const [here, there] = [randomUUID(), randomUUID()]
+  const [workspace, other, person, former] = [newId('acct'), newId('acct'), newId('acct'), newId('acct')]
+  await platform.db.tx(async tx => {
+    await tx.query('create temporary table identity_members (like identity_members including defaults) on commit drop')
+    await tx.query("insert into identity_members (account_id, person_id, role) values ($1,$1,'Owner'), ($1,$2,'Member'), ($3,$2,'Admin')", [workspace, person, other])
+    await tx.query('insert into identity_reader_revisions (account_id, person_id, revision) values ($1,$2,$5), ($3,$2,$6), ($1,$4,$5)', [workspace, person, other, former, here, there])
+    assert.deepEqual(await service.membershipIn(tx, { workspace, person: workspace }), { role: 'Owner', sole: false, rightsRevision: '0' })
+    assert.deepEqual(await service.membershipIn(tx, { workspace, person }), { role: 'Member', sole: false, rightsRevision: here })
+    assert.deepEqual(await service.membershipIn(tx, { workspace: other, person }), { role: 'Admin', sole: true, rightsRevision: there })
+    assert.equal(await service.membershipIn(tx, { workspace, person: former }), null)
   })
 })

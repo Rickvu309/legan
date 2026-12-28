@@ -8,7 +8,7 @@ const workspace = newId('acct')
 const person = newId('acct')
 const owner = { workspace, person: workspace }
 const reader = { workspace, person }
-const membershipIn = async () => ({ role: 'Admin', sole: false } as const)
+const membershipIn = async () => ({ role: 'Admin', sole: false, rightsRevision: '0' } as const)
 
 async function fixture(t: TestContext, run: (tx: Tx) => Promise<void>) {
   const platform = await testPlatform()
@@ -24,7 +24,7 @@ test('only a sole owner keeps the full workspace', t => fixture(t, async tx => {
   const only = await readingIn(tx, owner, async (current, who) => {
     assert.equal(current, tx)
     assert.deepEqual(who, owner)
-    return { role: 'Owner', sole: true }
+    return { role: 'Owner', sole: true, rightsRevision: '0' }
   })
   assert.equal(only.sole, true)
   assert.equal(only.documentRole(doc), 'Owner')
@@ -35,14 +35,14 @@ test('only a sole owner keeps the full workspace', t => fixture(t, async tx => {
 }))
 
 test('workspace roles and document roles follow the current membership', t => fixture(t, async tx => {
-  const first = await readingIn(tx, reader, async () => ({ role: 'Member', sole: false }))
+  const first = await readingIn(tx, reader, async () => ({ role: 'Member', sole: false, rightsRevision: '0' }))
   assert.equal(first.sole, false)
   assert.equal(first.role, 'Member')
   assert.equal(first.documentRole({ visibility: 'Workspace' }), 'Can view')
-  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false }))
+  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0' }))
   assert.equal(lead.documentRole({}), 'Owner')
   assert.equal(lead.documentRole({ owner: person, draft: true }), null)
-  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false }))
+  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0' }))
   assert.equal(guest.documentRole({ visibility: 'Workspace' }), null)
   assert.equal(guest.documentRole({ access: [{ person, role: 'Can edit' }] }), 'Can edit')
 }))
@@ -94,7 +94,7 @@ test('existing documents follow team ids, membership and the default open settin
   }
   const former = await readingIn(tx, reader, async () => null)
   assert.equal(former.documentRole({ team: 'member', visibility: 'Studio' }), null)
-  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false }))
+  const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0' }))
   assert.equal(guest.documentRole({ team: 'default', visibility: 'Studio' }), null)
 }))
 

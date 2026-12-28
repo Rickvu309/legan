@@ -8,8 +8,8 @@ import { visibleIn } from './visible.ts'
 const workspace = newId('acct')
 const person = newId('acct')
 const reader = { workspace, person }
-const member = async () => ({ role: 'Member', sole: false } as const)
-const owner = async () => ({ role: 'Owner', sole: false } as const)
+const member = async () => ({ role: 'Member', sole: false, rightsRevision: '0' } as const)
+const owner = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' } as const)
 const row = (collection: string, id: string, data: Record<string, unknown> = {}, rev = 1): WorkspaceRecord => ({ collection, id, data, rev, deleted: false })
 
 async function fixture(t: TestContext, run: (tx: Tx) => Promise<void>) {
@@ -72,7 +72,7 @@ test('membership precedes workspace and owner reads and file text follows file a
   assert.deepEqual(await visibleIn(tx, reader, async () => null, rows), [])
   assert.deepEqual(await visibleIn(tx, reader, member, rows), [template, row('projects', 'project', { files: [{ fileId: 'file' }] })])
   assert.deepEqual(await visibleIn(tx, reader, owner, [settings]), [settings])
-  assert.deepEqual(await visibleIn(tx, reader, async () => ({ role: 'Owner', sole: true }), rows), rows)
+  assert.deepEqual(await visibleIn(tx, reader, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }), rows), rows)
 }))
 
 test('each entry in a source list names a live readable document', t => fixture(t, async tx => {

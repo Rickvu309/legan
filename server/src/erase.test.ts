@@ -30,6 +30,7 @@ function valueOf({ type, name }: Column, accountId: string, n: number): unknown 
   if (type === 'text') return name.endsWith('_key') ? `${accountId}-file` : accountId
   if (type === 'jsonb') return JSON.stringify({ accountId, address: accountId, parsed: { from: { address: accountId } } })
   if (type === 'bytea') return Buffer.from(accountId)
+  if (type === 'uuid') return '00000000-0000-4000-8000-000000000000'
   if (type === 'boolean') return false
   if (type === 'ARRAY') return [accountId]
   if (type === 'date' || type.startsWith('timestamp')) return new Date('2026-12-16T10:00:00.000Z')

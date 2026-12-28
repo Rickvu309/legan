@@ -24,9 +24,9 @@ async function fixture(t: TestContext) {
           await before(tx)
         }
         if (who.workspace !== account) return null
-        if (onlyGuest && who.person === reader.person) return { role: 'Guest', sole: true } as const
-        if (who.person === account) return { role: 'Owner', sole: true } as const
-        return who.person === reader.person ? { role: 'Member', sole: false } as const : null
+        if (onlyGuest && who.person === reader.person) return { role: 'Guest', sole: true, rightsRevision: '0' } as const
+        if (who.person === account) return { role: 'Owner', sole: true, rightsRevision: '0' } as const
+        return who.person === reader.person ? { role: 'Member', sole: false, rightsRevision: '0' } as const : null
       },
     }
     return workspace.start(platform, <H extends object>() => service as unknown as H)

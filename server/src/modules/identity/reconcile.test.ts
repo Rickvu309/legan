@@ -27,13 +27,14 @@ test('every workspace has one membership after the reader migration, which can r
   const membership = (id: typeof earlier) => db.tx(tx => service.membershipIn(tx, { workspace: id, person: id }))
   const rows = async () => (await db.query('select account_id,person_id,role,xmin::text as revision from identity_members order by account_id')).rows
   const before = await rows()
-  const owner = { role: 'Owner', sole: true }
-  assert.equal(await membership(earlier), null)
-  assert.deepEqual(await membership(waiting), owner)
+  const owner = { role: 'Owner', sole: true, rightsRevision: '0' }
   const repair = files.slice(writer + 1).find(file => file.endsWith('_members_reconcile.sql'))
   assert.ok(repair)
   const reconcile = await sql(repair)
   assert.equal((await db.query(reconcile)).rowCount, 1)
+  const reconciled = await rows()
+  for (const file of files.slice(files.indexOf(repair) + 1)) await db.query(await sql(file))
+  assert.deepEqual(await rows(), reconciled)
   assert.deepEqual(await membership(earlier), owner)
   assert.deepEqual(await membership(waiting), owner)
   const after = await rows()

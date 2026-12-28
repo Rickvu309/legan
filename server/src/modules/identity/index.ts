@@ -22,7 +22,7 @@ export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly M
 export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
 
 type Reader = { workspace: AccountId; person: AccountId }
-type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean }
+type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean; rightsRevision: string }
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
@@ -564,6 +564,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       signIn: 'select id as account_id, email as address from identity_accounts',
       rows: {
         identity_members: 'person_id = (select id from erasing)',
+        identity_reader_revisions: 'person_id = (select id from erasing) or account_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
         identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
       },
@@ -576,11 +577,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     async membershipIn(tx, { workspace, person }) {
       const { rows } = await tx.query<Membership>(
-        `select m.role, not exists (
+        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", not exists (
            select 1 from identity_members where account_id = $1 and person_id <> $2
-         ) as sole from identity_members m where m.account_id = $1 and m.person_id = $2
+         ) as sole from identity_members m
+         left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
+         where m.account_id = $1 and m.person_id = $2
          union all
-         select 'Owner', true from identity_accounts a
+         select 'Owner', '0', true from identity_accounts a
          where a.id = $1 and a.id = $2 and not exists (
            select 1 from identity_workspaces where account_id = a.id
          )`,
