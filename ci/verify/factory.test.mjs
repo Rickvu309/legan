@@ -2,7 +2,6 @@ import '../../runner/test/made-up-homes.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -97,12 +96,41 @@ test('stall stays silent until it is stopped', async t => {
   const b = bench(t)
   const { path } = worktree(b)
   const child = spawn(b.computers.build.env.LEGAN_CLAUDE, ['-p'], { cwd: path, env: envOf(b.computers.build), stdio: ['pipe', 'pipe', 'ignore'] })
-  child.stdin.end(work('stall'))
-  await once(child.stdout, 'data')
-  while (!existsSync(join(path, 'NOTES.md'))) await new Promise(ok => setTimeout(ok, 20))
-  assert.equal(child.exitCode, null)
-  child.kill('SIGINT')
-  assert.deepEqual(await once(child, 'exit'), [null, 'SIGINT'])
+  let bytes = 0
+  let failure
+  child.stdout.on('data', chunk => { bytes += chunk.length })
+  const failed = error => { failure = error }
+  child.once('error', failed)
+  child.stdin.once('error', failed)
+  child.stdout.once('error', failed)
+  child.stdout.once('end', () => {
+    if (!bytes) failed(new Error('Output ended before the first byte'))
+  })
+  const stopped = () => child.exitCode !== null || child.signalCode !== null
+  const notes = () => existsSync(join(path, 'NOTES.md'))
+  const wait = async (what, ready) => {
+    const deadline = performance.now() + 30_000
+    for (;;) {
+      if (!failure && ready()) return
+      if (failure || stopped() || performance.now() >= deadline) {
+        const why = failure ? 'Stand-in failed' : stopped() ? 'Process exited' : 'Timed out'
+        const seen = { bytes, notes: notes(), code: child.exitCode, signal: child.signalCode }
+        throw new Error(`${why} waiting for ${what}. Saw: ${JSON.stringify(seen)}`, { cause: failure })
+      }
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+  }
+  try {
+    child.stdin.end(work('stall'))
+    await wait('the first output from the stalled stand-in', () => bytes > 0)
+    await wait('the stalled stand-in to write NOTES.md', notes)
+    assert.ok(!stopped(), 'the stand-in must stay alive until SIGINT')
+    assert.ok(child.kill('SIGINT'))
+    await wait('the stalled stand-in to exit after SIGINT', stopped)
+    assert.deepEqual([child.exitCode, child.signalCode], [null, 'SIGINT'])
+  } finally {
+    if (!stopped()) child.kill('SIGKILL')
+  }
 })
 
 test('a list of steps takes the next one on each start of the same work order, and another work order starts again', t => {
