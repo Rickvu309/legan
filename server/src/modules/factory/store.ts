@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { MutationResult, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -28,6 +28,8 @@ type OwnFields = 'id' | 'key' | 'createdAt' | 'updatedAt'
 
 export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 
+export type Put = { collection: string; id: string; data: Record<string, unknown> }
+
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
@@ -36,7 +38,7 @@ export type FactoryStore = {
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
   read<C extends ReadCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C> | null>
   require<C extends DraftCollection>(accountId: AccountId, collection: C, id: string, tx?: Tx): Promise<Draft<C>>
-  patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>): Promise<Draft<C>>
+  patch<C extends DraftCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: Partial<DataOf<C>>, also?: readonly Put[]): Promise<Draft<C>>
   remove(tx: Tx, accountId: AccountId, collection: DraftCollection, id: string): Promise<void>
   put<C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void>
 }
@@ -68,16 +70,21 @@ export const within = (store: Pick<FactoryStore, 'read'>) => async <C extends Dr
   return found
 }
 
+const written = (collection: string, result: MutationResult | undefined): WorkspaceRecord => {
+  if (result?.status === 'applied') return result.record
+  if (result?.status === 'refused' && result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Split it in two.')
+  if (result?.status === 'refused' && (result.reason === 'not_found' || result.reason === 'deleted')) throw notFound()
+  throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
+}
+
 export function createStore(platform: Platform, records: WorkspaceHandle): FactoryStore {
   const { db, clock } = platform
   const off = createSwitch(records)
 
-  const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>) => {
-    const [result] = await records.mutate<string>(accountId, ORIGIN, [{ mutationId: `factory:${newId('req', clock.now().getTime())}`, collection, id, op, data: data as Record<string, unknown> }], { tx })
-    if (result?.status === 'applied') return result.record as WorkspaceRecord<C>
-    if (result?.status === 'refused' && result.reason === 'too_large') throw new HttpError(413, 'too_large', 'This is too large to save. Split it in two.')
-    if (result?.status === 'refused' && (result.reason === 'not_found' || result.reason === 'deleted')) throw notFound()
-    throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
+  const write = async <C extends string>(tx: Tx, accountId: AccountId, collection: C, id: string, op: 'put' | 'patch', data: DataOf<C> | Partial<DataOf<C>>, first: readonly Put[] = []) => {
+    const changes = [...first.map(put => ({ ...put, op: 'put' as const })), { collection, id, op, data: data as Record<string, unknown> }]
+    const results = await records.mutate<string>(accountId, ORIGIN, changes.map(change => ({ mutationId: `factory:${newId('req', clock.now().getTime())}`, ...change })), { tx })
+    return changes.map((change, i) => written(change.collection, results[i])).at(-1) as WorkspaceRecord<C>
   }
 
   const store: FactoryStore = {
@@ -133,8 +140,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       return draft
     },
 
-    async patch(tx, accountId, collection, id, data) {
-      const record = await write(tx, accountId, collection, id, 'patch', data)
+    async patch(tx, accountId, collection, id, data, also) {
+      const record = await write(tx, accountId, collection, id, 'patch', data, also)
       const draft = live(record)
       if (!draft) throw notFound()
       return draft

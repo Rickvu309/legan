@@ -8,7 +8,7 @@ import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { anywhere } from '../command.mjs'
 import { repo } from '../repos.mjs'
-import { codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
+import { NotArranged, codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
@@ -337,6 +337,21 @@ test('checks that lose their sandbox halfway are not run, and the ones that pass
 
   const c = await builder(t, { checks: ['echo "bwrap: made up" >&2; exit 1'] })
   assert.equal((await c.last(c.order(FIX))).evidence.checks[0].status, 'failed', 'a check that only says so has failed')
+})
+
+test('a command that its sandbox can’t be arranged for is not run, and the result and its log say why', UNIX, async t => {
+  const why = 'Make that folder readable for your user.'
+  const without = stopped => ({ ...plainly, contained: (command, place) => { if (command === stopped) throw new NotArranged(why); return plainly.contained(command, place) } })
+  const b = await builder(t, { checks: ['true', 'touch ../ran-second', 'echo third'], sandbox: without('touch ../ran-second') })
+  const { evidence } = await b.last(b.order(FIX))
+  assert.deepEqual(evidence.checks.map(({ status, exitCode }) => [status, exitCode]), [['passed', 0], ['not_run', null], ['passed', 0]])
+  assert.equal(evidence.checks[1].reason, why)
+  assert.equal(b.fileOf(evidence.checks[1].log).includes(why), true)
+
+  const c = await builder(t, { install: 'touch ../installed', checks: ['true'], sandbox: without('touch ../installed') })
+  const failed = await c.last(c.order(FIX))
+  assert.equal(failed.reason, 'install_failed')
+  assert.match(JSON.stringify(failed), /install command could not start.*Make that folder readable for your user\./s)
 })
 
 test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {

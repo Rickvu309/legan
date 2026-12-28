@@ -61,7 +61,12 @@ test('discovers every public export, CSS utilities, intents and rich show metada
   await failsHere(cwd, /--layer/, 'list', '--layer', 'invalid')
 
   assert.ok(templates.some(part => part.exports.includes('Collection')))
-  assert.ok(templates.every(part => part.layer === 'Templates'))
+  for (const [layer, list] of [['Templates', templates], ['Hooks', hooks], ['Utilities', utilities]]) {
+    assert.deepEqual(list, allParts.filter(part => part.layer === layer))
+  }
+  for (const name of shown.filter(name => !name.startsWith('.'))) {
+    assert.equal(part[name].description, allParts.find(p => p.exports.includes(name)).fullDescription, name)
+  }
 
   const indexed = new Set(allParts.flatMap(p => p.exports))
   const { inspectModule } = await import(join(repo, 'app/scripts/atomic-design.mjs'))

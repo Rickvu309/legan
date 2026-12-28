@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { FactoryLink } from '../../../../../shared/index.ts'
 import { Button, useHotkey } from '../../../design-system/index.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import type { DocContent } from '../kit/spec.ts'
 import { startThread } from '../kit/comments.ts'
 import { CommentComposer } from '../kit/RecordComments.tsx'
@@ -38,7 +39,7 @@ const SAME_ROW = 26
 const CARD = 340
 const FULL_BELOW = 420
 
-const short = (text: string) => text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text
+const short = (text: string) => cutText(text, 61)
 
 const threadOf = (id: string) => `[data-thread="${CSS.escape(id)}"]`
 

@@ -118,6 +118,24 @@ test('“Try again” in the app starts the same work once, and only for the per
   assert.deepEqual([shown?.id, shown?.startedAgain, shown?.startedFrom, shown?.startedIn], [run.id, undefined, undefined, undefined])
 })
 
+test('work started again from Telegram says so in the app, and a press in both places at once starts one run', async t => {
+  const c = await told(t)
+  const pressed = await c.fails()
+  assert.equal(await c.press(pressed.again, { on: pressed.message }), AGAIN)
+  const run = await c.claimed()
+  const shown = await c.shown(run.id)
+  assert.deepEqual([shown?.id, shown?.startedIn, shown?.startedAgain, shown?.startedFrom], [run.id, 'telegram', undefined, undefined])
+  await c.computer.fail(run, 'The disk is full.')
+
+  const { again, message } = await c.sent()
+  const notice = (await c.notices()).at(-1)
+  const inApp = async () => ((await (await c.s.app.request(`/api/bot/notices/${notice?.id}/again`, { method: 'POST', headers: c.headers })).json()) as { said: string }).said
+  assert.deepEqual((await Promise.all([c.press(again, { on: message }), inApp()])).toSorted(), [AGAIN, NEWER])
+  const next = await c.claimed()
+  assert.notEqual(next.id, run.id)
+  assert.deepEqual(await c.computer.claim([next.id]), [])
+})
+
 test('work that read a stranger’s text stays closed off when it is tried again, whatever the button says', async t => {
   const c = await told(t)
   await c.s.records.markOutside(c.accountId, 'server:channels', { mutationId: 'channels:mark', id: 'ABC-12' })

@@ -95,6 +95,15 @@ export function quoteSpans(text: string, alone = false): Span[] {
   return own || alone ? spans : []
 }
 
+export function withoutQuotes(text: string, quoted: readonly Span[] = []): { text: string; quoted: Span[] } {
+  const blocks = quoteSpans(text, true)
+  const place = (at: number) => at - blocks.reduce((gone, [from, to]) => gone + Math.max(0, Math.min(at, to) - from), 0)
+  return {
+    text: blocks.toReversed().reduce((left, [from, to]) => left.slice(0, from) + left.slice(to), text).trimEnd(),
+    quoted: quoted.map(([from, to]): Span => [place(from), place(to)]).filter(([from, to]) => from < to),
+  }
+}
+
 export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {
   const message = text.trim()
   const before = text.length - text.trimStart().length

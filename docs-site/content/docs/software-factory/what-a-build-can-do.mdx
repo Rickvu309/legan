@@ -41,7 +41,7 @@ Commands, your `--install` command and your checks see only these environment va
 - The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
 - Where tools are: `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `DOTNET_ROOT`, `GOROOT`, `GOTOOLCHAIN`, `PNPM_HOME`, `BUN_INSTALL`, `HOMEBREW_PREFIX`, the folders of version managers such as `NVM_DIR`, and the Xcode variables `SDKROOT`, `DEVELOPER_DIR` and `MACOSX_DEPLOYMENT_TARGET`.
 - Your company's certificates: `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NIX_SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`.
-- The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or the address of a database, such as `STRIPE_KEY` or `DATABASE_URL`.
+- The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or a cookie, or like an address that often holds a password, such as `STRIPE_KEY` or `DATABASE_URL`.
 
 The install command runs before the agent starts, on a commit of your default branch. It runs on what an agent wrote only when you select **Install again and run the checks** in the review.
 

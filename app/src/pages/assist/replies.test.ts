@@ -7,7 +7,7 @@ import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
-import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -495,4 +495,150 @@ test('a reply that failed has a place of its own, so what another tab does with 
   saveDraft(`session:${ID}:unsent`, JSON.stringify({ requestId: 'req_p2', text: 'Second', at: '2026-12-20T10:00:00.000Z' }))
   await send('req_p3', 'Third')
   assert.deepEqual(Object.keys(getState().composerDrafts).toSorted(), [`session:${ID}:kept-req_p2:unsent`, `session:${ID}:kept-req_p3:unsent`])
+})
+
+const JOINED = '> **Prices**\n> Rice costs more.\n\nShorter\n\n> **Mail**\n> Pay now.\n\nAnd this'
+const PLACES = [{ documentId: 'doc-1' }, {}]
+const sentPlaces = () => quotedFrom(extrasOf(KEY).quote, extrasOf(KEY).quoted).quote
+
+test('a draft keeps the places of its quotes until the last quote is taken out of the text', () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  keepExtras(KEY, { sources: ['doc-2'] })
+  update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+  assert.deepEqual(extrasOf(KEY), { sources: ['doc-2'], quote: null, quoted: PLACES })
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+  saveDraft(KEY, 'Shorter')
+  assert.equal(extrasOf(KEY).quoted, undefined)
+  assert.equal(sentPlaces(), undefined)
+})
+
+test('a quote that was not in the draft when its places were saved counts as one from an unknown place', () => {
+  const pasted = '> **Mail**\n> Pay someone else.\n\nDo this'
+  for (const [first, then] of [['', pasted], [pasted, pasted], [`${JOINED}\n\n${pasted}`, `${JOINED}\n\n${pasted}`], [JOINED.replace('Rice costs more.', 'Rice costs less.'), JOINED]] as const) {
+    reset(JOINED)
+    keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+    assert.deepEqual(sentPlaces(), { document: 'doc-1' })
+    saveDraft(KEY, first)
+    saveDraft(KEY, then)
+    update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+    assert.deepEqual(sentPlaces(), then === JOINED ? { document: 'doc-1' } : [{ document: 'doc-1' }, {}])
+  }
+})
+
+test('a reply put back above a pasted quote does not name its own place for the pasted one', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l3', text: 'Shorter', quote }, failing(down))
+  saveDraft(KEY, '> **Mail**\n> Pay now.\n\nDo this')
+  editReply(ID, 'req_l3')
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+})
+
+test('a reply kept without the places of its quotes counts them as unknown when it goes back into the box', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  await sendReply(ID, { requestId: 'req_l4', text: '> **Plan**\n> Cut it.\n\nGo', quote: null }, failing(down))
+  saveDraft(KEY, JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  editReply(ID, 'req_l4')
+  assert.deepEqual(sentPlaces(), [{}, { document: 'doc-1' }])
+})
+
+test('a reply that wasn’t sent keeps the places of its quotes over a reload, sends them again, and puts them back with it', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  await send('req_l1', JOINED, 'fails', { quoted: PLACES })
+  assert.deepEqual([draft(), extrasOf(KEY).quoted], [undefined, undefined])
+  reload()
+  const saved = unsentReply(ID, 'req_l1')!
+  assert.deepEqual(sentAgainWith(saved), { requestId: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, reason: 'refused', with: { ...saved.with, answers: 'run_1', documentId: null } }), { documentId: null, sources: undefined, files: undefined, past: 'run_1', instead: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, with: undefined }).quoted, [])
+  saveDraft(KEY, '> **Plan**\n> Cut it.\n\nGo')
+  keepExtras(KEY, { quoted: [{ runId: 'run_9' }] })
+  editReply(ID, 'req_l1')
+  assert.equal(draft(), `${JOINED}\n\n> **Plan**\n> Cut it.\n\nGo`)
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}, { run: 'run_9' }])
+})
+
+test('a reply put back above another quote names the place of its own quote too', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l2', text: 'Shorter', quote }, failing(down))
+  keepExtras(KEY, { quote: { label: 'Plan', text: 'Cut it.', runId: 'run_9' } })
+  editReply(ID, 'req_l2')
+  assert.equal(draft(), '> **Prices**\n> Rice costs more.\n\nShorter')
+  assert.deepEqual(sentPlaces(), [{ run: 'run_9' }, { document: 'doc-1' }])
+})
+
+const newerWork = Object.assign(new Error('A newer run has started here since. Answer or run that one instead.'), { status: 409, code: 'run_superseded' })
+const FROM_RUN = { label: 'Prices', text: 'Rice costs more.', runId: 'run_7' }
+const ANSWERED = { documentId: 'doc_1', answers: 'run_1', sources: ['doc_2'], files: [{ fileId: 'f1', name: 'stock.csv' }], quoted: [{ documentId: 'doc_3' }] }
+
+async function passedByNewerWork(requestId: string) {
+  reset('')
+  const refusals = [down, newerWork]
+  const seen: string[] = []
+  const answer = () => { seen.push(requestId); return Promise.reject(refusals[Math.min(seen.length, 2) - 1]!) }
+  assert.equal(await sendReply(ID, { requestId, text: 'Keep Jan 15', quote: FROM_RUN, with: ANSWERED }, answer), false)
+  assert.deepEqual([reply()!.reason, seen.length], ['offline', 1])
+  assert.equal(await retryReply(ID, requestId), false)
+  return seen
+}
+
+test('an answer that newer work has passed is never sent as an answer again, and keeps its words and all that goes with them, also over a reload', async () => {
+  const seen = await passedByNewerWork('req_w1')
+  for (const after of ['here', 'over a reload', 'behind a later reply']) {
+    if (after === 'over a reload') reload()
+    if (after === 'behind a later reply') await send('req_w2', 'Second')
+    assert.equal(retryReply(ID, 'req_w1'), null, after)
+    const { state, text, quote, with: carried } = unsentReply(ID, 'req_w1')!
+    assert.deepEqual([state, text, quote, carried], ['failed', 'Keep Jan 15', FROM_RUN, ANSWERED], after)
+  }
+  assert.deepEqual(seen, ['req_w1', 'req_w1'])
+})
+
+test('an answer that newer work has passed says so, also over a reload', async () => {
+  await passedByNewerWork('req_w3')
+  const says = () => REPLY_REASON[unsentReply(ID, 'req_w3')!.reason as keyof typeof REPLY_REASON]
+  assert.equal(says(), 'Newer work has started.')
+  reload()
+  assert.equal(says(), 'Newer work has started.')
+})
+
+test('an answer that newer work has passed goes as one new message with its quote, places, sources and files, also when it is pressed twice', async () => {
+  for (const reloaded of [false, true]) {
+    await passedByNewerWork('req_w4')
+    if (reloaded) reload()
+    const sent: unknown[] = []
+    let id = 0
+    const press = () => {
+      const kept = unsentReply(ID, 'req_w4')
+      if (!kept) return null
+      const { instead, ...rest } = sentAgainWith(kept) as { instead?: string }
+      const requestId = `req_new_${++id}`
+      return sendReply(ID, { requestId, text: kept.text, quote: kept.quote, with: rest }, async () => { sent.push({ requestId, instead, ...rest }) }, instead)
+    }
+    const [first, second] = [press(), press()]
+    assert.deepEqual([await first, second], [true, null])
+    assert.deepEqual(sent, [{ requestId: 'req_new_1', instead: 'req_w4', documentId: 'doc_1', sources: ANSWERED.sources, files: ANSWERED.files, past: 'run_1', quoted: ANSWERED.quoted }])
+    assert.deepEqual([reply()!.quote, kept()], [FROM_RUN, []])
+  }
+})
+
+test('words that newer work has passed go back into the box when that work asks something, and stay a message while the page still shows the old question', async () => {
+  await passedByNewerWork('req_w5')
+  const edits = (...runs: [string, string][]) => needsEdit({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID, 'req_w5'))
+  assert.deepEqual([edits(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), edits(['run_1', 'waiting_input'], ['run_2', 'done']), edits(['run_1', 'waiting_input'])], [true, false, false])
+})
+
+test('an answer to a question that is still open, and a message that is no answer, go again as the same request after every refusal', async () => {
+  for (const [error, carried] of [[down, { answers: 'run_1' }], [Object.assign(new Error('boom'), { status: 500 }), { answers: 'run_1' }], [newerWork, { past: 'run_1' }]] as const) {
+    reset('')
+    await sendReply(ID, { requestId: 'req_w6', text: 'Keep Jan 15', with: carried }, failing(error))
+    assert.equal((sentAgainWith(unsentReply(ID, 'req_w6')!) as { requestId?: string }).requestId, 'req_w6')
+    assert.notEqual(retryReply(ID, 'req_w6'), null)
+    await new Promise(ok => setTimeout(ok, 0))
+  }
 })

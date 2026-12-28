@@ -11,6 +11,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
+import { placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { putBackFiles } from './keptUploads.ts'
 import { newTrip } from './saveBeforeRun.ts'
@@ -20,7 +21,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = { tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined }
+type Carried = { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -46,7 +47,7 @@ export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
 const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
@@ -68,6 +69,10 @@ export function meetsNewQuestion({ runs }: Runs, reply: Reply | null): boolean {
 }
 
 export const needsEdit = (session: Runs, reply: Reply | null): boolean => reply?.reason === 'text' || meetsNewQuestion(session, reply)
+
+const FINAL: ReadonlySet<unknown> = new Set(['refused', 'newer'])
+
+export const isFinal = ({ reason }: Pick<Reply, 'reason'>): boolean => FINAL.has(reason)
 
 const calls = new Map<string, ReplyCall>()
 
@@ -92,7 +97,7 @@ const setReply = (id: string, fn: (reply: Reply | undefined) => Reply | null | u
 
 const draftOf = (id: string): string => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
-const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' || reason === 'text' ? reason : null)
+const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' || reason === 'newer' || reason === 'text' ? reason : null)
 
 const toKeep = (reply: Reply): string => JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) })
 
@@ -198,7 +203,10 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     calls.delete(instead)
     dropOlder(id, instead)
   }
-  if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
+  if (draftOf(id).trim() === text) {
+    saveDraft(replyDraftKey(id), '')
+    keepExtras(replyDraftKey(id), { quoted: undefined })
+  }
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
@@ -211,9 +219,9 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)
-      const refused = !stopped && error?.code === 'not_waiting'
+      const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null
       if (refused) calls.delete(requestId)
-      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? 'refused' : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
+      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && error && SAYS_WHY.has(error.code ?? '') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
       if (getState().pendingReplies?.[id]?.requestId === requestId) {
@@ -262,15 +270,19 @@ export function discardReply(id: string, requestId: string): void {
   dropReply(id, requestId)
 }
 
+export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
+
 export function editReply(id: string, requestId: string): void {
   const reply = unsentReply(id, requestId)
   if (!reply) return
   const box = replyDraftKey(id)
-  const { quote: held, sources } = extrasOf(box)
-  const words = reply.quote && held && !sameQuote(reply.quote, held) ? withQuote(reply.quote, reply.text) : reply.text
+  const { quote: held, quoted: heldFrom = [], sources } = extrasOf(box)
+  const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
+  const words = joins ? withQuote(reply.quote, reply.text) : reply.text
+  const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  if (reply.quote && !held) keepExtras(box, { quote: reply.quote })
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined })
   if (reply.with?.sources?.length) keepExtras(box, { sources: [...new Set([...reply.with.sources, ...sources])] })
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
   dropReply(id, requestId)
@@ -293,7 +305,7 @@ export const keptReplies = ({ composerDrafts }: Partial<Pick<AppState, 'composer
 
 const savedFor = (drafts: Record<string, string> | undefined, id: string): string => Object.entries(drafts ?? {}).flatMap(([key, saved]) => (KEPT.exec(key)?.[1] === id ? [saved] : [])).join('\n')
 
-const inOrder = (replies: readonly Reply[]): Reply[] => replies.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at))
+const inOrder = (replies: readonly Reply[]): Reply[] => replies.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0))
 
 export const usePendingReplies = (session: (Arrivals & { id: string }) | null | undefined): Reply[] => {
   const pending = useStore(s => (session ? (s.pendingReplies?.[session.id] as Reply | undefined) ?? null : null))

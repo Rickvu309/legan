@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { setPollHold } from '../machines/index.ts'
 import { CLAUDE, setup } from './testing/setup.ts'
 
 const BESIDE = { text: 'Beside the request', given: ['SAID-1'] }
@@ -95,6 +96,32 @@ test('work that somebody else tries again goes without the material', async () =
   await s.platform.db.query("update runs_runs set started_by = 'acc_other' where id = $1", [first.id])
   const [again] = await s.claim(token)
   assert.match(again?.prompt ?? '', /Tóm tắt hợp đồng$/)
+})
+
+test('a request that is held looks once more for the text of work it sends again, and only once while the lookup fails', async () => {
+  const s = await setup()
+  const { accountId } = await testSignIn(s.app, s.platform)
+  const { token } = await s.pair(accountId)
+  await s.poll(token)
+  let looks = 0
+  let fails = 0
+  s.runs.material(async () => {
+    looks += 1
+    if (looks <= fails) throw new Error('The lookup failed')
+    return BESIDE
+  })
+  const { id } = await s.start(accountId, { requestId: 'channels:inb_1' })
+  const claimHeld = async (failing: number) => {
+    s.platform.clock.advance(20_000)
+    looks = 0
+    fails = failing
+    return [(await s.claim(token)).map(run => run.id), looks]
+  }
+  assert.deepEqual((await s.claim(token)).map(run => run.id), [id])
+  setPollHold(s.platform, 3500)
+  assert.deepEqual(await claimHeld(1), [[id], 2])
+  assert.deepEqual(await claimHeld(Infinity), [[], 2])
+  assert.equal((await s.runs.get(accountId, id))?.state, 'running')
 })
 
 test('ten minutes after its lookup first failed, work ends and says what to do; how long it waited before does not count', async () => {

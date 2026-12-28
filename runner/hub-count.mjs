@@ -243,6 +243,7 @@ function numbers({ input, output, cached = 0, written = 0, inside = 0, stored = 
 }
 
 const FILES = new Set(['data', 'file_data'])
+const BASE64 = /^(?:data:[^,]*;base64,)?(?:[\w+/=-]|\\(?:[nr/]|u00(?:2[bBfF]|3[dD])))*(?:\\(?:u(?:0(?:0[23]?)?)?)?)?$/
 const LINKS = new Set(['url', 'image_url'])
 const STORED = new Set(['background', 'previous_response_id', 'conversation'])
 
@@ -285,7 +286,7 @@ export function createQuestion() {
     escaped = end < 0 && odd
     if (end < 0) return bytes.length
     inText = false
-    last = FILES.has(name) || (LINKS.has(name) && start.startsWith('data:')) ? 0 : length
+    last = (FILES.has(name) && BASE64.test(start.slice(0, NAME_BYTES))) || (LINKS.has(name) && start.startsWith('data:')) ? 0 : length
     size += last
     before = length <= NAME_BYTES ? start : null
     name = null
@@ -331,7 +332,7 @@ function guessOf({ seen, words }, form, question) {
   return Math.ceil((input || question / TOKEN_BYTES) + Math.max(output, words() / TOKEN_BYTES))
 }
 
-export function createCount({ form, path }, { key, headers, question = null, model = null }) {
+export function createCount({ form, path }, { key, headers, question = null, model = null, onBegin = () => {} }) {
   if (!COUNTED.has(path)) return null
   const reader = answerReader(form)
   let asked = null
@@ -346,24 +347,27 @@ export function createCount({ form, path }, { key, headers, question = null, mod
       return null
     }
   }
+  function read() {
+    if (!began) return null
+    const count = !broken && reader.complete() ? numbers(reader.seen, form) : null
+    const kind = headers['x-legan-work']
+    return {
+      model: nameOf(reader.seen.model, key) ?? nameOf(asked, key) ?? OTHER,
+      kind: KINDS.has(kind) ? kind : null,
+      ...(count ?? { fresh: 0, cached: 0, written: 0, output: 0 }),
+      counted: count !== null,
+      ...(question && !count && { guess: guessOf(reader, form, question.size()) }),
+    }
+  }
+
   return {
+    read,
     begin(answer, body) {
       began = true
       asked = model ?? modelAsked(body)
       broken ||= (answer.headers['content-encoding'] ?? 'identity').trim().toLowerCase() !== 'identity'
       answer.on('data', piece => safely(reader.take, piece))
-    },
-    read() {
-      if (!began) return null
-      const count = !broken && reader.complete() ? numbers(reader.seen, form) : null
-      const kind = headers['x-legan-work']
-      return {
-        model: nameOf(reader.seen.model, key) ?? nameOf(asked, key) ?? OTHER,
-        kind: KINDS.has(kind) ? kind : null,
-        ...(count ?? { fresh: 0, cached: 0, written: 0, output: 0 }),
-        counted: count !== null,
-        ...(question && !count && { guess: guessOf(reader, form, question.size()) }),
-      }
+      onBegin(read())
     },
   }
 }

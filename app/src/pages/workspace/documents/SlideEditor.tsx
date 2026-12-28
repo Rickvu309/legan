@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { createPortal, flushSync } from 'react-dom'
 import type { PaintedDeck, PaintedSlide, SlideEdit } from '../../../../../shared/index.ts'
 import { Button, Icon, Textarea, toast } from '../../../design-system/index.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { localeOf } from './deckSlides.ts'
 import { EditNotice } from './EditNotice.tsx'
 import { askBeforeClosing, holdEdits } from './openEdits.ts'
@@ -23,7 +24,7 @@ const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.keyCode =
 
 const shortened = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim()
-  return line.length > 80 ? line.slice(0, 79) + '…' : line || 'empty'
+  return line ? cutText(line, 80) : 'empty'
 }
 
 function usePlaces(root: RefObject<HTMLElement | null>, slide: PaintedSlide) {

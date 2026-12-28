@@ -194,6 +194,17 @@ for (const kind of ['document', 'build']) {
   })
 }
 
+test('a model whose name has a slash reaches Codex whole, for a document and a build on a source', UNIX, async t => {
+  const c = await computer(t)
+  for (const kind of ['document', 'build']) {
+    const end = (await c.ask(kind, { model: 'vendor/model-1' })).at(-1)
+    assert.equal(end.type, 'done', JSON.stringify(end))
+    const { args } = calls(c.dir, 'codex').at(-1)
+    assert.deepEqual([args[0], args.filter((_, i) => args[i - 1] === '-m')], ['exec', ['vendor/model-1']], kind)
+  }
+  assert.equal(c.models[200].asked.length, 2)
+})
+
 test('a refused key, 401 or 403, ends a Codex document and build within seconds, and the key the server repeats is taken out', UNIX, async t => {
   const c = await computer(t, { real: !!REAL })
   await Promise.all([401, 403].flatMap(status => ['document', 'build'].map(async kind => {
