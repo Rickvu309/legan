@@ -275,10 +275,17 @@ test('a computer and a sign-in count only for the person who paired it', () => {
   assert.deepEqual(decide(ask('chat', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
   assert.deepEqual(decide(ask('chat', { setting: { ...setting, source: other } }), both), refused)
   assert.deepEqual(decide(ask('chat', { earlier: { source: other, agent: 'claude', model: null, machine: 'desktop' } }), both), refused)
-  assert.deepEqual(decide(ask('build', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
+  for (const kind of NEVER_WAITS) {
+    const picked = ask(kind, { pick: { source: CLAUDE, machine: 'desktop' } })
+    assert.deepEqual(decide(picked, both), decide(picked, { ...facts(place()), computers: [computer('laptop', 'Laptop')] }))
+  }
   assert.deepEqual(decide(ask('chat'), { ...both, starter: 'acct_third' }), refused)
   assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE } }), given(place({ state: 'offline' }), place(theirs)))), { source: CLAUDE, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'offline', computer: 'Laptop' } })
-  assert.equal('refused' in decide({ ...ask('chat', { machine: 'desktop' }), kind: 'delivery' }, { ...both, starter: 'acct_third' }), false)
+  for (const kind of ['delivery', 'checks'] as const) {
+    const work = { kind, setting, machine: 'desktop' }
+    assert.deepEqual(decide(work, both), decide({ ...work, machine: 'gone' }, both))
+    assert.deepEqual(decide(work, { ...both, starter: theirs.owner }), decide(work, facts()))
+  }
 })
 
 const HUB = 'claude/hub/desktop'
@@ -423,11 +430,11 @@ test('another person’s joined computer is never used, and their plan does not 
   const theirs = { ...hubOnStudio, owner: 'acct_other' }
   const refused = { refused: 'not_your_source', waits: null }
   for (const kind of ON_A_HUB) {
-    assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), refused, kind)
+    assert.deepEqual(decide(ask(kind, { pick: { source: HUB, machine: 'studio' } }), besideTheirs(hub(theirs), hub())), kind === 'build' ? { refused: 'machine_unknown', waits: null } : refused, kind)
     for (const over of [{ pick: { source: HUB } }, { setting: { agent: 'claude', source: HUB, model: null } as SourceSetting }]) {
       const at = (all: SourcePlace[]) => decide(ask(kind, over), besideTheirs(...all))
       assert.deepEqual(at([hub(theirs)]), at([]), kind)
-      assert.deepEqual(decide(ask(kind, over), { ...besideTheirs(hub(theirs)), starter: 'acct_third' }), refused, kind)
+      assert.deepEqual(decide(ask(kind, over), { ...besideTheirs(hub(theirs)), starter: 'acct_third' }), kind === 'build' ? decide(ask(kind, over), { ...facts(), computers: [] }) : refused, kind)
     }
     const alone = (all: SourcePlace[]) => decide(ask(kind, { setting: untouched }), besideTheirs(...all))
     assert.deepEqual(alone([hub(theirs)]), alone([]), kind)

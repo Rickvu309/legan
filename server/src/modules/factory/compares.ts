@@ -18,7 +18,7 @@ type Computer = Awaited<ReturnType<Factory['machines']['list']>>[number]
 
 const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
 
-const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'machine_offline', 'factory_off', 'build_not_open'])
+const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_offline', 'factory_off', 'build_not_open'])
 
 const idOf = ({ machine, repository }: Place): string => `fits-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
 
@@ -70,14 +70,19 @@ export function createCompares(factory: Factory): Lane {
     const row = await rowOf(tx, accountId, place)
     if (!row?.due_at || row.due_at > clock.now() || row.run) return
     if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return
-    const open = await resultsOn(tx, row)
-    if (!computer) {
-      await sayWait({ store }, tx, accountId, open, 'machine_revoked')
+    const results = await resultsOn(tx, row)
+    const starters = await runs.buildStarters(tx, accountId, results.map(one => one.attempt))
+    const owned = (one: OpenResult) => (starters.get(one.attempt) ?? accountId) === computer?.owner
+    const open = results.filter(owned)
+    if (!computer || !open.length) {
+      await sayWait({ store }, tx, accountId, results, 'machine_revoked')
       await keep(tx, row, { due_at: null })
       return
     }
+    if (computer.status !== 'online' || computer.pausedAt) return
     const known = open.filter(one => !one.moved)
     const sayLeftOut = async () => {
+      await sayWait({ store }, tx, accountId, results.filter(one => !owned(one)), 'machine_revoked')
       await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
       await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
     }
@@ -95,7 +100,7 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    const run = await runs.start(accountId, { startedBy: computer.owner, sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
     await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   })
@@ -114,6 +119,11 @@ export function createCompares(factory: Factory): Lane {
     const run = await runs.get(accountId, runId, { tx })
     if (run && LIVE.has(run.state)) return
     if (run?.state !== 'done' || !run.compared) {
+      if (run?.reason === 'machine_revoked') {
+        await sayWait({ store }, tx, accountId, await resultsOn(tx, row), 'machine_revoked')
+        await keep(tx, row, { run: null, due_at: null })
+        return
+      }
       if (!NOT_ITS_FAULT.has(run?.reason ?? '')) return missed(tx, row, 'failed')
       await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
       return
@@ -142,7 +152,6 @@ export function createCompares(factory: Factory): Lane {
           continue
         }
         const computer = computers.get(row.machine)
-        if (computer && (computer.status !== 'online' || computer.pausedAt)) continue
         await ask(accountId, row, computer)
       } catch (error) {
         if (!(error instanceof HttpError)) log.warn('factory.compare_not_asked', { accountId, error })

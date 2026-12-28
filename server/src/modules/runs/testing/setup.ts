@@ -109,7 +109,7 @@ export async function setup(options: TestPlatformOptions = {}) {
     return known ? { pick: { source: `${agent}/mark/${mark}`, model: model ?? null, machine: machineId ?? null } } : {}
   }
   const start = async (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}, within: Parameters<RunsHandle['start']>[2] = {}) =>
-    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra, ...await pickOf(accountId, extra) }, within)
+    h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', startedBy: accountId, ...extra, ...await pickOf(accountId, extra) }, within)
   return { app, platform, ...h, request, pair, poll, heldPoll, claim, report, record, changes, outbox, start, waiting }
 }
 

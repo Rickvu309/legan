@@ -66,7 +66,7 @@ async function person() {
     return ((await res.json()) as { fileId: string }).fileId
   }
   const start = (sessionId: string, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
-    h.runs.start(accountId, { sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
+    h.runs.start(accountId, { startedBy: accountId, sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
   const ends = async (sessionId: string, event: Record<string, unknown>, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
     const run = await start(sessionId, extra)
     const spec = await claim()
