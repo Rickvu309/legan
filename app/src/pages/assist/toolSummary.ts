@@ -81,17 +81,19 @@ function note(waiting: Unresolved[]): string {
 }
 
 export function unsavedLines(activities: readonly Pick<SessionActivity, 'runId' | 'action'>[]): ReadonlyMap<string | undefined, string> {
-  const waiting: Unresolved[] = []
+  let waiting: Unresolved[] = []
   for (const { runId, action } of activities) {
     if (!action || action.state === 'active') continue
     const suggestion = suggestionOf(action)
     if (!suggestion) continue
     const { kind, name } = suggestion
-    const same = name ? waiting.findIndex(one => one.kind === kind && one.runId === runId && one.name === name) : -1
+    const matches = (one: Unresolved) => one.kind === kind && one.name === name
     if (action.state === 'failed') {
-      if (same < 0) waiting.push({ kind, name, runId })
+      if (!name || !waiting.some(one => one.runId === runId && matches(one))) waiting.push({ kind, name, runId })
+    } else if (name && waiting.some(matches)) {
+      waiting = waiting.filter(one => !matches(one))
     } else {
-      const answered = same >= 0 ? same : waiting.findIndex(one => one.kind === kind && !one.name)
+      const answered = waiting.findIndex(one => one.kind === kind && !one.name)
       if (answered >= 0) waiting.splice(answered, 1)
     }
   }

@@ -131,12 +131,26 @@ const change = 'Suggested changes to REQ-1'
 const quietLine = 'The suggestion “Quiet hours” wasn’t saved.'
 const changeLine = 'The suggested changes to REQ-1 weren’t saved.'
 
-test('only the same suggestion saved later in this run answers a named failure', () => {
+test('saving a suggestion clears matching failures in this and earlier turns', () => {
   for (const [label, other, note] of [[quiet, 'Suggested “Office hours”', quietLine], [change, 'Suggested changes to REQ-2', changeLine]] as const) {
     assert.deepEqual(unsaved(named(label), named(other, 'done')), [['run-1', note]])
-    assert.deepEqual(unsaved(named(label), named(label, 'done', 'run-2')), [['run-1', note]])
+    assert.deepEqual(unsaved(named(label), named(label, 'done', 'run-2')), [])
+    const later = named(label, 'failed', 'run-2')
+    assert.deepEqual(unsaved(named(label), later), [['run-1', note], ['run-2', note]])
+    assert.deepEqual(unsaved(named(label), later, named(label, 'done', 'run-3')), [])
+    assert.deepEqual(unsaved(named(label, 'done'), later), [['run-2', note]])
     assert.deepEqual(unsaved(named(label, 'done'), named(label)), [['run-1', note]])
     assert.deepEqual(unsaved(named(label), named(label, 'done')), [])
+  }
+})
+
+test('a missing key or title gives an unnamed failure, answered in order when no name matches', () => {
+  for (const [label, saved] of [['Suggested “”', quiet], ['Suggested changes to ', change]] as const) {
+    const first = named(label)
+    const second = named(label, 'failed', 'run-2')
+    assert.deepEqual(unsaved(first), [['run-1', ONE]])
+    assert.deepEqual(unsaved(first, second, named(saved, 'done', 'run-3')), [['run-2', ONE]])
+    assert.deepEqual(unsaved(first, named(saved), named(saved, 'done', 'run-3')), [['run-1', ONE]])
   }
 })
 

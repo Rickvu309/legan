@@ -438,9 +438,11 @@ test('a suggestion shows while it is being written, then says what was suggested
 
 for (const [name, input, label] of [
   ['mcp__legan__suggest_text', { key: 'REQ-1' }, 'Suggested changes to REQ-1'],
+  ['mcp__legan__suggest_text', {}, 'Suggested changes to '],
+  ['mcp__legan__suggest_record', {}, 'Suggested “”'],
   ['mcp__legan__suggest_record', { title: 'private ' + 'a'.repeat(80) }, 'Suggested “[redacted] ' + 'a'.repeat(48) + '…”'],
 ]) {
-  test(`${name} keeps the same shortened, redacted label on success and failure`, () => {
+  test(`${name} keeps the same label on success and failure ${Object.keys(input).length ? 'after redaction and shortening' : 'without a name'}`, () => {
     for (const ok of [true, false]) {
       const parse = createStreamParser({ cwd: '/work', secrets: ['private'] })
       const block = { type: 'tool_use', id: 's', name }
