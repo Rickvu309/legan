@@ -1,4 +1,17 @@
-export const LIMITS = {
+export const LIMITS: {
+  storedBytes: (text: string, stopAt?: number) => number
+  recordBytes: number
+  recordLevels: number
+  titleChars: number
+  mutationsPerBatch: number
+  requestBytes: number
+  partBytes: number
+  answeredInFull: number
+  answerBytes: number
+  changesPerRead: number
+  heartbeatMs: number
+} = {
+  storedBytes,
   recordBytes: 1_000_000,
   recordLevels: 100,
   titleChars: 500,

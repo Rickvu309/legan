@@ -8,6 +8,7 @@ import type { AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
+import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
@@ -3096,7 +3097,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const confirms = unconfirmed(row)
       row.confirmed_at ??= now
       const named = events.some(e => e.type === 'failed') ? await computerName(tx, row) : null
-      const heard = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(e, named))
+      const heard = events.filter(e => e.seq > row.last_seq).map(e => inLeganWords(forReplay(e), named))
       if (heard.length && heard[0]?.seq !== row.last_seq + 1) throw new HttpError(422, 'events_gap', `The next event must have seq ${row.last_seq + 1}.`)
       if (FINAL.has(row.state)) {
         if (row.state === 'stopped' && row.last_seq === 0) return { stop: true }
