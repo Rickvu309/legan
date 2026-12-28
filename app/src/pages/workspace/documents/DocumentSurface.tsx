@@ -380,11 +380,12 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
   const pop = usePopover<HTMLButtonElement>()
   const open = (path: string) => (e: ReactMouseEvent) => { pop.close(); openLink(path, onOpenPage)(e) }
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
   useMinuteClock()
   const last = doc.revisions?.[0]
-  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me)
-  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me)
+  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me, workspace)
+  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me, workspace)
   const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
