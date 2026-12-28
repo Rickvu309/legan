@@ -343,6 +343,71 @@ const PROBE = fileURLToPath(new URL('./testing/probe.ts', import.meta.url))
 const THREAD_PROBE = fileURLToPath(new URL('./testing/threadProbe.ts', import.meta.url))
 const LOAD_PROBE = fileURLToPath(new URL('./testing/loadProbe.ts', import.meta.url))
 const SERVER_FILE = join(process.cwd(), 'src/main.ts')
+const LARGE_WORKER = fileURLToPath(new URL('./testing/largeWorker.ts', import.meta.url))
+const LARGE_PAINTER = fileURLToPath(new URL('./testing/largePainter.ts', import.meta.url))
+
+test('an answer past the limit ends its process, the log names the limit and the size, and work beside it is told to try again', { timeout: 20_000 }, async t => {
+  startsWith(t, real => (command, args, options) => real(command, args.map(word => (word.endsWith('engine-worker.ts') ? LARGE_WORKER : word)), options))
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const deck = {} as DeckFile
+  await assert.rejects(engine.file('a', 'pptx', deck), { reason: 'over_message', message: 'The deck engine failed: over_message' })
+  const together = await Promise.allSettled([engine.file('a', 'pdf', deck), engine.file('a', 'pptx', deck)])
+  assert.deepEqual(together.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), ['gone', 'gone'])
+  const ends = logs.filter(log => log['event'] === 'decks.process_ended')
+  assert.equal(ends.length, 2)
+  for (const { reason, size } of ends) assert.deepEqual([reason, Number(size) > 20_000_000 && Number(size) < 20_001_000], ['over_message', true])
+  assert.doesNotMatch(JSON.stringify(logs), /MARKER/)
+})
+
+test('a painter that answers with too much ends alone, the log names the limit and the size, and its run keeps its change', { timeout: 30_000 }, async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const deck = deckId((await send(engine, 'loud', 'airdesign_get_app_state')).text)
+  const change = (text: string) => send(engine, 'loud', 'airdesign_execute', { deck, script: `update({ target: "s:4", text: "${text}" }); screenshot({ target: "s:3" })` })
+  const back = startsWith(t, real => (command, args, options) => real(command, args.map(word => (namesPainter(word) ? LARGE_PAINTER : word)), options))
+  const without = await change('One')
+  assert.equal(missedPicture(new TextEncoder().encode(without.text))?.why, 'not_painted')
+  assert.ok(without.changed)
+  assert.deepEqual(logs.filter(log => log['event'] === 'decks.painter_ended'), [{ event: 'decks.painter_ended', runId: 'loud', reason: 'over_message', size: 20_000_004 }])
+  back()
+  assert.match((await change('Two')).text, /"type":"image"/)
+  assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended' && log['runId'] === 'loud'), [])
+})
+
+const PAINTED_WORKER = fileURLToPath(new URL('./testing/paintedWorker.ts', import.meta.url))
+
+test('only the answer to a paint that was asked for may be as large as a painted deck', { timeout: 20_000 }, async t => {
+  startsWith(t, real => (command, args, options) => real(command, args.map(word => (word.endsWith('engine-worker.ts') ? PAINTED_WORKER : word)), options))
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const deck = {} as DeckFile
+  await assert.rejects(engine.outline('a', deck), { reason: 'over_text' })
+  const together = await Promise.allSettled([engine.paint('a', deck), engine.outline('a', deck)])
+  assert.deepEqual(together.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), ['broken_message', 'broken_message'])
+  assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended').map(log => log['reason']), ['over_text', 'broken_message'])
+})
+
+const HASTY_WORKER = fileURLToPath(new URL('./testing/hastyWorker.ts', import.meta.url))
+
+test('a process that has no call and leaves what it was sent unread is ended soon, and one with nothing waiting stays', { timeout: 30_000 }, async t => {
+  const back = startsWith(t, real => (command, args, options) => real(command, args.map(word => (word.endsWith('engine-worker.ts') ? HASTY_WORKER : word)), options))
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const ends = () => logs.filter(log => log['event'] === 'decks.process_ended')
+  const text = 'x'.repeat(5_000_000)
+  assert.equal(await engine.check('a', { text }), null)
+  const answered = performance.now()
+  while (!ends().length) await new Promise(resolve => setTimeout(resolve, 20))
+  assert.ok(performance.now() - answered < 5_000)
+  assert.equal(ends()[0]?.['reason'], 'over_idle')
+  assert.ok(Number(ends()[0]?.['size']) > 5_000_000)
+  back()
+  await assert.doesNotReject(engine.check('a', { text }))
+  await new Promise(resolve => setTimeout(resolve, 2_000))
+  assert.equal(ends().length, 1)
+})
+
 const FILE_WORKER = fileURLToPath(new URL('./testing/fileWorker.ts', import.meta.url))
 
 test('a file too large to send is refused for that job, and work beside it goes on', { timeout: 20_000 }, async t => {
