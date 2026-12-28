@@ -51,3 +51,39 @@ test('a run of Grok Build that stops at a limit without a time shows a limit and
     assert.equal(run.limit.resetsAt, undefined, JSON.stringify(limit))
   }
 })
+
+const SENTENCE = 'Grok Build can’t go on with this work.'
+
+async function failedWith(last: object) {
+  const s = await grokBench()
+  const desk = await s.computer('Desk')
+  const { id } = await s.start()
+  const [spec] = await s.claim(desk)
+  assert.ok(spec)
+  await asGrok(s.platform.db, id)
+  const answer = await s.report(desk.token, id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: TALK }, { seq: 2, type: 'failed', ...last }])
+  assert.equal(answer.status, 200)
+  const { state, agent, reason, error } = await s.run(id)
+  assert.deepEqual([state, agent], ['failed', GROK])
+  return { reason, error }
+}
+
+for (const reason of ['model', 'conversation_too_long', 'source_unreachable']) test(`a run of Grok Build that failed with ${reason} keeps that reason and the sentence sent with it`, async () => {
+  assert.deepEqual(await failedWith({ reason, error: SENTENCE }), { reason, error: SENTENCE })
+})
+
+test('a reason that only a newer Legan on the computer knows still ends the run, with the sentence sent with it', async () => {
+  assert.deepEqual(await failedWith({ reason: 'not_known_here_yet', error: SENTENCE }), { reason: 'not_known_here_yet', error: SENTENCE })
+})
+
+for (const [what, reason] of [
+  ['is one letter too long', 'a'.repeat(33)],
+  ['has other signs', 'Model gone!'],
+  ['isn’t a word', 7],
+] as const) test(`a reason that ${what} is dropped, and the run still ends with the sentence sent with it`, async () => {
+  assert.deepEqual(await failedWith({ reason, error: SENTENCE }), { reason: null, error: SENTENCE })
+})
+
+test('a run of Grok Build that failed without a sentence says that the run failed', async () => {
+  for (const error of [undefined, '']) assert.deepEqual(await failedWith({ reason: 'model', error }), { reason: 'model', error: 'The run failed.' })
+})
