@@ -6,6 +6,9 @@ import { newId, startModules, type AccountId, type MachineId, type Module, type 
 import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { createHubs } from './hubs.ts'
+import { neverOn } from './parts.ts'
+import { pollBody } from './poll.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const HUB_AT = '100.64.0.9:47820'
@@ -1077,6 +1080,19 @@ test('what waits moves with an earlier mark of the same teammate, however the ma
   assert.deepEqual(await waiting(), [[again.id], undefined])
 })
 
+test('fresh invitations start with their own removal and limit lists', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  assert.equal((await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${BEN.id}`, ctx.owner.headers)).status, 204)
+  const waiting = async () => {
+    const { limits, removed } = await ctx.wanted(ctx.desktop)
+    return [limits?.map(one => one.guest), removed]
+  }
+  assert.deepEqual(await waiting(), [[ANNA.id], [BEN.id]])
+  await ctx.says({ ...ANNA, id: 'guest_anna_next' }, { ...BEN, id: 'guest_ben_next' })
+  assert.deepEqual(await waiting(), [undefined, undefined])
+})
+
 test('nothing that waits passes from the hub of one owner to that of another', async t => {
   const ctx = await limiting(t, ANNA, BEN)
   const stranger = await testSignIn(ctx.app, ctx.platform)
@@ -1099,6 +1115,42 @@ test('of two changes for a teammate who joined again, the newer one holds', asyn
     await ctx.says({ ...again, before: [ANNA.id] })
     assert.deepEqual((await ctx.waits())?.map(one => [one.guest, one.limit]), [[again.id, WEEKLY]])
   }
+})
+
+test('the answer to a hub’s report carries the newest revision of its list, also when an earlier notice is read late', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  const { platform, desktop, owner, workspaceHandle } = ctx
+  const { machineId } = desktop
+  const { accountId } = owner
+  const hubs = createHubs({
+    platform, records: workspaceHandle, mayBuild: neverOn, computer: async () => null,
+    requireAccount: async () => accountId, requireMachine: async () => ({ accountId, machineId }),
+  })
+  assert.equal((await ctx.send('DELETE', `/machines/${machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
+  const again = { ...ANNA, id: 'guest_again', before: [ANNA.id] }
+  const hub = sentBy(report({ guests: [again, BEN] }))
+  const body = pollBody(false).parse({ agents: [], running: [], version: LATEST_RUNNER_VERSION, hub })
+  const held = hubs.hold(machineId, accountId, body)
+  t.after(held.end)
+  const read = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const { db } = platform
+  const real = db.query
+  db.query = (async (sql: string, params?: unknown[]) => {
+    const result = await real(sql, params)
+    read.resolve()
+    await release.promise
+    return result
+  }) as typeof real
+  hubs.heard(null)
+  db.query = real
+  await read.promise
+  await db.tx(tx => hubs.part.reported!(tx, { accountId, machineId, name: 'Desktop' }, body))
+  const { rev } = await ctx.wanted(desktop)
+  assert.equal(held.news().hub, rev)
+  release.resolve()
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(held.news().hub, rev)
 })
 
 for (const [where, away] of [['on the list', false], ['off the list', true]] as const) {
