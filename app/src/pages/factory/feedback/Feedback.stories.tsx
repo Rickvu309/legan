@@ -380,6 +380,17 @@ export const TitleCorrected: Story = {
   },
 }
 
+export const ThemeNotSaved: Story = {
+  ...page(INBOX, { now, beforeEach: unreachable }),
+  name: 'A theme named from the menu, Legan can’t be reached',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-8')).focus()
+    await userEvent.keyboard('t')
+    await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments{Enter}')
+    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+  },
+}
+
 export const ThemeTryAgain: Story = {
   ...page(INBOX, { now, beforeEach: answersLost }),
   name: 'A theme named from the menu can be sent again',
