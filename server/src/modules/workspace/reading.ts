@@ -3,6 +3,7 @@ import type { DocAccessRole, PersonRole } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { roleOf } from './access.ts'
+import { issuePlace, mayRead } from './recordAccess.ts'
 import { leadOf, teamPlace } from './teamAccess.ts'
 import type { Reader } from './index.ts'
 
@@ -56,6 +57,7 @@ export function placesOf(workspace: Reader['workspace']) {
       const place = documentPlace(data)
       return place && { ...place, owner: personIn(workspace, place.owner), access: place.access?.map(entry => ({ ...entry, person: personIn(workspace, entry.person) })) }
     },
+    issues: issuePlace,
   }
 }
 
@@ -87,16 +89,21 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
 }
 
 export async function placeRolesIn(tx: Tx, workspace: Reader['workspace']) {
-  const places = await placesIn(tx, workspace)
-  return (reader: Reader, role: PersonRole | 'Owner') => (place: DocumentPlace | null): DocAccessRole | null =>
-    place && roleOf(place, reader, { ...places, role })
+  const all = await placesIn(tx, workspace)
+  return (reader: Reader, role: PersonRole | 'Owner') => {
+    const places = { ...all, role }
+    return {
+      documents: (place: DocumentPlace | null): DocAccessRole | null => place && roleOf(place, reader, places),
+      issues: (place: ReturnType<PlacesOf['issues']>): boolean => mayRead({ collection: 'issues', id: '', data: place }, reader, places),
+    }
+  }
 }
 
 export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
   const roles = await placeRolesIn(tx, workspace)
   const placeOf = placesOf(workspace)
   return (reader: Reader, role: PersonRole | 'Owner') => {
-    const roleIn = roles(reader, role)
+    const roleIn = roles(reader, role).documents
     return (data: unknown) => roleIn(placeOf.documents(data))
   }
 }
