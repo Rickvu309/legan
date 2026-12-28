@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
 import { NAMES } from './owners.ts'
@@ -15,23 +16,29 @@ const KEY = 'legan.drafts.acct_1'
 const FACTORY_WORDS: [string, string[]] = ['factory', ['factory', 'factory-chat', 'attempt']]
 
 type Apps = Record<string, string>
+type List = { apps: Apps; old: string[]; ready?: string[] }
 const TWO: Apps = { task: TASK, factory: FACTORY }
 const FOUR: Apps = { ...TWO, router: ROUTER, bot: BOT }
-const LISTS: Record<string, { apps: Apps; old: string[] }> = {
+const LISTS: Record<string, List> = {
   'as today': { apps: TWO, old: [] },
   'office. is on': { apps: { ...TWO, task: OFFICE }, old: [TASK] },
   'office. is taken back': { apps: TWO, old: [OFFICE] },
   'a third app is open': { apps: { ...TWO, router: ROUTER }, old: [] },
   'four apps are open': { apps: FOUR, old: [] },
   'four apps and office. are open': { apps: { ...FOUR, task: OFFICE }, old: [TASK] },
+  'two addresses are ready': { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER, BOT] },
+  'a third app is open and one is ready': { apps: { ...TWO, router: ROUTER }, old: [], ready: [BOT] },
 }
 
-function tagsAt(here: string, { apps, old }: { apps: Apps; old: string[] }): Record<string, string> {
+const nameOf = (list: List) => createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 16)
+
+function tagsAt(here: string, list: List): Record<string, string> {
+  const { apps, old, ready = [] } = list
   const texts = [SITE, apps['task']!, ...old].filter(origin => origin !== here)
-  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' ') }
+  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' '), 'legan-late-address': ready.join(' '), 'legan-kept': nameOf(list) }
 }
 
-async function open(browser: Browser, origin: string, list = { apps: FOUR, old: [] as string[] }): Promise<Page> {
+async function open(browser: Browser, origin: string, list: List = { apps: FOUR, old: [] }): Promise<Page> {
   browser.tags = tagsAt(origin, list)
   const page = await browser.open(origin)
   await browser.clock.run(4000)
@@ -44,7 +51,7 @@ const deviceOf = (box: Map<string, string>): DraftStorage => ({ length: box.size
 const textsAt = (browser: Browser, origin: string) => readDrafts(deviceOf(browser.at(origin).storage), 'acct_1').composerDrafts
 const named = (page: Page) => page.leaving?.left.map(({ id, where }) => `${id} ${where ?? 'here'}`).sort()
 const keyAt = (origin: string) => `session:${new URL(origin).host.split('.')[0]}`
-const everywhere = ({ apps, old }: { apps: Apps; old: string[] }) => [SITE, ...Object.values(apps), ...old]
+const everywhere = ({ apps, old, ready = [] }: List) => [SITE, ...Object.values(apps), ...old, ...ready]
 
 for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Object.entries(list.apps)) {
   test(`${name}: a logout at ${app} takes every open tab along, and names, keeps or deletes the text of every address`, async () => {
@@ -172,6 +179,139 @@ test('sleeping tabs at every address hold a logout for about a second, however m
   assert.ok(await took(FOUR) - await took(TWO) < 200)
 })
 
+const READY: List = { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER, BOT] }
+const ROUTER_OPEN: List = { apps: { ...READY.apps, router: ROUTER }, old: [TASK], ready: [BOT] }
+
+test('an address that was open and leads to Office again: what was typed there comes to Office after its start, joins what is there, and stays there when the address opens again', async () => {
+  const browser = new Browser()
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  put(browser, ROUTER, { work: 'From Router', 'comment:ENG-1': 'A comment' })
+  router.close()
+  put(browser, OFFICE, { 'comment:ENG-2': 'In Office' })
+  const office = await open(browser, OFFICE, READY)
+  await browser.clock.run(4000)
+  assert.deepEqual(textsAt(browser, OFFICE), { 'comment:ENG-2': 'In Office', work: 'From Router', 'comment:ENG-1': 'A comment' })
+  assert.deepEqual(textsAt(browser, ROUTER) ?? {}, {})
+  office.close()
+  await open(browser, ROUTER, ROUTER_OPEN)
+  await open(browser, OFFICE, ROUTER_OPEN)
+  assert.equal([ROUTER, OFFICE].filter(origin => textsAt(browser, origin)?.['work'] === 'From Router').length, 1)
+})
+
+test('a half-written issue at an address that closed again comes along at the next start, before the page runs, and the start after that asks nobody first', async () => {
+  const browser = new Browser()
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  const half = { team: 'eng', title: 'Half an issue', description: '', links: [], subs: [] }
+  browser.at(ROUTER).storage.set(KEY, JSON.stringify({ issueDrafts: { eng: half } }))
+  router.close()
+  const issues = () => readDrafts(deviceOf(browser.at(OFFICE).storage), 'acct_1').issueDrafts ?? {}
+  const marks = () => [...browser.at(OFFICE).storage.keys()].filter(key => key.startsWith('legan.askFirst.'))
+  ;(await open(browser, OFFICE, READY)).close()
+  assert.deepEqual([issues(), marks().length], [{}, 1])
+  ;(await open(browser, OFFICE, READY)).close()
+  assert.deepEqual([issues(), marks()], [{ eng: half }, []])
+})
+
+const ENDS = ['while the question is on screen', 'after the yes, before the server answers', 'after the yes, and Router is loaded once more'] as const
+for (const since of [READY, ROUTER_OPEN]) for (const ends of ENDS) test(`Router’s tab closes ${ends}: the session goes on, so the text typed there stays, with a tab of Office from ${since === READY ? 'before Router opened' : 'after that'}`, async () => {
+  const browser = new Browser()
+  const office = await open(browser, OFFICE, since)
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  router.set('comment:ENG-1', 'Typed there')
+  await browser.clock.run(1000)
+  browser.net = path => (path === '/auth/sign-out' ? { before: 60_000 } : null)
+  void router.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([router.leaving?.state, router.leaving?.left.map(({ id }) => id)], ['asking', ['comment:ENG-1']])
+  if (ends !== ENDS[0]) router.lose()
+  await browser.clock.run(1500)
+  assert.equal(browser.at(ROUTER).storage.has('legan.left.acct_1'), ends !== ENDS[0])
+  router.close(false)
+  if (ends === ENDS[2]) (await open(browser, ROUTER, ROUTER_OPEN)).close()
+  await browser.clock.run(15_000)
+  void office.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([office.leaving?.state, office.leaving?.left.map(({ id }) => id)], ['asking', ['comment:ENG-1']])
+  assert.deepEqual([OFFICE, ROUTER].flatMap(origin => textsAt(browser, origin)?.['comment:ENG-1'] ?? []), ['Typed there'])
+})
+
+for (const isOpen of [false, true]) test(`the mark of a logout at a ready address and at an old one, ${isOpen ? 'each with a tab open' : 'no tab open'}: ${isOpen ? 'both hold their text back' : 'the ready one gives its text to Office, the old one deletes it'}`, async () => {
+  const browser = new Browser()
+  if (isOpen) {
+    await open(browser, TASK, { apps: TWO, old: [] })
+    await open(browser, ROUTER, ROUTER_OPEN)
+  }
+  for (const origin of [ROUTER, TASK]) {
+    put(browser, origin, { [keyAt(origin)]: 'Typed there' })
+    browser.at(origin).storage.set('legan.left.acct_1', String(1_800_000_000_000))
+  }
+  await open(browser, OFFICE, READY)
+  await browser.clock.run(4000)
+  const now = [ROUTER, TASK].map(origin => [Object.keys(textsAt(browser, origin) ?? {}), browser.at(origin).storage.has('legan.left.acct_1')])
+  assert.deepEqual(now, isOpen ? [[['session:router'], true], [['session:task'], true]] : [[[], false], [[], false]])
+  assert.deepEqual(textsAt(browser, OFFICE) ?? {}, isOpen ? {} : { 'session:router': 'Typed there' })
+})
+
+for (const isGivenUp of [true, false]) test(`another account in Office gets no text from a ready address and deletes none, ${isGivenUp ? 'also when it was given up in a logout that did not finish' : 'when no logout was begun'}; its owner gets it at the next sign-in`, async () => {
+  const browser = new Browser()
+  const router = browser.at(ROUTER).storage
+  const theirs = { composerDrafts: { 'comment:ENG-1': 'Typed there' }, issueDrafts: { eng: { team: 'eng', title: 'Started there', description: '', links: [], subs: [] } } }
+  router.set(KEY, JSON.stringify(theirs))
+  if (isGivenUp) router.set('legan.left.acct_1', String(1_800_000_000_000))
+  const before = [...router]
+  const isTheirs = (text: string) => /Typed there|Started there/.test(text)
+  const seen = () => [SITE, OFFICE, TASK, FACTORY, BOT].flatMap(origin => [...browser.at(origin).storage.values()].filter(isTheirs))
+  browser.signInAgain('acct_2')
+  for (const ends of ['close', 'log out'] as const) {
+    const other = await open(browser, OFFICE, READY)
+    await browser.clock.run(12_000)
+    let shown = 'nothing read'
+    other.change(({ composerDrafts, issueDrafts }) => (shown = JSON.stringify([composerDrafts, issueDrafts]), {}))
+    assert.deepEqual([shown === 'nothing read', isTheirs(shown)], [false, false])
+    assert.deepEqual([[...router], seen()], [before, []], ends)
+    if (ends === 'close') {
+      other.close()
+      continue
+    }
+    other.set('comment:ENG-2', 'Of the other account')
+    await browser.clock.run(1000)
+    void other.logOut()
+    await browser.clock.run(2500)
+    assert.deepEqual(named(other), ['comment:ENG-2 here'])
+    other.lose()
+    await browser.clock.run(4000)
+    assert.equal(other.path, '/logout')
+  }
+  assert.deepEqual([[...router], seen()], [before, []])
+  browser.signInAgain()
+  for (let start = 0; start < 2; start++) {
+    const own = await open(browser, OFFICE, READY)
+    await browser.clock.run(12_000)
+    own.close()
+  }
+  const { composerDrafts, issueDrafts } = readDrafts(deviceOf(browser.at(OFFICE).storage), 'acct_1')
+  assert.deepEqual({ composerDrafts, issueDrafts }, theirs)
+})
+
+test('a ready address that does not answer yet holds neither the start of Office nor its logout', async () => {
+  const startsAfter = async (blocked: string | false) => {
+    const browser = new Browser()
+    browser.tags = tagsAt(OFFICE, READY)
+    browser.blocked = blocked
+    const page = await browser.open(OFFICE)
+    const from = browser.clock.now
+    await browser.clock.run(8000, () => page.started)
+    const started = browser.clock.now - from
+    await browser.clock.run(4000)
+    void page.logOut()
+    await browser.clock.run(10_000, () => page.closed)
+    return { started, closed: page.closed }
+  }
+  const [free, blocked] = [await startsAfter(false), await startsAfter(ROUTER)]
+  assert.deepEqual([free.closed, blocked.closed], [true, true])
+  assert.equal(blocked.started, free.started)
+})
+
 type Kept = Parameters<Browser['answerKept']>[0]
 async function oldTab(answer?: Kept, here = TASK): Promise<{ browser: Browser; old: Page; router: Page; counts: string[] }> {
   const browser = freshBrowser()
@@ -278,6 +418,59 @@ for (const end of ['close', 'crash', 'log out'] as const) for (const ms of [0, 3
   assert.ok(!again.shows('From'), 'sent text came back')
 })
 
+const BOT_OPEN: List = { apps: { ...TWO, task: OFFICE, bot: BOT }, old: [TASK], ready: [ROUTER] }
+
+test('a half-written message to Bot: the one from Office and the one at bot. are joined there, an open Office tab from before keeps its next one until Bot starts again, and after a way back Office has both', async t => {
+  t.after(() => { owning.owners = null })
+  owning.owners = [FACTORY_WORDS]
+  const browser = new Browser()
+  const old = await open(browser, OFFICE, READY)
+  old.set('bot', 'Typed in Office')
+  await browser.clock.run(3000)
+  owning.owners = [FACTORY_WORDS, ['bot', ['bot']]]
+  put(browser, BOT, { bot: 'Typed at Bot' })
+  const bot = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  assert.equal(bot.draft('bot'), 'Typed at Bot\n\nTyped in Office')
+  bot.close()
+  old.set('bot', 'Typed in Office. Then more')
+  await browser.clock.run(3000)
+  assert.equal(textsAt(browser, OFFICE)?.['bot'], 'Typed in Office. Then more')
+  old.close()
+  const again = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  for (const text of ['Typed at Bot', 'Typed in Office. Then more']) assert.ok(again.draft('bot')?.includes(text), again.draft('bot'))
+  again.close()
+  assert.equal(textsAt(browser, OFFICE)?.['bot'], undefined)
+  owning.owners = [FACTORY_WORDS]
+  const back = await open(browser, OFFICE, READY)
+  await browser.clock.run(8000)
+  for (const text of ['Typed at Bot', 'Typed in Office. Then more']) assert.ok(back.draft('bot')?.includes(text), back.draft('bot'))
+  void back.logOut()
+  await browser.clock.run(3000)
+  back.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.left(OFFICE), browser.left(BOT)], [[], []])
+})
+
+test('a half-written message to Bot and its files, typed only in Office, both come to Bot, and a logout at Bot names them there and clears them at both addresses', async t => {
+  t.after(() => { owning.owners = null })
+  owning.owners = [FACTORY_WORDS, ['bot', ['bot']]]
+  const browser = new Browser()
+  const files = JSON.stringify([{ key: 'one', name: 'Beans.pdf', size: 12, state: 'ready', fileId: 'file_1' }])
+  put(browser, OFFICE, { bot: 'Typed in Office', 'bot:files:unsent': files })
+  const bot = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  assert.deepEqual([bot.draft('bot'), bot.draft('bot:files:unsent')], ['Typed in Office', files])
+  assert.deepEqual(textsAt(browser, OFFICE) ?? {}, {})
+  void bot.logOut()
+  await browser.clock.run(3000)
+  assert.ok(named(bot)?.includes('bot here'), String(named(bot)))
+  bot.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([bot.closed, browser.left(BOT), browser.left(OFFICE)], [true, [], []])
+})
+
 test('text that arrives late never replaces or joins what the person has begun in the same box, and is there again at the next start', async t => {
   t.after(() => { owning.owners = null })
   for (const ms of [0, 200, 950, 1000, 1050]) {
@@ -372,4 +565,88 @@ for (const from of ['Task', 'the Factory', 'the choose page', 'the choose page, 
       assert.deepEqual([page.closed, page.leaving, browser.sessionsEnded, textsAt(browser, TASK)], [false, null, 0, { 'comment:ENG-7': 'And which colour' }])
     }
   }
+})
+
+const ROUTER_READY: List = { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER] }
+const OPENED: List = { apps: { ...TWO, task: OFFICE, router: ROUTER }, old: [TASK] }
+const framesOf = (browser: Browser, origin: string) => browser.frames.filter(src => new URL(src).origin === origin).map(src => new URL(src).searchParams.get('v'))
+
+test('a tab asks for the copy its page names, a reload after a change asks for the new one, and nothing else is ever asked for by name', async () => {
+  const browser = new Browser()
+  const first = await open(browser, OFFICE, ROUTER_READY)
+  assert.deepEqual([...new Set(browser.frames)].sort(), [FACTORY, ROUTER, SITE, TASK].map(origin => `${origin}/kept?v=${nameOf(ROUTER_READY)}`).sort())
+  first.close()
+  browser.frames.length = 0
+  await open(browser, OFFICE, OPENED)
+  assert.ok(browser.frames.length)
+  assert.deepEqual([...new Set(browser.frames.map(src => new URL(src).searchParams.get('v')))], [nameOf(OPENED)])
+})
+
+for (const strange of ['', 'old', 'ABCDEF0123456789', '0123456789abcdef0', '0123456789abcde&x=1', '"><script>']) test(`with ${strange ? `the strange name ${strange}` : 'no name'} in the page every frame asks for the current page`, async () => {
+  const browser = new Browser()
+  browser.tags = { ...tagsAt(OFFICE, ROUTER_READY), 'legan-kept': strange }
+  await browser.open(OFFICE)
+  await browser.clock.run(4000)
+  const hub = await browser.openHub(SITE)
+  await browser.clock.run(1000)
+  assert.ok(hub.started)
+  assert.ok(browser.frames.length >= 4)
+  assert.deepEqual(browser.frames.filter(src => !src.endsWith('/kept')), [])
+})
+
+for (const from of ['an app', 'the choose page']) test(`the frame a logout from ${from} opens at a new address gets the current page, also when an older copy lies there`, async () => {
+  const browser = new Browser()
+  const before: List = { apps: { ...TWO, task: OFFICE }, old: [TASK] }
+  browser.tags = tagsAt(from === 'an app' ? OFFICE : SITE, before)
+  const page = from === 'an app' ? await browser.open(OFFICE) : await browser.openHub(SITE)
+  await browser.clock.run(4000)
+  browser.copiesOfKept.set(`${ROUTER}/kept?v=${nameOf(before)}`, { code: '', tags: {} })
+  browser.tags = tagsAt(page.origin, OPENED)
+  put(browser, ROUTER, { 'session:router': 'Unsent' })
+  const router = await open(browser, ROUTER, OPENED)
+  browser.tags = tagsAt(page.origin, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([...new Set(framesOf(browser, ROUTER))], [null])
+  assert.deepEqual(named(page), ['session:router Router'])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([router.path?.split('?')[0], browser.left(ROUTER)], ['/login', []])
+})
+
+for (const isKept of [true, false]) test(`a frame that opens long after its page is as old as the page ${isKept ? 'when the browser still has the copy' : 'at most, and current when the browser has no copy'}, and a logout there still names and clears the text`, async () => {
+  const browser = new Browser()
+  if (isKept) (await open(browser, OFFICE, ROUTER_READY)).close()
+  browser.tags = tagsAt(OFFICE, ROUTER_READY)
+  const page = await browser.open(OFFICE)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  await browser.clock.run(60_000)
+  const asked = framesOf(browser, ROUTER)
+  assert.equal(asked.at(-1), nameOf(ROUTER_READY))
+  assert.equal(browser.copiesOfKept.has(`${ROUTER}/kept?v=${nameOf(ROUTER_READY)}`), isKept)
+  put(browser, ROUTER, { 'session:router': 'Unsent' })
+  const router = await open(browser, ROUTER, OPENED)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([page.leaving?.state, named(page)?.map(line => line.split(' ')[0])], ['asking', ['session:router']])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([page.path, router.path?.split('?')[0], browser.left(ROUTER)], ['/logout', '/login', []])
+})
+
+test('a copy that never answers is not asked again by the logout: it opens the current page there', async () => {
+  const browser = new Browser()
+  browser.copiesOfKept.set(`${FACTORY}/kept?v=${nameOf(OPENED)}`, { code: '', tags: {} })
+  const page = await open(browser, OFFICE, OPENED)
+  put(browser, FACTORY, { 'factory:p': 'Unsent' })
+  const factory = await open(browser, FACTORY, OPENED)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual(framesOf(browser, FACTORY).slice(-1), [null])
+  assert.deepEqual(named(page), ['factory:p the Factory'])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([factory.path?.split('?')[0], browser.left(FACTORY)], ['/login', []])
 })

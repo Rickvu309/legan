@@ -1,5 +1,6 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
 import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { keptAt } from './doors.ts'
 import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
 import { FORMAT, KEPT_PREFIX, SLICES, asideOf, isKept, isOwn, isUnread, putText } from './stored.ts'
@@ -27,7 +28,7 @@ export type TakeoverOptions = {
   pause?: (ms: number) => Promise<unknown>
 }
 
-const PLAIN = /^(?:work|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
+const PLAIN = /^(?:work|bot|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
 const READ_ONCE = /^factory:new:(?!feedback)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
@@ -91,10 +92,10 @@ type Frame = { opened: Promise<{ apart: boolean }>; isReady(): boolean; post(que
 
 const shared = new WeakMap<Document, Map<string, Frame>>()
 
-function loadKept(origin: string, document: Document, window: Window, gone: () => void): Frame {
+function loadKept(origin: string, isAgain: boolean, document: Document, window: Window, gone: () => void): Frame {
   const frame = document.createElement('iframe')
   frame.hidden = true
-  frame.src = `${origin}/kept`
+  frame.src = keptAt(origin, isAgain)
   const hears = new Set<Said>()
   let isReady = false
   let ready = (_said: { apart: boolean }) => {}
@@ -137,8 +138,8 @@ export function openKept(origin: string, { asker, document = globalThis.document
     frame.hears.add(hear)
     return frame.opened.then(({ apart }) => ({ frame, apart }))
   }
-  const load = () => {
-    const frame = loadKept(origin, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
+  const load = (isAgain = false) => {
+    const frame = loadKept(origin, isAgain, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
     if (!frames.has(origin)) frames.set(origin, frame)
     return join(frame)
   }
@@ -171,7 +172,7 @@ export function openKept(origin: string, { asker, document = globalThis.document
     mustAnswer() {
       if (isAgain || [...mine].some(frame => frame.isReady())) return
       isAgain = true
-      chosen = Promise.race([chosen, load()]).then(first => {
+      chosen = Promise.race([chosen, load(true)]).then(first => {
         for (const frame of mine) if (frame !== first.frame) leave(frame)
         return first
       })
@@ -339,7 +340,16 @@ export type Handover = {
   forget(account: string, storage: DraftStorage | null): Promise<void>
 }
 
-export type Place = { at: string; ask: Ask; late?: boolean }
+export type Place = { at: string; ask: Ask; late?: boolean; closed?: boolean }
+
+const ASK_FIRST = 'legan.askFirst.'
+
+function askFirst(storage: DraftStorage, at: string, on: boolean): void {
+  try {
+    if (on) storage.setItem(ASK_FIRST + at, '1')
+    else storage.removeItem(ASK_FIRST + at)
+  } catch {}
+}
 
 export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
@@ -355,10 +365,12 @@ export function handover(others: readonly Place[], app = ''): Handover {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
-      for (const { at, ask, late = false } of others) {
-        if (late ? !options.running?.() : options.only === 'late') continue
+      for (const { at, ask, late = false, closed = false } of others) {
+        const isFirst = closed && options.storage.getItem(ASK_FIRST + at) !== null
+        if (late ? !options.running?.() && !isFirst : options.only === 'late') continue
         await takeOver({ ...options, app, at, ask }).then(taken => {
           left.set(at, taken.left)
+          if (closed) askFirst(options.storage, at, taken.left.length > 0)
           for (const place of taken.busy) busy.add(place)
           settling.push(taken.settle().catch(failed))
         }, failed)

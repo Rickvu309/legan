@@ -391,14 +391,17 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'tab': return page.tab(step.name, { another: step.another })
       case 'close-tab': await page.closeTab(step.name); return
       case 'session-expires': await page.clearSession(site); return
-      case 'kept-page': address('site'); return ask('/kept', { held: step.held })
+      case 'kept-page':
+        address('site')
+        if (step.held) await page.forgetCopies()
+        return ask('/kept', { held: step.held })
       case 'still-open': {
         const again = page.log.loads - (page.log.opened ?? 0)
         if (again > 0) throw new Error(`the page in this tab loaded ${again} more time${again === 1 ? '' : 's'} since the drive opened it; it is at ${await page.js('location.origin + location.pathname')}`)
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('site'); return ask('/move', step.next ? { next: step.next } : { to: step.to })
+      case 'move': address('site'); return ask('/move', step.app ? { app: step.app, state: step.state } : step.next ? { next: step.next } : { to: step.to })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

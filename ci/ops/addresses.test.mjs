@@ -6,7 +6,7 @@ import { followLinks } from '../verify/live.mjs'
 import worker from '../../site/worker/index.js'
 import { PRODUCTS } from '../../site/products.js'
 import { readList } from '../products.mjs'
-import { appsIn, asSwitched, nextOnce, pageProblem, readMove, readNext, signInProblem } from './release/address.mjs'
+import { appsIn, asSwitched, nextOnce, pageProblem, placesOf, readMove, readNext, sendsTo, signInProblem } from './release/address.mjs'
 import { listed, startPlatform } from './release/harness.mjs'
 
 const two = (task, factory) => [
@@ -199,8 +199,11 @@ test('every open address of the list gets one line: opens, saves, never redirect
 
 test('a closed product has no line, and the published list is what is checked', () => {
   const list = readList(join(import.meta.dirname, '../..'))
-  assert.deepEqual(appsIn(list).map(app => [app.address, app.old, app.next]), [[OFFICE, [TASK], undefined], [FACTORY, [], undefined]])
-  for (const product of list.products) product.open = true
+  for (const { key, address, open, ready } of list.products) {
+    const places = placesOf(appsIn(list)).filter(place => place.address === address)
+    assert.deepEqual(places.map(place => [Boolean(place.isReady), sendsTo(place, appsIn(list), 'split')]), open ? [[false, null]] : ready ? [[true, OFFICE]] : [], key)
+  }
+  for (const product of list.products) Object.assign(product, { open: true, ready: undefined })
   assert.deepEqual(appsIn(list).map(app => app.link.split('?')[0]), ['issues', 'factory', 'router', 'bot'].map(word => `/previous-release/${word}`))
 })
 

@@ -65,18 +65,29 @@ type Products = NonNullable<Parameters<typeof loadConfig>[1]>
 const isTask = (product: Products['products'][number]) => product.key === 'task'
 
 test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is not open is refused', () => {
-  const today = loadConfig(base)
+  const two = { ...list, products: list.products.filter(product => product.key === 'task' || product.key === 'factory') }
+  const today = loadConfig(base, two)
   assert.deepEqual([today.siteOrigin, today.taskOrigin], ['https://legan.app', 'https://office.legan.app'])
   assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
   assert.deepEqual(today.apps, { office: 'https://office.legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app' })
   const crm = { key: 'crm', address: 'https://crm.legan.app', open: true, pages: ['customers'], oldAddresses: [] }
-  const more = loadConfig(base, { ...list, products: [...list.products, crm] })
+  const more = loadConfig(base, { ...two, products: [...two.products, crm] })
   assert.equal(more.apps['crm'], 'https://crm.legan.app')
   assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
   for (const env of [base, { ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://factory.legan.app' }]) assert.equal(loadConfig(env).taskOrigin, 'https://office.legan.app')
-  const before = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://task.legan.app', nextAddress: 'https://office.legan.app', oldAddresses: [] } : product)) }
+  const before = { ...two, products: two.products.map(product => (isTask(product) ? { ...product, address: 'https://task.legan.app', nextAddress: 'https://office.legan.app', oldAddresses: [] } : product)) }
   assert.equal(loadConfig(base, before).taskOrigin, 'https://task.legan.app')
   assert.deepEqual([...loadConfig(base, before).ownOrigins].toSorted(), [...today.ownOrigins].toSorted())
+})
+
+test('a ready address is accepted before it opens and in the same way after it, never as the main one, and a closed one that is not ready is refused', () => {
+  const crm = { key: 'crm', address: 'https://crm.legan.app', pages: ['customers'], oldAddresses: [] }
+  const at = (state: { open: boolean; ready?: boolean }) => loadConfig(base, { ...list, products: [...list.products, { ...crm, ...state }] })
+  const [closed, ready, open] = [at({ open: false }), at({ open: false, ready: true }), at({ open: true })]
+  assert.equal(closed.ownOrigins.includes(crm.address), false)
+  assert.deepEqual([ready.apps, ready.ownOrigins, ready.taskOrigin], [open.apps, open.ownOrigins, 'https://office.legan.app'])
+  assert.equal(ready.apps['crm'], crm.address)
+  for (const { address } of list.products) assert.ok(loadConfig(base).ownOrigins.includes(address), address)
 })
 
 test('an address without http or https is refused, because its origin reads as null and would let any sandboxed page in', () => {

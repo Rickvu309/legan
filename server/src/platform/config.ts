@@ -38,14 +38,14 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
-type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; ready?: boolean | undefined; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
 
 const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? ''
 const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
   const open = products.filter(product => product.open)
-  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const listed = products.filter(product => product.open || product.ready).flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
   const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
   const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
