@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createDeckEngine, type SourceSlide } from 'legan-deck-engine'
-import { createEngine, DeckEngineError } from './engine.ts'
+import { createEngine, DeckEngineError, type EngineLimits } from './engine.ts'
 import { mayFit, OLD_MOST, readLegacy } from './legacyReader.ts'
 import { LOOK } from './look.ts'
 import { MAX_DECK_BYTES } from './wire.ts'
@@ -19,10 +19,10 @@ const slides: SourceSlide[] = [
 ]
 const input = { name: 'Kế hoạch', slides }
 
-function confined(readMs?: number) {
+function confined(limits: Partial<EngineLimits> = {}) {
   const logs: Record<string, unknown>[] = []
   const write = (event: string, fields?: object) => void logs.push({ event, ...fields })
-  return { logs, engine: createEngine({ working: 2, awake: 1, memoryMb: 700, togetherMb: 1_400, ...(readMs && { readMs }) }, { info: write, warn: write }) }
+  return { logs, engine: createEngine({ working: 2, awake: 1, memoryMb: 700, togetherMb: 1_400, ...limits }, { info: write, warn: write }) }
 }
 
 test('old slides become the same checked design in the confined engine as in the package, in order and with every word', async () => {
@@ -89,7 +89,7 @@ test('every chart point and every table cell is measured', () => {
 })
 
 test('old slides are converted beside the drawing of other decks', async () => {
-  const { engine: apart, logs } = confined(1)
+  const { engine: apart, logs } = confined({ readMs: 1 })
   try {
     const design = engine.start('Khác')
     await apart.outline('a', design)
@@ -97,6 +97,19 @@ test('old slides are converted beside the drawing of other decks', async () => {
     await assert.rejects(apart.fromSlides('a', input), (error: DeckEngineError) => error.reason === 'timeout')
     assert.equal((await painting).slides.length, 1)
     assert.deepEqual(logs.filter(({ event }) => event === 'decks.process_ended').map(({ runId, reason }) => [runId, reason]), [['reading', 'timeout']])
+  } finally {
+    apart.end()
+  }
+})
+
+test('the wait for a place to read old slides is short, and the drawing before it goes on', async () => {
+  const { engine: apart, logs } = confined({ working: 1, readWaitMs: 1 })
+  try {
+    const painting = apart.paint('a', engine.start('Khác'))
+    await assert.rejects(apart.fromSlides('a', input), (error: DeckEngineError) => error.reason === 'no_slot')
+    assert.equal((await painting).slides.length, 1)
+    assert.ok(await apart.fromSlides('a', input))
+    assert.equal(logs.filter(({ event }) => event === 'decks.no_slot').length, 1)
   } finally {
     apart.end()
   }

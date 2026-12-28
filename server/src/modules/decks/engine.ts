@@ -75,6 +75,7 @@ const RUN_CALL_MS = 45_000
 const SHARED_JOB_MS = 60_000
 const RUN_IDLE_MS = 20_000
 const READ_JOB_MS = 20_000
+const READ_WAIT_MS = 4_000
 const SHARED_IDLE_MS = 5 * 60_000
 const SLOT_WAIT_MS = 90_000
 const LONG_WAIT_MS = 2_000
@@ -225,11 +226,11 @@ const inShared: Told = (reason, { now, ever }) => {
 
 const wasUsed = (reply: EngineReply) => reply.op === 'failed' && reply.reason === MEMORY_USED
 
-export type EngineLimits = { working: number; awake: number; memoryMb: number; togetherMb: number; readMs?: number }
+export type EngineLimits = { working: number; awake: number; memoryMb: number; togetherMb: number; readMs?: number; readWaitMs?: number }
 
 type Asked = { key: string; since: number; waits: boolean; ended: string | null; end: (reason: string) => void }
 
-export function createEngine({ working, awake, memoryMb, togetherMb, readMs = READ_JOB_MS }: EngineLimits, log: Pick<Log, 'info' | 'warn'>): Engine {
+export function createEngine({ working, awake, memoryMb, togetherMb, readMs = READ_JOB_MS, readWaitMs = READ_WAIT_MS }: EngineLimits, log: Pick<Log, 'info' | 'warn'>): Engine {
   const lanes = new Map<string, Lane>()
   const leaving = new Map<string, Lane>()
   const calls = new Map<string, number>()
@@ -327,7 +328,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb, readMs = RE
     },
   })
 
-  const inSlot = async <T>(account: string, key: string, work: (call: Asked) => Promise<T>, { open, signal }: { open?: () => Promise<boolean>; signal?: AbortSignal | undefined } = {}): Promise<T> => {
+  const inSlot = async <T>(account: string, key: string, work: (call: Asked) => Promise<T>, { open, signal, waitMs }: { open?: () => Promise<boolean>; signal?: AbortSignal | undefined; waitMs?: number | undefined } = {}): Promise<T> => {
     if (ended) throw new DeckEngineError('stopped')
     const leave = new AbortController()
     const call: Asked = {
@@ -348,7 +349,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb, readMs = RE
       } finally {
         release(key)
       }
-    }, { line: 'decks', account, signal: signal ? AbortSignal.any([signal, leave.signal]) : leave.signal, room: roomFor(call) })
+    }, { line: 'decks', account, signal: signal ? AbortSignal.any([signal, leave.signal]) : leave.signal, room: roomFor(call), ...(waitMs !== undefined && { until: call.since + waitMs }) })
     if (call.waits) log.info('decks.waiting', { runId: key, waiting: inLine(), working: inWorking() })
     try {
       return await turn
@@ -365,7 +366,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb, readMs = RE
     const reply = await inSlot(account, key, async call => {
       const first = await ask(call, job)
       return key === SHARED && wasUsed(first) ? ask(call, job) : first
-    })
+    }, { waitMs: key === READING ? readWaitMs : undefined })
     if (reply.op === 'failed') {
       const error = new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
       if (OVER.test(reply.reason)) log.warn('decks.job_failed', { job: job.op, ...error.kind })
