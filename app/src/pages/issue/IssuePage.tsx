@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, NewActivityItem, NewActivityReply, NewIssueInput, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
@@ -750,14 +750,16 @@ const toggleReaction = (reactions: Record<string, string[]> = {}, emoji: string,
   return { ...reactions, [emoji]: list.includes(who) ? list.filter(x => x !== who) : [...list, who] }
 }
 
+const onceByEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }
+
 function ReactionButton({ onPick, size }: { onPick: (emoji: string) => void; size?: ComponentProps<typeof IconButton>['size'] }) {
   const pop = usePopover<HTMLButtonElement>()
   return (
     <>
-      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} pressed={pop.open} onClick={pop.toggle} />
+      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} aria-haspopup="dialog" aria-expanded={pop.open} onKeyDown={onceByEnter} onClick={pop.toggle} />
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} label="Add reaction" className="iss-emoji">
-          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
+          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onKeyDown={onceByEnter} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
         </Popover>
       )}
     </>
