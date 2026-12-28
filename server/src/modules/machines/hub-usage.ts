@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
 import { HttpError, parseId, takesUpTo, type AccountId, type MachineId } from '../../platform/index.ts'
-import { closed, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
+import { closed, heldEntry, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
 import { GUEST } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
@@ -137,7 +137,8 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
   }
 
   async function formers(accountId: AccountId, person: AccountId, hub: string): Promise<Former[]> {
-    const hubId = await ownComputer(db, accountId, person, hub)
+    const asked = parseId('mach', hub)
+    const hubId = asked && await db.tx(tx => heldEntry(tx, accountId, person, asked))
     if (!hubId) throw notFound()
     const { rows: [found] } = await db.query<{ guests: Former[] | null }>(
       `with listed as (${LISTED}), named as (
@@ -152,9 +153,10 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
   }
 
   async function unname(accountId: AccountId, person: AccountId, hub: string, guest: string) {
+    const asked = parseId('mach', hub)
+    if (!asked) throw notFound()
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [parseId('mach', hub), accountId])
-      const hubId = rowCount ? await ownComputer(tx, accountId, person, hub) : null
+      const hubId = await heldEntry(tx, accountId, person, asked)
       if (!hubId) throw notFound()
       if (!GUEST.test(guest)) return
       const { rows: [now] } = await tx.query<{ stays: boolean }>(`select ${STAYS('$2::text')} as stays from (${LISTED} order by h.machine_id for update) l`, [hubId, guest])
