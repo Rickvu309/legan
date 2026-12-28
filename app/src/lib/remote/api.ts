@@ -285,6 +285,9 @@ export function createApi({
       look: async (machineId: string) => {
         await request('POST', `/machines/${segment(machineId)}/look`)
       },
+      answerSame: async (machineId: string, earlier: string, same: boolean) => {
+        await request('POST', `/machines/${segment(machineId)}/same`, { json: { earlier, same } })
+      },
       setAtOnce: async (machineId: string, atOnce: number) => (await request<{ computer: Fields }>('PUT', `/machines/${segment(machineId)}/at-once`, { json: { atOnce } })).computer,
       setSource: async (machineId: string, sourceId: string, on: boolean) => {
         await request('PUT', `/machines/${segment(machineId)}/sources/${segment(sourceId)}`, { json: { on } })

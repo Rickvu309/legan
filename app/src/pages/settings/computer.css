@@ -85,7 +85,7 @@
   :is(.pc-row, .pc-detail) .setlist-icon ~ .setlist-control { padding-inline-start: var(--space-10); }
   .pc-row .setlist-control > :last-child { margin-inline-start: auto; }
   .pc-row .setlist-control > .btn { height: auto; min-height: var(--control-sm); padding-block: var(--space-0-5); white-space: normal; }
-  .pc-past .setlist-control > :last-child { margin-inline-start: 0; }
+  :is(.pc-past, .pc-same) .setlist-control > :last-child { margin-inline-start: 0; }
   .setlist-row.pc-account { row-gap: var(--space-1); }
   .pc-account .setlist-text { display: contents; }
   .pc-account .setlist-label { flex: 1 1 60%; min-width: 0; align-self: center; }
