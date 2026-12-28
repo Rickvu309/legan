@@ -111,12 +111,12 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return null
   }
 
-  const earlierFor = async (tx: Tx, accountId: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<Earlier | null> => {
+  const earlierFor = async (tx: Tx, accountId: AccountId, person: AccountId, order: WorkOrder, target: WorkTarget, logs: ReadonlyMap<string, string>): Promise<Earlier | null> => {
     const last = await lastReviewed(tx, accountId, order)
     if (!last) return null
     const { attempt, review, gone } = last
     const head = attempt.evidence?.head
-    const reachable = head && !gone && attempt.target.machine === target.machine
+    const reachable = head && !gone && (attempt.target.machine === target.machine || (await machines.followed(tx, accountId, person, attempt.target)).machine === target.machine)
     const accepted = review.decision === 'accepted'
     return { attempt: attempt.n, accepted, summary: attempt.summary, criteria: attempt.criteria, verdicts: review.criteria, unpassed: accepted ? [] : resultsOf(attempt, logs), head: reachable ? head : null }
   }
@@ -184,7 +184,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
-    const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
+    const earlier = await earlierFor(tx, accountId, person, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null
     const written = prepared?.written
     if (written instanceof HttpError) throw written

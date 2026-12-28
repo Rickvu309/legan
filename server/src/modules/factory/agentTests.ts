@@ -74,8 +74,9 @@ async function lastTurns(tx: Tx, accountId: AccountId, testRun: string): Promise
 
 export function createAgentTests({ requireAccount, platform, records, machines, runs, store, results, buildGate }: Factory): Lane {
   const targetFor = async (tx: Tx, accountId: AccountId, person: AccountId, { target, repository }: Pick<WorkAttempt, 'target' | 'repository'>): Promise<{ target: WorkTarget; source: string; note: string | undefined }> => {
-    const machine = target.machine as MachineId
-    if (!await machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    const current = await machines.followed(tx, accountId, person, target)
+    const machine = await machines.ownComputer(tx, accountId, person, current.machine)
+    if (!machine) throw new HttpError(409, machines.removed.reason, machines.removed.text)
     const [signIn] = (await machines.signIns(tx, accountId, machine)).filter(one => one.agent === 'claude' && one.machine === machine)
     if (!signIn) throw new HttpError(409, 'account_missing', `The agent needs a Claude Code account on ${target.machineName}. Sign in to Claude Code there and connect it.`)
     const usual = (await runs.resolve(accountId, { kind: 'test', repository, machine, pick: null }, { tx, person })).chosen
