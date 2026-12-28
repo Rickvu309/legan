@@ -413,20 +413,54 @@ switchTo({ home }, staged)
       assert.equal(runnerPid(legan), null)
     })
 
+    await step('uninstall reports a folder it cannot measure and leaves a junction in place', async () => {
+      const root = mkdtempSync(join(work, 'folders-'))
+      const tasks = join(root, 'tasks')
+      const target = join(root, 'target')
+      for (const folder of [tasks, target, join(root, 'work')]) mkdirSync(folder)
+      for (const folder of [tasks, target]) writeFileSync(join(folder, 'sample'), 'saved')
+      symlinkSync(target, join(root, 'unsent'), 'junction')
+      const script = readFileSync(join(work, 'dist-1', 'install.ps1'), 'utf8')
+      const remaining = script.match(/^  function Remaining\([^]*?^  }/m)[0]
+      const notices = script.match(/^    Remaining .+$/gm).join('\n')
+      const command = `$ErrorActionPreference = 'Stop'
+$LeganHome = (Get-Location).Path
+function Say($Text) { Write-Host $Text }
+${remaining}
+${notices}`
+      const access = (...args) => assert.equal(spawnSync(system32('icacls.exe'), [tasks, ...args]).status, 0)
+      access('/deny', '*S-1-1-0:(RD)')
+      try {
+        const result = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', command], { cwd: root, encoding: 'utf8', timeout: 30000 })
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stdout, /Your task folders are still in .*tasks\. They hold/)
+        assert.doesNotMatch(result.stdout, /Build folders|Answers that|sample|about/)
+      } finally {
+        access('/remove:d', '*S-1-1-0')
+      }
+      assert.ok(lstatSync(join(root, 'unsent')).isSymbolicLink())
+      assert.ok(lstatSync(join(root, 'work')).isDirectory())
+      for (const folder of [tasks, target]) assert.equal(readFileSync(join(folder, 'sample'), 'utf8'), 'saved')
+    })
+
     await step('uninstall removes the task and the runner, leaves no process behind, and keeps the task folders', async () => {
       mkdirSync(join(legan, 'hub'), { recursive: true })
       for (const name of ['hub-use.json', join('hub', 'accounts.json'), 'hub.log']) writeFileSync(join(legan, name), '{}')
       for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
+      mkdirSync(join(legan, 'work'), { recursive: true })
+      writeFileSync(join(legan, 'work', 'sample'), 'saved')
       mkdirSync(join(legan, 'unsent'))
       writeFileSync(join(legan, 'unsent', 'run_1.txt'), 'made-up')
       const result = await asUser(work, { command: `call "${launcher}" uninstall` })
       assert.equal(result.status, 0, result.output)
       assert.match(result.output, /Legan is removed from this computer/)
-      assert.match(result.output, /t store are still in .*unsent\./)
+      assert.match(result.output, /t store are still in .*unsent \(about .+\)\./)
       assert.match(result.output, /Your task folders are still in .*tasks/)
+      assert.match(result.output, /Build folders are still in .*work \(about .+\).*Legan no longer cleans/)
+      assert.equal(readFileSync(join(legan, 'work', 'sample'), 'utf8'), 'saved')
       assert.doesNotMatch(result.output, /cannot find the batch file|batch file cannot be found|cannot find the path/i)
       for (const name of ['hub-use.json', 'hub', 'hub.log']) assert.equal(existsSync(join(legan, name)), false, `${name} is gone`)
-      await eventually(() => readdirSync(legan).sort().join() === 'tasks,unsent', 'only the task folders and the answers to be left', 15000)
+      await eventually(() => readdirSync(legan).sort().join() === 'tasks,unsent,work', 'the three folders to remain', 15000)
       assert.equal(taskState(), 'absent')
       const left = processes().filter(p => (p.CommandLine ?? '').toLowerCase().includes(legan.toLowerCase()))
       assert.deepEqual(left.map(p => `${p.Name} ${p.ProcessId}`), [], 'no Legan process is left')
