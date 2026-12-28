@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
+import { presentEntry } from './entries.ts'
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
@@ -59,17 +60,17 @@ export type Store = {
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
-  revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
+  revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<{ pairedAgain: boolean } | null>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
-  mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  hold(tx: Tx, accountId: AccountId, ids?: readonly string[] | null): Promise<Computer[]>
+  mayClaim(tx: Tx, machineId: MachineId): Promise<{ owner: AccountId; open: boolean } | null>
+  hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub?: MachineId | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
-export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null> {
-  const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3', [accountId, person, parseId('mach', asked)])
+export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string, linked = false): Promise<MachineId | null> {
+  const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and (not $4 or revoked_at is null)', [accountId, person, parseId('mach', asked), linked])
   return rows[0]?.id ?? null
 }
 
@@ -205,17 +206,17 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return rows[0] ? toComputer(rows[0]) : null
     },
 
-    async revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean> {
+    async revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<{ pairedAgain: boolean } | null> {
       return db.tx(async tx => {
-        const { rows } = await tx.query<{ revoked_at: Date | null; name: string }>(
-          'select revoked_at, name from machines_computers where account_id = $1 and id = $2 for update',
+        const { rows } = await tx.query<{ revoked_at: Date | null; name: string; owner: AccountId }>(
+          'select revoked_at, name, coalesce(owner_id, account_id) as owner from machines_computers where account_id = $1 and id = $2 for update',
           [accountId, machineId],
         )
         const row = rows[0]
-        if (!row) return false
-        if (row.revoked_at) return true
+        if (!row) return null
+        if (row.revoked_at) return { pairedAgain: (await presentEntry(tx, accountId, row.owner, machineId)) !== null }
         await drop(tx, { accountId, machineId, name: row.name }, onRevoked)
-        return true
+        return { pairedAgain: false }
       })
     },
 
@@ -257,15 +258,18 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       })
     },
 
-    async mayClaim(tx: Tx, machineId: MachineId): Promise<boolean> {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and revoked_at is null and paused_at is null for share', [machineId])
-      return rowCount === 1
+    async mayClaim(tx: Tx, machineId: MachineId): Promise<{ owner: AccountId; open: boolean } | null> {
+      const { rows } = await tx.query<{ owner: AccountId; open: boolean }>('select coalesce(owner_id, account_id) as owner, paused_at is null as open from machines_computers where id = $1 and revoked_at is null for share', [machineId])
+      return rows[0] ?? null
     },
 
-    async hold(tx: Tx, accountId: AccountId, ids: readonly string[] | null = null): Promise<Computer[]> {
+    async hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub: MachineId | null = null): Promise<Computer[]> {
       const { rows } = await tx.query<ListedRow>(
-        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null order by id for share`,
-        [accountId, ids],
+        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null
+         and ($3::text is null or coalesce(owner_id, account_id) = $3)
+         and ($4::text is null or exists (select 1 from machines_computers h where h.id = $4 and h.account_id = $1 and h.revoked_at is null and ${sameOwner('machines_computers', 'h')}))
+         order by id for share`,
+        [accountId, ids, person === 'account' ? null : person, hub],
       )
       return rows.map(toComputer)
     },

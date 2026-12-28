@@ -308,20 +308,32 @@ export function createProxyHost({
     const parse = AGENTS[agent].parser({ cwd, streams: [] })
     const text = new StringDecoder('utf8')
     const hider = lineHider()
-    let rest = ''
+    let pieces = []
+    let length = 0
     for await (const chunk of output) {
+      const [first, ...more] = text.write(chunk).split('\n')
+      pieces.push(first)
+      length += first.length
+      if (length > LIMITS.line) return stop(lineTooLong())
+      const lines = []
+      for (const next of more) {
+        lines.push(pieces.join(''))
+        pieces = next ? [next] : []
+        length = next.length
+        if (length > LIMITS.line) return stop(lineTooLong())
+      }
+      if (!lines.length) continue
       const known = home.secrets()
-      const lines = (rest + text.write(chunk)).split('\n')
-      rest = lines.pop()
-      if ([...lines, rest].some(line => line.length > LIMITS.line)) return stop(lineTooLong())
       for (const line of lines) {
         const differs = keyDiffers(agent, method, line)
         if (differs) return stop(new ProxyFailure(differs.reason, differs.error))
       }
-      if (lines.length) yield `${lines.map(line => hider.line(line, known)).join('\n')}\n`
+      yield `${lines.map(line => hider.line(line, known)).join('\n')}\n`
       for (const line of lines) parse(line).forEach(ending.take)
     }
-    rest += text.end()
+    const tail = text.end()
+    if (length + tail.length > LIMITS.line) return stop(lineTooLong())
+    const rest = pieces.join('') + tail
     const last = [hider.rest(home.secrets()), rest && hider.line(rest, home.secrets())].filter(Boolean).join('\n')
     if (last) yield last
     const { outcome } = ending

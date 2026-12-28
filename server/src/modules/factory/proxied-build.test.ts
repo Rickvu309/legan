@@ -185,7 +185,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent 
     const [account] = await computers.signIns(platform.db, owner.accountId, id('mac'))
     assert.ok(account)
     const work: WorkSpec = { action: 'build', order: 'wor_1', key: 'WO-1', attempt, title: 'Fix the sum', repository: KEY, from: null, account: found.id, proxy: null }
-    return runner.start(owner.accountId, { sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: id('laptop') }, machineId: id('laptop'), work })
+    return runner.start(owner.accountId, { startedBy: owner.accountId, sessionId: 'wo-wor_1', requestId: `attempt-${attempt}`, title: 'WO-1 Fix the sum', message: `Attempt ${attempt}`, prompt, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: id('laptop') }, machineId: id('laptop'), work })
   }
   const now = (run: RunView) => runner.get(owner.accountId, run.id)
   const ended = (run: RunView) => until(async () => { const view = await now(run); return view && ['done', 'failed', 'stopped'].includes(view.state) ? view : null }, 'the run to end', () => output)
@@ -298,7 +298,7 @@ test('a plan or a result that Legan can not take ends the test at once with a re
     const commands = [`touch ${first}`, `sleep 2; touch ${second}`].map((command, i) => ({ n: i + 1, command, expected: 'It holds.' }))
     const asked = Date.now()
     const run = await s.runner.start(s.owner.accountId, {
-      sessionId: 'test-trn_1', requestId: `test-${n}`, message: 'Test attempt 1', prompt: `[plan]${JSON.stringify({ commands })}`, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: s.id('mac') }, machineId: s.id('mac'),
+      startedBy: s.owner.accountId, sessionId: 'test-trn_1', requestId: `test-${n}`, message: 'Test attempt 1', prompt: `[plan]${JSON.stringify({ commands })}`, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: s.id('mac') }, machineId: s.id('mac'),
       work: { action: 'test', order: 'wor_1', key: 'WO-1', attempt: 1, testRun: 'trn_1', repository: KEY, commit, cases: ['c1', 'c2'], account: s.account, proxy: null },
     })
     const end = await s.ended(run)

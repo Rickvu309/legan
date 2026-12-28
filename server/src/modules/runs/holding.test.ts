@@ -6,7 +6,7 @@ import { HUB_JOBS_FROM, ownedBy } from '../machines/testing/install.ts'
 import { computerLocks, isHeld } from '../machines/testing/locks.ts'
 import type { StartInput } from './index.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
-import { account, bench, REPO } from './testing/router.ts'
+import { account, bench, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const REPORT = { address: '100.64.0.9:47820', version: '9.0.0', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] }
@@ -25,8 +25,8 @@ const taken = ({ platform }: Bench, computers: readonly { machineId: string }[])
   return held
 })
 
-const build = (n: number, machineId: string, source: string, id: string) => ({
-  sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', machineId, pick: { source, machine: machineId },
+const build = (s: Bench, n: number, machineId: string, source: string, id: string) => ({
+  startedBy: s.person.accountId, sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', machineId, pick: { source, machine: machineId },
   work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
 }) as StartInput
 
@@ -56,7 +56,7 @@ test('work that goes back to a savepoint gives back the computers, conversations
     (await other.query(FREE.job, [job.id])).rowCount === 1,
     (await other.query<{ free: boolean }>(FREE.workspace, [me])).rows[0]?.free,
   ])
-  const hold = (tx: Tx) => s.runs.holdBuilds(tx, me, ['ses-1'], async () => [{ sessionId: 'ses-1', repository: REPO, pick: null }])
+  const hold = (tx: Tx) => s.runs.holdBuilds(tx, me, me, ['ses-1'], async () => [{ sessionId: 'ses-1', repository: REPO, pick: null }])
   const seen: Awaited<ReturnType<typeof free>>[] = []
   const stop = s.platform.recordLocks(LOCK_ORDER)
   await db.tx(async tx => {
@@ -80,10 +80,32 @@ test('builds hold the computer they go to and the one whose AI account they use,
   const [desk, laptop, other] = [await s.computer('Desk', [account('claude', null)]), await s.computer('Laptop', []), await s.computer('Other')]
   const { source } = await s.keyOf(desk, 'claude')
   await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(tx, s.person.accountId, ['wo-1', 'wo-2'], async () => [1, 2].map(n => ({ sessionId: `wo-${n}`, repository: REPO, pick: { source, machine: laptop.machineId } })))
+    await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, ['wo-1', 'wo-2'], async () => [1, 2].map(n => ({ sessionId: `wo-${n}`, repository: REPO, pick: { source, machine: laptop.machineId } })))
     assert.deepEqual(await taken(s, [desk, laptop, other]), [true, true, false])
   })
   assert.deepEqual(rounds(s), [])
+})
+
+test('builds hold and use only the computers of the person who starts them, also when one is paired again, and are refused otherwise', async () => {
+  const s = await bench()
+  await s.computer('Desk')
+  const colleague = newAccount()
+  const first = await s.computer('Theirs', undefined, undefined, colleague)
+  s.platform.clock.advance(1)
+  const { code } = await s.machines.createPairingCode(s.person.accountId, colleague)
+  const res = await s.request('POST', '/api/runner/pair', { body: { code, name: 'Theirs', os: 'Ubuntu 24.04', previousToken: first.token } })
+  assert.equal(res.status, 200)
+  const again = (await res.json()) as Paired
+  await s.poll(again)
+  const sessions = ['wo-1', 'wo-2']
+  const asks = sessions.map(sessionId => ({ sessionId, repository: REPO, pick: { source: SHARED, machine: first.machineId } }))
+  await s.platform.db.tx(async tx => {
+    const builds = await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, sessions, async () => asks)
+    const [held] = await taken(s, [again])
+    const reasons = []
+    for (const ask of asks) reasons.push((await builds.resolve(ask)).refused?.reason)
+    assert.deepEqual({ held, reasons }, { held: false, reasons: ['machine_unknown', 'machine_unknown'] })
+  })
 })
 
 async function joined(...names: string[]) {
@@ -104,7 +126,7 @@ async function joined(...names: string[]) {
   }
   const other = await s.computer('Other')
   const held = (...on: { machineId: string }[]) => s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(tx, me, on.map((_, i) => `wo-${i + 1}`), async () => on.map(({ machineId }, i) => ({ sessionId: `wo-${i + 1}`, repository: REPO, pick: { source: `claude/hub/${hub.machineId}`, machine: machineId } })))
+    await s.runs.holdBuilds(tx, me, me, on.map((_, i) => `wo-${i + 1}`), async () => on.map(({ machineId }, i) => ({ sessionId: `wo-${i + 1}`, repository: REPO, pick: { source: `claude/hub/${hub.machineId}`, machine: machineId } })))
     const joins: boolean[] = []
     for (const { join } of callers) joins.push(await isHeld(s.platform.db, 'join', join))
     return { computers: await taken(s, [hub, ...callers, other]), joins }
@@ -136,7 +158,7 @@ test('builds hold the computers of all the lost jobs in their conversations too'
   const lost: string[] = []
   for (const [at, on] of [first, second].entries()) {
     const { id, source } = await s.keyOf(on, 'claude')
-    const run = await s.runs.start(s.person.accountId, build(at + 1, on.machineId, source, id))
+    const run = await s.runs.start(s.person.accountId, build(s, at + 1, on.machineId, source, id))
     const [spec] = await s.claim(on)
     assert.equal(spec?.id, run.id)
     await s.report(on.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
@@ -147,7 +169,7 @@ test('builds hold the computers of all the lost jobs in their conversations too'
   for (const id of lost) assert.equal((await s.run(id as never)).state, 'lost')
   const { source } = await s.keyOf(laptop, 'claude')
   await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(tx, s.person.accountId, ['wo-1', 'wo-2'], async () => [1, 2].map(n => ({ sessionId: `wo-${n}`, repository: REPO, pick: { source, machine: laptop.machineId } })))
+    await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, ['wo-1', 'wo-2'], async () => [1, 2].map(n => ({ sessionId: `wo-${n}`, repository: REPO, pick: { source, machine: laptop.machineId } })))
     assert.deepEqual(await taken(s, [first, second, laptop, other]), [true, true, true, false])
   })
 })
@@ -158,7 +180,7 @@ test('builds whose usual computer changes before it is held look again and hold 
   await usual(s, desk.machineId)
   const stop = s.platform.recordLocks(LOCK_ORDER)
   await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(between(tx, async look => look === 1 && usual(s, laptop.machineId)), s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: null }])
+    await s.runs.holdBuilds(between(tx, async look => look === 1 && usual(s, laptop.machineId)), s.person.accountId, s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: null }])
     assert.deepEqual(await taken(s, [desk, laptop, other]), [true, true, false])
   })
   for (const { locks, sorted } of stop()) assert.deepEqual(locks, sorted)
@@ -171,7 +193,7 @@ test('builds whose usual computer changes at every look hold every computer in t
   for (const name of ['One', 'Two', 'Three', 'Four', 'Other']) all.push(await s.computer(name))
   await usual(s, all[0]!.machineId)
   await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(between(tx, async look => all[look] && look <= 3 && usual(s, all[look].machineId)), s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: null }])
+    await s.runs.holdBuilds(between(tx, async look => all[look] && look <= 3 && usual(s, all[look].machineId)), s.person.accountId, s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: null }])
     assert.deepEqual(await taken(s, all), [true, true, true, true, true])
   })
   assert.deepEqual(rounds(s), [4])
@@ -189,13 +211,13 @@ for (const [what, change] of [
   await s.poll(other, undefined, [], undefined, { hub: { rev: null, state: null } })
   await s.poll(hub, undefined, [], undefined, { hub: { rev: null, state: REPORT } })
   const { id, source } = await s.keyOf(laptop, 'claude')
-  const builds = [1, 2].map(n => build(n, laptop.machineId, source, id))
+  const builds = [1, 2].map(n => build(s, n, laptop.machineId, source, id))
   const { changed, started } = await s.platform.db.tx(async tx => {
-    await s.runs.holdBuilds(tx, s.person.accountId, builds.map(one => one.sessionId), async () => builds.map(({ sessionId, pick = null }) => ({ sessionId, repository: REPO, pick })))
+    await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, builds.map(one => one.sessionId), async () => builds.map(({ sessionId, pick = null }) => ({ sessionId, repository: REPO, pick })))
     const asked = change(s, other.machineId, hub.machineId)
     const runs = []
     for (const one of builds) {
-      const { target } = await s.machines.target(tx, s.person.accountId, { machine: laptop.machineId, account: id, repository: REPO, model: null })
+      const { target } = await s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: laptop.machineId, account: id, repository: REPO, model: null })
       assert.equal(target?.machine, laptop.machineId)
       runs.push(await s.runs.start(s.person.accountId, one, { tx }))
     }

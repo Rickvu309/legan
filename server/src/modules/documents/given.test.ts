@@ -46,7 +46,7 @@ async function setup(t: TestContext) {
   }
   const start = async (more: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
     const { sources = ['doc-rules'] } = more
-    const run = await h.runs.start(accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
+    const run = await h.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
     return { run, spec: await claim() }
   }
   const read = async (spec: RunSpec, path: string) => {
