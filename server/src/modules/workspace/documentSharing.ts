@@ -48,6 +48,11 @@ function indexed(fields: Sharing, workspaceOwner: string) {
   return { owner, entries }
 }
 
+export function validatedSharing(data: unknown, workspaceOwner: string) {
+  const fields = sharing.safeParse(data).data
+  return fields && indexed(fields, workspaceOwner) ? fields : null
+}
+
 const rank = (item: DocAccess | undefined) => item ? ['Can view', 'Can edit', 'Owner'].indexOf(item.role) + 1 : 0
 
 function listedBetween(history: VerifiedBase['intervening'], workspaceOwner: string) {
@@ -117,8 +122,8 @@ function place(fields: Sharing) {
 
 export function documentSharing(locked: Data, verifiedBase: VerifiedBase | null, sent: Data | null, actor: Actor): Decision {
   if (actor.role !== 'Owner' && actor.role !== 'Can edit') return refused
-  const current = sharing.safeParse(locked).data
-  if (!current || !indexed(current, actor.workspaceOwner)) return refused
+  const current = validatedSharing(locked, actor.workspaceOwner)
+  if (!current) return refused
   if (!sent) return actor.role === 'Owner' ? { status: 'delete' } : refused
   const base = verifiedBase ? sharing.safeParse(verifiedBase.data).data : current
   if (!base) return refused
