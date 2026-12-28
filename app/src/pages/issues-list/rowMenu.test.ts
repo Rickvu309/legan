@@ -6,6 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformWithOxc } from 'vite'
 import type { Issue } from '../../../../shared/index.ts'
+import type { AppState } from '../../lib/store.ts'
 
 type Item = { id?: string; disabled?: boolean; onSelect?: () => void }
 type Question = { title: string; body: string; confirm: string; onConfirm: () => Promise<unknown> }
@@ -49,11 +50,13 @@ registerHooks({
     return { ...loaded, source: String(loaded.source).replace('useSyncExternalStore(subscribe, () => select(state))', 'useSyncExternalStore(subscribe, () => select(state), () => select(state))') }
   },
 })
+const { seed } = await import('../../data/seed.ts')
 const { getState, update } = await import('../../lib/store.ts')
 const { actions } = await import('../../shell/actions.ts')
 const { RowMenu } = await import('./Parts.tsx')
 
 const issue = (id: string): Issue => ({ id, team: 'fin', title: `Title of ${id}`, status: 'progress', priority: 'high', assignee: null, creator: null, labels: [], project: 'p' })
+const OTHER_AREAS = { settings: { preferences: { names: 'Full name', weekStart: 'Monday' } }, runs: [], agentSessions: [], inbox: [], reviews: [], retiredIssues: [] } as unknown as Partial<AppState>
 const listed = () => getState().issues.map(i => i.id).sort()
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -69,7 +72,7 @@ function choose(id: string, ids: string[]): string[] {
 
 beforeEach(() => {
   Object.assign(seen, { items: [], busy: [], stopped: [], questions: [], toasts: [], agrees: true })
-  update({ issues: ['ISS-1', 'ISS-2', 'ISS-3'].map(issue), retiredIssues: [] })
+  update({ ...seed(), ...OTHER_AREAS, issues: ['ISS-1', 'ISS-2', 'ISS-3'].map(issue) })
 })
 
 test('Delete in the row menu removes the chosen issues, tells the list after that, and Undo brings them back', () => {
