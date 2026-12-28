@@ -167,7 +167,7 @@ for (const isNoted of [true, false]) test(`the page ends an answer as it is kept
   assert.equal(kept.includes(NOTHING), isNoted)
 })
 
-for (const answer of ['I’ll count them.', 'I’ll count them.\nLEGAN_ASKS:', 'Shall I count them? Yes.']) test(`an answer that ends without a question starts the work and has no such sentence: ${answer.replace('\n', ' / ')}`, async t => {
+for (const answer of ['I’ll count them.', 'I’ll count them.\nLEGAN_ASKS:', 'Shall I count them? Yes.']) test(`an answer that ends without a question starts the work and has no such sentence: ${answer.replaceAll('\n', ' / ')}`, async t => {
   const c = await withRules(t)
   const turn = await c.say('Count the plates')
   assert.match(await noted(turn), /^Noted\. /)
