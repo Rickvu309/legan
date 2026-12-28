@@ -20,7 +20,7 @@ import { pictureLimits, ServerPictures } from '../src/picture/server-pictures.js
 import { loadMeasure } from '../src/platform/bake-measure.js'
 import { servedFontMetrics } from '../src/platform/font-metrics.js'
 import { FontSource } from '../src/platform/font-source.js'
-import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
+import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, needsEveryNumber, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
 import type { ChartSeries, DeckEngine, DeckEngineOptions, DeckFile, DeckLook, DeckSession, EditOutcome, SlideText } from './engine.js'
 
 const PAGE_NUMBER = 'Page number'
@@ -309,6 +309,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
         const chart = chartOf(fold, node)
         if (chart === null || !sameSeries(chart.series, edit.was) || JSON.stringify(chart.categories) !== JSON.stringify(edit.categories)) return { status: 'changed' }
         const fits = edit.series.length === chart.series.length && edit.series.every(({ name, values }, at) => name === chart.series[at]!.name && values.length === chart.categories.length && values.every(value => value === null || Number.isFinite(value)))
+        if (fits && needsEveryNumber(fold, node) && edit.series.some(({ values }) => values.includes(null))) return { status: 'refused', why: 'Every step in this chart needs a number.' }
         return fits ? redraw(deck, node, chartProps(fold, node, edit.series)) : { status: 'refused', why: 'A chart keeps its series and categories. Only its numbers can change.' }
       }
       const text = doom.propOf(fold.nodes.get(node), 'text')
