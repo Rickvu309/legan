@@ -25,5 +25,5 @@
 .se-table table { border-collapse: separate; border-spacing: var(--space-1-5) var(--space-1); }
 .se-table th { font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); text-align: start; }
 .se-table thead :is(th, td) { position: sticky; top: 0; z-index: 1; background: var(--panel); }
-.se-table thead th { text-align: end; }
+.se-table thead th { text-align: end; white-space: nowrap; }
 .se-table .input { width: max(112px, var(--amount)); text-align: end; font-feature-settings: var(--features-id); }

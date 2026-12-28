@@ -452,6 +452,19 @@ export const ChartNumbersInLowWindow: Story = {
   },
 }
 
+const longNames = ['north', 'south', 'east', 'west', 'online', 'export'].map(place => `Revenue without sales inside the group, ${place}`)
+
+export const ChartWithLongNames: Story = {
+  ...editPage('edit-chart-long-names', { more: (_, i) => (i === 2 ? { charts: [{ ...longChart, series: longNames.map(name => ({ name, values: months.map((_, at) => at + 10) })) }] } : {}) }),
+  play: async ({ canvasElement }) => {
+    const canvas = await openSlide(canvasElement, third)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Edit chart data' }))
+    const panel = within(await canvas.findByRole('region', { name: 'Chart data' }))
+    const room = parseFloat(getComputedStyle(canvasElement.querySelector('.se-table')!).scrollPaddingTop)
+    for (const name of longNames) await expect(panel.getByRole('columnheader', { name }).getBoundingClientRect().height, `${name} fits the room kept above a number`).toBeLessThanOrEqual(room)
+  },
+}
+
 export const ChartWithoutNames: Story = {
   ...editPage('edit-chart-nameless', { more: (_, i) => (i === 2 ? { charts: [{ ...chart, categories: ['Q3 2025', '', 'Q1 2026', ' ', 'Q3 2026'], series: [{ name: '', values: [18.4, 18.9, 17.9, 19.6, 20.8] }] }] } : {}) }),
   play: async ({ canvasElement }) => {
