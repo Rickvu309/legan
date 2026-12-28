@@ -75,7 +75,7 @@ export type MachinesHandle = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
-  mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
+  mayClaim: ReturnType<typeof createStore>['mayClaim']
   holdAll(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null): Promise<void>
   behind(account: string, signIns: readonly SignInNow[]): string | null
   removed: WorkBlock

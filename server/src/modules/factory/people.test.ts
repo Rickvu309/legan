@@ -323,3 +323,13 @@ test('target and checks give the same answer for another person’s computer and
   await s.settle(s.machines.revoke(accountId, machine))
   assert.deepEqual(theirs, await ask())
 })
+
+test('an unconfirmed delivery is not sent again when the computer changes owner', async () => {
+  const s = await setupDeliveries()
+  assert.equal((await s.settle(s.deliver('first'))).status, 200)
+  assert.equal((await s.desk.claim()).length, 1)
+  await giveDeskTo(s, somebodyElse())
+  s.platform.clock.advance(1000)
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal((await jobsOf(s, 'deliver')).at(-1)?.reason, 'machine_revoked')
+})

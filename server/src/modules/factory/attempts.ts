@@ -75,6 +75,7 @@ export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>>
 
 export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
   resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
+  owns: async machine => !!await machines.ownComputer(tx, accountId, person, machine),
   target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx }),
 })
@@ -171,7 +172,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
     const account = at.account ?? pick?.source?.split('/')[0]
-    if (machine && !account && !await machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    if (machine && !account && !await builds.owns(machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
     const answer = machine && account ? await builds.target({ machine, account, repository, model }) : null
     if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')

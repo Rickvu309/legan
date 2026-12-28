@@ -91,7 +91,7 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
-  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target'> & { start(input: StartInput): Promise<RunView> }>
+  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
@@ -527,8 +527,8 @@ export const runs: Module<RunsHandle> = {
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
       async holdBuilds(tx, accountId, person, sessionIds, builds) {
-        const { resolve, target, queue } = await store.holdBuilds(tx, accountId, person, sessionIds, builds)
-        return { resolve, target, start: input => queue(workOf(input)) }
+        const { resolve, target, owns, queue } = await store.holdBuilds(tx, accountId, person, sessionIds, builds)
+        return { resolve, target, owns, start: input => queue(workOf(input)) }
       },
       going: store.going,
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
