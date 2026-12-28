@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError } from '../../platform/index.ts'
-import { an, buttonsOn, onTelegram, texts, type MessageButton } from './testing/chatting.ts'
+import { HttpError, MailError } from '../../platform/index.ts'
+import { an, buttonsOn, onTelegram, settleAll, texts, type MessageButton } from './testing/chatting.ts'
 import { answerLost, inThisOrder } from './testing/holding.ts'
-import { account, postUpdate, runner, signIn } from './testing/support.ts'
+import { account, postUpdate, runner, sendEmail, signIn } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
 const OPEN = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
@@ -369,7 +369,7 @@ test('when the server fails after the run is queued, the button still works and 
 const DAY_MS = 24 * 60 * 60_000
 const AGAIN = 'All right, I’ll try again.'
 
-const linkIn = (text: string | undefined): string => /\n\nTry it again: (https:\S+)\n/.exec(text ?? '')?.[1] ?? ''
+const linkIn = (text: string | undefined): string => /\n\nTry it again: (https:\S+)(?:\n|$)/.exec(text ?? '')?.[1] ?? ''
 
 async function mailed(t: TestContext) {
   const c = await told(t)
@@ -388,6 +388,92 @@ async function mailed(t: TestContext) {
   }
   return { ...c, mails, open, pressed, fails }
 }
+
+async function replyToFailure(t: TestContext) {
+  const c = await mailed(t)
+  const original = await c.fails()
+  const notice = c.mails.at(-1)
+  assert.ok(notice?.replyTo && original)
+  const to = notice.replyTo
+  const disconnect = async () => assert.equal(await c.s.handle.removeSender(c.accountId, 'an@khachhang.vn'), true)
+  const reply = async (automatic = false, beforeProcessing?: () => Promise<void>) => {
+    const before = c.mails.length
+    const message = [
+      'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn',
+      'From: An <an@khachhang.vn>', `To: ${to}`, 'Subject: Re: Client memo',
+      `Message-ID: <answer-${automatic}@example.test>`, `In-Reply-To: ${notice.headers?.['Message-ID']}`,
+      ...(automatic ? ['Auto-Submitted: auto-replied'] : []),
+      'Content-Type: text/plain', '', '[Leave it]', '',
+    ].join('\r\n')
+    await sendEmail(c.s, message, { to })
+    await beforeProcessing?.()
+    await settleAll(c.s)
+    assert.deepEqual(await c.computer.claim(), [])
+    return c.mails.slice(before).map(mail => mail.text)
+  }
+  return { ...c, original, reply, disconnect }
+}
+
+test('the question offers no retry to an address that is no longer connected', async t => {
+  const c = await replyToFailure(t)
+  const [question] = await c.reply(false, c.disconnect)
+  assert.match(question ?? '', /What should Legan do with it\?/)
+  assert.equal(linkIn(question), '')
+})
+
+test('a saved question offers a retry only while the address stays connected', async t => {
+  const c = await replyToFailure(t)
+  const attempts: string[] = []
+  c.s.platform.mail.send = async message => {
+    attempts.push(message.text)
+    if (attempts.length === 1) throw new MailError(429, 'daily_quota_exceeded')
+  }
+  await c.reply()
+  assert.ok(linkIn(attempts[0]))
+  await c.disconnect()
+  c.s.platform.clock.advance(11 * 60_000)
+  await c.s.platform.outbox.drain()
+  assert.equal(attempts.length, 2)
+  assert.match(attempts[1] ?? '', /What should Legan do with it\?/)
+  assert.equal(linkIn(attempts[1]), '')
+})
+
+test('the question about a reply and the failure notice offer one more try between them', async t => {
+  const c = await replyToFailure(t)
+  assert.deepEqual(await c.reply(true), [])
+  const [question, ...more] = await c.reply()
+  assert.deepEqual(more, [])
+  assert.match(question ?? '', /What should Legan do with it\?/)
+  const comments = await c.s.records.list<string>(c.accountId, 'activity')
+  assert.ok(comments.some(({ data }) => data?.['kind'] === 'comment' && data['text'] === '[Leave it]'))
+  const link = linkIn(question)
+  assert.ok(link)
+  assert.deepEqual((await Promise.all([c.pressed(link), c.pressed(c.original)])).toSorted(), [AGAIN, NEWER])
+  const run = await c.claimed()
+  assert.match(run.prompt, /Write it/)
+  assert.deepEqual(await c.computer.claim([run.id]), [])
+})
+
+test('a press from the question starts the original work and spends the first link', async t => {
+  const c = await replyToFailure(t)
+  const [question] = await c.reply()
+  const link = linkIn(question)
+  assert.ok(link)
+  assert.equal(await c.pressed(link), AGAIN)
+  assert.equal(await c.pressed(c.original), NEWER)
+  assert.equal(await c.pressed(link), NEWER)
+  assert.match((await c.claimed()).prompt, /Write it/)
+})
+
+for (const change of ['done', 'canceled', 'duplicate', 'private', 'expired', 'newer']) test(`the question offers no retry when the work is ${change}`, async t => {
+  const c = await replyToFailure(t)
+  if (change === 'expired') c.s.platform.clock.advance(7 * DAY_MS + 1)
+  else if (change === 'newer') await c.fails()
+  else await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'changed', collection: 'issues', id: 'ABC-12', op: 'patch', data: change === 'private' ? { importedPrivate: true } : { status: change } }])
+  const said = await c.reply()
+  assert.equal(said.length, 1)
+  assert.equal(linkIn(said[0]), '')
+})
 
 test('a mail about failed Office work has a link to a page that starts it once more, and other mails have none', async t => {
   const c = await mailed(t)
