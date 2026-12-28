@@ -707,7 +707,7 @@ for (const winner of ['the message that arrives', 'the end of the work'] as cons
     for (const text of ['Use this.', 'And this.']) await loseFile(s, accountId, text)
     const one = winner === 'the message that arrives' ? 0 : 1
     turns[one].resolve()
-    await waitFor(winner, one === 0 ? message : ended, { seen })
+    await waitFor<boolean | number>(`${winner} to finish`, one === 0 ? message : ended, { seen })
     turns[one === 0 ? 1 : 0].resolve()
     await waitFor('both servers to finish', Promise.all([message, ended]), { seen })
   } finally {
