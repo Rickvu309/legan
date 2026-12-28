@@ -290,12 +290,13 @@ const everyoneInReach = (width: number, height: number): Story => ({
     await waitFor(() => expect(isWhollyIn(dialog, screen), 'the window holds the whole box').toBe(true))
     await expect(isWhollyIn(d.getByRole('button', { name: 'Copy link' }), inside()), 'Copy link is in the box').toBe(true)
     await expect(isWhollyIn(d.getByRole('combobox', { name: 'Add people' }), inside()), 'Add people is in the box').toBe(true)
-    for (const name of ['Access for Trần Văn 40', /^Access for anyone in/]) {
+    for (const name of [/^Access for Trần Văn 40\b/, /^Access for anyone in/]) {
       const control = d.getByRole('button', { name })
       control.focus()
       await waitFor(() => expect(isWhollyIn(control, inside()), `${name} comes into the box`).toBe(true))
     }
     await expect(isWhollyIn(d.getByRole('button', { name: 'Copy link' }), inside()), 'Copy link stays').toBe(true)
+    await expect(dialog.scrollHeight, 'only the list of people scrolls').toBeLessThanOrEqual(dialog.clientHeight + 1)
   },
 })
 
@@ -344,7 +345,7 @@ export const RemoveByKeyboard: Story = {
   name: 'Removing a person by keyboard keeps the focus in the sharing box',
   play: async ({ canvasElement }) => {
     const { doc, user, dialog, d } = await opened(canvasElement, 'few-people')
-    d.getByRole('button', { name: 'Access for Trần Văn 1' }).focus()
+    d.getByRole('button', { name: /^Access for Trần Văn 1\b/ }).focus()
     await user.keyboard('{Enter}')
     const remove = await within(doc.body).findByRole('menuitem', { name: 'Remove access' })
     await user.keyboard('{ArrowUp}')
