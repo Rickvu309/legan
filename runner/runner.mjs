@@ -76,7 +76,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
-  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
+  killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
@@ -695,7 +695,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, answerOf, endsAfterFailure } = AGENTS[run.agent]
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
@@ -704,7 +704,7 @@ export function createRunner({
       if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, web: run.web, closed: run.closed, signal: run.work.signal })
     } catch (error) {
-      return preparing(run) && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
+      return preparing(run) && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
     const { temp } = reach
     let source = null
@@ -748,6 +748,7 @@ export function createRunner({
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
     let stderr = ''
     let differs = null
+    let lingering = null
     const differsIn = keyCheck(run)
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
@@ -760,6 +761,7 @@ export function createRunner({
           const { outcome } = ending
           if (event === outcome) {
             run.spent = spentAt(event)
+            if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
             if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
               saving.add(run)
               run.work.abort()
@@ -780,6 +782,9 @@ export function createRunner({
     child.stdin.end(promptOf(run.prompt + copyNote(run.seen)))
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
+      clearTimeout(lingering)
+      const said = ending.outcome
+      if (answerOf && said?.type === 'done') said.text = answerOf({ text: said.text, parse, reach, sessionId: run.sessionId })
       const dropped = drop()
       if (reach.close) await dropped
       if (saving.delete(run)) {
