@@ -63,8 +63,9 @@ async function drawing(saved: DeckFile) {
     const pad = node.text?.padding
     return { x: px('left') + (pad?.l ?? 0), y: px('top'), w: px('width') - (pad?.l ?? 0) - (pad?.r ?? 0), h: px('height') }
   }
+  const shapeOf = (name: string) => xml.split('<p:sp>').map(part => part.split('</p:sp>')[0]).find(part => part?.includes(`name="${name}"`))
   const exported = (name: string): Box => {
-    const shape = xml.split('<p:sp>').map(part => part.split('</p:sp>')[0]).find(part => part?.includes(`name="${name}"`))
+    const shape = shapeOf(name)
     assert.ok(shape, name)
     const frame = /<a:off x="(-?\d+)" y="(-?\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/.exec(shape)
     assert.ok(frame, name)
@@ -72,7 +73,7 @@ async function drawing(saved: DeckFile) {
     const right = Number(/rIns="(\d+)"/.exec(shape)?.[1] ?? 0)
     return { x: (Number(frame[1]) + left) / scale, y: Number(frame[2]) / scale, w: (Number(frame[3]) - left - right) / scale, h: Number(frame[4]) / scale }
   }
-  return { html, xml, drawn, exported, bytes }
+  return { html, xml, drawn, exported, bytes, shapeOf }
 }
 
 const end = (box: Box) => box.x + box.w
@@ -82,7 +83,9 @@ const gap = 8
 test('a saved chart puts both highlighted and grey actuals inside crowded bars on the slide and in PowerPoint', async () => {
   const saved = await stored([['South', 97, 100], ['North', 89, 90], ['West', 80, 80]], 1680)
   assert.equal(nodes(saved).find(node => node.name === 'Value: South')?.plot?.x, 100)
-  const { drawn, exported } = await drawing(saved)
+  const { drawn, exported, shapeOf } = await drawing(saved)
+  assert.match(shapeOf('Value: South') ?? '', /<a:srgbClr val="FFFFFF"/)
+  assert.match(shapeOf('Value: North') ?? '', /<a:srgbClr val="2F2F31"/)
   for (const box of [drawn, exported]) {
     for (const row of ['South', 'North']) {
       const bar = box(`Bar: ${row}`)
