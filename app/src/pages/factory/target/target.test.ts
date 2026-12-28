@@ -46,6 +46,7 @@ test('what the server refuses is refused here, in the person’s words, with the
 test('every command can be pasted as it is, and a sandbox that can’t start leads to the computer’s own page', () => {
   const names = { computer: 'Studio Mac', accountComputer: 'Workstation', repository: 'acme/app' }
   const fix = (reason: WorkBlock['reason'], about: WorkBlock['about'], os?: string) => explainBlock(block(reason, about).block, { ...names, os }).fix
+  assert.deepEqual(fix('machine_revoked', 'computer'), { text: 'Choose another computer.', action: { does: 'choose_computer', label: 'Choose computer' } })
   assert.equal(fix('repo_missing', 'computer').command, '~/.legan/bin/legan repo add . --online-check "npm ci" --check "npm test"')
   assert.equal(fix('proxy_off', 'account').command, '~/.legan/bin/legan proxy on')
   assert.equal(fix('account_signed_out', 'account').command, '~/.legan/bin/legan account login claude')

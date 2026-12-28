@@ -49,7 +49,7 @@ async function waiting(t: TestContext, kind: string) {
     assert.ok(signedIn)
     const session = 'wo-wor_1'
     const work = { action: 'build' as const, order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Violet Gates', repository, from: null, account: signedIn.id, proxy: null }
-    const run = await c.runs.start(c.accountId, { sessionId: session, requestId: 'attempt:wor_1:1', projectId: project, title: work.title, message: 'Attempt 1', prompt: 'Build the gate.', agent: 'claude', model: 'haiku', machineId, work })
+    const run = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, requestId: 'attempt:wor_1:1', projectId: project, title: work.title, message: 'Attempt 1', prompt: 'Build the gate.', agent: 'claude', model: 'haiku', machineId, work })
     await put('workAttempts', 'wor_1:1', { id: 'wor_1:1', order: work.order, project, n: 1, run: run.id, session, state: 'queued', title: work.title, criteria: [], checks: [], repository, target: { machine: machineId, machineName: 'Desk', agent: 'claude', model: 'haiku', account: signedIn.id }, startedAt: at })
     await put('workOrders', work.order, { id: work.order, ready: true, readyAt: at, project, key: work.key, title: work.title, stage: 'queued', latestAttempt: 'wor_1:1', attempts: 1, blockedBy: [], createdAt: at, updatedAt: at })
     const [spec] = await poll()

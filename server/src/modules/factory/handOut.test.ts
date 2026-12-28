@@ -97,7 +97,7 @@ for (const router of [false, true]) test(`builds that wait for a newer Legan hol
   await s.desk.claim([], NEW)
   for (const n of [1, 2, 3, 4, 5]) {
     const work: WorkSpec = { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'x', repository: REPO, branch: `legan/wo-${n}`, from: null, account: s.desk.account, proxy: null }
-    await s.runs.start(accountId, { sessionId: `wo-${n}`, requestId: `r${n}`, message: 'Attempt 1', prompt: 'Build it.', agent: 'claude', machineId: s.desk.machineId, work, ...(router && { pick: { source: `${s.desk.account}/1`, machine: s.desk.machineId } }) })
+    await s.runs.start(accountId, { startedBy: accountId, sessionId: `wo-${n}`, requestId: `r${n}`, message: 'Attempt 1', prompt: 'Build it.', agent: 'claude', machineId: s.desk.machineId, work, ...(router && { pick: { source: `${s.desk.account}/1`, machine: s.desk.machineId } }) })
   }
   const chat = await s.runs.start(accountId, { sessionId: 'chat', requestId: 'chat', message: 'Hi', agent: 'claude', machineId: s.desk.machineId })
   assert.equal(only(await s.desk.claim([], OLD)).id, chat.id)
@@ -192,7 +192,7 @@ test('a new build and a poll look at the lending computer without a second conne
   const s = await setupBuilds()
   const studio = await lent(s)
   const work: WorkSpec = { action: 'build', order: 'wor_2', key: 'WO-2', attempt: 1, title: 'x', repository: REPO, branch: 'legan/wo-2', from: null, account: studio.account, proxy: null }
-  const begun = await secondIn(s, () => s.runs.start(s.person.accountId, { sessionId: 'wo-2', requestId: 'r2', message: 'Attempt 1', prompt: 'Build it.', agent: 'codex', machineId: s.desk.machineId, work, pick: { source: `${studio.account}/1`, machine: s.desk.machineId } }))
+  const begun = await secondIn(s, () => s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'wo-2', requestId: 'r2', message: 'Attempt 1', prompt: 'Build it.', agent: 'codex', machineId: s.desk.machineId, work, pick: { source: `${studio.account}/1`, machine: s.desk.machineId } }))
   assert.deepEqual(begun, [])
   only(await s.desk.claim())
   s.platform.clock.advance(5_000)

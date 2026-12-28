@@ -37,7 +37,7 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
     await s.records.mutate(person.accountId, 'browser', [{ mutationId: `set-${Math.random()}`, op: 'put', collection: 'settings', id: 'computer', data: { agent: 'claude', models: {}, ...data } }])
   }
   let n = 0
-  const start = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, message: 'Do it', ...more })
+  const start = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: `ses-${++n}`, requestId: `req-${n}`, message: 'Do it', startedBy: person.accountId, ...more })
   const run = async (id: Parameters<typeof s.runs.get>[1]) => {
     const found = await s.runs.get(person.accountId, id)
     assert.ok(found)

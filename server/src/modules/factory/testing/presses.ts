@@ -23,9 +23,9 @@ const runLook = async (jobs: Jobs, every = LOOK_EVERY_MS) => {
 
 export const orderIn = ({ work }: RunSpec): string | null => (work && 'order' in work ? work.order : null)
 
-export async function setupPresses({ limitHold }: Pick<TestPlatformOptions, 'limitHold'> = {}) {
+export async function setupPresses(platformOptions: Pick<TestPlatformOptions, 'limitHold' | 'hub'> = {}) {
   const jobs: Jobs = []
-  const s = await setupDeliveries({ platform: { ...collect(jobs), ...(limitHold && { limitHold }) } })
+  const s = await setupDeliveries({ platform: { ...collect(jobs), ...platformOptions } })
   let asked = 0
   const next = (what: string) => `${what}-${++asked}`
   const post = <T>(path: string, body: Record<string, unknown> = {}, who: TestSignIn = s.person) => s.settle(s.call<T>(who, 'POST', path, { requestId: next('ask'), ...body }))
