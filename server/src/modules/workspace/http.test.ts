@@ -653,3 +653,20 @@ test('two people at the same revision each have their own snapshot validator', a
   platform.config.edgeSecret = new Secret('another-key')
   assert.equal((await load(b, two)).status, 200)
 })
+
+for (const name of ['runs', 'channels', 'factory', 'machines', 'workspace', 'documents']) test(`a change from a page leaves server ids to ${name}`, async () => {
+  const a = await testSignIn(app, platform)
+  const mutations = [put('projects', 'one', {}), { ...put('projects', 'two', {}), mutationId: name + ':one' }]
+  const before = await main.ws.snapshot(a.accountId)
+  const res = await app.request('/api/sync/mutations', json(a.headers, { mutations }))
+  assert.equal(res.status, 400)
+  assert.equal(((await res.json()) as { error: { code: string } }).error.code, 'invalid_request')
+  assert.deepEqual(await main.ws.snapshot(a.accountId), before)
+})
+
+test('a saved change can be sent again by a page opened earlier', async () => {
+  const a = await testSignIn(app, platform)
+  const changes = ['m-a', 'm-b.2', 'm-c.ask', 'm-d:entry'].map(mutationId => ({ ...put('projects', mutationId, {}), mutationId }))
+  assert.ok((await send(a.headers, changes)).every(r => r.status === 'applied'))
+  assert.ok((await send(a.headers, changes)).every(r => r.status === 'duplicate'))
+})
