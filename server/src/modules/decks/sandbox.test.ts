@@ -7,14 +7,14 @@ import { setImmediate as turn, setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { isFromEngine, isFromPainter } from './messages.ts'
 import { startConfined } from './sandbox.ts'
-import { createReader, framed, HEAD_BYTES, MOST_BYTES, MOST_TEXT } from './wire.ts'
+import { createReader, framed, HEAD_BYTES, MOST_BYTES, MOST_PAINTED, MOST_TEXT } from './wire.ts'
 
 const HELPER = fileURLToPath(new URL('./testing/rawHelper.ts', import.meta.url))
 const deck = { format: 'airdesign-1', fold: { nodes: {} } }
 const answer = { op: 'response', status: 200, headers: [['content-type', 'text/plain']], body: new Uint8Array([1, 2]), changed: null }
 
-function started(t: TestContext, how: string) {
-  const helper = startConfined(HELPER, [how], { heapMb: 256, threads: false }, () => true)
+function started(t: TestContext, how: string, mostText = MOST_TEXT) {
+  const helper = startConfined(HELPER, [how], { heapMb: 256, threads: false, mostText: () => mostText }, () => true)
   t.after(() => helper.kill('SIGKILL'))
   const heard: unknown[] = []
   helper.on('message', message => heard.push(message))
@@ -59,10 +59,10 @@ const withText = (text: string, place?: number) => Buffer.concat([head(text.leng
 
 const read = (frames: readonly Uint8Array[]) => {
   const heard: unknown[] = []
-  let broken = 0
-  const take = createReader(message => heard.push(message), () => broken++)
+  const broken: string[] = []
+  const { take, held } = createReader(message => heard.push(message), reason => broken.push(reason))
   for (const frame of frames) take(Buffer.from(frame))
-  return { heard, broken }
+  return { heard, broken, held: held() }
 }
 
 test('every message comes out as it went in, whole or a byte at a time', () => {
@@ -76,17 +76,30 @@ test('every message comes out as it went in, whole or a byte at a time', () => {
     { n: 3, reply: { op: 'failed', reason: 'Chữ không đọc được \ud800' } },
   ]
   const all = Buffer.concat(messages.map(framed))
-  assert.deepEqual(read([all]), { heard: messages, broken: 0 })
-  assert.deepEqual(read([...all].map(byte => Uint8Array.of(byte))), { heard: messages, broken: 0 })
+  assert.deepEqual(read([all]), { heard: messages, broken: [], held: 0 })
+  assert.deepEqual(read([...all].map(byte => Uint8Array.of(byte))), { heard: messages, broken: [], held: 0 })
 })
 
 test('a frame past a limit is refused by its head, and nothing after it is heard', () => {
   const after = framed({ limit: true })
-  for (const bad of [head(MOST_BYTES + 1, 1), head(MOST_TEXT + 1, MOST_TEXT + 1), head(0, 0), head(4, 0), head(4, 5), head(2 ** 32 - 1, 2 ** 32 - 1)]) assert.deepEqual(read([Buffer.concat([bad, after])]), { heard: [], broken: 1 })
+  for (const [bad, reason] of [
+    [head(MOST_BYTES + 1, 1), 'over_message_20000001'],
+    [head(MOST_TEXT + 1, MOST_TEXT + 1), 'over_text_8000001'],
+    [head(2 ** 32 - 1, 2 ** 32 - 1), 'over_text_4294967295'],
+    [head(0, 0), 'broken_message'],
+    [head(4, 0), 'broken_message'],
+    [head(4, 5), 'broken_message'],
+  ] as const) assert.deepEqual(read([Buffer.concat([bad, after])]), { heard: [], broken: [reason], held: 0 })
+})
+
+test('a message that is only partly here counts with its whole size until it is heard', () => {
+  const frame = framed(new Uint8Array(1_000))
+  assert.deepEqual(read([frame.subarray(0, HEAD_BYTES), frame.subarray(HEAD_BYTES, 20)]), { heard: [], broken: [], held: frame.length - HEAD_BYTES })
+  assert.deepEqual(read([frame]), { heard: [new Uint8Array(1_000)], broken: [], held: 0 })
 })
 
 test('a frame whose inside cannot be read is refused', () => {
-  for (const bad of [withText('{"n":'), withText('{}', 9), withText('null', 1), withText('{"reply":1}', 2), Buffer.concat([head(5, 4), Buffer.from('null!')])]) assert.deepEqual(read([bad]), { heard: [], broken: 1 })
+  for (const bad of [withText('{"n":'), withText('{}', 9), withText('null', 1), withText('{"reply":1}', 2), Buffer.concat([head(5, 4), Buffer.from('null!')])]) assert.deepEqual(read([bad]), { heard: [], broken: ['broken_message'], held: 0 })
 })
 
 test('only a message of the engine’s own shapes is known', () => {
@@ -122,10 +135,16 @@ test('more text than a second may hold is taken in over more than one, whole and
   assert.ok(heard.every(message => (message as { text: string }).text.length === MANY_TEXT))
 })
 
-test('a message as large as one may be always gets through, and so does the next', { timeout: 20_000 }, async t => {
+test('a message as large as one may be always gets through, and so do the next ones', { timeout: 20_000 }, async t => {
   const { helper, heard } = started(t, 'largest')
-  while (heard.length < 2) await once(helper, 'message')
-  assert.deepEqual(heard.map(message => (message as string).length), [MOST_TEXT - 2, MOST_TEXT - 2])
+  while (heard.length < 3) await once(helper, 'message')
+  assert.deepEqual(heard.map(message => (message as string).length), [MOST_TEXT - 2, MOST_TEXT - 2, MOST_TEXT - 2])
+})
+
+test('painted text as large as it may be waits for the next second with what stands beside it, and all of it arrives in order', { timeout: 20_000 }, async t => {
+  const { helper, heard } = started(t, 'painted', MOST_PAINTED)
+  while (heard.length < 5) await once(helper, 'message')
+  assert.deepEqual(heard.map(message => (message as string).length), [30, MOST_PAINTED - 2, 40, MOST_PAINTED - 2, 50])
 })
 
 test('a helper that ends while its messages wait for the next second is over at once, and nothing more of it is heard', { timeout: 20_000 }, async t => {

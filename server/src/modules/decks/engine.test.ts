@@ -9,6 +9,7 @@ import { deserialize } from 'node:v8'
 import { createEngine, DeckEngineError, missedPicture, type DeckFile, type Engine, type EngineLimits } from './engine.ts'
 import { SETUP } from './painter.ts'
 import { memoryMb, startConfined, type Allowed } from './sandbox.ts'
+import { MOST_TEXT } from './wire.ts'
 
 async function childrenNow(pid: number = process.pid): Promise<number[]> {
   const own = (await readFile(`/proc/${pid}/task/${pid}/children`, 'utf8').catch(() => '')).trim().split(' ').filter(Boolean).map(Number)
@@ -24,9 +25,9 @@ function open(limits: Partial<EngineLimits> = {}) {
   return { engine, logs }
 }
 
-type Sent = { open?: () => Promise<boolean>; signal?: AbortSignal }
+type Sent = { open?: () => Promise<boolean>; signal?: AbortSignal; deck?: DeckFile; bytes?: number }
 
-const send = async (engine: Engine, runId: string, name: string, args: Record<string, unknown> = {}, { open: still = async () => true, signal }: Sent = {}) => {
+const send = async (engine: Engine, runId: string, name: string, args: Record<string, unknown> = {}, { open: still = async () => true, signal, deck, bytes = 0 }: Sent = {}) => {
   const reply = await engine.request({
     account: 'a',
     runId,
@@ -34,10 +35,10 @@ const send = async (engine: Engine, runId: string, name: string, args: Record<st
       url: 'https://legan.app/tools',
       method: 'POST',
       headers: [['content-type', 'application/json'], ['accept', 'application/json, text/event-stream'], ['mcp-protocol-version', '2025-06-18']],
-      body: encode({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      body: new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }).padEnd(bytes)),
     },
     rev: 0,
-    deck: start => start('Deck'),
+    deck: async start => deck ?? start('Deck'),
     open: still,
     signal,
   })
@@ -350,9 +351,11 @@ test('a file too large to send is refused for that job, and work beside it goes 
   t.after(() => engine.end())
   const deck = {} as DeckFile
   const beside = engine.file('a', 'pdf', deck)
-  await assert.rejects(engine.file('a', 'pptx', deck), { reason: 'too_large' })
+  await assert.rejects(engine.file('a', 'pptx', deck), { reason: 'over_message' })
   assert.equal((await beside).byteLength, 3)
   assert.equal((await engine.file('a', 'pdf', deck)).byteLength, 3)
+  const { size, ...line } = logs.find(log => log['event'] === 'decks.job_failed') ?? {}
+  assert.deepEqual([line, Number(size) > 20_000_000 && Number(size) < 20_001_000], [{ event: 'decks.job_failed', job: 'pptx', reason: 'over_message' }, true])
   assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended'), [])
 })
 
@@ -396,19 +399,87 @@ test('work whose process ends while its answer waits for the next second fails a
   assert.ok(reasons.every(reason => reason.includes('exit_null')))
 })
 
-test('a deck as large as a deck may be goes back and forth many times in a row, and its process stays', { timeout: 60_000 }, async t => {
+test('a deck too large to be given to its process is refused for that job, and work beside it goes on', { timeout: 20_000 }, async t => {
   const { engine, logs } = open()
   t.after(() => engine.end())
-  const deck = deckId((await send(engine, 'full', 'airdesign_get_app_state')).text)
+  const beside = engine.check('a', {})
+  await assert.rejects(engine.check('a', { text: 'x'.repeat(MOST_TEXT) }), { reason: 'over_text' })
+  assert.equal(await beside, null)
+  assert.equal(await engine.check('a', {}), null)
+  assert.deepEqual(logs.map(log => log['event']), ['decks.job_failed'])
+})
+
+test('every limit has its own name in the log, with the size and no other word', () => {
+  for (const limit of ['message', 'text', 'waiting', 'idle', 'to_painter', 'from_painter']) assert.deepEqual(new DeckEngineError(`over_${limit}_24000013`).kind, { reason: `over_${limit}`, size: 24_000_013 })
+  assert.deepEqual(new DeckEngineError('over_message_MARKER').kind, { reason: 'engine_error', length: 19 })
+  for (const reason of ['not_ended', 'too_fast']) assert.deepEqual(new DeckEngineError(reason).kind, { reason })
+})
+
+test('a call made just after its process has closed its pipe says how the process ended', { timeout: 20_000 }, async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const id = deckId((await send(engine, 'first', 'airdesign_get_app_state')).text)
+  const deck = (await send(engine, 'first', 'airdesign_execute', { deck: id, script: 'update({ target: "s:4", text: "One" })' })).changed
+  assert.ok(deck)
+  const started: ChildProcess[] = []
+  startsWith(t, real => (...given) => {
+    const child = real(...given)
+    started.push(child)
+    return child
+  })
+  await engine.outline('a', deck)
+  started[0]?.stdin?.destroy()
+  await assert.rejects(engine.outline('a', deck), { reason: 'exit_0' })
+  assert.deepEqual(logs.filter(log => log['runId'] === 'shared').map(log => log['reason']), ['exit_0'])
+  assert.equal((await engine.outline('a', deck))[0]?.title, 'One')
+})
+
+async function nearlyFull(engine: Engine): Promise<DeckFile> {
+  const id = deckId((await send(engine, 'full', 'airdesign_get_app_state')).text)
   const shapes = 'for (let i = 0; i < 4; i++) { const s = insert({ kind: "slide" }); for (let j = 0; j < 100; j++) insert({ parent: s, kind: "shape", shape: "rect", fill: "#123456", stroke: "none", box: { x: j * 18, y: j * 10, w: 90, h: 70 } }) }'
-  let large = null
-  for (let i = 0; i < 4; i++) large = (await send(engine, 'full', 'airdesign_execute', { deck, script: shapes })).changed
+  let large: DeckFile | null = null
+  for (let i = 0; i < 4; i++) large = (await send(engine, 'full', 'airdesign_execute', { deck: id, script: shapes })).changed
   assert.ok(large)
   const size = encode(large).length
   assert.ok(size > 500_000 && size < 800_000, `${size} bytes`)
+  return large
+}
+
+test('a deck as large as a deck may be goes back and forth many times in a row, and its process stays', { timeout: 60_000 }, async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const large = await nearlyFull(engine)
   for (let i = 0; i < 12; i++) assert.ok(await engine.check('a', large))
   assert.equal((await engine.paint('a', large)).slides.length, (await engine.outline('a', large)).length)
   assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended'), [])
+})
+
+test('a nearly full deck of ordinary words in four columns is shown, though its painted answer is larger than any other message may be', { timeout: 60_000 }, async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const id = deckId((await send(engine, 'words', 'airdesign_get_app_state')).text)
+  const columns = `const text = 'Revenue grew in every region this quarter and costs fell. '.repeat(130).trim(); for (let i = 0; i < 11; i++) { const s = insert({ kind: 'slide' }); for (let k = 0; k < 4; k++) insert({ parent: s, kind: 'text', text, size: 16, box: { x: 40 + k * 460, y: 40, w: 440, h: 1000 } }) }`
+  let deck: DeckFile | null = null
+  for (let i = 0; i < 2; i++) deck = (await send(engine, 'words', 'airdesign_execute', { deck: id, script: columns })).changed
+  assert.ok(deck)
+  assert.ok(encode(deck).length < 800_000)
+  const [painted, outline] = await Promise.all([engine.paint('a', deck), engine.outline('a', deck)])
+  assert.ok(encode(painted).length > MOST_TEXT)
+  assert.equal(painted.slides.length, outline.length)
+  assert.deepEqual(logs.filter(log => log['event'] !== 'decks.process_ended'), [])
+  assert.deepEqual(logs.filter(log => log['runId'] === 'shared'), [])
+})
+
+test('the longest call a run may send reaches its process together with a nearly full deck, and is answered', { timeout: 60_000 }, async t => {
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const deck = await nearlyFull(engine)
+  for (let i = 0; i < 2; i++) {
+    const { text } = await send(engine, `long-${i}`, 'airdesign_get_app_state', {}, { deck, bytes: 4_000_000 })
+    assert.ok(deckId(text), text.slice(0, 300))
+    assert.ok(!text.includes('"isError":true'))
+  }
+  assert.deepEqual(logs.filter(log => ['memory', 'timeout'].includes(String(log['reason'])) || String(log['reason']).startsWith('over_')), [])
 })
 
 const confined = (file: string, args: readonly string[], allowed: Allowed) => startConfined(file, args, allowed, () => true)
@@ -467,7 +538,7 @@ test('an error keeps the kind of what went wrong and its length, and none of its
   const error = new DeckEngineError(said)
   assert.deepEqual([error.kind, error.reason], [{ reason: 'engine_error', length: said.length }, 'engine_error'])
   assert.doesNotMatch(`${error.stack} ${JSON.stringify(error)}`, /marker-7f3a/)
-  assert.deepEqual(['timeout', 'not_ended', 'too_large', 'exit_null', 'exit_137', 'system_ENOENT', 'exit_marker'].map(reason => new DeckEngineError(reason).kind), [{ reason: 'timeout' }, { reason: 'not_ended' }, { reason: 'too_large' }, { reason: 'exit_null' }, { reason: 'exit_137' }, { reason: 'system_ENOENT' }, { reason: 'engine_error', length: 11 }])
+  assert.deepEqual(['timeout', 'not_ended', 'exit_null', 'exit_137', 'system_ENOENT', 'exit_marker'].map(reason => new DeckEngineError(reason).kind), [{ reason: 'timeout' }, { reason: 'not_ended' }, { reason: 'exit_null' }, { reason: 'exit_137' }, { reason: 'system_ENOENT' }, { reason: 'engine_error', length: 11 }])
 })
 
 test('an answer without the picture that was asked for is noticed, in the engine’s own words', () => {

@@ -238,7 +238,7 @@ async function withEngine(t: TestContext, failure: (tries: number) => Error | nu
   return { ...c, tries: () => tries, told }
 }
 
-for (const [reason, tries, seconds, said] of [['no_slot', 20, 30, NOT_JUST_NOW], ['stopped', 20, 30, NOT_JUST_NOW], ['memory', 2, 600, TOO_LARGE], ['too_large', 2, 600, TOO_LARGE], ['memory_shared', 6, 600, NOT_JUST_NOW], ['timeout', 6, 600, NOT_JUST_NOW]] as const) {
+for (const [reason, tries, seconds, said] of [['no_slot', 20, 30, NOT_JUST_NOW], ['stopped', 20, 30, NOT_JUST_NOW], ['memory', 2, 600, TOO_LARGE], ['over_message_20000001', 2, 600, TOO_LARGE], ['memory_shared', 6, 600, NOT_JUST_NOW], ['timeout', 6, 600, NOT_JUST_NOW]] as const) {
   test(`a reply with a deck whose engine answers ${reason} goes out once, after ${tries} tries, with the run’s own files and a line that says so`, async t => {
     const c = await withEngine(t, () => new DeckEngineError(reason))
     await c.computer.finish(c.spec, 'Done.', FILES)
@@ -274,6 +274,7 @@ test('a download of a deck is refused with the codes of a Word file, the log say
     [new DeckEngineError('stopped'), busy, ['busy', undefined]],
     [new DeckEngineError('memory_shared'), notMade, ['lost', 'deck engine: memory_shared']],
     [new DeckEngineError('timeout'), notMade, ['lost', 'deck engine: timeout']],
+    [new DeckEngineError('over_waiting_24000001'), notMade, ['lost', 'deck engine: over_waiting']],
     [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: engine_error']],
     [new TypeError('no such slide'), notMade, ['lost', 'deck engine: other']],
   ] as const) {
@@ -284,7 +285,7 @@ test('a download of a deck is refused with the codes of a Word file, the log say
       assert.deepEqual(c.told().at(-1), line)
     }
   }
-  for (const reason of ['memory', 'too_large']) {
+  for (const reason of ['memory', 'over_message_20000001', 'over_text_8000001']) {
     failure = new DeckEngineError(reason)
     for (const [format, message] of [
       ['', 'This deck is too large to download as PowerPoint. Download it as PDF, or split it into two decks.'],
