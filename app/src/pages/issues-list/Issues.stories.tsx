@@ -559,6 +559,36 @@ export const IssueFromList: Story = {
     await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at} / \\d+`)))
   },
 }
+export const IssueClosedByMouse: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'After a return by mouse, keys act on the row under the pointer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Review the client FAQ' }))
+    await c.findByRole('group', { name: 'Issues in this list' })
+    await userEvent.click(within(canvasElement.querySelector<HTMLElement>('.crumb')!).getByRole('link', { name: 'Issues' }))
+    const closed = (await c.findByRole('button', { name: 'Review the client FAQ' })).closest('.il-row')
+    await expect(canvasElement.querySelector('.il-row.focused')).toBeNull()
+    const other = [...canvasElement.querySelectorAll<HTMLElement>('.il-row')].find(row => row !== closed)!
+    await userEvent.hover(other)
+    await userEvent.keyboard('x')
+    await waitFor(() => expect([...canvasElement.querySelectorAll('.il-row.selected')]).toEqual([other]))
+  },
+}
+export const IssueFromBoard: Story = {
+  ...page('/team/mkt/issues?view=board'),
+  name: 'Issue closed by keyboard is highlighted on the board',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Review the client FAQ$/ }))
+    await c.findByRole('group', { name: 'Issues in this list' })
+    await userEvent.keyboard('{Escape}')
+    const card = (await c.findByRole('button', { name: /Review the client FAQ$/ })).closest<HTMLElement>('.board-card')!
+    const other = [...canvasElement.querySelectorAll<HTMLElement>('.il-drag .board-card')].find(el => el !== card)!
+    await waitFor(() => expect(card).toHaveClass('il-focused'))
+    await waitFor(() => expect(getComputedStyle(card).boxShadow).not.toBe(getComputedStyle(other).boxShadow))
+  },
+}
 export const EmptyWorkspace: Story = {
   ...page('/issues', { fresh: true }),
   name: 'Empty list',

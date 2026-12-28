@@ -91,7 +91,7 @@
 .il-drag { border-radius: var(--r-item); }
 .il-drag .board-card { cursor: pointer; }
 .il-drag .board-card.dragging { opacity: .45; transform: none; }
-[data-focus=key] .il-drag .board-card.il-focused { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 40%), var(--shadow-control); }
+[data-input=key] .il-drag .board-card.il-focused { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent), transparent 40%), var(--shadow-control); }
 .il-drag .board-card-title .list-status { margin-right: 0; }
 .il-bchip-sq { width: 26px; padding: 0; justify-content: center; }
 .il-bproj > .ico { color: var(--pending); }

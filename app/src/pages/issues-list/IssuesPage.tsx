@@ -2,7 +2,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import type { Issue, IssueFilter, IssueListPrefs } from '../../../../shared/index.ts'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate } from '../../design-system/index.ts'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate, isViaKey } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { useStore, update, getState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
@@ -191,7 +191,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   useLayoutEffect(() => {
     const id = takeReturnedIssue()
-    if (id && flatIds.includes(id)) setFocusId(id)
+    if (id && isViaKey() && flatIds.includes(id)) setFocusId(id)
   }, [flatIds])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
