@@ -172,6 +172,8 @@
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
 .cm-head-end { margin-left: auto; }
+.iss-activity [data-pointed] { scroll-margin-block: var(--space-4); outline: 2px solid var(--accent); outline-offset: -2px; }
+.iss-activity .rp[data-pointed] { border-radius: var(--r-md); outline-offset: 4px; }
 .cm-tools { display: flex; align-items: center; gap: var(--space-0-5); margin-block: calc(-1 * var(--space-1)); opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
 .iss-cm .actfeed-card:hover .cm-tools, .cm-tools:focus-within, .cm-tools:has([aria-expanded=true]) { opacity: 1; }
 @media (hover: none) { .cm-tools { opacity: 1; } }

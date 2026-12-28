@@ -56,6 +56,70 @@ export const InboxLongEvent: Story = {
   name: 'Inbox long event',
 }
 
+const LONG_THREAD = Array.from({ length: 14 }, (_, i): AppState['activity'][string][number] => ({
+  id: 'talk-' + i, kind: 'comment', who: i % 2 ? 'mv' : 'ln', text: `Client group ${i + 1} is checked against the list.`, at: new Date(Date.UTC(2026, 11, 1, 8, i)).toISOString(),
+}))
+const withMention = () => update(s => ({
+  activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), ...LONG_THREAD] },
+  inbox: [
+    notice('n-comment', { who: 'ln', kind: 'mention', line: 'Lan mentioned you', comment: 'talk-6', body: { text: 'Client group 7 is checked against the list.' } }),
+    ...s.inbox.filter(n => n.issue !== 'ADV-1'),
+  ],
+}))
+const commentWith = (doc: Document, text: string) => [...doc.querySelectorAll<HTMLElement>('.iss-activity article')].find(one => one.textContent.includes(text))
+const inPane = (el: Element) => {
+  const [box, pane] = [el, el.closest('.iss-body')!].map(one => one.getBoundingClientRect()) as [DOMRect, DOMRect]
+  return box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1
+}
+const atMention = async (doc: Document) => {
+  const comment = await waitFor(() => {
+    const found = commentWith(doc, 'Client group 7 ')
+    expect(found, 'the comment is in the issue').toBeTruthy()
+    return found!
+  }, { timeout: 5000 })
+  await waitFor(() => expect(inPane(comment), 'the comment is in sight').toBe(true))
+  return comment
+}
+
+export const InboxMention: Story = {
+  ...page('/inbox/n-comment', { setup: withMention }),
+  name: 'Inbox mention opens at its comment',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const comment = await atMention(doc)
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
+export const InboxMentionAt320: Story = {
+  ...inFrame('pages--inbox-mention', 320, 'Inbox mention at 320px'),
+  name: 'Inbox mention opens at its comment at 320px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-mention', (found: Document) => !!commentWith(found, 'Client group 7 '))
+    const comment = await atMention(doc)
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+  },
+}
+export const InboxMentionStepping: Story = {
+  ...page('/inbox', { setup: withMention }),
+  name: 'Stepping through the Inbox keeps the focus in the list',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const row = await waitFor(() => {
+      const found = rowOf(doc, 'Lan mentioned you')
+      expect(found).toBeTruthy()
+      return found!
+    })
+    row.focus()
+    await userEvent.keyboard('j')
+    const comment = await atMention(doc)
+    await expect(doc.activeElement).toBe(rowOf(doc, 'Lan mentioned you'))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(doc.activeElement).toBe(comment))
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(doc.activeElement).toBe(rowOf(doc, 'Follow up on invoice')))
+  },
+}
+
 export const InboxPhone: Story = {
   ...page('/inbox', { setup: prepend(notice('n-phone-chat', { issue: null, session: 'email', line: 'Legan needs your input' })) }),
   name: 'Inbox at phone width',
