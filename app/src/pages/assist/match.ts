@@ -84,6 +84,7 @@ export const STATUS_TYPES = [
 ]
 const ISSUE_TYPE: Record<string, string> = { triage: 'unstarted', backlog: 'backlog', todo: 'unstarted', 'in-progress': 'started', 'in-review': 'started', done: 'completed', canceled: 'canceled' }
 const PROJECT_TYPE: Record<string, string> = { backlog: 'backlog', planned: 'unstarted', active: 'started', paused: 'started', completed: 'completed', canceled: 'canceled' }
+const PROJECT_DONE = ['completed', 'canceled']
 const reviewType = (status: string): string => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -234,7 +235,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   }
   for (const p of wants('projects') ? state.projects : []) {
     out.push({
-      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
+      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team, done: PROJECT_DONE.includes(p.status),
       statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id) ?? null, created: null,
       hay: [p.name, p.summary, teamName(p.team)],
     })
@@ -243,7 +244,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const people = firstById(initiatives.length ? state.people : [])
   for (const n of initiatives) {
     out.push({
-      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
+      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name, done: PROJECT_DONE.includes(n.status),
       statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: n.creator ?? n.owner ?? null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
       hay: [n.name, (n.owner === 'legan' ? state.agent.name : people.get(n.owner)?.name) || ''],
     })
