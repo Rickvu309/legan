@@ -16,7 +16,7 @@ import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels, read
 import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
 import { newKey } from '../hub-callers.mjs'
 import { newInvitation } from '../hub-invite.mjs'
-import { bornAt, hubServiceOf, isStill, recordOf } from '../hub-service.mjs'
+import { bornAt, foundAgain, hubServiceOf, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
 import { tailnetOf } from '../tailscale.mjs'
@@ -98,12 +98,24 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     })
     return { code, said }
   }
-  t.after(async () => {
+  const stopHub = async () => {
     const live = store.live()
-    store.saveSettings({ on: false, port: null })
-    if (live && live.pid !== process.pid && await isStill(live)) signalTo(live.pid, 'SIGKILL')
-    await backend.close()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    try {
+      store.saveSettings({ on: false, port: null })
+    } finally {
+      if (live && live.pid > 2 && live.pid !== process.pid && live.pid !== process.ppid && (await foundAgain(live))?.sure) signalTo(live.pid, 'SIGKILL')
+    }
+  }
+  t.after(async () => {
+    try {
+      await stopHub()
+    } finally {
+      try {
+        await within(WIDE, backend.close(), 'the stand-in hub backend to close')
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+      }
+    }
   })
   return { dir, backend, home, network, store, run, cli, token, env, port: () => store.settings().port, log: () => existsSync(join(home.home, 'hub.log')) ? readFileSync(join(home.home, 'hub.log'), 'utf8') : '' }
 }
@@ -749,7 +761,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     assert.ok(!patient.lines.some(line => /moves to Legan runner/.test(line)))
     patient.finisher()()
     assert.equal(await first.whole, 'first last')
-    await patient.done
+    await within(WIDE, patient.done, 'the hub to finish moving versions')
     setClock(0)
     const hasty = await updating(t, { finishMs: 5000, patienceMs: 500 })
     const second = await hasty.open()
@@ -759,7 +771,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     await eventually(() => hasty.lines.some(line => /moves to Legan runner/.test(line)), 'the hub to lose its patience', 5000)
     hasty.finisher()()
     assert.equal(await second.whole, 'first last')
-    await hasty.done
+    await within(WIDE, hasty.done, 'the hub to finish moving versions')
   })
 }
 
@@ -867,8 +879,18 @@ async function updating(t, times) {
   here.store.saveCallers([{ id: 'c1', name: 'desk', hash, device: { id: 'n1', user: '1' }, addedAt: '' }])
   const lines = []
   let ended = null
-  const done = hubService({ ...here, log: line => lines.push(line), lookMs: 10, own: join(realpathSync(versions), '1.0.0'), ...times }).then(code => { ended = code; return code })
-  t.after(async () => { here.store.saveSettings({ on: false, port: null }); finish?.(); await done })
+  let stopping = false
+  const store = { ...here.store, settings: () => stopping ? { on: false, port: null } : here.store.settings() }
+  const done = hubService({ ...here, store, log: line => lines.push(line), lookMs: 10, own: join(realpathSync(versions), '1.0.0'), ...times }).then(code => { ended = code; return code })
+  t.after(async () => {
+    stopping = true
+    try {
+      here.store.saveSettings({ on: false, port: null })
+    } finally {
+      finish?.()
+      await within(WIDE, done, 'the updating hub to stop')
+    }
+  })
   await eventually(() => here.store.live()?.address, 'the hub')
   const open = async () => {
     const { path, headers, body } = message(key)
@@ -894,7 +916,7 @@ test('a new version cuts no answer: the hub moves when none is open, and takes r
   assert.equal(hub.ended(), null)
   hub.finisher()()
   assert.equal(await second.whole, 'first last')
-  await hub.done
+  await within(WIDE, hub.done, 'the hub to finish moving versions')
   assert.equal(hub.ended(), 75)
 })
 
@@ -907,7 +929,7 @@ test('a hub that is never quiet moves in the end, and still finishes what is ope
   assert.equal(hub.ended(), null)
   hub.finisher()()
   assert.equal(await first.whole, 'first last')
-  await hub.done
+  await within(WIDE, hub.done, 'the hub to finish moving versions')
   assert.equal(hub.ended(), 75)
 })
 
@@ -921,7 +943,7 @@ test('a hub that is told to stop while it moves stays off', POSIX, async t => {
       stop(hub)
       hub.finisher()()
       assert.equal(await first.whole, 'first last')
-      await hub.done
+      await within(WIDE, hub.done, 'the hub to finish moving versions')
       assert.equal(hub.ended(), 0)
     })
   }
