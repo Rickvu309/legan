@@ -69,8 +69,10 @@ function watched(t: TestContext, s: Setup): string[] {
   const { files } = s.platform
   const { remove } = files
   const gone: string[] = []
+  const stillNamed: string[] = []
+  t.after(() => assert.deepEqual(stillNamed, [], 'a file that a message names is not removed'))
   t.mock.method(files, 'remove', async (key: string) => {
-    assert.ok(!(await namedIn(s)).includes(key), 'a file that a message names is not removed')
+    if ((await namedIn(s)).includes(key)) stillNamed.push(key)
     if (filesOf(s).includes(key)) gone.push(key)
     await remove(key)
   })
