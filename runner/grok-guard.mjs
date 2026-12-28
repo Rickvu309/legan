@@ -11,6 +11,12 @@ const WRAPPED = new RegExp(`^${AT_THE_EDGE}|${AT_THE_EDGE}$`, 'u')
 const BROKEN = /[\p{Cc}\u2028\u2029\\]|%(?:2e|2f|5c)/iu
 const NOT_PLAIN = /^(?:[~$@]|[a-z][a-z0-9+.-]*:)/i
 
+const SETTINGS = [
+  String.raw`\.git(?:/.*)?`, String.raw`\.mcp\.json`, String.raw`\.claude/settings(?:\.local)?\.json`, String.raw`\.cursor/hooks\.json`, String.raw`\.grok/(?:hooks(?:/.*)?|(?:config|managed_config|requirements|sandbox)\.toml)`,
+  String.raw`\.(?:bashrc|bash_profile|bash_login|bash_logout|profile|zshrc|zshenv|zprofile|zlogin|zlogout|kshrc|cshrc|tcshrc|inputrc|xprofile)`, String.raw`\.ssh(?:/.*)?`,
+]
+const KEPT = new RegExp(`(?:^|/)(?:${SETTINGS.join('|')})$`, 'i')
+
 const SAID = {
   tool: 'This tool is not available here. Use read_file, list_dir, grep, search_replace, write or todo_write.',
   web: 'This work may not search the web. Go on without it.',
@@ -20,6 +26,7 @@ const SAID = {
   glob: 'Write the glob plainly, such as *.md or notes/**. It filters the files under path and can not lead out of that folder.',
   outside: 'This work can use only the files in its own folder and the files it was given. Go on with those.',
   write: 'This work can change files only in its own folder.',
+  settings: 'This file holds settings of Git, a shell or another program, and this work can not change it. Go on without that change.',
   readOnly: 'This work can read files but not change them.',
   around: 'This folder holds places that are closed to this work. Name a folder further in.',
   limits: 'Legan could not check this call, so it was not run. Go on without it.',
@@ -67,6 +74,7 @@ function placeRefused(at, kind, { folder, reads, writes, closed, never, signIn }
   const roots = (kind.writes ? [folder] : [folder, ...reads]).map(root => landing(root))
   const around = roots.filter(root => holds(root, at))
   if (!around.length) return kind.writes ? SAID.write : SAID.outside
+  if (kind.writes && KEPT.test(at.slice(landing(folder).length))) return SAID.settings
   const shut = never.map(place => landing(place))
   const signIns = [signIn, landing(signIn)]
   const others = closed.map(place => landing(place))

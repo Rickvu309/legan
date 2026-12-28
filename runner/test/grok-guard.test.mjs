@@ -95,6 +95,23 @@ test('writes stay in the folder of the run, and only when it may write', UNIX, t
   }
 })
 
+test('settings of programs in the folder are read and not written', UNIX, t => {
+  const { at, says } = computer(t)
+  mkdirSync(at('work/.git/hooks'), { recursive: true })
+  symlinkSync(at('work/.git'), at('work/way'))
+  symlinkSync(at('work/.bashrc'), at('work/start.txt'))
+  const kept = [
+    '.git', '.git/config', '.git/hooks/pre-commit', '.GIT/config', 'sub/.git/config', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json', '.grok/config.toml', '.grok/requirements.toml', '.grok/managed_config.toml', '.grok/sandbox.toml', '.grok/hooks/h.json', '.cursor/hooks.json',
+    '.bashrc', '.Bashrc', 'sub/.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.kshrc', '.cshrc', '.inputrc', '.xprofile', '.ssh/config',
+  ]
+  const open = ['.legan-check.md', '.legan-check-deck.md', '.gitignore', '.gitattributes', '.github/workflows/a.yml', '.env', '.vscode/settings.json', '.cursor/rules/a.mdc', '.claude/notes.md', '.grok/skills/x/SKILL.md', 'AGENTS.md', 'git/config', 'settings.json', 'bashrc.md', '.bashrc.md']
+  for (const tool of ['write', 'search_replace']) {
+    for (const path of [...kept, 'way/config', 'start.txt']) refused(says(tool, reaching[tool](path)), `${tool} ${path}`)
+    for (const path of open) allowed(says(tool, reaching[tool](path)), `${tool} ${path}`)
+  }
+  for (const path of [...kept, ...open]) allowed(says('read_file', { target_file: path }), path)
+})
+
 test('a path is taken only in its plain form', UNIX, t => {
   const { at, says } = computer(t)
   const wraps = [' ', '\t', '\n', '\r\n', '\u00a0', '\u200b', '\ufeff', '\u2028', '"', '\'', '`', '\u201c', '\u2019', '\u00ab']
