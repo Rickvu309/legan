@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { Secret } from './platform/index.ts'
 import { listening, type Ask, type Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
-import { eachFinds, oneWorkspace, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
+import { eachFinds, oneWorkspace, pageOf, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
 
 const place = await oneWorkspace()
 const { platform, channels, fresh, owner, admin, member, colleague, guest, stranger } = place
@@ -123,13 +122,13 @@ test('B9 a page of a person taken off the list starts over without the document'
   const id = 'taken-back'
   const shared = { visibility: 'Restricted', access: listed }
   const words = await document(member, id, shared)
-  const { seq } = await colleague.ok<{ seq: number }>('GET', '/sync/snapshot')
+  const { goesOn } = await pageOf(colleague)
   assert.deepEqual(await whoFinds([colleague], words, read), eachFinds([colleague], words))
-  const open = await listening(place, colleague, `/sync/stream?after=${seq}`, async () => {
+  const open = await listening(place, colleague, goesOn, async () => {
     await document(member, id, { visibility: 'Restricted', access: [] })
     await document(colleague, 'after-taken-back', { visibility: 'Restricted' })
   }, 'Title after-taken-back.', true)
-  const later = await listening(place, colleague, `/sync/stream?after=${seq}`, async () => {}, 'event: ready', true)
+  const later = await listening(place, colleague, goesOn, async () => {}, 'event: ready', true)
   await waitsFor(t, '2c', async () => {
     assert.deepEqual([open, later].map(said => said.includes('event: resync')), [true, true])
     for (const word of words) assert.ok(![open, later].some(said => said.includes(word)), word)
@@ -137,26 +136,39 @@ test('B9 a page of a person taken off the list starts over without the document'
   })
 })
 
-const ifNew = (tag: string) => colleague.ask('GET', { path: '/sync/snapshot', headers: { 'if-none-match': tag } })
+const ifNew = (headers: Record<string, string>) => colleague.ask('GET', { path: '/sync/snapshot', headers })
 
 test('B10 a page with a copy from before a change of rights is sent a new one', async t => {
-  platform.config.edgeSecret = new Secret('test-key')
-  t.after(() => { platform.config.edgeSecret = null })
   const words = await document(member, 'copied', { visibility: 'Restricted', access: listed })
-  const copy = await ifNew('')
-  const tag = copy.headers['etag'] ?? ''
-  assert.ok(tag && words.every(word => copy.text.includes(word)))
-  assert.equal((await ifNew(tag)).status, 304)
+  const copy = await ifNew({})
+  const { resume } = JSON.parse(copy.text) as { resume?: string }
+  const held: Record<string, string> = resume ? { 'x-legan-resume': resume } : { 'if-none-match': copy.headers['etag'] ?? '' }
+  assert.ok(words.every(word => copy.text.includes(word)))
+  assert.equal((await ifNew(held)).status, 304)
   await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id: 'copied', op: 'patch', data: { access: [] } }] })
-  const next = await ifNew(tag)
+  const next = await ifNew(held)
   await waitsFor(t, '2c routes', async () => assert.deepEqual([next.status, words.filter(word => next.text.includes(word))], [200, []]))
 })
 
 const numbersOf = async (who: Person) => JSON.stringify((await who.ok<{ numbers: object }>('GET', '/sync/snapshot')).numbers)
 
-test('B12 the counts of issues name only the teams whose issues a person reads', async t => {
-  await owner.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
-  await onlyFor(t, '2c routes', ['QUI'], [member, colleague], { control: [], from: numbersOf })
+test('B12 the counts of issues do not name a team whose issues a person may not read', async t => {
+  for (const who of [stranger, member]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
+  assert.deepEqual(await whoFinds([stranger], ['QUI'], numbersOf), eachFinds([stranger], ['QUI']))
+  await waitsFor(t, '2c routes', async () => assert.deepEqual(await whoFinds([admin, guest], ['QUI'], numbersOf), []))
+})
+
+const pageWithout = async (who: Person) => {
+  const { resume: _resume, ...page } = JSON.parse((await pageOf(who)).text) as Record<string, unknown>
+  return JSON.stringify(page)
+}
+
+test('B12 the page of a person is the same before and after a write they may not read', async t => {
+  const before = [await pageWithout(member), await pageWithout(colleague)]
+  await document(member, 'uncounted', { visibility: 'Restricted' })
+  const after = [await pageWithout(member), await pageWithout(colleague)]
+  assert.notEqual(after[0], before[0])
+  await waitsFor(t, '2c routes', async () => assert.equal(after[1], before[1]))
 })
 
 test('B14 a document kept from a removed project is restricted and has no team', async t => {

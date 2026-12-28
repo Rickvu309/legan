@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { modules } from '../modules.ts'
 import { identity, type IdentityHandle } from '../modules/identity/index.ts'
-import type { AccountId, Module } from '../platform/index.ts'
+import { Secret, type AccountId, type Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, type TestPlatformOptions } from '../platform/testing/index.ts'
 import { asForNobody, listening, twoAccounts, type Ask, type Person } from './addresses.ts'
 import type { StandIn } from './standInComputer.ts'
@@ -35,7 +35,8 @@ const standInMembers = (joined: Joined, workspaceOf = (person: AccountId) => joi
 export async function oneWorkspace(options: TestPlatformOptions = {}) {
   const joined = new Map<AccountId, { workspace: AccountId; role: 'Admin' | 'Member' | 'Guest' }>()
   const two = await twoAccounts(options, modules.flatMap(one => (one.name === identity.name ? [one, standInMembers(joined)] : [one])))
-  const { first: owner, second: stranger, person } = two
+  const { first: owner, second: stranger, person, platform } = two
+  platform.config.edgeSecret = new Secret('test-key')
   await owner.ok('POST', '/auth/workspace', { name: 'Kestrel', slug: 'kestrel' })
   const joins = async (name: string, role: 'Admin' | 'Member' | 'Guest') => {
     const who = await person(name)
@@ -47,10 +48,20 @@ export async function oneWorkspace(options: TestPlatformOptions = {}) {
 
 export type Workspace = Awaited<ReturnType<typeof oneWorkspace>>
 
-export async function recordsOf(place: Workspace, who: Person): Promise<string> {
+export async function pageOf(who: Person): Promise<{ text: string; goesOn: string; resume: string | undefined }> {
   const { status, text } = await who.ask('GET', { path: '/sync/snapshot' })
   assert.equal(status, 200, text)
-  return text + await listening(place, who, '/sync/stream?after=0', async () => {}, 'event: ready')
+  const { seq, resume } = JSON.parse(text) as { seq: number; resume?: string }
+  return { text, resume, goesOn: `/sync/stream?${resume ? `resume=${resume}` : `after=${seq}`}` }
+}
+
+const pages = new WeakMap<Person, string>()
+
+export async function recordsOf(place: Workspace, who: Person): Promise<string> {
+  const { text, goesOn, resume } = await pageOf(who)
+  const from = resume ? pages.get(who) ?? goesOn : '/sync/stream?after=0'
+  pages.set(who, goesOn)
+  return text + await listening(place, who, from, async () => {}, 'event: ready', !!resume)
 }
 
 export async function pickOf(place: Workspace, who: Person, { machineId, signIn: { agent, method, label } }: StandIn) {
