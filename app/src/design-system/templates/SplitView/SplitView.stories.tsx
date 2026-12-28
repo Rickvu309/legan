@@ -262,7 +262,14 @@ const widthMoves = (canvasElement: HTMLElement) => root(canvasElement).getAnimat
 
 const mainBox = (canvasElement: HTMLElement) => within(canvasElement).getByRole('main', { hidden: true }).closest<HTMLElement>('.split-main')!
 const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1)
-const arrived = (canvasElement: HTMLElement) => Promise.all(pane(canvasElement)!.getAnimations().map(a => a.finished))
+const arrived = async (canvasElement: HTMLElement) => {
+  const animations = pane(canvasElement)!.getAnimations()
+  const finished = Promise.all(animations.map(a => a.finished))
+  await waitFor(() => finished, {
+    timeout: 3000,
+    onTimeout: error => new Error(`Timed out waiting for the document pane animations. Saw ${animations.map(a => a.playState).join(', ')}`, { cause: error }),
+  })
+}
 
 export const ExpandHoldsPane: Story = {
   name: 'Expand holds the pane content until it settles',
