@@ -5,7 +5,7 @@ import {
 } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { byIdIndex, childrenIndex, NeedsInput, useNeedsInput } from './Parts.tsx'
-import type { groupIssues } from './model.ts'
+import { boardCreated, type groupIssues } from './model.ts'
 
 type Group = ReturnType<typeof groupIssues>[number]
 type Glyph = { person?: string | null | undefined; dot?: string | null | undefined; icon?: string | null | undefined }
@@ -92,7 +92,7 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
           : null}
         title={issue.title}
         chips={chips.length ? chips : null}
-        footer={props.created && issue.created ? 'Created ' + issue.created : null}
+        footer={props.created ? boardCreated(issue) : null}
         selected={selected}
         dragging={dragging}
         setSize={setSize}
