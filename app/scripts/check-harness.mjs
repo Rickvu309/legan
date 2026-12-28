@@ -335,6 +335,22 @@ rule('css/no-bare-focus-outline', 'error', 'The focus ring shows only after keyb
   }
 })
 
+const topLevel = (s, cut) => { const parts = []; let depth = 0, cur = ''; for (const c of s) { if (c === '(' || c === '[') depth++; if (c === ')' || c === ']') depth--; if (!depth && cut(c)) { if (cur) parts.push(cur); cur = '' } else cur += c } if (cur) parts.push(cur); return parts }
+const compounds = selector => topLevel(selector.trim(), c => /[\s>+~]/.test(c))
+const pseudoGroups = compound => { const groups = []; let depth = 0, open = -1; for (let i = 0; i < compound.length; i++) { const c = compound[i]; if (c === '(' && !depth++) open = i; if (c === ')' && !--depth) groups.push({ name: /:([\w-]+)$/.exec(compound.slice(0, open))?.[1] ?? '', body: compound.slice(open + 1, i) }) } return groups }
+const outside = compound => { let out = '', depth = 0; for (const c of compound) { if (c === '(') depth++; else if (c === ')') depth--; else if (!depth) out += c } return out }
+const named = compound => /[.#[]/.test(outside(compound)) || pseudoGroups(compound).some(g => /^(?:is|where)$/.test(g.name) && splitTop(g.body).every(arm => named(compounds(arm).at(-1) ?? '')))
+rule('css/has-names-its-subject', 'error', 'After :has(), every later part of the selector names a class, an id or an attribute. Chrome keeps one list of what to restyle for all :has() rules, so a bare tag there restyles every such element on the page at each key typed, and * or :not() restyles the whole page. Give the part a class, or set the state as a class from React. Rules under @media print are exempt: they are not read on screen.', report => {
+  for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
+    if (!r.selector.includes(':has(') || r.at.some(a => /^@media\s+print\b/.test(a))) continue
+    for (const sel of splitTop(r.selector)) {
+      const parts = compounds(sel), from = parts.findIndex(p => p.includes(':has('))
+      const bare = from < 0 ? undefined : parts.slice(from + 1).find(p => !named(p))
+      if (bare) report(f, r.line, `${sel.replace(/\s+/g, ' ')} restyles every ${/^[a-z][\w-]*/i.exec(bare)?.[0] ?? 'element'} under its :has() at each change; give "${bare}" a class, an id or an attribute`)
+    }
+  }
+})
+
 const tokenDurations = Object.fromEntries([...read(join(DS, 'tokens', 'tokens.css')).matchAll(/(--duration-[\w-]+)\s*:\s*([\d.]+m?s)/g)].map(m => [m[1], m[2]]))
 const ms = t => { t = t.trim(); const v = t.match(/^var\((--[\w-]+)\)$/); if (v) t = tokenDurations[v[1]] || '0ms'; const m = t.match(/^(-?[\d.]+)(m?s)$/); return m ? parseFloat(m[1]) * (m[2] === 's' ? 1000 : 1) : null }
 const MOTION_CAP = 350

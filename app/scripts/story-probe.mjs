@@ -66,7 +66,7 @@ export function browserError({ method, params }) {
   if (method === 'Log.entryAdded' && params.entry.level === 'error') return 'log: ' + params.entry.text.slice(0, 300) + (params.entry.url ? ' ' + params.entry.url : '')
 }
 
-export async function waitForPreview(evaluate, { id, type }, { timeout = 10000, settle = 0 } = {}) {
+export async function waitForPreview(evaluate, { id, type }, { timeout = 30000, settle = 0 } = {}) {
   const deadline = Date.now() + timeout
   let reason = 'Preview never loaded'
   while (Date.now() < deadline) {

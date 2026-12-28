@@ -79,7 +79,7 @@ test('with reading off a result comes back whole, and the next answer gets only 
   assert.match((await c.settle()).join(), /The total is 4100/)
   const next = await c.prompt('And now?')
   assert.match(next, /ISS-1 \| \w+ \| Write the client memo/)
-  assert.doesNotMatch(next, /4100/)
+  assert.doesNotMatch(next, /The total is|\b4100\b/)
 })
 
 test('with reading off “Not this” takes the work back, and the next answer gets none of what Legan said about it', async t => {
