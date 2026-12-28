@@ -201,8 +201,9 @@ export const CompareTwoWays: Story = {
     await expect(d.getByText('Compare with')).toBeVisible()
     await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
     await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
-    const middle = (el: Element) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    const sentence = d.getByText(says).getBoundingClientRect(), choices = switcher.getBoundingClientRect()
+    if (window.innerWidth > 760) await expect(Math.abs((sentence.top + sentence.bottom - choices.top - choices.bottom) / 2), 'the choice is on the line of the sentence').toBeLessThanOrEqual(1)
+    else await expect(choices.top, 'the choice is under the sentence').toBeGreaterThanOrEqual(sentence.bottom)
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
     await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
     await expect(marked('added')).toEqual([TAB_LINE])
