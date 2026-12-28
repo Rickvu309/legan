@@ -42,6 +42,21 @@ test('two accounts with one name stay two rows, and a missing name or a rest is 
   assert.deepEqual((['computer', 'account', 'model'] as const).map(by => tokenTable(rest, by).rows[0]!.name), ['Other computers', 'Other accounts', 'Other models'])
 })
 
+test('teammates whose name was removed are one line, and nobody is put there because of how they are named', () => {
+  const former = (id: string) => ({ id, machine: null, name: null, former: true as const })
+  const named = (id: string, name: string) => ({ id, machine: null, name })
+  const by = (callers: HubUsageWeek['callers'], ...ids: string[]) =>
+    tokenTable(week(ids.map((caller, i) => row({ caller, output: 50 + i })), { callers }), 'computer').rows.map(({ name, requests, numbers }) => [name, requests, numbers?.output])
+  assert.deepEqual(by([former('guest_a')], 'guest_a', 'guest_a'), [['A former teammate', 4, 101]])
+  assert.deepEqual(by([former('guest_a'), former('guest_b')], 'guest_a', 'guest_b'), [['Former teammates', 4, 101]])
+  assert.deepEqual(by([former('guest_a'), former('guest_b')], 'guest_a'), [['A former teammate', 2, 50]])
+  assert.deepEqual(by([former('guest_a'), named('guest_b', 'A former teammate'), named('guest_c', 'A former teammate')], 'guest_a', 'guest_b', 'guest_c').toSorted((a, b) => Number(a[2]) - Number(b[2])), [
+    ['A former teammate', 2, 50], ['A former teammate', 2, 51], ['A former teammate', 2, 52],
+  ])
+  assert.deepEqual(by([former('guest_a'), { id: 'former', machine: null, name: null }], 'guest_a', 'former').toSorted(), [['A former teammate', 2, 50], ['Unnamed computer', 2, 51]])
+  assert.deepEqual(tokenTable(week([row({ caller: 'guest_a' }), row({ caller: 'guest_b' })], { callers: [former('guest_a'), former('guest_b')] }), 'model').rows.length, 1)
+})
+
 test('weeks start on Monday and go back to the first count', () => {
   assert.equal(thisWeek(new Date(2026, 11, 24, 23, 50)), '2026-12-21')
   assert.equal(thisWeek(new Date(2026, 11, 27, 0, 5)), '2026-12-21')
