@@ -1,111 +1,62 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AgentId, SourceAnswer, SourcePick, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentId } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
-import { HttpError, type AccountId } from '../../platform/index.ts'
-import type { StartInput } from './index.ts'
-import { account, bench, MARK, REPO } from './testing/router.ts'
+import type { AccountId, Queryable } from '../../platform/index.ts'
+import { asksFirst, type TakenPick } from './ownChoice.ts'
+import { bench } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
-const BOTH = [account('claude', MARK), account('codex', null)]
-const kept = (agent: AgentId): SourcePick => ({ agent, kept: true }) as SourcePick
-
-const picks = (agent: AgentId, taken = false): Partial<StartInput> => ({ agent, pick: taken ? kept(agent) : { agent } })
-
-const asks = (error: unknown): boolean => {
-  assert.ok(error instanceof HttpError)
-  assert.deepEqual([error.status, error.code], [409, 'agent_not_chosen'])
-  assert.match(error.message, /Codex/)
-  return true
-}
+const CODEX: TakenPick = { agent: 'codex' }
+const KEPT: TakenPick = { ...CODEX, kept: true }
+const [me, colleague] = [newAccount(), newAccount()]
+const unread: Queryable = { query: () => assert.fail('nothing has to be read for this') }
+const nothing = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Queryable
 
 function codexByChoice(t: TestContext) {
   t.after(() => Object.assign(LIST.codex, { byChoice: false }))
   Object.assign(LIST.codex, { byChoice: true })
 }
 
-async function people(router: boolean) {
-  const s = await bench({ router })
-  const owner = s.person.accountId
-  const colleague = newAccount()
-  const [mine, theirs] = [await s.computer('Mine', BOTH), await s.computer('Theirs', BOTH, undefined, colleague)]
-  const agents = async () => (await s.platform.db.query<{ agent: string }>('select agent from runs_runs order by n')).rows.map(({ agent }) => agent)
-  const by = (person: AccountId, more: Partial<StartInput> = {}) => s.start({ startedBy: person, ...more })
-  return { s, owner, colleague, mine, theirs, agents, by }
-}
+const reasonOf = async (q: Queryable, person: AccountId, settings: unknown, pick: TakenPick | null, agent: AgentId | null = 'codex') =>
+  (await asksFirst(q, { accountId: me, person, settings }, agent, pick))?.reason ?? null
 
-for (const router of [true, false]) {
-  const how = router ? 'with the rule on' : 'with ROUTER=off'
+test('an agent that nobody has to choose first, and one Legan does not know, are never asked about, and nothing is read', async () => {
+  for (const agent of ['claude', 'codex', 'third', null] as (AgentId | null)[]) for (const pick of [KEPT, null]) assert.equal(await reasonOf(unread, colleague, null, pick, agent), null)
+})
 
-  test(`${how}: a model somebody else kept on an issue asks a person who never chose that agent, and nothing starts`, async t => {
-    codexByChoice(t)
-    const { by, colleague, agents, s, theirs } = await people(router)
-    await assert.rejects(by(colleague, picks('codex', true)), asks)
-    assert.deepEqual([await agents(), await s.claim(theirs)], [[], []])
-  })
-
-  test(`${how}: a message in a colleague’s conversation asks a person who never chose the agent it ran with`, async t => {
-    codexByChoice(t)
-    const { s, by, owner, colleague, mine, agents } = await people(router)
-    const first = await by(owner, { sessionId: 'ses-shared', ...picks('codex') })
-    const [spec] = await s.claim(mine)
-    assert.equal(spec?.agent, 'codex')
-    await s.finish(mine, first.id, spec!.leaseToken, { type: 'done', text: 'Done.', files: [] })
-    if (router) await assert.rejects(by(colleague, { sessionId: 'ses-shared' }), asks)
-    else await by(colleague, { sessionId: 'ses-shared' })
-    assert.deepEqual(await agents(), router ? ['codex'] : ['codex', 'claude'])
-  })
-
-  test(`${how}: the default agent of one person is not the choice of a colleague`, async t => {
-    codexByChoice(t)
-    const { s, by, owner, colleague, agents } = await people(router)
-    await s.set({ agent: 'codex' })
-    await assert.rejects(by(colleague), asks)
-    assert.equal((await by(owner)).agent, 'codex')
-    assert.deepEqual(await agents(), ['codex'])
-  })
-
-  test(`${how}: a person who chose the agent by hand gets it, and from then on a kept model counts for them`, async t => {
-    codexByChoice(t)
-    const { by, colleague, agents } = await people(router)
-    await by(colleague, picks('codex'))
-    await by(colleague, picks('codex', true))
-    assert.deepEqual(await agents(), ['codex', 'codex'])
-  })
-
-  test(`${how}: a kept model counts for a person whose default agent or saved setting names the agent`, async t => {
-    codexByChoice(t)
-    const { s, by, owner, agents } = await people(router)
-    await s.set({ agent: 'codex' })
-    await by(owner, picks('codex', true))
-    await s.set({ agent: 'claude', routes: { document: { agent: 'codex', source: null, model: null } } })
-    await by(owner, picks('codex', true))
-    assert.deepEqual(await agents(), ['codex', 'codex'])
-  })
-
-  test(`${how}: for an agent that nobody has to choose first a kept model counts for everybody`, async () => {
-    const { by, colleague, agents } = await people(router)
-    for (const agent of ['codex', 'claude'] as const) await by(colleague, picks(agent, true))
-    assert.deepEqual(await agents(), ['codex', 'claude'])
-  })
-}
-
-test('the target of the last build asks a person who never chose its agent: the page hears it, and a build does not start', async t => {
+test('what the person chooses now counts at once, and nothing is read', async t => {
   codexByChoice(t)
-  const { s, mine, owner, agents } = await people(true)
-  const { id, source } = await s.keyOf(mine, 'codex')
-  const pick = (taken: boolean) => ({ source, machine: mine.machineId, model: null, ...(taken && { kept: true }) }) as SourcePick
-  const build = (n: number, taken: boolean) => s.start({
-    startedBy: owner, sessionId: `wo-${n}`, prompt: 'Build it.', machineId: mine.machineId, pick: pick(taken),
-    work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
-  })
-  const preview = async () => (await (await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind: 'build', repository: REPO, pick: pick(true) } })).json()) as SourceAnswer
-  const before = await preview()
-  assert.deepEqual([before.chosen, before.refused?.reason], [null, 'agent_not_chosen'])
-  assert.match(before.refused?.text ?? '', /Codex/)
-  await assert.rejects(build(1, true), asks)
-  assert.deepEqual(await agents(), [])
-  assert.equal((await build(2, false)).agent, 'codex')
-  assert.equal((await preview()).chosen?.agent, 'codex')
-  assert.equal((await build(3, true)).agent, 'codex')
+  assert.equal(await reasonOf(unread, colleague, null, CODEX), null)
+})
+
+test('a kept value, and an agent that comes without a choice, ask a person who never chose it', async t => {
+  codexByChoice(t)
+  for (const pick of [KEPT, null]) assert.equal(await reasonOf(nothing, me, { agent: 'claude', routes: { chat: { agent: 'claude' } } }, pick), 'agent_not_chosen')
+  assert.match((await asksFirst(nothing, { accountId: me, person: me, settings: null }, 'codex', KEPT))?.text ?? '', /^Somebody else chose Codex for this\. .*\.$/)
+})
+
+test('the default agent and a saved setting count for the person they belong to, and for no colleague', async t => {
+  codexByChoice(t)
+  for (const settings of [{ agent: 'codex' }, { agent: 'claude', routes: { document: { agent: 'codex', source: null, model: null } } }]) {
+    assert.equal(await reasonOf(unread, me, settings, KEPT), null)
+    assert.equal(await reasonOf(nothing, colleague, settings, KEPT), 'agent_not_chosen')
+  }
+})
+
+test('settings of another shape count as no choice', async t => {
+  codexByChoice(t)
+  for (const settings of [null, undefined, 'codex', [], { agent: 7 }, { routes: 'codex' }, { routes: { chat: null, build: 'codex' } }]) assert.equal(await reasonOf(nothing, me, settings, KEPT), 'agent_not_chosen')
+})
+
+test('earlier work with the agent counts for the person who started it, in that workspace only', async t => {
+  codexByChoice(t)
+  const s = await bench()
+  const { accountId } = s.person
+  await s.computer('Desk')
+  await s.start({ startedBy: accountId, pick: { agent: 'claude' } })
+  const asked = async (workspace: AccountId, person: AccountId) => (await asksFirst(s.platform.db, { accountId: workspace, person, settings: null }, 'codex', KEPT))?.reason ?? null
+  assert.equal(await asked(accountId, accountId), 'agent_not_chosen', 'work with another agent is no choice of this one')
+  await s.start({ startedBy: accountId, pick: CODEX })
+  assert.deepEqual([await asked(accountId, accountId), await asked(accountId, colleague), await asked(colleague, accountId)], [null, 'agent_not_chosen', 'agent_not_chosen'])
 })
