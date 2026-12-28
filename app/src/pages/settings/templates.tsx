@@ -4,7 +4,7 @@ import { useStore, update, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { navigate, hrefTo, useRoute } from '../../lib/router.ts'
 import { stamped, whenText } from '../../lib/when.ts'
-import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
+import { Input, Button, Icon, Avatar, CutText, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
 import { FieldError, Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.tsx'
 
@@ -130,7 +130,7 @@ export function Templates() {
         columns={[
           { key: 'name', label: 'Name', render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
-              <Icon name={current.icon} /><span>{t.name}</span>
+              <Icon name={current.icon} /><CutText>{t.name}</CutText>
             </a>
           ) },
           { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },

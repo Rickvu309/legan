@@ -250,7 +250,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
   )
 }
 
-export function CutText({ className, children }: { className: string; children: string }) {
+export function CutText({ className, children }: { className?: string; children: string }) {
   const [ref, tip] = useCutTip<HTMLSpanElement>(children)
   return <Tooltip label={tip}><span ref={ref} className={className}>{children}</span></Tooltip>
 }

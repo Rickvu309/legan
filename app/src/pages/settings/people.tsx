@@ -5,7 +5,7 @@ import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts
 import { available } from '../../lib/available.ts'
 import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { copyWithToast, findsIn, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
+import { copyWithToast, CutText, findsIn, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { FieldError, Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { useMemberTable } from '../org/Members.tsx'
 import { inTriage } from '../../lib/triage.ts'
@@ -250,11 +250,11 @@ export function Teams() {
         columns={present<TeamColumn>([
           { key: 'name', label: 'Name', sortable: true, render: t => (
             <a className="s-cell-title" href={hrefTo('/settings/teams/' + t.id)}>
-              <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><span>{t.name}</span>
+              <Icon name={TEAM_ICON[t.id] || 'teamClient'} /><CutText>{t.name}</CutText>
               <span className="s-team-key">{t.key}</span>
             </a>
           ) },
-          { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
+          { key: 'description', label: 'Description', width: 180, render: t => <CutText className="s-cell-desc">{t.description}</CutText> },
           available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
             ? <Tooltip label="Only its members see this team"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
