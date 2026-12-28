@@ -363,14 +363,22 @@ export function fakeGrok(dir) {
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('grok 1.0.121 (0000000)'); process.exit(0) }
 if (args[0] === 'models') { console.log('You are logged in with grok.com.\\n\\nDefault model: grok-one\\n\\nAvailable models:\\n  * grok-one (default)'); process.exit(0) }
+if (args[0] === 'inspect') { console.log(JSON.stringify({ hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }
 const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const resume = given('-r')
 const session = resume ?? given('-s')
 fs.appendFileSync(${JSON.stringify(join(dir, 'grok.calls'))}, JSON.stringify({ args, cwd: process.cwd(), pid: process.pid, env: Object.keys(process.env).sort() }) + '\\n')
 const out = event => console.log(JSON.stringify(event))
 const begin = () => out({ type: 'available_commands', tools: ['read_file', 'write'], commands: ['compact'] })
-const say = data => out({ type: 'text', data })
-const end = (stopReason, more) => out({ type: 'end', stopReason, sessionId: session, requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 60, output_tokens: 20, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 }, num_turns: 1, modelUsage: { 'grok-one': { inputTokens: 60, outputTokens: 20, cacheReadInputTokens: 40, cacheCreationInputTokens: 0, modelCalls: 1 } }, ...more })
+let said = ''
+const say = data => { said += data; out({ type: 'text', data }) }
+const kept = lines => {
+  const folder = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.appendFileSync(folder + '/chat_history.jsonl', lines.map(line => JSON.stringify(line) + '\\n').join(''))
+}
+const keep = (content, unkept) => kept([{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, ...(unkept ? [] : [{ type: 'assistant', content, model_id: 'grok-one' }])])
+const end = (stopReason, more) => { if (stopReason === 'end_turn' && said) keep(more?.whole ?? said, more?.unkept); out({ type: 'end', stopReason, sessionId: session, requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 60, output_tokens: 20, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 }, num_turns: 1, modelUsage: { 'grok-one': { inputTokens: 60, outputTokens: 20, cacheReadInputTokens: 40, cacheCreationInputTokens: 0, modelCalls: 1 } } }) }
 const step = (id, toolName, rawInput, status = 'completed') => {
   out({ type: 'tool_call', toolCallId: id, title: toolName, status: 'pending', toolName, rawInput, content: [], locations: [] })
   out({ type: 'tool_call_update', toolCallId: id, status, content: [], rawOutput: null, locations: [] })
@@ -399,6 +407,9 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   }
   if (prompt.includes('[ask]')) { write('c1', 'draft.md', '# Draft\\n'); say('I drafted it.\\nLEGAN_QUESTION: Which year?'); return end('end_turn') }
   if (prompt.includes('[cancelled]')) { step('c1', 'write', { file_path: 'note.md', content: 'x' }, 'failed'); console.error('permission required: Write was not run'); return end('cancelled') }
+  if (prompt.includes('[broken]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }
+  if (prompt.includes('[unkept]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { unkept: true }) }
+  if (prompt.includes('[lingers]')) { out({ type: 'error', message: 'Not signed in. To authenticate without a browser, run:' }); setInterval(() => {}, 1000); return }
   if (prompt.includes('[no-end]')) { say('Half of it'); return }
   if (prompt.includes('[killed]')) { say('Half of it'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50); return }
   if (prompt.includes('[empty]')) return end('end_turn')

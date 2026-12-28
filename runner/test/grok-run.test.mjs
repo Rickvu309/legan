@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { grokArgs, runProblem } from '../agents.mjs'
+import { NOT_CHECKED, answerIn, keptAnswer } from '../grok-session.mjs'
 import { calls, fakeGrok } from './fake-agents.mjs'
 import { alive, eventually, setup, types } from './harness.mjs'
 
@@ -200,4 +201,47 @@ test('a run of Grok Build goes on to its end while the server doesn’t say that
   backend.askStop(run.id)
   await backend.settled(run.id)
   assert.equal(run.status, 'stopped')
+})
+
+test('an answer that broke off and was given again reads as the whole answer, also in a follow-up', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const first = await run({ prompt: '[broken]', folder: 'k1', streams: ['textDelta'] })
+  const next = await run({ prompt: '[broken]', folder: 'k1', resumeSessionId: first.events[0].sessionId })
+  for (const { queued, events } of [first, next]) assert.deepEqual([queued.status, events.at(-1).text], ['done', 'Whole answer.'])
+  const live = first.events.filter(({ type }) => type === 'textDelta').map(({ text }) => text).join('')
+  assert.equal(live, 'Half an Whole answer.')
+})
+
+test('an answer that can’t be checked is kept with its files and says so, also when an earlier one was kept', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const alone = await run({ prompt: '[unkept]', folder: 'u1' })
+  const first = await run({ prompt: '[broken]', folder: 'u2' })
+  const later = await run({ prompt: '[unkept]', folder: 'u2', resumeSessionId: first.events[0].sessionId })
+  assert.deepEqual(alone.queued.uploads.map(({ path }) => path), ['note.md'])
+  assert.equal(alone.queued.status, 'done')
+  assert.equal(alone.events.at(-1).text, `Half an Whole answer.\n\n${NOT_CHECKED}`)
+  assert.deepEqual([later.queued.status, later.events.at(-1).text], ['done', `Half an Whole answer.\n\n${NOT_CHECKED}`])
+})
+
+test('a program that has said why it failed and stays open is ended, and the reason stands', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start({ failedEndsMs: 300 })
+  const { queued, events } = await run({ prompt: '[lingers]', folder: 'l1' })
+  assert.deepEqual([queued.status, events.at(-1).reason], ['failed', 'account_expired'])
+  assert.equal(alive(calls(dir, 'grok')[0].pid), false)
+})
+
+test('the kept answer is the last one after the latest question, and never an earlier one', () => {
+  const asked = index => ({ type: 'user', content: [{ type: 'text', text: 'go' }], prompt_index: index })
+  const said = (content, more) => ({ type: 'assistant', content, model_id: 'grok-one', ...more })
+  const reads = lines => answerIn(lines.map(line => `${JSON.stringify(line)}\n`).join(''))
+  assert.equal(reads([asked(0), said('First.')]), 'First.')
+  assert.equal(reads([asked(0), said('First.'), asked(1), said('I look.', { tool_calls: [{}] }), { type: 'tool_result', content: 'x' }, said('Second.')]), 'Second.')
+  assert.equal(reads([asked(0), said('First.'), asked(1), { type: 'user', content: [], synthetic_reason: 'system_reminder' }]), null)
+  assert.equal(reads([asked(0), said('First.'), asked(1), said(' ')]), null)
+  assert.equal(reads([said('First.')]), null)
+  assert.equal(keptAnswer('/nowhere', OLD), null)
+  assert.equal(keptAnswer('/nowhere', '../x'), null)
 })
