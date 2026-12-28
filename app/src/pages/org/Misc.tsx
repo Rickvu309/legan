@@ -35,7 +35,7 @@ const GROUPS: ShortcutGroup[] = [
     ['Open document', 'O then D'], ['Open view', 'O then V'], ['Open person', 'O then U'],
   ] },
   { title: 'Navigation', items: [
-    ['Toggle left sidebar', '['], ['Go to rail item', '1-9'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
+    ['Toggle left sidebar', '['], ['Go to rail item', '1-4'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
     ['Go to reviews', 'G then R', at('/reviews')], ['Go to issues', 'G then M'], ['Go to home', 'G then H'], ['Go to triage', 'G then T'],
     ['Go to active issues', 'G then A'], ['Go to backlog', 'G then B'], ['Go to all issues', 'G then E'],
     ['Go to projects', 'G then P'], ['Go to initiatives', 'G then N'], ['Go to views', 'G then U'], ['Go to Automations', 'G then L', at('/automations')],
