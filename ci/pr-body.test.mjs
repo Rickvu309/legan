@@ -34,6 +34,11 @@ test('the untouched template fails on every sentence it holds', () => {
   assert.ok(found.some(fault => /has no screenshots/.test(fault)))
 })
 
+test('HTML comments around a complete body do not hide its lead', () => {
+  const wrapped = `<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\n${body('No visible change: only the hover color token was renamed.')}\n<!-- CURSOR_AGENT_PR_BODY_END -->\n`
+  assert.deepEqual(faults({ body: wrapped, paths: page, repository, template }), [])
+})
+
 test('a body in the old Why / What changed form fails on its lead and its missing Before / after', () => {
   const found = faults({ body: '## Why\n\nLabels sat left.\n\n## What changed\n\nCentered.\n\n## Verification\n\nPassed.\n', paths: page, repository, template })
   assert.equal(found.length, 2)
