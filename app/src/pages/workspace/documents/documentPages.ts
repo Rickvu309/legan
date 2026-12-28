@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { Block, Doc } from '../../../../../shared/index.ts'
+import type { Block, Doc, PictureBlock } from '../../../../../shared/index.ts'
 import { documentLanguage } from './documentLanguage.ts'
 import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { GRID_INSET, letterhead } from './letterhead.ts'
@@ -9,22 +9,25 @@ import type { LookTemplate, PageSetup, TextStyle, TextType } from './pageLook.ts
 import { blockRuns, hasMarks, sliceRuns, textOf, toHtml } from './richText.ts'
 import { cellsOf } from './tableCells.ts'
 import type { Run } from './richText.ts'
+import { boxOf } from './pictures.ts'
 
 const TEXT_TYPES: ReadonlySet<string> = new Set(['title', 'p', 'quote', 'callout', 'code', 'table'])
 export type TextContent = { id: string; type: TextType; text?: string; html?: string; mark?: string; runs?: Run[]; by?: string; after?: number; rule?: boolean; stays?: boolean }
 export type TableContent = { id: string; type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: string; html?: string; runs?: Run[]; by?: string }
-export type ContentBlock = TextContent | TableContent
+export type PictureContent = PictureBlock & { text?: undefined; html?: undefined; runs?: undefined }
+export type ContentBlock = TextContent | TableContent | PictureContent
 type RuledTable = TableContent & { cells: Run[][][]; widths: number[]; right: boolean[]; total: boolean }
 type TablePart = RuledTable & { before: number; hasHeader: boolean }
 type GridBlock = Grid & { id: string; type: 'grid'; text?: undefined }
-type FileBlock = TextContent | RuledTable | GridBlock
+type PrintedPicture = PictureContent & { size: { width: number; height: number } }
+type FileBlock = TextContent | RuledTable | GridBlock | PrintedPicture
 const CELL_EDGES = 6.5
 const TABLE_RULES = 2
 const CARRIED = 3
 const opens = (size: number, line: number) => (size < 3.5 * line ? size : 2 * line)
 const HEADINGS: ReadonlySet<string> = new Set(['h1', 'h', 'h3'])
 const LISTS: ReadonlySet<string> = new Set(['li', 'check'])
-export type PageBlock = (TextContent & { before: number; rest?: boolean }) | TablePart | (GridBlock & { before: number })
+export type PageBlock = (TextContent & { before: number; rest?: boolean }) | TablePart | ((GridBlock | PrintedPicture) & { before: number })
 type Named = { id: string; title: string }
 
 function linkedTitles(body: Block[], type: 'doc' | 'issue', items: Named[]) {
@@ -60,17 +63,29 @@ export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, i
       issueTitles ??= linkedTitles(body, 'issue', issues)
       return { ...b, type: 'p', text: [b.ref, issueTitles.get(b.ref)].filter(Boolean).join(' ') }
     }
+    if (b.type === 'picture') return b
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
     if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
     return TEXT_TYPES.has(b.type) ? b as ContentBlock : { ...b, type: 'p' }
   }).map((b): ContentBlock => {
+    if (b.type === 'picture') return b
     const runs = b.html && b.type !== 'code' ? blockRuns(b) : []
     return hasMarks(runs) ? { ...b, runs } : b
   })
   return { title: doc.title, workspace: workspace.name, blocks }
 }
 
-const cleaned = (b: ContentBlock, bullet: string, column: number): FileBlock => {
+const PIXEL = 0.75
+const PICTURE_PAGE = 0.8
+
+export function printedSize(width: unknown, height: unknown, column: number, page: number): { width: number; height: number } {
+  const box = boxOf(width, height)
+  const wide = Math.min(column, box.width * PIXEL, page * PICTURE_PAGE * box.ratio)
+  return { width: wide, height: wide / box.ratio }
+}
+
+const cleaned = (b: ContentBlock, { look: { bullet }, column, height }: PageSetup): FileBlock => {
+  if (b.type === 'picture') return { ...b, size: printedSize(b.width, b.height, column, height) }
   if (b.type === 'table') {
     const cells = cellsOf(b).map(row => row.map(runs => runs.map(run => (run.code ? run : { ...run, text: typeset(run.text) }))))
     const rows = cells.map(row => row.map(textOf))
@@ -89,11 +104,11 @@ export function filePages(doc: Printed, state: Names, template: LookTemplate | n
   const setup = pageSetup(pageLook(template))
   const untitled = withoutTitle(doc.body || [], doc.title)
   const { opening, rest } = !template && doc.title ? openingOf(untitled) : { opening: [], rest: untitled }
-  const { look, column } = setup
-  const printed = (body: Block[]) => documentContent({ title: doc.title, body }, state).blocks.slice(1).map(b => cleaned(b, look.bullet, column))
+  const { look } = setup
+  const printed = (body: Block[]) => documentContent({ title: doc.title, body }, state).blocks.slice(1).map(b => cleaned(b, setup))
   const blocks = printed(rest).map((block, i, all): FileBlock => {
     const after = all[i + 1]
-    if (block.type === 'grid' || block.type === 'table') return block
+    if (block.type === 'grid' || block.type === 'table' || block.type === 'picture') return block
     return {
       ...block,
       ...(LISTS.has(block.type) && !LISTS.has(after?.type ?? '') ? { after: look.after } : {}),
@@ -188,12 +203,12 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
     sizes = []
     carried.forEach((b, i) => put(b as TextContent, above(types[(b as TextContent).type].before), heights[i]!))
   }
-  function put(b: TextContent | GridBlock | Omit<TablePart, 'before'>, before: number, size: number) {
+  function put(b: TextContent | GridBlock | PrintedPicture | Omit<TablePart, 'before'>, before: number, size: number) {
     page.push({ ...b, before })
     sizes.push(size)
     left -= before + size
     blank = b.type === 'table' ? types.p.line : 0
-    gap = 'after' in b && b.after != null ? b.after : types[b.type].after
+    gap = 'after' in b && b.after != null ? b.after : types[b.type === 'picture' ? 'p' : b.type].after
   }
 
   const widthOf = (style: TextStyle) => column - (style.indent || 0) - (style.right || 0)
@@ -202,10 +217,11 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
   const measured = heightsOf(probe, blocks.flatMap((b): Measured[] => (
     b.type === 'table' ? b.rows.flatMap((row, r) => row.map((text, i) => ({ text, runs: b.cells[r]![i], style: cellStyle(b, r), width: cellWidth(b, i) })))
       : b.type === 'grid' ? b.cells.flatMap((lines, i) => lines.map(({ text, style }) => ({ text, style, width: b.widths[i]! - (b.widths.length > 1 ? 2 * GRID_INSET : 0) })))
+        : b.type === 'picture' ? (b.alt.trim() ? [{ text: b.alt, style: types.p, width: column }] : [])
         : [{ text: b.text || '', runs: b.runs, style: types[b.type], width: widthOf(types[b.type]) }]
   )), paper.font).values()
   const next = () => measured.next().value!
-  const whole = blocks.map(b => (b.type === 'table' ? b.rows.map(row => row.map(next)) : b.type === 'grid' ? b.cells.map(lines => lines.map(next)) : [[next()]]))
+  const whole = blocks.map(b => (b.type === 'table' ? b.rows.map(row => row.map(next)) : b.type === 'grid' ? b.cells.map(lines => lines.map(next)) : b.type === 'picture' ? [[b.size.height, b.alt.trim() ? next() : 0]] : [[next()]]))
 
   function grid(b: GridBlock, tall: number[][]) {
     const inside = (i: number) => b.widths[i]! - (b.widths.length > 1 ? 2 * GRID_INSET : 0)
@@ -279,10 +295,16 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
   blocks.forEach((b, at) => {
     if (b.type === 'table') return table(b, whole[at]!)
     if (b.type === 'grid') return grid(b, whole[at]!)
+    if (b.type === 'picture') {
+      const [tall, words] = whole[at]![0]! as [number, number]
+      const shown = Math.max(1, Math.min(tall, height - words))
+      if (page.length && left - above(types.p.before) < shown + words) advance()
+      return put({ ...b, size: { width: b.size.width * shown / tall, height: shown } }, above(types.p.before), shown + words)
+    }
     const style = types[b.type], width = widthOf(style), edge = b.rule ? OPENING_RULE : 0, hangs = style.bold ? 0 : style.line - style.size * types.cell.line / types.cell.size, size = whole[at]![0]![0]!
     const follower = blocks[at + 1]
     const hanging = types.p.line * (1 - 1 / look.line)
-    const kept = !follower || follower.type === 'table' || follower.type === 'grid' ? 0 : opens(whole[at + 1]![0]![0]!, types[follower.type].line)
+    const kept = !follower || follower.type === 'table' || follower.type === 'grid' ? 0 : follower.type === 'picture' ? whole[at + 1]![0]![0]! : opens(whole[at + 1]![0]![0]!, types[follower.type].line)
     let text = b.text || '', mark = b.mark, runs = b.runs, rest = false
     do {
       const shape = rest && style.first ? { ...style, first: 0 } : style

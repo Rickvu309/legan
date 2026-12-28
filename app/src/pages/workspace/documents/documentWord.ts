@@ -76,6 +76,8 @@ function table(b: TableContent) {
   })
 }
 
+const leftOut = (alt: string) => ['Picture left out. Open this document in Legan to see it.', alt.trim() && `It shows: ${alt.trim()}`].filter(Boolean).join(' ')
+
 export async function saveWord(content: ReturnType<typeof documentContent>) {
   const footer = new Footer({ children: [new Paragraph({
     alignment: AlignmentType.RIGHT,
@@ -89,7 +91,7 @@ export async function saveWord(content: ReturnType<typeof documentContent>) {
         margin: { left: margin, top: margin, bottom: margin, right: margin, footer: twips(number.edge * 72 / 25.4) },
       } },
       footers: { default: footer },
-      children: content.blocks.flatMap(b => b.type === 'table' ? [table(b), new Paragraph({ spacing: { after: twips(types.p.after) } })] : [paragraph(b)]),
+      children: content.blocks.flatMap(b => b.type === 'picture' ? [paragraph({ id: b.id, type: 'p', text: leftOut(b.alt) })] : b.type === 'table' ? [table(b), new Paragraph({ spacing: { after: twips(types.p.after) } })] : [paragraph(b)]),
     }],
   })
   saveFile(await Packer.toBlob(doc), fileTitle(content.title) + '.docx')

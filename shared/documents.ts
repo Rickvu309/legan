@@ -12,6 +12,7 @@ export type QuoteBlock = BlockBase & InlineText & { type: 'quote' }
 export type CalloutBlock = BlockBase & InlineText & { type: 'callout' }
 export type CodeBlock = BlockBase & { type: 'code'; text: string }
 export type TableBlock = BlockBase & { type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
+export type PictureBlock = BlockBase & { type: 'picture'; file: string; alt: string; width: number; height: number }
 export type IssueLinkBlock = BlockBase & { type: 'issue'; ref: string }
 export type DocLinkBlock = BlockBase & { type: 'doc'; ref: string }
 
@@ -25,6 +26,7 @@ export type Block =
   | CalloutBlock
   | CodeBlock
   | TableBlock
+  | PictureBlock
   | IssueLinkBlock
   | DocLinkBlock
 
