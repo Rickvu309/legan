@@ -323,6 +323,25 @@ const serverSends = (state: RunEndState, startedAt: string) => {
   ] }))
 }
 
+export const IssueCommentBesideChat: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    serverSends('running', '2026-12-15T09:01:00.000Z')
+    update(s => ({ activity: { ...s.activity, 'ADV-1': [{
+      id: 'alert', kind: 'comment', who: 'ln', text: 'Draft the alert email.', session: 'ses-story-haiku', at: '2026-12-15T09:00:00.000Z',
+      replies: [{ id: 'approval', who: s.session.me, text: 'Looks good', time: '9:00 AM' }], reactions: { '👍': [s.session.me] },
+    }] } }))
+  } }),
+  name: 'A comment with a reply and a reaction beside its chat',
+  play: async () => {
+    const activity = within(await screen.findByRole('region', { name: 'Activity' }))
+    await expect(await activity.findByRole('article', { name: 'Comment by Legan' })).toBeVisible()
+    const comment = await activity.findByRole('article', { name: /^Comment by Lan\b/ })
+    await expect(comment).toBeVisible()
+    await expect(within(comment).getByText('Looks good')).toBeVisible()
+    await expect(within(comment).getByRole('button', { name: '👍 1, remove your reaction' })).toBeVisible()
+  },
+}
+
 export const BuildModelKeepsPick: Story = {
   ...page('/issue/ADV-1'),
   name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
