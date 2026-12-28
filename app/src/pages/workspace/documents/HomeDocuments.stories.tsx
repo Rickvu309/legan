@@ -65,7 +65,7 @@ export const LocalMidnight: StoryObj<typeof meta> = {
 }
 
 export const ShownAfterMidnight: StoryObj<typeof meta> = {
-  name: 'Home moves documents to their new group when a tab hidden before midnight is shown after it',
+  name: 'Home regroups its documents when a tab hidden before midnight is shown after it',
   beforeEach: atTen,
   render: () => <EveningList />,
   play: async ({ canvasElement }) => {
@@ -78,7 +78,7 @@ export const ShownAfterMidnight: StoryObj<typeof meta> = {
 }
 
 export const PinsShownAfterMidnight: StoryObj<typeof meta> = {
-  name: 'The open pins picker moves documents to their new group when a tab hidden before midnight is shown after it',
+  name: 'The open pins picker regroups its documents when a tab is shown after midnight',
   beforeEach: atTen,
   render: () => <EveningPins />,
   play: async ({ canvasElement, userEvent }) => {

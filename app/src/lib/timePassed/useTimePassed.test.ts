@@ -88,7 +88,7 @@ test('a page the browser brings back after midnight has the new day before the t
   assert.deepEqual(page.drawn, [new Date(2026, 11, 28, 23), new Date(2026, 11, 29, 8)])
 })
 
-test('a tab shown again draws nothing when no time has passed since', t => {
+test('a tab shown again draws nothing when none of the times it waits for has passed', t => {
   const until = new Date(2026, 11, 28, 20)
   const page = open(t, new Date(2026, 11, 28, 9), () => [null, undefined, new Date(2026, 11, 28, 8).toISOString(), until.toISOString()])
   for (let i = 0; i < 3; i++) {
