@@ -16,7 +16,8 @@ export type Engagement = {
   reads: number
 }
 
-export type Access = { canSee: (d: Doc) => boolean; agentReads: (d: Doc) => boolean }
+export type SourceText = ReadonlyMap<string, Pick<ProjectFile, 'text' | 'lineCount' | 'truncated' | 'damaged'>>
+export type Access = { current?: SourceText; canSee: (d: Doc) => boolean; agentReads: (d: Doc) => boolean }
 
 export const WORK_ROWS = 5
 export const LINK_ROWS = 6
@@ -38,13 +39,16 @@ function delivered(docs: readonly Doc[], results: readonly Result[]): Deliverabl
   return [...list, ...files.map((file): Deliverable => ({ kind: 'file', file }))]
 }
 
-export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads }: Access, results: readonly Result[] = []): Engagement {
+export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads, current }: Access, results: readonly Result[] = []): Engagement {
   const linked = p.resources ?? []
   const made = new Set(results.map(result => result.id))
   const own = documents.filter(d => !d.sample)
   const byId = new Map(own.map(d => [d.id, d]))
   const docs = linked.map(id => byId.get(id)).filter(d => d !== undefined)
-  const files = [...p.files ?? []].sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
+  const files = (p.files ?? []).map(file => {
+    const read = file.text === 'waiting' && file.fileId ? current?.get(file.fileId) : null
+    return read ? { ...file, ...read } : file
+  }).sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
   return {
     deliverables: delivered(own.filter(d => (d.project === p.id || made.has(d.id)) && !linked.includes(d.id) && canSee(d)), results),
     work: issues
