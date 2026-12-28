@@ -83,22 +83,22 @@ async function opened(refusal: { status?: number; reason?: string }) {
 }
 
 const CHANGES: [string, Record<string, unknown>, string][] = [
-  ['labels', { name: 'Fault' }, 'Your change to the label “Bug” wasn’t saved. Try again.'],
-  ['labelGroups', { name: 'Sort' }, 'Your change to the label group “Kind” wasn’t saved. Try again.'],
-  ['savedViews', { name: 'Late' }, 'Your change to the view “Late work” wasn’t saved. Try again.'],
-  ['initiatives', { name: 'Start' }, 'Your change to the initiative “Launch” wasn’t saved. Try again.'],
-  ['updates', { body: 'Late' }, 'Your change to this update wasn’t saved. Try again.'],
-  ['templates', { name: 'Weekly' }, 'Your change to the template “Report” wasn’t saved. Try again.'],
-  ['documentTemplates', { name: 'Letter' }, 'Your change to the template “Memo” wasn’t saved. Try again.'],
-  ['teams', { name: 'Clients' }, 'Your change to the team “Client work” wasn’t saved. Try again.'],
-  ['issues', { dueDate: '2027-01-08' }, 'Your change to the issue “Fix the door” wasn’t saved. Try again.'],
-  ['projects', { targetDate: '2027-01-08' }, 'Your change to the project “Harbour” wasn’t saved. Try again.'],
-  ['documents', { project: 'p1' }, 'Your change to the document “Plan” wasn’t saved. Try again.'],
+  ['labels', { name: 'Fault' }, 'Your change to the label “Bug” wasn’t saved.'],
+  ['labelGroups', { name: 'Sort' }, 'Your change to the label group “Kind” wasn’t saved.'],
+  ['savedViews', { name: 'Late' }, 'Your change to the view “Late work” wasn’t saved.'],
+  ['initiatives', { name: 'Start' }, 'Your change to the initiative “Launch” wasn’t saved.'],
+  ['updates', { body: 'Late' }, 'Your change to this update wasn’t saved.'],
+  ['templates', { name: 'Weekly' }, 'Your change to the template “Report” wasn’t saved.'],
+  ['documentTemplates', { name: 'Letter' }, 'Your change to the template “Memo” wasn’t saved.'],
+  ['teams', { name: 'Clients' }, 'Your change to the team “Client work” wasn’t saved.'],
+  ['issues', { dueDate: '2027-01-08' }, 'Your change to the issue “Fix the door” wasn’t saved.'],
+  ['projects', { targetDate: '2027-01-08' }, 'Your change to the project “Harbour” wasn’t saved.'],
+  ['documents', { project: 'p1' }, 'Your change to the document “Plan” wasn’t saved.'],
 ]
 
 for (const [collection, fields, words] of CHANGES) {
   test(`${collection}: a refused change goes back and the person is told once`, async () => {
-    for (const refusal of [{ reason: 'server_owned' }, { status: 400 }, { status: 403 }, { status: 404 }, { status: 409 }, { status: 413 }]) {
+    for (const refusal of [{ reason: 'invalid_mutation' }, { status: 400 }, { status: 403 }, { status: 404 }, { status: 409 }, { status: 413 }]) {
       const page = await opened(refusal)
       await page.change(collection, rows => rows.map(row => ({ ...row, ...fields })))
       assert.deepEqual(page.rows(collection), ROWS[collection])
@@ -112,7 +112,7 @@ test('Settings and Favorites: a refused change is told', async () => {
   const page = await opened({ reason: 'server_owned' })
   await page.change('settings', () => ({ theme: 'dark' }))
   await page.change('favorites', () => ['ENG-1'])
-  assert.deepEqual(page.said, ['Your change to Settings wasn’t saved. Try again.', 'Your change to Favorites wasn’t saved. Try again.'])
+  assert.deepEqual(page.said, ['Your change to Settings wasn’t saved. It can’t be changed here.', 'Your change to Favorites wasn’t saved. It can’t be changed here.'])
   page.stop()
 })
 
@@ -128,11 +128,11 @@ test('it says why when the server gave a reason a person can use', async () => {
 })
 
 test('a new record and a deletion say what did not happen', async () => {
-  const page = await opened({ reason: 'server_owned' })
+  const page = await opened({ status: 403 })
   await page.change('labels', rows => [...rows, { id: 'l2', name: 'Idea' }])
-  assert.equal(page.said[0], 'The label “Idea” wasn’t saved. Try again.')
+  assert.equal(page.said[0], 'The label “Idea” wasn’t saved.')
   await page.change('savedViews', () => [])
-  assert.equal(page.said.at(-1), 'The view “Late work” wasn’t deleted. Try again.')
+  assert.equal(page.said.at(-1), 'The view “Late work” wasn’t deleted.')
   assert.deepEqual([page.rows('labels'), page.rows('savedViews')], [ROWS['labels'], ROWS['savedViews']])
   page.stop()
 })
@@ -143,7 +143,7 @@ test('several refused changes of one moment are told in one sentence', async () 
   tellNotSaved({ onRefused: fn => { tell = fn; return () => {} } }, () => null, text => said.push(text))
   for (const id of ['a', 'b', 'c']) tell({ op: 'patch', collection: 'labels', id, data: { color: 'red' } })
   await setImmediate()
-  assert.deepEqual(said, ['3 changes weren’t saved. Try again.'])
+  assert.deepEqual(said, ['3 changes weren’t saved.'])
 })
 
 test('a change that is told in another place, or that no person made, is not told here', async () => {
