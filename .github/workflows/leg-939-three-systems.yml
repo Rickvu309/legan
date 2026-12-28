@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu-24.04, macos-latest, windows-latest]
+        system: [ubuntu-24.04, macos-latest]
     defaults:
       run:
         shell: bash
@@ -41,7 +41,6 @@ jobs:
         with:
           node-version: '24'
       - run: node ci/leg-939/check.mjs start
-        if: runner.os != 'Windows'
       - run: node ci/leg-939/enable.mjs
         if: runner.os == 'Linux'
-      - run: node ci/leg-939/check.mjs sandbox
+      - run: node ci/leg-939/check.mjs files

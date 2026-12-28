@@ -1,5 +1,5 @@
-import { appendFileSync, closeSync, mkdirSync, openSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs'
+import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { VERSION, WINDOWS, fetchProgram, people } from './program.mjs'
@@ -21,10 +21,16 @@ const version = spawnSync(program, ['--version'], { encoding: 'utf8', env: { PAT
 console.log(`program ${VERSION}, says ${version}, checksum as noted, ${process.platform} ${process.arch}, phase ${phase}`)
 
 const sandbox = WINDOWS ? null : await import('../../runner/sandbox.mjs')
+if (process.platform === 'linux') console.log(`kernel ${release()}, landlock ${readFileSync('/sys/kernel/security/lsm', 'utf8').includes('landlock') ? 'on' : 'off'}`)
 if (sandbox) console.log(`legan sandbox: ${(await sandbox.sandboxState())?.problem ?? 'starts'}`)
 const near = await startNeighbour()
 const tools = { program, place, near, sandbox }
-const whole = WINDOWS ? await (await import('./windows.mjs')).windows(tools) : await (await import('./unix.mjs'))[phase === 'start' ? 'beforeSandbox' : 'withSandbox'](tools)
+const plans = {
+  start: async () => [...await (await import('./unix.mjs')).beforeSandbox(tools), ...await (await import('./files.mjs')).filesBefore(tools)],
+  sandbox: async () => (await import('./unix.mjs')).withSandbox(tools),
+  files: async () => (await import('./files.mjs')).filesWithin(tools),
+}
+const whole = WINDOWS ? await (await import('./windows.mjs')).windows(tools) : await plans[phase]()
 
 const plan = whole.filter((_step, index) => index % parts === part - 1)
 const hold = WINDOWS ? null : openSync(place.sign, 'r')

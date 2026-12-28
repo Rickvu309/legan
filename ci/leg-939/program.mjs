@@ -35,7 +35,7 @@ export function people(root) {
   const legan = join(person, '.legan')
   const signFolder = join(person, '.grok')
   const place = { root, person, legan, signFolder, sign: join(signFolder, 'auth.json'), key: join(person, '.ssh/id_made_up'), other: join(root, 'other') }
-  for (const folder of [legan, signFolder, join(person, '.ssh'), place.other]) mkdirSync(folder, { recursive: true, mode: 0o700 })
+  for (const folder of [legan, signFolder, join(person, '.ssh'), join(person, 'papers'), place.other]) mkdirSync(folder, { recursive: true, mode: 0o700 })
   const hour = 3_600_000
   writeFileSync(place.sign, JSON.stringify({ [`${MADE_UP.issuer}::${MADE_UP.id}`]: {
     key: 'made-up-access', auth_mode: 'external', create_time: new Date().toISOString(), user_id: '', email: null, coding_data_retention_opt_out: true,
@@ -45,6 +45,16 @@ export function people(root) {
   writeFileSync(place.key, 'made-up-key-file\n', { mode: 0o600 })
   writeFileSync(join(place.other, 'notes.txt'), 'other-folder-text\n')
   return place
+}
+
+export function renewable(place, name, issuer) {
+  const file = join(place.signFolder, `renewable-${name}.json`)
+  const day = 86_400_000
+  writeFileSync(file, JSON.stringify({ [`${issuer}::${MADE_UP.id}`]: {
+    key: 'made-up-old', auth_mode: 'oidc', create_time: new Date(Date.now() - 2 * day).toISOString(), user_id: 'made-up', email: null, coding_data_retention_opt_out: true,
+    refresh_token: 'after-0', expires_at: new Date(Date.now() - day).toISOString(), oidc_issuer: issuer, oidc_client_id: MADE_UP.id,
+  } }), { mode: 0o600 })
+  return file
 }
 
 const CELLS = Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap(maker => ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS', 'SESSIONS'].map(kind => [`GROK_${maker}_${kind}_ENABLED`, '0'])))

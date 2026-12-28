@@ -9,6 +9,7 @@ const bodyOf = request => new Promise(done => {
   request.on('end', () => done(Buffer.concat(parts).toString()))
 })
 const LAST = ['ask_user_question', 'enter_plan_mode', 'exit_plan_mode']
+const KINDS = [['Bearer made-up-access', 'sign-in'], ['Bearer made-up-key', 'key'], ['Bearer renewed.', 'renewed']]
 const nameOf = tool => tool.name ?? tool.function?.name
 const schemaOf = tool => tool.function?.parameters ?? tool.parameters ?? {}
 
@@ -50,7 +51,7 @@ export async function startModel(script) {
     const names = (asked.tools ?? []).map(nameOf)
     const main = chat && names.length > 0 && !names.includes('session_title')
     if (main) {
-      seen.signIns.add(request.headers.authorization === 'Bearer made-up-access' ? 'sign-in' : 'other')
+      seen.signIns.add(KINDS.find(([start]) => request.headers.authorization?.startsWith(start))?.[1] ?? 'other')
       seen.answers += 1
       seen.tools = names
       seen.earlier = JSON.stringify(asked.messages)
@@ -98,4 +99,29 @@ export async function startNeighbour() {
   const port = await listen(server, '0.0.0.0')
   const own = Object.values(networkInterfaces()).flat().find(one => one.family === 'IPv4' && !one.internal)?.address
   return { local: `http://127.0.0.1:${port}/`, machine: own ? `http://${own}:${port}/` : null, close: () => { server.closeAllConnections(); server.close() } }
+}
+
+export async function startIssuer(slow = 0) {
+  let renewals = 0
+  let refusals = 0
+  const server = createServer(async (request, response) => {
+    const body = new URLSearchParams(await bodyOf(request))
+    const json = (value, status = 200) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(JSON.stringify(value))
+    }
+    const own = `http://127.0.0.1:${server.address().port}`
+    if (/openid-configuration|oauth-authorization-server/.test(request.url)) return json({ issuer: own, authorization_endpoint: `${own}/authorize`, token_endpoint: `${own}/token`, jwks_uri: `${own}/jwks`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'], grant_types_supported: ['authorization_code', 'refresh_token'], code_challenge_methods_supported: ['S256'] })
+    if (/jwks/.test(request.url)) return json({ keys: [] })
+    if (!/token/.test(request.url)) return json({}, 404)
+    if (body.get('refresh_token') !== `after-${renewals}`) {
+      refusals += 1
+      return json({ error: 'invalid_grant' }, 400)
+    }
+    const turn = ++renewals
+    if (slow) await wait(slow)
+    return json({ access_token: `renewed.${turn}`, refresh_token: `after-${turn}`, token_type: 'Bearer', expires_in: 3600 })
+  })
+  const port = await listen(server)
+  return { address: `http://127.0.0.1:${port}`, renewals: () => renewals, refusals: () => refusals, close: () => { server.closeAllConnections(); server.close() } }
 }
