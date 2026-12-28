@@ -25,7 +25,7 @@ import { createStreamParser } from '../stream-json.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
-import { freePort } from './hub-provider.mjs'
+import { freePort, waitEvent } from './hub-provider.mjs'
 
 for (const name of SIGN_IN_NAMES) delete process.env[name]
 const settingsDir = mkdtempSync(join(tmpdir(), 'legan-own-claude-'))
@@ -751,7 +751,7 @@ test('a tree made to keep Git busy forever is given up, and leaves nothing', POS
   const socket = dial(at)
   t.after(() => socket.destroy())
   socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
-  await new Promise(ok => socket.once('data', ok))
+  await waitEvent(socket, 'data', 'the proxy to answer the upgrade request')
   const wire = createWire(socket, quick)
   await wire.put('settings', { model: null, tree })
   await wire.put('prompt', 'x')
@@ -767,7 +767,7 @@ test('empty messages are refused instead of being kept', POSIX, async t => {
   const socket = dial(splitAddress(host.reported().address))
   t.after(() => socket.destroy())
   socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
-  await new Promise(ok => socket.once('data', ok))
+  await waitEvent(socket, 'data', 'the proxy to answer the upgrade request')
   const wire = createWire(socket, quick)
   await wire.put('settings', { model: null, tree: 'a'.repeat(40) })
   await wire.put('prompt', '')
@@ -790,10 +790,13 @@ test('a caller that is refused, or only holds connections open, can’t keep oth
     socket.resume()
     socket.write('GET / HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: other\r\n\r\n')
   }
-  await Promise.all(closed.slice(1))
-  await eventually(() => !first, 'the made-up grant to be asked about')
-  assert.equal((await run('[same]')).code, 0)
-  answer()
+  try {
+    await within(30_000, Promise.all(closed.slice(1)), 'all refused proxy connections to close')
+    await eventually(() => !first, 'the made-up grant to be asked about')
+    assert.equal((await run('[same]')).code, 0)
+  } finally {
+    answer()
+  }
   assert.equal(seen.length, 1)
 })
 

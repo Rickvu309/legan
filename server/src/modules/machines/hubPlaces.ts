@@ -2,17 +2,18 @@ import type { AgentId, HubForm, HubReport, HubSource, SourcePlace, SourceState }
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_KEY, hubIn } from './names.ts'
 import { placeState } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
+
+export { hubIn }
 
 const FORM_OF: Record<AgentId, HubForm> = { claude: 'anthropic', codex: 'responses' }
 const THROUGH_A_HUB: readonly AgentId[] = ['claude']
 
-const HUB_KEY = /^(claude|codex)\/hub\/(.+)$/
 const hubKey = (agent: AgentId, hub: string): HubSource => `${agent}/hub/${hub}`
 
 export const isHubKey = (key: string | null | undefined): key is HubSource => HUB_KEY.test(key ?? '')
-export const hubIn = (key: string): string | null => HUB_KEY.exec(key)?.[2] ?? null
 
 function isGuestKey(key: string | null): boolean {
   const hub = hubIn(key ?? '')
@@ -85,8 +86,8 @@ function stateOf(uses: readonly UseRow[]): HubState {
 
 export type HubPlaces = {
   open(accountId: AccountId): boolean
-  places(q: Queryable, accountId: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]>
-  others(q: Queryable, accountId: AccountId): Promise<OthersHubs>
+  places(q: Queryable, accountId: AccountId, computers: readonly Computer[], uses?: readonly UseRow[]): Promise<SourcePlace[]>
+  others(q: Queryable, accountId: AccountId): Promise<{ state: OthersHubs; uses: readonly UseRow[] }>
   hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
   holdAll(tx: Tx, accountId: AccountId, callers: readonly string[] | null): Promise<void>
 }
@@ -95,15 +96,15 @@ const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: us
 
 export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces => ({
   open,
-  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
+  places: async (q, accountId, computers, uses) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (uses ?? await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
   async others(q, accountId) {
     if (!open(accountId)) {
       const closed = { left: new Map<string, string>(), guests: isGuestKey, ended: () => false }
-      return { ...closed, forComputers: () => closed }
+      return { uses: [], state: { ...closed, forComputers: () => closed } }
     }
     const uses = await usesOf(q, accountId, null, '')
     const all = stateOf(uses)
-    return { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) }
+    return { uses, state: { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) } }
   },
   async hold(tx, accountId, machineId) {
     if (!open(accountId)) return null
