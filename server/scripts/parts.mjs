@@ -1,5 +1,5 @@
 import { globSync, readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
 const SECONDS = JSON.parse(readFileSync(join(import.meta.dirname, 'seconds.json'), 'utf8'))
@@ -8,9 +8,26 @@ const FILES_AT_ONCE = 3
 
 const testFiles = () => globSync('src/**/*.test.ts', { cwd: root }).map(path => path.replaceAll('\\', '/')).toSorted()
 
+const estimated = new Map()
+
 function secondsOf(path) {
-  SECONDS[path] ??= statSync(join(root, path)).size / BYTES_PER_SECOND
-  return SECONDS[path]
+  return SECONDS[path] ?? estimated.get(path)
+}
+
+function estimateMissing(files) {
+  const missing = files.filter(path => SECONDS[path] === undefined)
+  for (const [folder, paths] of Object.entries(Object.groupBy(missing, path => dirname(path)))) {
+    const rates = []
+    for (const path of files) {
+      if (SECONDS[path] === undefined || dirname(path) !== folder) continue
+      const bytes = statSync(join(root, path)).size
+      if (bytes) rates.push(SECONDS[path] / bytes)
+    }
+    rates.sort((a, b) => a - b)
+    const middle = (rates.length - 1) / 2
+    const rate = rates.length ? (rates[Math.floor(middle)] + rates[Math.ceil(middle)]) / 2 : 1 / BYTES_PER_SECOND
+    for (const path of paths) estimated.set(path, statSync(join(root, path)).size * rate)
+  }
 }
 
 function finishOf(paths) {
@@ -22,6 +39,7 @@ function finishOf(paths) {
 const total = paths => paths.reduce((sum, path) => sum + secondsOf(path), 0)
 
 function split(files, n) {
+  estimateMissing(files)
   const parts = Array.from({ length: n }, () => [])
   const slowestFirst = files.toSorted((a, b) => secondsOf(b) - secondsOf(a) || (a < b ? -1 : 1))
   for (const path of slowestFirst) {
