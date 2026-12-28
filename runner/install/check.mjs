@@ -480,6 +480,7 @@ async function main() {
       })
       group = 'read'
       await step('a Factory chat with the real Claude Code and the real Codex reads only its own copy of the repository', async () => {
+        await installPrograms()
         const expected = { 'claude, work': 7, 'claude, outside': 7, 'codex, work': 7, 'claude, control': 6, 'codex, control': 5 }
         const own = baseEnv(process.env.HOME)
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'read-check.mjs')], { encoding: 'utf8', timeout: 120000, killSignal: 'SIGKILL', env: { ...own, PATH: `${dirname(process.execPath)}:${own.PATH}`, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
@@ -492,6 +493,7 @@ async function main() {
       })
       group = 'company'
       await step('where company settings decide which AI the real programs ask, Legan sends no work', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
@@ -511,6 +513,7 @@ async function main() {
         for (const version of versions) assert.ok(check.stdout.includes(`Every place was looked at with Codex ${version}.`), version)
       })
       await step('a build’s commands don’t see the hub’s door', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
         if (check.status !== 0) console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'the test failed')
