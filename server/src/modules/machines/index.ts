@@ -360,7 +360,7 @@ export const machines: Module<MachinesHandle> = {
         await hubPlaces.holdAll(tx, accountId, machineIds)
       },
       removed: REMOVED,
-      ownComputer: (tx, accountId, person, asked) => ownComputer(tx, accountId, person, asked, true),
+      ownComputer: (tx, accountId, person, machine) => ownComputer(tx, accountId, person, machine, true),
       async target(tx, accountId, person, ask) {
         if (isHubKey(ask.account)) {
           const computers = await store.hold(tx, accountId, person, [ask.machine, hubIn(ask.account) ?? ''], parseId('mach', hubIn(ask.account) ?? ''))

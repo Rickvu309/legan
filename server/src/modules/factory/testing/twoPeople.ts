@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import type { WorkCheck, WorkSpec } from '../../../../../shared/index.ts'
-import { newId, type AccountId, type RunId } from '../../../platform/index.ts'
+import { newId, type AccountId } from '../../../platform/index.ts'
 import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { ownedBy } from '../../machines/testing/install.ts'
+import { keptJobs, keptRuns } from '../../runs/testing/kept.ts'
 import { evidence, setupBuilds } from './builds.ts'
 
 type Bench = Pick<Awaited<ReturnType<typeof setupBuilds>>, 'platform' | 'person' | 'desk' | 'machines' | 'records' | 'settle'>
 type Answer = { status: number; body: object }
-type Kept = { id: RunId; person: AccountId | null; state: string; reason: string | null; error: string | null }
 
 export const somebodyElse = (): AccountId => newId('acct')
 
@@ -15,8 +15,7 @@ export const giveDeskTo = async (s: Bench, who: AccountId | null, machine = s.de
 
 export const removeDesk = (s: Bench) => s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
 
-export const jobsOf = async (s: Bench, action: WorkSpec['action']): Promise<Kept[]> =>
-  (await s.platform.db.query<Kept>("select id, started_by as person, state, reason, error from runs_runs where account_id = $1 and work->>'action' = $2 order by n", [s.person.accountId, action])).rows
+export const jobsOf = (s: Bench, action: WorkSpec['action']) => keptJobs(s.platform.db, s.person.accountId, action)
 
 export const saidBy = ({ status, body }: Answer) => {
   const { error } = body as { error?: { code: string; message: string } }
@@ -24,9 +23,9 @@ export const saidBy = ({ status, body }: Answer) => {
 }
 
 export async function everythingOf({ platform, records, person }: Bench) {
-  const tables = ['runs_runs', 'factory_attempts', 'factory_presses', 'factory_pulls', 'factory_compares', 'factory_test_jobs']
+  const tables = ['factory_attempts', 'factory_presses', 'factory_pulls', 'factory_compares', 'factory_test_jobs']
   const rows = await Promise.all(tables.map(async table => (await platform.db.query<{ row: string }>(`select to_jsonb(x)::text as row from ${table} x order by 1`)).rows))
-  return { rows, records: (await records.snapshot(person.accountId)).records }
+  return { rows, runs: await keptRuns(platform.db), records: (await records.snapshot(person.accountId)).records }
 }
 
 export async function theirsAndGone<S extends Bench, A>(make: () => Promise<S>, ask: (s: S) => Promise<A>): Promise<{ theirs: A; gone: A; bench: S }> {

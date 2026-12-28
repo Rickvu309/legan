@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestRun, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -73,9 +74,7 @@ for (const [name, { action, make, ask }] of Object.entries(WAYS)) {
 }
 
 const HANDED = ['a build, with the rule on', 'a build, with ROUTER=off', 'a test by the agent, with the rule on', 'the online checks of a build', 'a try of the checks', 'a delivery', 'a check of the pull request']
-const setPerson = (s: Base, who: AccountId | null, where: string) => s.platform.db.query(`update runs_runs set started_by = $2 where account_id = $1 and ${where}`, [s.person.accountId, who])
 const STARTER_UNKNOWN = 'runs.starter_unknown'
-const BUILDS = "work->>'action' = 'build'"
 
 for (const name of HANDED) {
   const { action, make, ask } = WAYS[name]!
@@ -99,7 +98,7 @@ for (const name of HANDED) {
     const { s, last, id } = await waiting()
     const colleague = somebodyElse()
     await giveDeskTo(s, colleague)
-    await setPerson(s, colleague, 'true')
+    await setStarter(s.platform.db, s.person.accountId, colleague)
     for (let i = 0; i < 2; i++) {
       assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
       await s.lose()
@@ -109,7 +108,7 @@ for (const name of HANDED) {
 
   test(`${name}: a job from before persons were kept goes on in an account with one person, also after its computer was lost`, async () => {
     const { s, id } = await waiting()
-    await setPerson(s, null, 'true')
+    await setStarter(s.platform.db, s.person.accountId, null)
     for (let i = 0; i < 2; i++) {
       assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
       await s.lose()
@@ -124,18 +123,18 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
     assert.equal((await ask(s)).status, 200)
     const colleague = somebodyElse()
     await giveDeskTo(s, colleague)
-    await setPerson(s, colleague, BUILDS)
+    await setStarter(s.platform.db, s.person.accountId, colleague, { build: true })
     const id = (await jobsOf(s, action)).at(-1)!.id
-    await setPerson(s, null, `id = '${id}'`)
+    await setStarter(s.platform.db, s.person.accountId, null, { id })
     assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
   })
 
   test(`${name}: without a person of its own, and with a build that somebody else started, it is not handed out`, async () => {
     const s = await make()
     assert.equal((await ask(s)).status, 200)
-    await setPerson(s, somebodyElse(), BUILDS)
+    await setStarter(s.platform.db, s.person.accountId, somebodyElse(), { build: true })
     const id = (await jobsOf(s, action)).at(-1)!.id
-    await setPerson(s, null, `id = '${id}'`)
+    await setStarter(s.platform.db, s.person.accountId, null, { id })
     assert.deepEqual(await s.desk.claim(), [])
     assert.equal((await jobsOf(s, action)).at(-1)?.reason, 'machine_revoked')
   })
@@ -144,7 +143,7 @@ for (const name of ['the online checks of a build', 'a delivery', 'a check of th
     const s = await make()
     assert.equal((await ask(s)).status, 200)
     await giveDeskTo(s, somebodyElse())
-    await setPerson(s, null, 'true')
+    await setStarter(s.platform.db, s.person.accountId, null)
     const id = (await jobsOf(s, action)).at(-1)!.id
     assert.deepEqual((await s.desk.claim()).map(run => run.id), [id])
     assert.deepEqual(s.platform.logs.filter(line => line['event'] === STARTER_UNKNOWN).map(line => line['runId']), [id])
@@ -224,7 +223,7 @@ async function setupLook(kind: 'timer' | 'comparison') {
     await s.askGitHub()
   }
   const said = async () => (kind === 'timer' ? (await s.delivery())?.unseen?.reason : (await s.orderOf(first)).data.fits?.old?.why) ?? null
-  const builtBy = (who: AccountId) => s.platform.db.query("update runs_runs set started_by = $2 where account_id = $1 and work->>'action' = 'build'", [s.person.accountId, who])
+  const builtBy = (who: AccountId) => setStarter(s.platform.db, s.person.accountId, who, { build: true })
   return { ...s, look, said, builtBy, action: (kind === 'timer' ? 'deliver' : 'compare') as Action }
 }
 
@@ -270,7 +269,7 @@ for (const kind of ['timer', 'comparison'] as const) {
 test('a comparison leaves out a result whose build somebody else started', async () => {
   const s = await setupPresses()
   const [mine = '', theirs = ''] = await s.review(2)
-  await s.platform.db.query("update runs_runs set started_by = $2 where work->>'action' = 'build' and work->>'order' = $1", [theirs, somebodyElse()])
+  await setStarter(s.platform.db, s.person.accountId, somebodyElse(), { build: true, order: theirs })
   await s.see(await s.open(), 'merged')
   await s.desk.claim()
   await s.askGitHub()
@@ -298,16 +297,17 @@ test('an order that starts from the line belongs to the person who pressed, and 
   assert.deepEqual((await s.laptop.claim()).map(run => run.id), [job?.id])
 })
 
+const lineAfter = async (change: (s: Awaited<ReturnType<typeof setupLine>>) => Promise<unknown>) => {
+  const s = await setupLine()
+  await change(s)
+  await s.merge()
+  return { why: await s.why(s.next), attempts: (await s.orderOf(s.next)).data.attempts }
+}
+
 test('an order in line whose computer became somebody else’s stays there and says what it says for a removed one', async () => {
-  const said = async (change: (s: Awaited<ReturnType<typeof setupLine>>) => Promise<unknown>) => {
-    const s = await setupLine()
-    await change(s)
-    await s.merge()
-    return { why: await s.why(s.next), attempts: (await s.orderOf(s.next)).data.attempts }
-  }
-  const gone = await said(s => s.settle(s.machines.revoke(s.person.accountId, s.laptop.machineId)))
+  const gone = await lineAfter(s => s.settle(s.machines.revoke(s.person.accountId, s.laptop.machineId)))
   assert.equal(gone.why?.kind === 'refused' && gone.why.reason, 'machine_revoked')
-  assert.deepEqual(await said(s => giveDeskTo(s, somebodyElse(), s.laptop.machineId)), gone)
+  assert.deepEqual(await lineAfter(s => giveDeskTo(s, somebodyElse(), s.laptop.machineId)), gone)
 })
 
 test('target and checks give the same answer for another person’s computer and a removed one', async () => {
