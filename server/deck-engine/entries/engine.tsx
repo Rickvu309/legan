@@ -366,14 +366,17 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
         measure: (folds: never, layers: never, extra: never, scope: never) => metrics.measure(folds, FONT_WAIT_MS, layers, extra, scope),
         screenshots: async (_deck: string, fold: doom.Doom, asked: readonly doom.NodeId[]) => {
           const seen = numbered(fold, doom.slidesOf(fold).map(slide => ({ id: slide.id, name: '', nodes: [], background: doom.slideBackground(fold, slide.id) })))
-          const shots = await Promise.all(asked.map(slide => pictures.paint({
-            account: id,
-            key: `${deckId}:${createHash('sha256').update(doom.slideKeyText(seen, slide)).digest('hex')}`,
-            fold: seen,
-            slide,
-            sources: { fonts: source, asset: async () => undefined },
-          })))
-          return new Map(asked.map((slide, at) => [slide, shots[at]]))
+          const shots = new Map<doom.NodeId, Awaited<ReturnType<typeof pictures.paint>>>()
+          for (const slide of asked) {
+            shots.set(slide, await pictures.paint({
+              account: id,
+              key: `${deckId}:${createHash('sha256').update(doom.slideKeyText(seen, slide)).digest('hex')}`,
+              fold: seen,
+              slide,
+              sources: { fonts: source, asset: async () => undefined },
+            }))
+          }
+          return shots
         },
       }
       const session = { agent: 'legan', mint: () => `m${randomUUID().replaceAll('-', '').slice(0, 12)}` }
