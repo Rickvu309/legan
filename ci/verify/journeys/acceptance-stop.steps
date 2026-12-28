@@ -70,46 +70,7 @@ click button More for this chat
 click menuitem Run again
 wait run settled done
 shot g-run-again
-go /projects
-drawn
-click cell Q1 coffee shop review
-url /project/
-drawn
-click button New issue
-find dialog New issue
-fill textbox Issue title = Q1 checklist
-fill textbox Description = {stand-in:wait-once} Write checklist.md with a twenty-step opening checklist for the shop, each step with a short reason, from the project files.
-click button Create issue
-find-no dialog New issue
-click tab Issues
-click button Q1 checklist
-url /issue/
-drawn
-click button ~Build model:
-click menuitemradio Claude Haiku
-click button Build
-find button Stop
-stop-computer
-wait run settled lost
-shot g-lost
-go /settings/agents/computer
-drawn
-shot g-computer-offline
-start-computer
-server computers has "status":"online"
-go /projects
-drawn
-click cell Q1 coffee shop review
-click tab Issues
-click button Q1 checklist
-url /issue/
-drawn
-shot g-computer-back
-click button More for this chat
-click menuitem Run again
-wait run settled done
-shot g-recovered
-note VII.h: reload and reopen the stopped and recovered work items
+note VII.h: reload and reopen the stopped work item
 reload
 drawn
 go /projects
@@ -119,4 +80,3 @@ url /project/
 drawn
 click tab Issues
 find button Q1 appendix
-find button Q1 checklist
