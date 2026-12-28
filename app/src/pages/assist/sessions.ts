@@ -350,6 +350,12 @@ function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
       } else if (current?.stopping) setPending(id, () => undefined)
       return false
     }
+    if (error?.code === 'start_arrived') {
+      const kept = keptStarts(getState())[id]
+      if (kept && inputOf(kept).requestId === input.requestId) update(forgetKept(id))
+      setPending(id, start => start && inputOf(start).requestId === input.requestId ? { ...start, sent: true, input: { ...inputOf(start), requestId: undefined } } : start)
+      return false
+    }
     return unsent(id, await namingFiles(error, (input.files ?? []) as SentFile[], startOver))
   })
   void started.then(sent => {
