@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { startModules, type Db, type ModuleHandle, type Tx } from '../../platform/index.ts'
 import { eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { chat, CLAUDE, MODULES } from './testing/chat.ts'
+import { AT, chat, CLAUDE, MODULES } from './testing/chat.ts'
 import { createTurns, type TurnDeps } from './turns.ts'
 
 const STOPPED = 'This answer was stopped.'
@@ -163,11 +163,15 @@ test('the regular look leaves an answer alone that nobody stopped', async t => {
   assert.deepEqual([ends(), await c.states(), await told()], [[], ['running'], []])
 })
 
-for (const path of ['/api/bot/entries', 'one message'] as const) test(`deleting ${path === 'one message' ? path : 'the conversation'}, saved, answer lost: the regular look ends the work`, async t => {
+for (const [what, path, states] of [
+  ['the conversation', () => '/api/bot/entries', ['stopped']],
+  ['one message', (entry: string) => `/api/bot/entries/${entry}`, ['stopped']],
+  ['one day', () => `/api/bot/days/${AT.toISOString().slice(0, 10)}?zone=UTC`, ['stopped', 'stopped']],
+] as const) test(`deleting ${what}, saved, answer lost: the regular look ends the work`, async t => {
   const { c, db, entry, held, ends, told, look } = await answering(t)
   loseAnswer(db, true)
-  assert.equal((await c.app.request(path === 'one message' ? `/api/bot/entries/${entry}` : path, { method: 'DELETE', headers: c.headers })).status, 500)
-  assert.deepEqual([ends(), await c.states()], [[], ['stopped']])
+  assert.equal((await c.app.request(path(entry), { method: 'DELETE', headers: c.headers })).status, 500)
+  assert.deepEqual([ends(), await told(), await c.states()], [[], [], states])
   await look()
   assert.deepEqual(await told(), held)
 })

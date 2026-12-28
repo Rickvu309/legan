@@ -264,7 +264,7 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -303,6 +303,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
     factoryBuilders: builders,
+    factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',

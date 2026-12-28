@@ -1,4 +1,5 @@
-import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentRun, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import { HELD, holdOf } from '../attempts/held.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
 import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
@@ -29,6 +30,7 @@ export type HomeFacts = {
   feedback: readonly Feedback[]
   themes: readonly FeedbackTheme[]
   sessions: readonly AgentSession[]
+  runs: readonly AgentRun[]
   chats: readonly AgentChat[]
   documents: readonly Doc[]
   lessons: readonly GuidanceNote[]
@@ -223,7 +225,7 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
 export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => factsOf(one.stage).group === 'Working').map(order => {
   const attempt = latestAttempt(facts, order)
   const machine = attempt?.target.machineName
-  const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? 'Waiting for a computer' : attempt?.state === 'stopping' ? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
+  const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? attempt && holdOf(attempt, byId(facts.runs).get(attempt.run)) ? HELD : 'Waiting for a computer' : attempt?.state === 'stopping' ? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
   return { ...orderRow(facts, order, step), at: attempt?.startedAt ?? changedAt(order) }
 }).toSorted(newest)
 

@@ -356,20 +356,21 @@ test('a refusal covers the remaining message when the first goes during the star
   assert.deepEqual(await c.work(), [])
 })
 
-for (const hidden of [false, true]) test(`the remaining message hears once that ${hidden ? 'its issue is private' : 'the person stopped the work'} just as it would alone`, async t => {
+for (const gone of [A, B]) for (const hidden of [false, true]) test(`after the ${gone === A ? 'first' : 'second'} message goes, the other hears once that ${hidden ? 'its issue is private' : 'the person stopped the work'} just as it would alone`, async t => {
+  const kept = gone === A ? B : A
   const notice = async (joined: boolean) => {
-    const c = await waiting(t, joined ? [A, B] : [B])
+    const c = await waiting(t, joined ? [A, B] : [kept])
     if (hidden) {
       const { start } = c.runs
       c.runs.start = async (...args) => {
         c.runs.start = start
-        if (joined) await c.remove(A)
+        if (joined) await c.remove(gone)
         await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate: true } }])
         return start(...args)
       }
       await c.computer.finish(c.first, 'The memo.')
     } else {
-      if (joined) await c.remove(A)
+      if (joined) await c.remove(gone)
       await c.computer.ask(c.first, 'Which year?')
       await c.platform.db.tx(tx => c.runs.stopTogether(tx, c.accountId, [c.first.id], () => true))
     }
@@ -379,7 +380,7 @@ for (const hidden of [false, true]) test(`the remaining message hears once that 
     assert.deepEqual(await c.work(), [])
     assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 1)
     if (!hidden) assert.equal((await c.runs.get(c.accountId, c.first.id))?.state, 'stopped')
-    return said.flatMap((text, i) => text.includes(hidden ? 'Its issue is private' : 'You stopped this work') ? [{ text, toRemaining: replies[i] === (joined ? 103 : 102) }] : [])
+    return said.flatMap((text, i) => text.includes(hidden ? 'Its issue is private' : 'You stopped this work') ? [{ text, toRemaining: replies[i] === (joined && gone === A ? 103 : 102) }] : [])
   }
   const alone = await notice(false)
   assert.equal(alone.length, 1)
@@ -400,4 +401,47 @@ test('a refusal during processing leaves the notice to the original attempt', as
   assert.deepEqual(rows.map(row => [String(row['why']).includes('You stopped this work'), row['finished']]), [[true, false]])
   assert.ok(!said.some(text => text.includes('You stopped this work')))
   assert.deepEqual(await c.work(), [])
+})
+
+for (const newer of [true, false]) test(`a Telegram reply follows ${newer ? 'a newer message' : 'the same message number in another chat'} when a waiting message goes`, async t => {
+  const c = await waiting(t)
+  const { db } = c.platform
+  if (newer) {
+    await c.asked(C, 'ISS-1')
+    await c.settle()
+  } else await db.query("update channels_threads set chat_id = chat_id + 1 where work_item_id = 'ISS-1'")
+  const target = async () => (await db.query("select chat_id, person_message_id from channels_threads where work_item_id = 'ISS-1'")).rows
+  const before = await target()
+  assert.equal(Number(before[0]?.['person_message_id']), newer ? 104 : 103)
+  await c.remove(B)
+  assert.deepEqual(await target(), before)
+})
+
+for (const write of ['createIssue', 'setIssueWords'] as const) test(`a retry waits for a deletion on the same thread before ${write === 'createIssue' ? 'creating the issue again' : 'updating the issue words'}`, async t => {
+  const c = await waiting(t)
+  const { db } = c.platform
+  const words = write === 'setIssueWords'
+  const retried = await db.query(
+    `update channels_inbound set status = 'accepted', work_item_id = null, run_id = null, processed_at = null, claimed_until = null,
+       continues_item_id = case when $1 then planned_item_id end,
+       payload = case when $1 then jsonb_set(payload, '{message,text}', '"Write a short memo"') else payload end
+     where planned_item_id = 'ISS-1'`, [words])
+  assert.equal(retried.rowCount, 1)
+  const placed = t.mock.method(c.records, write)
+  const { setActivityWords } = c.records
+  let retry: Promise<boolean> | undefined
+  let before: number | undefined
+  c.records.setActivityWords = async (...args) => {
+    const result = await setActivityWords(...args)
+    retry = c.handle.processNext()
+    await untilWaiting(c.platform, 1)
+    before = placed.mock.callCount()
+    return result
+  }
+  await c.remove(B)
+  assert.equal(await retry, true)
+  assert.ok(!c.platform.logs.some(line => line['event'] === 'channels.process_failed'))
+  assert.equal(placed.mock.callCount(), 1)
+  assert.equal(before, 0)
+  assert.deepEqual(await c.words(), [A, B])
 })

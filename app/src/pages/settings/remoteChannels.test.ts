@@ -76,8 +76,13 @@ test('a network failure reads as unreachable, a refusal shows its message as sen
   assert.equal(failureOf(null), null)
 })
 
-test('a connected channel feeds the first open team, as the server files it, and no other team', () => {
-  const teams = [{ id: 'old', archived: true }, { id: 'left', joined: false }, { id: 'ops' }, { id: 'mkt' }]
+test('a connected channel feeds the oldest open team, as the server files it, and no other team', () => {
+  const teams = [
+    { id: 'old', archived: true, created: '2026-01-01T00:00:00.000Z' },
+    { id: 'left', joined: false, created: '2026-02-01T00:00:00.000Z' },
+    { id: 'ops', created: '2026-03-01T00:00:00.000Z' },
+    { id: 'mkt', created: '2026-04-01T00:00:00.000Z' },
+  ]
   const linked = { ...state, telegram: { available: true, bot: { ...bot, linked: { username: 'an' } } } }
   assert.deepEqual(feedingKinds(linked, teams, 'ops'), ['email', 'telegram'])
   assert.deepEqual(feedingKinds(state, teams, 'ops'), ['email'])

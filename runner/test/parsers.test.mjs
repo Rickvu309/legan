@@ -435,3 +435,21 @@ test('a suggestion shows while it is being written, then says what was suggested
     { type: 'stepDone', id: 'r1', ok: false },
   ])
 })
+
+for (const [name, input, label] of [
+  ['mcp__legan__suggest_text', { key: 'REQ-1' }, 'Suggested changes to REQ-1'],
+  ['mcp__legan__suggest_text', {}, 'Suggested changes to '],
+  ['mcp__legan__suggest_record', {}, 'Suggested “”'],
+  ['mcp__legan__suggest_record', { title: 'private ' + 'a'.repeat(80) }, 'Suggested “[redacted] ' + 'a'.repeat(48) + '…”'],
+]) {
+  test(`${name} keeps the same label on success and failure ${Object.keys(input).length ? 'after redaction and shortening' : 'without a name'}`, () => {
+    for (const ok of [true, false]) {
+      const parse = createStreamParser({ cwd: '/work', secrets: ['private'] })
+      const block = { type: 'tool_use', id: 's', name }
+      parse(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: block } }))
+      parse(JSON.stringify({ type: 'assistant', message: { content: [{ ...block, input }] } }))
+      const ended = parse(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's', is_error: !ok }] } }))
+      assert.deepEqual(ended, [{ type: 'stepDone', id: 's', ok, label, detail: '' }])
+    }
+  })
+}

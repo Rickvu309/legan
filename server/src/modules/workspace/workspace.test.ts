@@ -462,6 +462,20 @@ async function until(check: () => boolean, ms = 5000) {
   }
 }
 
+for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses']) {
+  test(`a repeated browser change to ${collection} gets the same server_owned refusal as a new change`, async () => {
+    ws.policy(collection, { owner: 'machines', serverOwned: true })
+    const a = account()
+    const change = by('machines', put(collection, 'one', { name: 'Desk' }))
+    assert.deepEqual(statuses(await ws.mutate(a, 'server:machines', [change])), ['applied'])
+    const [fresh] = await ws.mutate(a, 'browser', [{ ...change, mutationId: mid() }])
+    assert.ok(fresh?.status === 'refused' && fresh.reason === 'server_owned')
+    assert.ok(!('record' in fresh))
+    const repeated = await ws.mutate(a, 'browser', [change])
+    assert.deepEqual(repeated, [{ ...fresh, mutationId: change.mutationId }])
+  })
+}
+
 test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
   ws.policy('serverRuns', { owner: 'runs', serverOwned: true })
   const a = account()
@@ -519,6 +533,19 @@ test('a collection whose owner takes the browser’s writes sees what came befor
   assert.deepEqual(seqs, seqs.toSorted((x, y) => x - y))
   assert.deepEqual((await changesAll(ws, a)).map(one => [one.id, one.rev, one.seq]), [['r-1', 1, seqs[0]], ['n-1', 1, seqs[1]], ['r-1', 2, seqs[2]], ['p-1', 1, seqs[3]]])
   assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', by: 'server' })
+})
+
+test('a write that a collection’s owner takes gets the server_owned refusal when it repeats a change to a server-owned record', async () => {
+  ws.policy('takenComputers', { owner: 'takers', serverOwned: true })
+  const a = account()
+  const change = by('takers', put('takenComputers', 'c-1', { name: 'Desk' }))
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:takers', [change])), ['applied'])
+  await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
+  const repeated = await ws.mutate(a, 'browser', [{ ...put('takenNotes', 'n-1', { run: 'r-1' }), mutationId: change.mutationId }])
+  const [fresh] = await ws.mutate(a, 'browser', [{ ...change, mutationId: mid() }])
+  assert.ok(fresh?.status === 'refused' && fresh.reason === 'server_owned')
+  assert.deepEqual(repeated, [{ ...fresh, mutationId: change.mutationId }])
+  assert.equal(await ws.get(a, 'takenNotes', 'n-1'), null)
 })
 
 test('a taken write that waits behind another one is decided on what that one left', async () => {
