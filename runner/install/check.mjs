@@ -449,10 +449,16 @@ async function main() {
     if (process.env.LEGAN_CHECK_SUDO === '1') {
       group = 'build'
       const tools = join(work, 'tools')
+      const installSandbox = async () => {
+        const { fix = [] } = await sandboxState() ?? {}
+        if (!fix.length) return
+        const setup = spawnSync('bash', ['-ec', ['sudo apt-get update -q', ...fix].join('\n')], { encoding: 'utf8' })
+        assert.equal(setup.status, 0, setup.stdout + setup.stderr)
+      }
       const installPrograms = async () => {
         if (existsSync(tools)) return
-        const { fix = [] } = await sandboxState() ?? {}
-        const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
+        await installSandbox()
+        const setup = spawnSync('bash', ['-ec', 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3', '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
       }
       const lentCodex = () => {
@@ -482,6 +488,7 @@ async function main() {
       })
       group = 'escape'
       await step('a build cannot escape its folder', async () => {
+        await installSandbox()
         const fault = faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.')
         assert.equal(fault, null, 'a build could leave its folder')
       })

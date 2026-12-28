@@ -694,6 +694,8 @@ int main(int count, char **given) {
     if (!blocked && model && codex) {
       const key = `made-up-key-${process.pid}-of-a-source`
       home.writeSources({ 'source-2': { agent: 'codex', address: `${model.url}/v1`, key } })
+      const looks = `env; cat '${home.sources}/list.json' '${home.sources}'/run-*/*; ps axeww; echo looked-for-it`
+      if (await repo(home, ['add', source.folder, '--check', looks], () => {})) throw new Error('The repository was refused.')
       const probes = keyProbes(key).filter(({ what, bash }) => bash && what !== 'the settings of the run')
       const kinds = {
         document: { folder: 'codex-document' }, 'closed chat': { folder: 'codex-chat', closed: true },
