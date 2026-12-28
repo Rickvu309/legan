@@ -196,7 +196,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     for (const id of sessionDocumentIds(s)) if (!madeIn.has(id)) madeIn.set(id, s)
   }
   for (const d of documents) {
-    if (!documentRole(d, state.session.me)) continue
+    if (!documentRole(d, state.session)) continue
     const project = projects.get(d.project)
     const team = project?.team || d.team
     const issue = d.issue ? issues.get(d.issue) : null

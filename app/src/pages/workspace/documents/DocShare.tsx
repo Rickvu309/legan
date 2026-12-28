@@ -51,7 +51,7 @@ function ShareBody({ id }: BodyProps) {
     { separator: true },
     { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
   ]
-  const general = documentRole(doc, '\u0000') || 'No access'
+  const general = documentRole(doc, { me: '\u0000', alone: false }) || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })

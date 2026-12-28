@@ -27,7 +27,7 @@ export function toggleHomePin(id: string) {
   update(({ pins, documents, session }) => {
     if (pins.includes(id)) return { pins: pins.filter(pin => pin !== id) }
     const doc = documents.find(d => d.id === id)
-    if (doc && canLinkFromHome(doc) && canEditDocument(doc, session.me)) return { pins: [...pins, id] }
+    if (doc && canLinkFromHome(doc) && canEditDocument(doc, session)) return { pins: [...pins, id] }
     return {}
   })
 }
@@ -35,7 +35,7 @@ export function toggleHomePin(id: string) {
 export function toggleTeamPin(id: string, teamId: string) {
   update(({ documents, projects, session }) => ({
     documents: documents.map(doc => {
-      if (doc.id !== id || documentTeam(doc, projects) !== teamId || !canLinkFromHome(doc) || !documentRole(doc, session.me)) return doc
+      if (doc.id !== id || documentTeam(doc, projects) !== teamId || !canLinkFromHome(doc) || !documentRole(doc, session)) return doc
       return { ...doc, pinnedToTeam: doc.pinnedToTeam === teamId ? null : teamId }
     }),
   }))
@@ -43,14 +43,14 @@ export function toggleTeamPin(id: string, teamId: string) {
 
 export function DocumentPinPicker({ anchor, onClose, home = false, team, candidates, align = 'start' }: Props) {
   const documents = useStore(s => s.documents)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const pins = useStore(s => s.pins)
   const toggle = team
     ? (id: string) => toggleTeamPin(id, team.id)
     : home ? toggleHomePin : toggleDocumentPin
   const available = candidates ?? documents.filter(doc => home
-    ? canLinkFromHome(doc) && (pins.includes(doc.id) || canEditDocument(doc, me))
-    : documentRole(doc, me))
+    ? canLinkFromHome(doc) && (pins.includes(doc.id) || canEditDocument(doc, session))
+    : documentRole(doc, session))
   const option = (doc: Doc): MenuItem => ({
     id: doc.id, label: doc.title, icon: documentMark(doc),
     checked: team ? doc.pinnedToTeam === team.id : home ? pins.includes(doc.id) : !!doc.pinned,

@@ -12,7 +12,7 @@ const documents: Doc[] = [
   { id: 'letter', title: 'Private letter', owner: 'a', visibility: 'Only you', team: 'mkt' },
   { id: 'invoices', title: 'Invoices', owner: 'b', access: [], team: 'mkt', visibility: 'Restricted' },
 ]
-const state = { documents, me: 'a', projects: [{ id: 'launch', team: 'mkt' }] }
+const state = { documents, session: { me: 'a', alone: false }, projects: [{ id: 'launch', team: 'mkt' }] }
 const ids = (list: readonly { id: string }[]) => list.map(item => item.id)
 
 test('only published workspace documents enter workspace recents and only available team records enter team home', () => {

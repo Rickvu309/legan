@@ -8,11 +8,11 @@ import { belongsTo, documentTree, type DocumentNode, type DocumentOrder } from '
 
 export function useDocumentTree(project: Project, order: DocumentOrder): DocumentNode[] {
   const documents = useStore(s => s.documents)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   return useMemo(() => {
     const here = belongsTo(project, documents)
-    return documentTree(project.id, recentlyEdited(documents.filter(doc => here(doc.id) && documentRole(doc, me))), order)
-  }, [documents, me, project, order])
+    return documentTree(project.id, recentlyEdited(documents.filter(doc => here(doc.id) && documentRole(doc, session))), order)
+  }, [documents, session, project, order])
 }
 
 export function editedText(doc: Doc): string {
