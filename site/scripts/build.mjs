@@ -2,6 +2,8 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } fr
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
+import { siteList } from './runner-list.mjs'
+import pkg from '../../runner/package.json' with { type: 'json' }
 import { buildInstall } from '../../runner/install/build.mjs'
 import { SITE } from '../products.js'
 import { APP_HEADER_RULES } from '../worker/headers.js'
@@ -74,7 +76,9 @@ async function writeSite(name, published, options) {
   for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
   for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
   writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...frame.files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
-  return { dist, installer: buildInstall(dist) }
+  const installer = buildInstall(dist)
+  await siteList(join(dist, 'runner', installer.version), installer.version, pkg.runnerKeys, process.env, process.argv.slice(2))
+  return { dist, installer }
 }
 
 const { dist, installer } = await writeSite('dist', PUBLISHED)

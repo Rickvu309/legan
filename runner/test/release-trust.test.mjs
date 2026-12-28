@@ -14,7 +14,7 @@ globalThis.testPins = [{ key, spki: publicKey.export({ type: 'spki', format: 'de
 const hooks = registerHooks({
   load(url, context, next) {
     const loaded = next(url, context)
-    if (url.endsWith('/trust.mjs')) loaded.source = loaded.source.toString().replace('const pins = []', 'const pins = globalThis.testPins')
+    if (url.endsWith('/trust.mjs')) loaded.source = loaded.source.toString().replace('const pins = pkg.runnerKeys ?? []', 'const pins = globalThis.testPins')
     return loaded
   },
 })
