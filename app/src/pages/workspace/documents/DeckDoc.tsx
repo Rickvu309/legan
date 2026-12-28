@@ -10,8 +10,8 @@ import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
 import { deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { rowsOff, splitTableSlide } from './tableEdits.ts'
-import { SlideView, sectionNumber } from './SlideView.tsx'
+import { chainOf, rowsOff, splitTableSlide } from './tableEdits.ts'
+import { ChainFits, SlideView, sectionNumber } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
 import { isAutosave, localDeckVersions, localVersions } from './historyRows.ts'
@@ -112,7 +112,7 @@ type SlideFaceProps = { slides: readonly AnySlide[]; index: number; label?: stri
 function SlideFace({ slides, index, label, className, skeleton }: SlideFaceProps) {
   const slide = slides[index]!
   if (isPainted(slide)) return <PaintedSlideView slide={slide} label={label ?? slideName(slide, index)} className={className} />
-  return <SlideView slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
+  return <SlideView slide={slide} language={languageOf(slides)} number={index + 1} chain={chainOf(slides, index)} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
 }
 
 export const slideName = (slide: AnySlide, index: number) => `Slide ${index + 1}${isPainted(slide) ? '' : `, ${layoutLabel(slide.layout)}`}: ${slide.title || 'Untitled'}`
@@ -398,7 +398,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       edits={readOnly ? undefined : { onMove: move, onAdd: add, onDuplicate: duplicate, onDelete: remove, onLayout: setLayout }}>
       <div className="dk-canvas-wrap">
         <div className="dk-canvas">
-          <SlideView key={slide.id} slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)}
+          <SlideView key={slide.id} slide={slide} language={languageOf(slides)} number={index + 1} chain={chainOf(slides, index)} section={sectionNumber(slides, index)}
             label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
             onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
         </div>
@@ -581,6 +581,7 @@ export function Presenter({ slides, start = 0, onClose }: PresenterProps) {
         ) : (
           <div className="dk-present-slide"><SlideFace slides={slides} index={at} /></div>
         )}
+        <ChainFits chain={chainOf(slides, at)} shown={slide?.id} />
       </div>
       {notes && !end && (
         <aside className="dk-present-notes" aria-label="Speaker notes">
