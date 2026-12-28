@@ -177,6 +177,7 @@ test('a notice that ended because its document was deleted is not spoken again',
   c.answers(() => null)
   await c.later()
   assert.deepEqual([c.tried, await c.waiting()], [[], []])
+  assert.equal((await c.entries()).find(entry => entry.text?.startsWith('word0'))?.heldBack, 'not_readable')
   await c.later()
   assert.deepEqual(c.tried, [])
 })

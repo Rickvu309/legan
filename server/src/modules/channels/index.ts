@@ -17,6 +17,8 @@ import { answerStrangers } from './email/stranger.ts'
 import { joinConversation } from './chat.ts'
 import { createCopy } from './copy.ts'
 import { eraseRules } from './erase.ts'
+import { dropRest } from './firstCut.ts'
+import { goneKey, keyOfNotice, replyKey, waitingKey } from './keys.ts'
 import { askAboutQuiet } from './late.ts'
 import { createLinks } from './links.ts'
 import { createProcessor, newestInChat, NOTICE_TOPIC, type Notice } from './process.ts'
@@ -83,17 +85,18 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs, stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, conversation, records, stored, work, queue, channels: kinds, steps })
-    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload, message), docs.needsConverter)
+    const rest = () => (accountId: AccountId, key: string) => dropRest(platform.db, accountId, key)
+    platform.outbox.on<RunSettled>(SETTLED_TOPIC, conversation.endsItsSend(message => replies.settled(message.payload, message), ({ runId }) => [null, ...kinds.all().map(([id]) => id)].map(also => replyKey(runId, also)), rest), docs.needsConverter)
     platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload, attempt }) => {
       const refused = await steps.startNext(payload, attempt)
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
     }, docs.needsConverter)
     platform.outbox.on<RawFile>(RAW_FILE_TOPIC, async message => void (await removeRawFile(platform, message.payload)))
-    platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
+    platform.outbox.on<Notice>(NOTICE_TOPIC, conversation.endsItsSend(message => replies.notice(message.payload), notice => [keyOfNotice(notice)], rest))
     askAboutQuiet(platform, conversation)
     answerStrangers(platform)
     const held = createHeld(platform, accounts.addSender)
-    platform.outbox.on<RunWaiting>(WAITING_TOPIC, message => replies.waiting(message.payload))
+    platform.outbox.on<RunWaiting>(WAITING_TOPIC, conversation.endsItsSend(message => replies.waiting(message.payload), ({ runId, gone }) => [gone ? goneKey(runId) : waitingKey(runId)], rest))
     answerInChat(platform, bots, conversation, kit)
     tellPeople(platform, kinds, conversation)
     joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })

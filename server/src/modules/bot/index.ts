@@ -17,6 +17,7 @@ import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
 import { isAboutStopped, isQuestion } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
+import { endsItsSend, type DropRest } from './ending.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { readableDocuments } from './links.ts'
@@ -31,7 +32,7 @@ import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
-import { createVoice, type DropRest, type Partly, type Speak, type Voice } from './voice.ts'
+import { createVoice, type Partly, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
@@ -67,6 +68,7 @@ export type BotHandle = {
   standing: typeof standing
   shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
+  endsItsSend: typeof endsItsSend
   agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
@@ -120,7 +122,7 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering, shown)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => (parts.speak ? speak : null) })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
@@ -207,6 +209,7 @@ export const bot: Module<BotHandle> = {
         const { show, titled } = await wordingOf(accountId, [text])
         return { text: show(text), titled }
       },
+      endsItsSend,
       areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
       agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),

@@ -2,6 +2,7 @@ import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import { APP, holdBack, keepInApp, lockConversation, record, type Choice } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { endsItsSend, type DropRest } from './ending.ts'
 import type { Kind } from './controls.ts'
 import { isClosedNow, madeThen, MOST_BEHIND, notedIn, type Noted } from './hidden.ts'
 import type { Behind } from './needs.ts'
@@ -19,8 +20,6 @@ export type Waiting = { kind: Kind; needId: string; entryId: string | null; abou
 export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 
 export type Partly = (spoken: Spoken) => Promise<boolean>
-
-export type DropRest = (accountId: AccountId, key: string) => Promise<void>
 
 export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
@@ -52,7 +51,6 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     const spoken: Spoken = { accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null }
     if (!unasked && (cut || entry.held || (await isClosed()))) {
-      await dropRest()?.(accountId, key)
       const asks = entry.kind === 'question'
       const isPart = asks && !!(await partly()?.(spoken))
       if (entry.tried && !entry.held && !isPart) return
@@ -73,7 +71,7 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     if (went === 'cut' && !unasked) await tell(asked, true)
   }
 
-  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))
+  outbox.on<Asked>(SAY_TOPIC, endsItsSend(({ payload }) => tell(payload), ({ key }) => [key], dropRest), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
     async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {

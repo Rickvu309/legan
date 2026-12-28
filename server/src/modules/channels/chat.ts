@@ -179,7 +179,6 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
-        await dropRest(db, accountId, key)
         if (notice) await conversation.holdBack(db, accountId, key, 'not_connected')
         return
       }
@@ -192,6 +191,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       const outgoing = await outgoingOf(spoken)
       const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, outgoing)
       log.info('channels.said', { key, result, accountId })
+      if (result === 'cut' && !spoken.isClosed) await conversation.holdBack(db, accountId, key, 'not_readable')
       if (result === 'cut' || (result === 'unknown' && (await howItWent(db, accountId, key)).how === 'part')) return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
