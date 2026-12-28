@@ -318,7 +318,7 @@ test('trying the checks tells nothing, whether they ran or could not, and a buil
 
 test('ten builds of which one stops at the plan’s limit give one notice, and the nine that wait for the plan give none', async t => {
   const s = await atFactory(t)
-  s.runner.buildHold(async (_q, _accountId, { waiting, limited }) => new Map(limited.length ? waiting.map(({ run }) => [run, 'Waiting for your plan to reset.']) : []), new Set([s.accountId]))
+  s.runner.buildHold(async (_q, _accountId, { waiting, limited }) => new Map(limited.length ? waiting.map(({ run }) => [run, 'Waiting for the account’s limit to reset.']) : []), new Set([s.accountId]))
   await s.send(`/machines/${s.machineId}/at-once`, { atOnce: 1 }, 'PUT')
   const made = []
   for (let place = 1; place <= 10; place++) made.push((await s.starts(place)).run.id)

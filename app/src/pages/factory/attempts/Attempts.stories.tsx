@@ -206,9 +206,9 @@ export const Queued: Story = {
 }
 export const QueuedOnAPhone: Story = phone('queued')
 
-const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for your plan to reset.' } } } })
+const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } })
 
-const EVERY = 'Go on starts every build that waits with this one.'
+const EVERY = 'Go on lets every build that waits with this one start.'
 const heldOnAPhone = (story: string): Story => ({
   ...phone(story),
   play: async ({ canvasElement }) => {
@@ -231,7 +231,7 @@ const heldOnAPhone = (story: string): Story => ({
 })
 
 const saysPlan = async (one: Awaited<ReturnType<typeof card>>) => {
-  await expect(one.getByRole('status')).toHaveTextContent('Waiting for your plan')
+  await expect(one.getByRole('status')).toHaveTextContent('Waiting for the AI account')
   const button = one.getByRole('button', { name: 'Go on' })
   await expect(button.offsetWidth, 'Go on is as wide as its words').toBeLessThan(button.parentElement!.clientWidth / 4)
   await expect(button.previousElementSibling).toHaveTextContent(EVERY)
@@ -241,23 +241,23 @@ export const WaitsForThePlan: Story = {
   ...held('reset', new Date(nowMs() + 3_600_000).toISOString()),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
+    await expect(one.getByText(/^Waiting for the AI account\. Its limit resets (today|tomorrow), /)).toBeVisible()
     await saysPlan(one)
-    await expect((await side(canvasElement)).getByText('Waiting for your plan.')).toBeVisible()
+    await expect((await side(canvasElement)).getByText('Waiting for the AI account.')).toBeVisible()
   },
 }
 export const WaitsForThePlanOnAPhone: Story = heldOnAPhone('waits-for-the-plan')
 export const WaitsWhileOneTries: Story = {
   ...held('trial'),
   play: async ({ canvasElement }) => {
-    await expect((await card(canvasElement, 1)).getByText('One build goes first, to see if your plan has room again.')).toBeVisible()
+    await expect((await card(canvasElement, 1)).getByText('One build goes first, to see if the account has room again.')).toBeVisible()
   },
 }
 export const WaitsForGoOn: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('Your plan’s limit was reached. Select Go on to start.')).toBeVisible()
+    await expect(one.getByText('The account’s limit was reached. Select Go on to start.')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
@@ -275,7 +275,7 @@ export const WaitsForGoOnBeforeTheReset: Story = {
   ...held('go_on', tomorrowAt(15, 20)),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('Your plan’s limit resets tomorrow, 3:20 PM. Select Go on to start.')).toBeVisible()
+    await expect(one.getByText('The account’s limit resets tomorrow, 3:20 PM. Select Go on to start.')).toBeVisible()
     await saysPlan(one)
     await expect(one.getByRole('button', { name: 'Go on' })).toBeEnabled()
   },
@@ -285,7 +285,7 @@ export const GoOnRefused: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    const words = 'Your plan’s limit was reached. Select Go on to start.'
+    const words = 'The account’s limit was reached. Select Go on to start.'
     standIn.reachable = false
     await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())

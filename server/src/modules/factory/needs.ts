@@ -130,7 +130,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
 
 function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, run: Run | undefined): string {
   if (stage === 'delivering') return 'Opening the pull request'
-  if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for your plan' : 'Waiting for a computer'
+  if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
   if (attempt?.state === 'stopping') return 'Stopping'
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'
 }

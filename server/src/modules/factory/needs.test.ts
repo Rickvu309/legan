@@ -71,7 +71,7 @@ test('a build that waits for the plan says so, and one that waits for a computer
   const { list } = await account()
   const { session, run } = cases.records.workAttempts.find(one => one.id === 'portal-wo-queued:1')!
   const step = async (queuedCause: Latest[number]['queuedCause']) => (await list([{ id: run, sessionId: session, state: 'queued', queuedCause } as Latest[number]])).find(one => one.key === 'WO-19')?.step
-  assert.deepEqual([await step('plan_limit'), await step('chosen_offline'), await step(null)], ['Waiting for your plan', 'Waiting for a computer', 'Waiting for a computer'])
+  assert.deepEqual([await step('plan_limit'), await step('chosen_offline'), await step(null)], ['Waiting for the AI account', 'Waiting for a computer', 'Waiting for a computer'])
 })
 
 test('with the Factory off there are no rows', async () => {

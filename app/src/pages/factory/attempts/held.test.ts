@@ -9,13 +9,13 @@ test('a held build says what it waits for, with the reset in the reader’s own 
   const soon = new Date(Date.now() + 3_600_000)
   const clock = `${soon.getHours() % 12 || 12}:${String(soon.getMinutes()).padStart(2, '0')}`
   const text = heldWords(hold({ resetsAt: soon.toISOString() }))
-  assert.match(text, /^Waiting for your plan\. It resets (today|tomorrow), \d{1,2}:\d\d [AP]M\.$/)
+  assert.match(text, /^Waiting for the AI account\. Its limit resets (today|tomorrow), \d{1,2}:\d\d [AP]M\.$/)
   assert.ok(text.includes(clock), text)
-  assert.match(heldWords(hold({ resetsAt: new Date(Date.now() - 60_000).toISOString() })), /It was due to reset /)
-  assert.equal(heldWords(hold({ waits: 'trial' })), 'One build goes first, to see if your plan has room again.')
-  assert.equal(heldWords(hold({ waits: 'go_on' })), 'Your plan’s limit was reached. Select Go on to start.')
-  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: soon.toISOString() })), /^Your plan’s limit resets (today|tomorrow), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
-  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: new Date(Date.now() - 60_000).toISOString() })), /^Your plan’s limit was due to reset (today|yesterday), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
+  assert.match(heldWords(hold({ resetsAt: new Date(Date.now() - 60_000).toISOString() })), /^Waiting for the AI account\. Its limit was due to reset (today|yesterday), /)
+  assert.equal(heldWords(hold({ waits: 'trial' })), 'One build goes first, to see if the account has room again.')
+  assert.equal(heldWords(hold({ waits: 'go_on' })), 'The account’s limit was reached. Select Go on to start.')
+  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: soon.toISOString() })), /^The account’s limit resets (today|tomorrow), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
+  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: new Date(Date.now() - 60_000).toISOString() })), /^The account’s limit was due to reset (today|yesterday), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
 })
 
 test('a build shows its hold only while its run says it waits for the plan', () => {
@@ -27,7 +27,7 @@ test('a build shows its hold only while its run says it waits for the plan', () 
 })
 
 test('a build that was let go no longer says what it waited for', () => {
-  assert.equal(saidOf({ queuedCause: 'plan_limit', queuedReason: 'Your plan’s limit was reached. The waiting builds start when you select Go on.' }), null)
+  assert.equal(saidOf({ queuedCause: 'plan_limit', queuedReason: 'The account’s limit was reached. The waiting builds start when you select Go on.' }), null)
   assert.equal(saidOf({ queuedCause: 'computer_full', queuedReason: 'Waiting for “Laptop”. This is next.' }), 'Waiting for “Laptop”. This is next.')
   assert.equal(saidOf(undefined), null)
 })

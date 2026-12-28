@@ -8,8 +8,8 @@ import { orderIn, setupPresses } from './testing/presses.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const GO_ON = 'Your plan’s limit was reached. Select Go on to start.'
-const TRIAL = 'One build goes first, to see if your plan has room again.'
+const GO_ON = 'The account’s limit was reached. Select Go on to start.'
+const TRIAL = 'One build goes first, to see if the account has room again.'
 
 const ordersOf = (specs: readonly RunSpec[]) => specs.map(orderIn)
 
@@ -72,7 +72,7 @@ test('one of four builds stops at the limit: the three others wait, say why, and
   const resetsAt = s.inMs(HOUR)
   const { stopped, rest } = await s.limited(4, resetsAt)
   assert.deepEqual(await s.claim(), [])
-  assert.deepEqual(await s.said(rest), Array(3).fill('Waiting for your plan to reset.'))
+  assert.deepEqual(await s.said(rest), Array(3).fill('Waiting for the account’s limit to reset.'))
   assert.deepEqual((await s.holdOf(rest[0]!)), { id: (await s.holdOf(rest[1]!))?.id, waits: 'reset', resetsAt })
   assert.deepEqual([await s.stage(stopped), (await s.orderOf(stopped)).data.attempts], ['failed', 1], 'the build that stopped stays stopped')
   await s.pass(HOUR + MINUTE)

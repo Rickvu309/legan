@@ -74,7 +74,7 @@ test('a build that waits for the plan says so, and one that waits for a computer
   const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'queued', hold: { id: 'hld_1', waits: 'go_on', resetsAt: null } }
   const orders: WorkOrder[] = [{ ...demo.workOrders[0]!, stage: 'queued', latestAttempt: attempt.id }]
   const step = (queuedCause: AgentRun['queuedCause']) => buildingNow(facts({ orders, attempts: [attempt], runs: [{ id: attempt.run, state: 'queued', queuedCause } as AgentRun] })).map(one => one.step)
-  assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for your plan'], ['Waiting for a computer'], ['Waiting for a computer']])
+  assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for the AI account'], ['Waiting for a computer'], ['Waiting for a computer']])
 })
 
 test('a requirement leads through its blueprint and work orders to the pull request', () => {

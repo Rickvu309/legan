@@ -297,14 +297,14 @@ export const Reasons: Story = {
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
 const HOLDS: [waits: WorkHold['waits'], known: boolean][] = [['reset', true], ['trial', false], ['go_on', false], ['go_on', true]]
-const untilReset = (time: string): string => `Your plan’s limit resets tomorrow, ${time}. Select Go on to start.`
+const untilReset = (time: string): string => `The account’s limit resets tomorrow, ${time}. Select Go on to start.`
 const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour') => page(LIST, { setup: () => {
   fill(HOLDS.map(() => ['queued']), view)()
   const reset = new Date()
   reset.setDate(reset.getDate() + 1)
   reset.setHours(15, 20, 0, 0)
   const held = getState().workAttempts!.map((one, i) => ({ ...one, hold: { id: `hld_${i + 1}`, waits: HOLDS[i]![0], resetsAt: HOLDS[i]![1] ? reset.toISOString() : null } }))
-  const runs = held.map(one => ({ ...getState().agentRuns![0]!, id: one.run, state: 'queued' as const, queuedCause: 'plan_limit' as const, queuedReason: 'Waiting for your plan to reset.' }))
+  const runs = held.map(one => ({ ...getState().agentRuns![0]!, id: one.run, state: 'queued' as const, queuedCause: 'plan_limit' as const, queuedReason: 'Waiting for the account’s limit to reset.' }))
   update(s => ({
     workAttempts: held, agentRuns: [...(s.agentRuns ?? []).filter(one => !runs.some(run => run.id === one.id)), ...runs],
     ...(timeFormat && { settings: { ...s.settings, preferences: { ...s.settings.preferences, timeFormat } } }),
@@ -312,9 +312,9 @@ const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '
 } })
 const saysHeld = (time: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
   const c = within(canvasElement)
-  for (const words of [`Waiting for your plan. It resets tomorrow, ${time}.`, 'One build goes first, to see if your plan has room again.', 'Your plan’s limit was reached. Select Go on to start.', untilReset(time)])
+  for (const words of [`Waiting for the AI account. Its limit resets tomorrow, ${time}.`, 'One build goes first, to see if the account has room again.', 'The account’s limit was reached. Select Go on to start.', untilReset(time)])
     await waitFor(() => expect(c.getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
-  await expect(c.queryByText('Waiting for your plan to reset.')).toBeNull()
+  await expect(c.queryByText('Waiting for the account’s limit to reset.')).toBeNull()
   await expect(c.queryByText('Waiting for a computer')).toBeNull()
 }
 

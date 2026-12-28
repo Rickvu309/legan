@@ -4,7 +4,7 @@ import { whenText } from '../../../lib/when.ts'
 type Run = Pick<AgentRun, 'queuedCause'> | undefined
 type Said = Pick<AgentRun, 'queuedCause' | 'queuedReason'> | undefined
 
-export const HELD = 'Waiting for your plan'
+export const HELD = 'Waiting for the AI account'
 
 export const holdOf = ({ state, hold }: Pick<WorkAttempt, 'state' | 'hold'>, run: Run): WorkHold | null =>
   state === 'queued' && run?.queuedCause === 'plan_limit' && hold ? hold : null
@@ -12,8 +12,8 @@ export const holdOf = ({ state, hold }: Pick<WorkAttempt, 'state' | 'hold'>, run
 export const saidOf = (run: Said): string | null => (run?.queuedCause === 'plan_limit' ? null : run?.queuedReason ?? null)
 
 export function heldWords({ waits, resetsAt }: WorkHold): string {
-  if (waits === 'trial') return 'One build goes first, to see if your plan has room again.'
+  if (waits === 'trial') return 'One build goes first, to see if the account has room again.'
   const reset = resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'resets' : 'was due to reset'} ${whenText(resetsAt, { mid: true })}.`
-  if (waits === 'reset' && reset) return `${HELD}. It ${reset}`
-  return `Your plan’s limit ${reset ?? 'was reached.'} Select Go on to start.`
+  if (waits === 'reset' && reset) return `${HELD}. Its limit ${reset}`
+  return `The account’s limit ${reset ?? 'was reached.'} Select Go on to start.`
 }
