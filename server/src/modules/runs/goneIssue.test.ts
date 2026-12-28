@@ -175,6 +175,28 @@ test('an offline device that deletes and undoes in one batch ends nothing, and o
   assert.deepEqual([(await s.run(kept.id)).state, (await s.run(old.id)).state], ['running', 'stopping'])
 })
 
+test('each chat of a deleted issue ends on its own', async () => {
+  const s = await working()
+  await s.change(put('SHUT', SHARED))
+  const [first, second] = [await s.takes('SHUT', { sessionId: 'ses-a' }), await s.takes('SHUT', { sessionId: 'ses-b' })]
+  await s.change({ id: 'SHUT', op: 'patch', data: { project: null } }, remove('SHUT'))
+  const { db } = s.platform
+  const real = db.tx
+  db.tx = (fn => real.call(db, tx => fn({ ...tx, query: ((sql, params) => {
+    if (params?.includes('ses-a')) throw new Error('not now')
+    return tx.query(sql, params)
+  }) as Tx['query'] }))) as typeof db.tx
+  try {
+    await s.settles()
+  } finally {
+    db.tx = real
+  }
+  assert.deepEqual([(await s.run(first.id)).state, (await s.run(second.id)).state], ['running', 'stopping'])
+  s.platform.clock.advance(5000)
+  await s.settles()
+  assert.equal((await s.run(first.id)).state, 'stopping')
+})
+
 async function countQueries(s: Bench, act: () => Promise<unknown>): Promise<number> {
   const { db } = s.platform
   const real = db.tx
