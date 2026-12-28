@@ -56,14 +56,14 @@ test('a deck process that passes its memory cap is ended', async () => {
   engine.end()
 })
 
-for (const [files, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
-  test(`of ${files} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
+for (const [many, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
+  test(`of ${many} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
     const { engine } = open()
     const deck = (await send(engine, 'made', 'airdesign_execute', { deck: deckId((await send(engine, 'made', 'airdesign_get_app_state')).text), script: 'update({ target: "s:4", text: "Lease" })' })).changed!
     engine.end()
     const { engine: small } = open({ memoryMb: 1 })
-    const made = await Promise.allSettled(Array.from({ length: files }, () => small.file('a', 'pdf', deck)))
-    assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: files }, () => reason))
+    const made = await Promise.allSettled(Array.from({ length: many }, () => small.file('a', 'pdf', deck)))
+    assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: many }, () => reason))
     small.end()
   })
 }
