@@ -17,6 +17,7 @@ const MAX_PLACES = 20
 const MAX_DECISIONS = 6
 const MAX_LINES = 20
 const MAX_BYTES = 64 * 1024
+const SHORTER = [{ text: 400, places: 10 }, { text: 200, places: 5 }, { text: 100, places: 2 }, { text: 50, places: 1 }, { text: 50, places: 0 }]
 
 function endOfJson(text) {
   let open = 0
@@ -50,9 +51,30 @@ const itemsOf = value => Array.isArray(value) ? value : []
 
 const holdsKey = value => typeof value === 'string' ? KEY_BLOCK.test(value) : !!value && typeof value === 'object' && Object.values(value).some(holdsKey)
 
-function fitting(said) {
-  if (Buffer.byteLength(JSON.stringify(said)) > MAX_BYTES) throw new Error('it is too long')
-  return said
+export const bytesOf = value => Buffer.byteLength(JSON.stringify(value))
+
+export function saidWithin(said, most = MAX_BYTES) {
+  if (bytesOf(said) <= most) return said
+  let shorter = said
+  for (const { text, places } of SHORTER) {
+    let texts = 0
+    let left = said.short?.places ?? 0
+    const cut = value => {
+      if (typeof value !== 'string' || value.length <= text) return value
+      texts++
+      return `${firstPart(value, text - 1)}…`
+    }
+    const criteria = said.criteria.map(one => {
+      left += Math.max(0, one.places.length - places)
+      return { ...one, places: one.places.slice(0, places) }
+    })
+    const decisions = said.decisions.map(({ chose, instead, why, ...rest }) => ({ chose: cut(chose), instead: cut(instead), why: cut(why), ...rest }))
+    const lists = Object.fromEntries(LISTS.map(key => [key, said[key].map(cut)]))
+    const all = Math.max(texts, said.short?.texts ?? 0)
+    shorter = { criteria, decisions, ...lists, short: { ...(all && { texts: all }), ...(left && { places: left }) } }
+    if (bytesOf(shorter) <= most) break
+  }
+  return shorter
 }
 
 function reader(secrets) {
@@ -85,7 +107,7 @@ export function readSaid(list, secrets = []) {
   const lists = Object.fromEntries(LISTS.map(key => [key, itemsOf(given[key]).map(words).filter(Boolean).slice(0, MAX_LINES)]))
   const said = { criteria: [...criteria.values()], decisions, ...lists }
   if (![said.criteria, decisions, ...Object.values(lists)].some(items => items.length)) throw new Error('it says nothing Legan can use')
-  return fitting(said)
+  return saidWithin(said)
 }
 
 const inside = path => !/^(?:[\\/]|[a-z]:)/i.test(path) && !path.split('/').includes('..')
@@ -104,7 +126,7 @@ export async function withPlaces({ criteria, decisions, ...lists }, changed, fil
     const path = namesIn(place).find(name => files.has(name))
     return { path: path ?? place, found: path !== undefined, ...(path !== undefined && path !== place && { words: place }) }
   }
-  return fitting({
+  return saidWithin({
     criteria: criteria.map(one => ({ ...one, places: one.places.map(placed) })),
     decisions: decisions.map(one => ({ ...one, path: one.path && placed(one.path) })),
     ...lists,

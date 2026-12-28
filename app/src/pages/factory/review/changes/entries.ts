@@ -119,7 +119,7 @@ function capped(hunks: PatchHunk[], room: number): Capped {
 
 const count = (n: number) => n.toLocaleString('en-US')
 
-export function buildEntries(files: readonly ChangedFile[], patch: Patch | null): ChangeEntry[] {
+export function buildEntries(files: readonly ChangedFile[], patch: Patch | null, left = 0): ChangeEntry[] {
   const sections = new Map<string, PatchFile[]>()
   for (const section of patch?.files ?? []) {
     const same = sections.get(section.path)
@@ -139,7 +139,7 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null)
     const { hunks, rows, hidden } = capped(body.hunks, Math.min(FILE_ROWS, room))
     room -= rows
     const notes = [
-      ...(times ? [] : ['The computer didn’t list this file, but the diff changes it.']),
+      ...(times || left ? [] : ['The computer didn’t list this file, but the diff changes it.']),
       ...(times > 1 ? [`The computer listed this file ${count(times)} times.`] : []),
       ...(hidden ? [rows ? `Only the first ${count(rows)} rows of this file’s change are shown. ${count(hidden)} more are on the computer.` : `This file’s ${count(hidden)} rows are not shown, because the whole change is too long for this page.`] : []),
       ...body.notes,
@@ -157,10 +157,14 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null)
       shown: !hidden ? body.shown : rows ? 'part' : 'none',
       notes,
       ...measure(hunks),
-      whole: body.shown === 'whole' && !hidden && times === 1 && !unreported,
+      whole: body.shown === 'whole' && !hidden && (times === 1 || (!times && left > 0)) && !unreported,
     }
   }
   const all = [...listed.values()].map(({ file, times }) => entry(file, times))
   const extra = [...sections].filter(([path, [section]]) => !listed.has(path) && !(section!.cut && !section!.hunks.length))
   return [...all, ...extra.map(([, [section]]) => entry(reported(section!), 0))]
 }
+
+export const totalOf = (entries: readonly ChangeEntry[], files: readonly ChangedFile[], left = 0): number => Math.max(entries.length, new Set(files.map(file => file.path)).size + left)
+
+export const allShown = (patch: Patch | null, entries: readonly ChangeEntry[], total: number): boolean => !!patch && !patch.cut && entries.length === total && entries.every(entry => entry.whole)

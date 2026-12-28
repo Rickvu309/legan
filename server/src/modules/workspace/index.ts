@@ -33,7 +33,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -74,7 +74,7 @@ export type WorkspaceHandle = {
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
-  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string }): Promise<WorkspaceRecord<C>[]>
+  list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   missedSince(accountId: AccountId, after: number): ReturnType<typeof readMissed>
@@ -118,6 +118,7 @@ export const workspace: Module<WorkspaceHandle> = {
       [ISSUES_COLLECTION, { owner: 'workspace', titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', marks: { outside: isOutside } }],
       [INBOX_COLLECTION, { owner: 'workspace' }],
+      ['teams', { owner: 'workspace' }],
       ['projects', { owner: 'workspace', titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []

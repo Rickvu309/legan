@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
 import { MAX_FILE } from '../files/files.ts'
+import { followText } from '../files/followText.ts'
 import { api, newRequestId } from '../remote/index.ts'
 
 type UploadState = 'uploading' | 'ready' | 'failed'
 
-type Upload = { key: string; name: string; state: UploadState; progress: number; error?: string } & Partial<IssueFile>
+type Upload = { key: string; name: string; state: UploadState; progress: number; error?: string; reading?: boolean } & Partial<IssueFile>
 
 type Uploads = {
   files: Upload[]
@@ -40,6 +41,19 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
   const own = useState<Upload[]>([])
   const files = kept?.files ?? own[0]
   const setFiles: Kept['change'] = kept?.change ?? own[1]
+  const followed = useRef(new Set<string>())
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
+  const isReading = (file: Upload): boolean => file.state === 'ready' && file.text === 'waiting' && !answered.has(file.key)
+  useEffect(() => {
+    for (const { key, fileId } of files.filter(isReading)) {
+      if (!fileId || followed.current.has(key)) continue
+      followed.current.add(key)
+      void followText(fileId).then(read => {
+        if (read) change(key, read)
+        setAnswered(keys => new Set([...keys, key]))
+      })
+    }
+  })
   const stops = useRef(new Map<string, AbortController>())
   const change = (key: string, values: Partial<Upload>): void => setFiles(list => list.map(f => (f.key === key ? { ...f, ...values } : f)), key)
   const drop = (key: string): void => setFiles(list => list.filter(f => f.key !== key), key)
@@ -58,6 +72,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
           if (!onReady) return change(key, { state: 'ready', ...ready })
           drop(key)
           onReady(ready)
+          if (ready.text === 'waiting') void followText(ready.fileId)
         },
         (failure: unknown) => {
           const error = failure as Refusal
@@ -71,7 +86,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
     drop(key)
   }
   return {
-    files,
+    files: files.some(isReading) ? files.map(file => (isReading(file) ? { ...file, reading: true } : file)) : files,
     add,
     remove,
     clear: () => setFiles(() => []),

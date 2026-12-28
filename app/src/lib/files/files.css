@@ -11,4 +11,4 @@
 .file-view-spacer { flex: 1; }
 .file-row .reslink-sub .reslink-dot { display: inline-block; vertical-align: middle; margin: 0 var(--space-1) 1px; }
 .file-row .reslink-sub { flex-shrink: 0; max-width: 70%; }
-.file-row-sep { font-size: 0; }
+.file-row-sep { font-size: 0; line-height: 0; }

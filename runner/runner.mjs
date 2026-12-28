@@ -224,7 +224,7 @@ export function createRunner({
     if (!short) return event
     try {
       keepAnswer(run, event)
-      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
+      log(`run ${run.id}: the ${event.evidence ? 'result' : 'answer'} was too long for Legan, so it goes out shortened. ${event.evidence ? 'A longer version' : 'The whole text'} is in ${home.unsent.place(run.id)}.`)
       return short
     } catch (error) {
       log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
@@ -287,7 +287,8 @@ export function createRunner({
         beat = false
         run.sentAt = performance.now()
         const last = batch.at(-1)?.seq ?? 0
-        run.pending = run.pending.filter(e => e.seq > last)
+        if (run.unordered) run.pending = run.pending.filter(e => e.seq > last)
+        else if (batch.length && run.pending[0] === batch[0]) run.pending.splice(0, batch.length)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
         for (const wait of run.waits ?? []) if (wait.seq <= run.acked) wait.resolve()
@@ -968,6 +969,7 @@ export function createRunner({
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
       const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0, confirmed: true }
+      run.unordered = run.pending.some(({ seq }, i, events) => !Number.isSafeInteger(seq) || seq <= (i ? events[i - 1].seq : 0))
       run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
       compact(run)
@@ -1084,12 +1086,22 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
-  const reposAt = () => statSync(home.repos, { throwIfNoEntry: false })?.mtimeMs ?? 0
+  const changedAt = file => {
+    try {
+      return statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0
+    } catch {
+      return 0
+    }
+  }
 
   async function watchRepos() {
     let seen = null
+    let sourcesSeen = changedAt(home.sourceList)
     const look = async () => {
-      const at = reposAt()
+      const sourcesAt = changedAt(home.sourceList)
+      if (sourcesAt !== sourcesSeen) refreshPoll()
+      sourcesSeen = sourcesAt
+      const at = changedAt(home.repos)
       if (at === seen) return
       seen = at
       await learnRepos().catch(error => log(`Couldn't read the repositories on this computer: ${error.message}`))

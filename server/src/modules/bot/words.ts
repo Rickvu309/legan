@@ -72,7 +72,7 @@ const MOST_WORDS_OF_YES = 8
 export function onlyAgrees(text: string): boolean {
   const said = nfc(text.trim()).toLowerCase()
   const words = said.match(/[\p{L}\p{N}]+/gu) ?? []
-  return AGREES.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
+  return AGREES.test(said) && !/[?？]/u.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
 }
 
 const LINE_SIGN = /^\s*(?:#{1,6}\s+|>\s*|(?:[-*•]|\d{1,3}[.)])\s+)+/
