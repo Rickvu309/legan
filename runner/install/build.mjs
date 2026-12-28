@@ -48,6 +48,14 @@ export function buildInstall(out, { version } = {}) {
     },
   }
   writeFileSync(join(out, 'runner', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+  const by = key => (a, b) => a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0
+  const list = {
+    format: 1,
+    version: release,
+    files: files.toSorted(by('path')),
+    node: { version: node.version, files: manifest.node.files.toSorted(by('platform')) },
+  }
+  writeFileSync(join(dir, 'list.json'), JSON.stringify(list, null, 2) + '\n', 'utf8')
   const unix = fill(installer, {
     ...versions,
     RUNNER_FILES: files.map(f => `${f.sha256}  ${f.path}`).join('\n'),
