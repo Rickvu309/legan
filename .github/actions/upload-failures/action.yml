@@ -1,0 +1,25 @@
+name: upload-failures
+description: Keep the files a failed job already wrote, or a note when it wrote none
+
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Folder to upload
+    required: false
+    default: ci-artifacts
+
+runs:
+  using: composite
+  steps:
+    - run: node ci/fail-artifacts.mjs || { mkdir -p "${{ inputs.path }}" && printf '%s failed before the lane wrote screenshots or command output.\n' "${GITHUB_JOB:-job}" > "${{ inputs.path }}/job.txt"; }
+      shell: bash
+      env:
+        CI_ARTIFACTS_DIR: ${{ github.workspace }}/${{ inputs.path }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: error
+        retention-days: 7
