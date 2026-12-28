@@ -31,10 +31,12 @@ export async function openRawEmail(platform: Platform, channel: string, accountI
   return platform.files.open(key)
 }
 
-const mailCard = (address: Pick<EmailAddress, 'to' | 'subject' | 'lastMessageId'>, files: string[]): Heard => ({
+const cardFiles = (files: Outgoing['files']) => files.map(({ fileId, name }) => fileId ? { fileId, name } : name)
+
+const mailCard = (address: Pick<EmailAddress, 'to' | 'subject' | 'lastMessageId'>, files: Outgoing['files']): Heard => ({
   kind: 'card',
   subkind: 'mail',
-  content: { subject: replySubject(address.subject), to: address.to, files },
+  content: { subject: replySubject(address.subject), to: address.to, files: cardFiles(files) },
   refs: [],
   repliesTo: address.lastMessageId ? [emailRef(address.lastMessageId)] : [],
 })
@@ -76,7 +78,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       heard: emailHeard,
 
-      said: (address, outgoing) => mailCard(address, outgoing.files.map(file => file.name)),
+      said: (address, outgoing) => mailCard(address, outgoing.files),
 
       saidBefore(payloads) {
         const mail = payloads[0] as Partial<EmailOut> | undefined
@@ -84,7 +86,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         return {
           kind: 'card',
           subkind: 'mail',
-          content: { subject: mail.subject ?? null, to: mail.to ?? null, files: (mail.files ?? []).map(file => file.name) },
+          content: { subject: mail.subject ?? null, to: mail.to ?? null, files: cardFiles(mail.files ?? []) },
           refs: [emailRef(mail.messageId)],
           repliesTo: mail.inReplyTo ? [emailRef(mail.inReplyTo)] : [],
         }

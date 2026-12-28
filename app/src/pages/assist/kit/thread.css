@@ -2,6 +2,10 @@
 .as-stamp { padding: var(--space-2) 0; text-align: center; font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--caption); font-variant-numeric: tabular-nums; user-select: none; }
 .as-msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .as-attached { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); font: var(--type-caption); color: var(--muted); overflow-wrap: anywhere; }
+.btn.as-attached { display: flex; width: fit-content; max-width: 100%; height: auto; padding: 0; text-align: start; white-space: normal; border-radius: var(--r-sm); color: var(--body); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+@media (pointer: coarse) {
+  button.as-attached { min-height: 44px; min-width: 44px; }
+}
 .as-attached .ico { flex: none; }
 .as-bubble { max-width: 70%; padding: 8px 12px; border-radius: var(--r-panel); background: var(--pressed); font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-msg.agent { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
