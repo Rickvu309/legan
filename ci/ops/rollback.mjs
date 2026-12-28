@@ -1,3 +1,4 @@
+import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -324,6 +325,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     else if (!ci.green) refusals.push(`ci is not green for ${short(sha)}: ${ci.text}`)
   }
 
+  if (plans.site?.target) await checkRunner(root, plans.site.target, env, dryRun, refusals, io.out)
   const backend = plans.backend?.target ? plans.backend : null
   let mechanism = null
   const settings = used && !lose ? kept.filter(place => place.knows && place.setting && isNeeded(place, move.state)) : []

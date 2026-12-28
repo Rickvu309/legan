@@ -858,3 +858,23 @@ test('an account whose line can’t be read now keeps no other account waiting',
   await s.look()
   assert.deepEqual(await open(), [])
 })
+
+test('a repeated press starts one build, in a conversation of its own', async () => {
+  const s = await setupPresses()
+  const id = await s.add()
+  const requestId = `attempt:${id}:1`
+  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId, message: 'Plan tomorrow', agent: 'claude', machineId: s.desk.machineId })
+  await s.stop(chat.id)
+  const press = () => s.pressAll([id], { requestId: 'press-again' })
+  const first = await press()
+  assert.deepEqual(first.body.press.started, [id])
+  assert.deepEqual((await press()).body, first.body)
+  const attempt = await s.attemptOf(id)
+  assert.ok(attempt)
+  assert.notEqual(attempt.run, chat.id)
+  assert.equal((await s.orderOf(id)).data.attempts, 1)
+  const jobs = await s.desk.claim()
+  assert.deepEqual(jobs.map(job => [job.id, orderIn(job)]), [[attempt.run, id]])
+  assert.equal((await s.runs.get(s.person.accountId, chat.id))?.requestId, requestId)
+  assert.equal((await s.post('/runs', { sessionId: 'notes', requestId: requestId + '/build', message: 'Notes' })).status, 400)
+})

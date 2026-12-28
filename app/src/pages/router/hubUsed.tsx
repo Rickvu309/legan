@@ -1,4 +1,4 @@
-import type { Computer, HubUse } from '../../../../shared/index.ts'
+import type { HubUse } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { useStore } from '../../lib/store.ts'
@@ -6,15 +6,14 @@ import { offersOf, usedView, type UsedView } from './hubFacts.ts'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { HUB_WORDS, OWN_GROUPINGS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
+import { useMyComputers } from './mine.ts'
 import { ROUTER, usedHubPath } from './moved.ts'
 import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
-
-const NO_COMPUTERS: Computer[] = []
 
 const withRequests = ({ state, line }: UsedView, { answer }: WeekRead): string => (state === 'answers' || state === 'limited') && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
 export function UsedHubRow({ use }: { use: HubUse }) {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
+  const computers = useMyComputers()
   const time = useTime()
   const view = usedView(use, computers, useTimePassed([use.limited?.until]))
   const week = useHubWeek(use.machine, thisWeek(), 'used')
@@ -52,7 +51,7 @@ function Offers({ use, view }: { use: HubUse; view: UsedView }) {
 }
 
 export function UsedHubPage({ id }: { id: string }) {
-  const computers = useStore(s => s.computers) ?? NO_COMPUTERS
+  const computers = useMyComputers()
   const use = useStore(s => s.hubUses?.find(one => one.machine === id))
   const now = useTimePassed([use?.limited?.until])
   if (use) return <UsedHub use={use} view={usedView(use, computers, now)} />

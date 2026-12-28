@@ -57,3 +57,27 @@ test('a record can be found by what its text and its pictures say', () => {
   const pictured = { ...state, requirements: [{ ...state.requirements![0]!, body }], workOrders: [] } as unknown as AppState
   assert.deepEqual(find(pictured, '/inbox')!.records.map(one => one.lines()), [['Remind the client', 'The harbour at night']])
 })
+
+test('hidden modules and records stay searchable without promising a shortcut in that project', () => {
+  const factoryModules = { order: ['work-orders', 'requirements'], hidden: ['requirements'] }
+  const projects = state.projects.map(project => project.id === 'a' ? { ...project, factoryModules } : project)
+  const changed = { ...state, projects }
+  for (const path of ['/factory/a', '/factory/a/requirements', '/requirement/REQ-1']) {
+    const found = find(changed, path)!
+    assert.equal(found.records.find(one => one.key === 'REQ-1')?.to, '/requirement/REQ-1')
+    const command = found.commands.find(one => one.id === 'factory-requirements')
+    assert.equal(command?.label, 'Go to Requirements')
+    assert.equal(command?.shortcut, undefined)
+    assert.deepEqual(found.shortcuts.filter(one => one.keys.startsWith('G then')).map(one => one.keys), ['G then H', 'G then W'])
+    assert.equal(found.commands.find(one => one.id === 'factory-new-requirements')?.shortcut, 'C')
+  }
+  const other = find(changed, '/factory/b')!
+  assert.equal(other.commands.find(one => one.id === 'factory-requirements')?.shortcut, 'G then R')
+})
+
+test('shortcut help follows the project order and keeps each module’s letter', () => {
+  const factoryModules = { order: ['work-orders', 'requirements'], hidden: [] }
+  const projects = state.projects.map(project => project.id === 'a' ? { ...project, factoryModules } : project)
+  const found = find({ ...state, projects }, '/factory/a')!
+  assert.deepEqual(found.shortcuts.filter(one => one.keys.startsWith('G then')).map(one => one.keys), ['G then H', 'G then W', 'G then R'])
+})

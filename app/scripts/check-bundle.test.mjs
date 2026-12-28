@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BUDGETS, DEMO_MARKS, demoRows, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
+import { BUDGETS, DEMO_MARKS, DEMO_SIGN_IN, demoRows, demoSignIn, measure, overBudget, readPage, unshared } from './check-bundle.mjs'
 
 const routes = { routes: [['/issues', 'issues-list']], packs: { 'issues-list': { scripts: ['issues-list-c.js'], styles: ['issues-list-c.css'] } } }
 
@@ -99,6 +99,19 @@ test('every file of demo rows has a phrase the check looks for, and a product fi
       assert.equal(demoRows(dir).length, 1)
       assert.ok(demoRows(dir)[0].startsWith(`demo-z.js holds demo rows from app/src/${file}`))
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the product build fails when it holds the demo sign-in', () => {
+  assert.ok(readFileSync(new URL('../src/auth/Auth.tsx', import.meta.url), 'utf8').includes(DEMO_SIGN_IN))
+  const dir = build({ 'index-a.js': 10 })
+  try {
+    assert.deepEqual(demoSignIn(dir), [])
+    writeFileSync(join(dir, 'live-b.js'), `const label = '${DEMO_SIGN_IN}'`)
+    assert.equal(demoSignIn(dir).length, 1)
+    assert.ok(demoSignIn(dir)[0].startsWith('live-b.js holds the demo sign-in'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

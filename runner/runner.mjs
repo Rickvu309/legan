@@ -1255,8 +1255,9 @@ export function createRunner({
 
   return {
     async run() {
-      const holder = home.lock()
-      if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
+      const holder = home.takeLock()
+      if (holder?.unknown) throw new Error(`Legan couldn’t tell if another runner (process ${holder.pid}) is already working on this computer. Try again.`)
+      if (holder) throw new Error(`Another runner (process ${holder.pid}) is already working from ${home.home}.`)
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()
