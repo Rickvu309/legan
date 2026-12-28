@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, useLabel, usedView } from './hubFacts.ts'
+import { accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, useLabel, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -183,6 +183,13 @@ test('the hub of another person says how it is, and never guesses while its comp
   assert.deepEqual(says('silent'), ['Mira’s hub', 'Doesn’t answer', 'Laptop can’t reach it now.'])
   assert.deepEqual(says('refused', 'offline'), ['Mira’s hub', 'Refused', 'It no longer accepts Laptop, so no work goes through it.'])
   assert.deepEqual(says('answers', 'offline', null), ['Another person’s hub', 'Not known', 'Legan hears about this hub from Laptop, which is offline.'])
+})
+
+test('the row of another person’s hub has the name on its page, and names the computer that uses it when two would read the same', () => {
+  const names = (...uses: [string, string | null][]) => usedRows(uses.map(([machine, name]) => ({ id: machine, machine, mark: `guest_${machine}`, name, state: 'answers', limited: null, forms: [] })), [DESKTOP, LAPTOP, STUDIO], NOW).map(row => row.by === null ? row.title : `${row.title} for ${row.by}`)
+  assert.deepEqual(names(['laptop', 'Mira'], ['studio', null]), ['Mira’s hub', 'Another person’s hub'])
+  assert.deepEqual(names(['laptop', 'Mira'], ['studio', 'Mira'], ['desktop', 'An']), ['Mira’s hub for Laptop', 'Mira’s hub for Studio', 'An’s hub'])
+  assert.deepEqual(names(['laptop', null], ['studio', null]), ['Another person’s hub for Laptop', 'Another person’s hub for Studio'])
 })
 
 test('a hub offers a teammate only what Claude Code can use there', () => {

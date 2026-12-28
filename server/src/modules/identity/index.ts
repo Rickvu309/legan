@@ -21,8 +21,13 @@ export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly M
 
 export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
 
+type Reader = { workspace: AccountId; person: AccountId }
+type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean }
+
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
+  requireReader(c: Context<Env>): Promise<Reader>
+  membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -431,6 +436,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       const refusal = await claimSlug(tx, accountId, slug, now)
       if (refusal) return { refusal }
       await tx.query(`insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $2, $3, $4, $4)`, [accountId, slug, body.name, now])
+      await tx.query(`insert into identity_members (account_id, person_id, role) values ($1, $1, 'Owner')`, [accountId])
       for (const fill of fills) await fill(tx, accountId)
       return { workspace: { slug, name: body.name }, created: true }
     })
@@ -569,12 +575,31 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       },
       signIn: 'select id as account_id, email as address from identity_accounts',
       rows: {
+        identity_members: 'person_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
         identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
       },
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    async requireReader(c) {
+      const person = await requireAccount(c)
+      return { workspace: person, person }
+    },
+    async membershipIn(tx, { workspace, person }) {
+      const { rows } = await tx.query<Membership>(
+        `select m.role, not exists (
+           select 1 from identity_members where account_id = $1 and person_id <> $2
+         ) as sole from identity_members m where m.account_id = $1 and m.person_id = $2
+         union all
+         select 'Owner', true from identity_accounts a
+         where a.id = $1 and a.id = $2 and not exists (
+           select 1 from identity_workspaces where account_id = a.id
+         )`,
+        [workspace, person],
+      )
+      return rows[0] ?? null
+    },
     connection: rules.connection,
     testSignIn,
     account: accountById,

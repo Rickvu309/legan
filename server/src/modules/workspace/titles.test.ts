@@ -12,8 +12,8 @@ const id = identity.start(platform, () => {
   throw new Error('identity uses no other module')
 })
 const ws = workspace.start(platform, <H extends object>() => id as unknown as H)
-ws.policy('documents', { owner: 'documents', titleField: 'title', strictFields: ['body'] })
-ws.policy('agentSessions', { owner: 'runs', titleField: 'title' })
+ws.policy('documents', { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body'] })
+ws.policy('agentSessions', { owner: 'runs', reads: 'sources', titleField: 'title' })
 
 const MOST = 500
 const LONG = `${'a'.repeat(MOST - 1)}😀 and more`

@@ -119,3 +119,16 @@ test('an open page hears a line of Legan without the ids of documents', async t 
   assert.equal(page.changes()[0]?.entry?.text, 'I would cut Rule 3 in Office rules.')
   await page.close()
 })
+
+test('a new answer on the open page shows only the name of a file nothing holds', async t => {
+  const s = await chat(t)
+  const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
+  t.after(page.close)
+  await page.until(() => page.count('read') === 1)
+  await s.handle.record(s.db, s.accountId, {
+    key: 'report', channel: 'app', kind: 'message', author: 'legan', origin: 'legan', itemId: 'ISS-1',
+    text: 'Report', content: { files: [{ name: 'Report.pdf', fileId: 'file_report' }] }, at: s.platform.clock.now(),
+  })
+  await page.until(() => page.changes().length === 1)
+  assert.deepEqual(page.changes()[0]?.entry?.content['files'], [{ name: 'Report.pdf' }])
+})

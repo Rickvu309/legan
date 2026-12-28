@@ -8,7 +8,7 @@ import { counts, daysOf, inRange, LEDGER, MAX_KEPT_PER_DAY, tooMany, WEEK_DAYS, 
 import { GUEST, strangerName } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
-import { ownComputer } from './store.ts'
+import { computerOwner, ownComputer } from './store.ts'
 
 const COLLECTION = 'hubUses'
 const MAX_FORMS = 6
@@ -51,8 +51,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
   const { db, clock, log } = platform
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: UseRow | null) {
-    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId }
-    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', data: shown(next) } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:hub-use:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId } as const
+    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, accountId, machineId), data: shown(next) } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.hub_use_mirror_refused', { machineId, status: result.status })
   }
 
