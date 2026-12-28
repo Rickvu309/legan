@@ -12,7 +12,7 @@ export type EntryFile = { name: string; fileId?: string }
 
 export type Words = { files: EntryFile[]; sent?: string; unread?: string; replies?: string[]; quotes?: string[]; items?: string[]; behind?: string[]; undo?: true }
 
-export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: string[] }
+export type MailCard = { subject: string | null; from?: { address: string; name: string | null }; to?: string | null; files: (string | EntryFile)[] }
 
 export type Choice = { id: string; label: string; step?: unknown }
 

@@ -82,7 +82,7 @@ export function quickPlan(paths, { files, packs, read = readTest, fresh = false 
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
     { name: 'packs', cwd: 'app', cmd: 'bun run --silent check:boundaries' },
   ]
-  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/install\.sh)$/.test(path))) {
+  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/(?:install\.sh|build(?:-v1)?\.mjs|node\.json))$/.test(path))) {
     steps.unshift({ name: 'runner version', cwd: '.', cmd: 'node runner/install/release-check.mjs' })
   }
   const skipped = []

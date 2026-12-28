@@ -33,8 +33,14 @@ test('only what the manifest ships counts: tests, fixtures and live-check.mjs do
 test('the batched release snapshot respects byte lengths, empty files and the installed names', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-release-'))
   t.after(() => rmSync(dir, REMOVE))
-  const files = { 'a.mjs': 'Đổi tên\n', 'empty.mjs': '', 'z.mjs': 'last', 'install/install.sh': 'install\n' }
+  const files = { 'install/node.json': '{}', 'install/build.mjs': 'build', 'a.mjs': 'Đổi tên\n', 'empty.mjs': '', 'z.mjs': 'last', 'install/install.sh': 'install\n' }
   const runner = { ...files, 'live-check.mjs': 'skip', 'readme.txt': 'skip', 'package.json': JSON.stringify({ name: 'legan-runner', version: '1.0.0' }) }
   const { first, folder } = repository(dir, 'app', Object.fromEntries(Object.entries(runner).map(([path, text]) => [`runner/${path}`, text])))
   assert.deepEqual(snapshotAt(folder, first), release('1.0.0', files))
+})
+
+test('runtime metadata and the installer builder take a new runner version', () => {
+  for (const path of ['install/node.json', 'install/build.mjs', 'install/build-v1.mjs']) {
+    assert.deepEqual(unbumped(release('1.0.0', { [path]: 'a' }), release('1.0.0', { [path]: 'b' })), [path])
+  }
 })

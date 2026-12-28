@@ -279,7 +279,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       log.info('bot.not_tried_again', { accountId, runId, code: error.code })
       if (error.code === 'work_moved_on') return { said: MOVED_ON }
       if (error.code === 'run_superseded') return { said: NEWER }
-      if (error.code === 'issue_private') return { said: error.message, stays: true }
+      if (error.code === 'issue_private' || error.code === 'issue_required') return { said: error.message, stays: true }
       return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again as it was. Open the work to start it another way.', stays: true }
     }
   }

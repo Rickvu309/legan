@@ -12,6 +12,7 @@ import type { AgreedTitle } from './agreed.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
+import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
@@ -92,7 +93,9 @@ export const bot: Module<BotHandle> = {
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
     const wordingOf = createWording(db, records, written)
     const shown = shownBy(wordingOf)
-    const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await shownEntries(shown, accountId, page.entries) })
+    const attachments = conversationFiles(db, records)
+    const visible = async (accountId: AccountId, entries: Page['entries']) => attachments.visible(accountId, await shownEntries(shown, accountId, entries))
+    const shownPage = async (accountId: AccountId, page: Page): Promise<Page> => ({ ...page, entries: await visible(accountId, page.entries) })
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
     const speak: Speak = async spoken => {
       const { accountId, text, answer: said, notice } = spoken
@@ -120,7 +123,7 @@ export const bot: Module<BotHandle> = {
       const turn = await turns.answering(accountId)
       return turn && { turn: turn.turn, run: turn.running ? await chatTurns.run(accountId, turn.turn) : null }
     }
-    const live = createLive(platform, signedIn, answering, shown)
+    const live = createLive(platform, signedIn, answering, visible)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
@@ -230,6 +233,7 @@ export const bot: Module<BotHandle> = {
           const until = on ? answersWhen(await chatTurns.waits(accountId), await computers.list(accountId), config.windowsTries.has(accountId))?.until ?? null : null
           return ctx.json({ account: accountId, on, until, answering: await answering(accountId) } satisfies BotState, 200, { 'cache-control': 'no-store' })
         })
+        use(files).readingRoutes(app, '/bot/entries/:entry/files/:id', attachments.allows)
         app.get('/bot/history', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
           const { before, after, around } = ctx.req.query()
