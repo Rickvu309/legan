@@ -1,4 +1,4 @@
-import type { ActivityAction, AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import type { ActivityAction, AgentSession, NewInboxItem, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
 type SessionFields = Pick<AgentSession, 'title' | 'createdAt' | 'runs' | 'activities'> & Partial<AgentSession>
@@ -61,7 +61,7 @@ export const data = () => demoData(Date.now())
 const demoData = (now: number) => ({
   inbox: [
     {
-      id: 'n1', issue: 'ADV-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', time: '2h', read: true, archived: false, snoozed: null,
+      id: 'n1', issue: 'ADV-1', who: 'ln', kind: 'mention', line: 'Lan mentioned you', at: new Date(now - 120 * 60000).toISOString(), time: '2h', read: true, archived: false, snoozed: null,
       body: {
         time: '8:58 AM', text: '@Tuấn I checked the list. All 12 unsubscribed clients are excluded.',
         card: { icon: 'members', title: 'Active clients', meta: ['248 included', '12 excluded'], to: '/review/ADV-1' },
@@ -69,7 +69,7 @@ const demoData = (now: number) => ({
       },
     },
     {
-      id: 'n2', issue: 'ADV-1', who: 'legan', kind: 'agent', line: 'Legan prepared revision 2', time: '2h', read: true, archived: false, snoozed: null,
+      id: 'n2', issue: 'ADV-1', who: 'legan', kind: 'agent', line: 'Legan prepared revision 2', at: new Date(now - 124 * 60000).toISOString(), time: '2h', read: true, archived: false, snoozed: null,
       body: {
         time: '8:54 AM', text: 'I shortened the introduction to one sentence, as Lan asked. Revision 2 is ready for your review.',
         card: { icon: 'draftDoc', title: 'Tax alert email', meta: ['Revision 2', 'Ready for your review'], to: '/review/ADV-1' },
@@ -77,14 +77,14 @@ const demoData = (now: number) => ({
       },
     },
     {
-      id: 'n3', issue: 'FIN-32', who: 'hp', kind: 'assigned', line: 'Hải assigned this to you', time: '3d', read: false, archived: false, snoozed: null,
+      id: 'n3', issue: 'FIN-32', who: 'hp', kind: 'assigned', line: 'Hải assigned this to you', at: new Date(now - 3 * 86400000).toISOString(), time: '3d', read: false, archived: false, snoozed: null,
       body: {
         time: 'Tue 4:20 PM', text: 'Invoice 1042 is still unpaid. Could you send the reminder before Friday?',
         card: { icon: 'docLink', title: 'Invoice 1042', meta: ['Due Friday', 'Reminder not sent'], to: '/issue/FIN-32' },
         actions: ['issue'], reply: 'Reply to Hải…',
       },
     },
-  ],
+  ] satisfies NewInboxItem[],
   inboxUnread: 1,
   runs: [
     {

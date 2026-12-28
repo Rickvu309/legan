@@ -1,4 +1,4 @@
-import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, NotificationSettings, SourcePick } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentId, AgentSession, Issue, IssueFile, NewInboxItem, NotificationSettings, SourcePick } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, patch, subscribe, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -163,8 +163,8 @@ function notify(session: Pick<AgentSession, 'id' | 'issue'>, kind: Notice): void
   if (!session.issue || s.settings.notifications?.[SETTING[kind]] === false) return
   updateInbox(list => [{
     id: uid('n'), issue: session.issue, who: 'legan', kind: 'agent', session: session.id, line: LINES[kind],
-    time: clock().replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
-  }, ...list])
+    at: nowIso(), time: clock().replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
+  } satisfies NewInboxItem, ...list])
 }
 
 const feed = (issueId: string, ...entries: ActivityItem[]): void => update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), ...entries] } }))

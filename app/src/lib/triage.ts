@@ -1,4 +1,5 @@
-import type { ActivityItem, ChannelMessage, InboxItem, Issue, Person, Team } from '../../../shared/index.ts'
+import type { ActivityItem, ChannelMessage, Issue, NewInboxItem, Person, Team } from '../../../shared/index.ts'
+import { nowIso } from './feed.ts'
 import { cutText } from './cutText.ts'
 import { dueFields, issueIdSource } from './issueFields.ts'
 import type { AppState } from './store.ts'
@@ -45,7 +46,7 @@ type IntakeState = {
 type Intake<M extends Message> = {
   message: M & Routed & { issue: string | null }
   issue: (Issue & { description: string }) | null
-  notification: InboxItem | null
+  notification: NewInboxItem | null
   activity: ActivityItem | null
 }
 
@@ -184,9 +185,9 @@ export function intake<M extends Message>(state: IntakeState, message: M, { time
   const issue = issueFromMessage(message, { id, team: team.id, creator })
   const source = sourceOf(message.channel)
   const activity: ActivityItem = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time }
-  const notification: InboxItem = {
+  const notification: NewInboxItem = {
     id: 'n-' + message.id, issue: id, who: creator, kind: 'triage', line: `New request in ${team.name} Triage from ${source.label}`,
-    time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,
+    at: nowIso(), time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,
     body: {
       time, text: issue.description,
       card: { icon: source.icon, title: issue.title, meta: [message.from, 'In Triage'], to: '/issue/' + id },

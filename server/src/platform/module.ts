@@ -31,6 +31,7 @@ export type ModuleHandle = {
     stop?(accountId: AccountId, waitMs: number): Promise<void>
     signIn?: string
     addresses?: string
+    lockFirst?: readonly string[]
     lock?: string
     files?: { table: string; column: string; lock(tx: Tx, key: string): Promise<unknown> }
     rows?: Readonly<Record<string, string>>

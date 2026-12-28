@@ -13,6 +13,7 @@ import { listedView, setFilters } from './model.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { narrowToolbar } from '../../design-system/testing/toolbar.ts'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 
 const meta = {
   title: 'Pages/Issues',
@@ -178,6 +179,42 @@ export const BoardCardProperties: Story = {
     await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
+  },
+}
+const syncedDates = () => {
+  const issue = (id: string, title: string, dates: Pick<IssueRecord, 'createdAt'>): IssueRecord => ({
+    id, title, team: 'mkt', status: 'todo', parent: null, priority: 'none', assignee: 'mv', creator: 'mv', labels: [], ...dates,
+  })
+  update(s => ({
+    issues: [
+      issue('ADV-301', 'Check the new tax rates', { createdAt: '2026-12-16T03:00:00.000Z' }),
+      issue('ADV-302', 'Write the letter to clients', { createdAt: '2026-12-08T03:00:00.000Z' }),
+      issue('ADV-303', 'Call the printer', {}),
+    ],
+    activity: { 'ADV-302': [{ id: 'act-302', kind: 'comment', who: 'ln', text: 'The first page is ready.', at: '2026-12-17T03:00:00.000Z' }] },
+    issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'team:mkt': { ...s.issuesList.prefs['team:mkt'], props: { ...s.issuesList.prefs['team:mkt']?.props, id: true, created: true } } as IssueListPrefs } },
+  }))
+}
+
+export const BoardCardCreated: Story = {
+  ...page('/team/mkt/issues?view=board', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'Board cards, Created shows the day an issue was created',
+  play: async ({ canvasElement }) => {
+    const card = (id: string) => canvasElement.querySelector(`.il-drag[data-id="${id}"]`)
+    await waitFor(() => expect(card('ADV-301')).toHaveTextContent('Created Dec 16'))
+    await expect(card('ADV-302')).toHaveTextContent('Created Dec 8')
+    await expect(card('ADV-303')).not.toHaveTextContent('Created')
+  },
+}
+
+export const MyActivityDates: Story = {
+  ...page('/issues?tab=activity', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'My issues, Activity puts an issue without a date last',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="ADV-303"]')).not.toBeNull())
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].map(row => row.dataset['id'])
+    await expect(rows).toEqual(['ADV-302', 'ADV-301', 'ADV-303'])
+    await expect(within(canvasElement).getByText('No date')).toBeVisible()
   },
 }
 const longTodo = () => update(s => ({ issues: [...s.issues, ...Array.from({ length: 1200 }, (_, n): IssueRecord => ({
