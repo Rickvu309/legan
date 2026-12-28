@@ -24,6 +24,12 @@ async function atOnce<T>(work: Promise<T>): Promise<T> {
 }
 
 const headLines = (prompt: string | null | undefined) => (prompt ?? '').split('\n\n---\n\n')[0]?.split('\n') ?? []
+const fileLines = (prompt: string | null | undefined) => {
+  const lines = headLines(prompt)
+  const rules = lines.findIndex(line => line.startsWith('If you need information'))
+  assert.ok(rules >= 0, 'the prompt has its rules')
+  return lines.slice(rules + 1)
+}
 const timesNamed = (prompt: string, line: string) => headLines(prompt).filter(one => one === line).length
 const noted = (files: unknown) => (files as Record<string, unknown>[]).filter(file => 'project' in file).map(file => file['path'])
 const pathsOf = (files: readonly { path: string }[] | undefined) => (files ?? []).map(({ path }) => path).toSorted()
@@ -223,6 +229,21 @@ for (const taken of [false, true]) test(`a new message names an earlier file wit
   if (fresh !== null) assert.equal(timesNamed(fresh, notRead('inputs/lease.docx')), 1)
 })
 
+for (const from of ['the message', 'the project'] as const) test(`the next message of a chat gets the text of a file from ${from} that was read since`, async t => {
+  const s = await begin(t)
+  const lease = await s.file('lease.docx', 'fails')
+  if (from === 'the project') await s.project([lease])
+  await s.send({ projectId: 'library', ...(from === 'the message' && { inputs: [lease] }) })
+  await s.end(await s.take(), { type: 'done', text: 'Earlier reply', files: [] })
+  s.platform.clock.advance(60_000)
+  assert.equal((await s.files.text(s.accountId, lease.fileId))?.status, 'ok')
+  await s.poll(s.token)
+  await s.send({ projectId: 'library', message: 'Continue' })
+  const { prompt, inputs } = await s.take()
+  assert.ok(inputs.some(file => file.path === 'inputs/lease.docx.txt'))
+  assert.equal(timesNamed(prompt, notRead('inputs/lease.docx')), 0)
+})
+
 test('an earlier file without a text copy is not named when the new message brings a file of the same name with its text', async t => {
   const s = await begin(t)
   const first = await s.send({ inputs: [await s.file('lease.docx', 'fails')] })
@@ -250,12 +271,12 @@ test('a chat that starts afresh names no file of the part it leaves out', async 
 test('a request without files keeps both of its prompts as they were', async t => {
   const s = await begin(t)
   const alone = await s.send({ sessionId: 'ses-alone' })
-  assert.deepEqual(headLines((await s.stored(alone.id)).prompt).slice(3), [NO_FILES])
+  assert.deepEqual(fileLines((await s.stored(alone.id)).prompt), [NO_FILES])
   await s.runs.stop(s.accountId, alone.id)
   await s.send({ inputs: [await s.file('lease.docx')] })
   await s.end(await s.take(), { type: 'done', text: 'Earlier reply', files: [] })
   const run = await s.send({ message: 'Continue' })
   const { prompt, fresh_prompt: fresh } = await s.stored(run.id)
-  assert.deepEqual(headLines(prompt).slice(3), [])
-  assert.deepEqual(headLines(fresh).slice(3), [NO_FILES, 'Files from earlier in this conversation are in this folder too: inputs/lease.docx, inputs/lease.docx.txt.', COPIES])
+  assert.deepEqual(fileLines(prompt), [])
+  assert.deepEqual(fileLines(fresh), [NO_FILES, 'Files from earlier in this conversation are in this folder too: inputs/lease.docx, inputs/lease.docx.txt.', COPIES])
 })
