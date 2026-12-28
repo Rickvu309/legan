@@ -3,7 +3,7 @@ import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.
 import type { GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
 import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { factIn, listed, type FactOf, type Facts } from './feedback.ts'
+import { attemptsOf, factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
@@ -78,7 +78,7 @@ export function createReviews(factory: Factory): Lane {
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
     const closed = CLOSED[order.stage]
     if (closed) throw new HttpError(409, `work_order_${order.stage}`, closed(order.key))
-    if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await listed(records, tx, accountId, 'workAttempts'))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
+    if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await attemptsOf(records, tx, accountId, order, ['order', 'n', 'state']))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
     if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
     if ((attempt.evidence?.again?.at ?? null) !== input.checkedAt) throw new HttpError(409, 'checks_changed', 'The checks ran again meanwhile. Read their results, then decide.')
@@ -91,7 +91,7 @@ export function createReviews(factory: Factory): Lane {
 
     const at = now()
     const reviewId = id('rvw')
-    const n = (await listed(records, tx, accountId, 'workReviews')).filter(item => item.order === order.id).length + 1
+    const n = (await listed(records, tx, accountId, 'workReviews', { fields: ['order'] })).filter(item => item.order === order.id).length + 1
     const proposal = input.change ? await propose(tx, accountId, attempt, input.change) : null
     let guidance: GuidanceNote | null = null
     if (input.lesson) {
