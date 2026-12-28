@@ -1859,6 +1859,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   type Earlier = Awaited<ReturnType<typeof sessionContext>>['earlier']
 
+  async function loadOutsideMap(accountId: AccountId, collection: 'issues' | 'documents', ids: readonly string[], fields: readonly string[]): Promise<Map<string, Found>> {
+    const unique = [...new Set(ids)]
+    if (!unique.length) return new Map()
+    const list = await records.list(accountId, collection, { ids: unique, fields })
+    return new Map(list.map(row => [row.id, row.data]))
+  }
+
   async function anyOutside(ids: readonly string[], look: (id: string) => Promise<Found[]>): Promise<boolean> {
     const judged = await Promise.all([...new Set(ids)].map(async id => {
       const found = (await look(id)).filter(data => data !== null)
@@ -1867,36 +1874,47 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return judged.includes(true)
   }
 
-  async function olderOutside(accountId: AccountId, before: Earlier, held?: HeldText): Promise<boolean> {
-    const older = before.filter(run => run.mode === null)
-    const read = async (collection: string, id: string) => (collection === 'documents' ? heldDocument(accountId, id, held) : (await records.get(accountId, collection, id))?.data ?? null)
-    const given = older.flatMap(run => [run.document_id, ...(run.inputs ?? []).map(f => f.document)]).filter(id => typeof id === 'string')
-    const marked = await Promise.all([
-      anyOutside(older.flatMap(run => run.issue_id ?? []), async id => {
-        const issue = await read('issues', id)
-        return [issue, issue && typeof issue['document'] === 'string' ? await read('documents', issue['document']) : null]
-      }),
-      anyOutside(given, async id => [await read('documents', id)]),
-      anyOutside(older.flatMap(run => run.sources), id => Promise.all([read('documents', id), read('issues', id)])),
-    ])
-    return marked.includes(true)
-  }
-
-  async function heldDocument(accountId: AccountId, id: string, held?: HeldText): Promise<Found> {
-    const data = (await records.get(accountId, 'documents', id))?.data ?? null
-    return data && held ? { ...data, outside: !(await held.clean(id)) } : data
-  }
-
   async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string>; origins: ReadonlyMap<FileId, FileOrigin> }> {
     const held = before.flatMap(run => run.inputs ?? [])
-    const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter(id => typeof id === 'string')))]
-    const [origins, given, older] = await Promise.all([
+    const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter((id): id is string => typeof id === 'string')))]
+    const older = before.filter(run => run.mode === null)
+    const olderIssueIds = older.flatMap(run => run.issue_id ?? [])
+    const olderSources = older.flatMap(run => run.sources)
+    const olderGiven = older.flatMap(run => [run.document_id, ...(run.inputs ?? []).map(f => f.document)]).filter((id): id is string => typeof id === 'string')
+    const [origins, issuesMap] = await Promise.all([
       originsOf(accountId, [...asked, ...held, ...projectFiles]),
-      Promise.all(documents.map(id => heldDocument(accountId, id, heldText))),
-      olderOutside(accountId, before, heldText),
+      loadOutsideMap(accountId, 'issues', [...olderIssueIds, ...olderSources], ['outside', 'source', 'document']),
     ])
+    const linkedDocs = olderIssueIds.flatMap(id => {
+      const doc = issuesMap.get(id)?.['document']
+      return typeof doc === 'string' ? [doc] : []
+    })
+    const docsMap = await loadOutsideMap(accountId, 'documents', [...documents, ...olderGiven, ...olderSources, ...linkedDocs], ['outside', 'source'])
+    const cleanMemo = new Map<string, Promise<boolean>>()
+    const heldDoc = async (id: string): Promise<Found> => {
+      const data = docsMap.get(id) ?? null
+      if (!data || !heldText) return data
+      let check = cleanMemo.get(id)
+      if (!check) {
+        check = heldText.clean(id)
+        cleanMemo.set(id, check)
+      }
+      return { ...data, outside: !(await check) }
+    }
+    const [given, olderMarked] = await Promise.all([
+      Promise.all(documents.map(heldDoc)),
+      Promise.all([
+        anyOutside(olderIssueIds, async id => {
+          const issue = issuesMap.get(id) ?? null
+          return [issue, issue && typeof issue['document'] === 'string' ? await heldDoc(issue['document']) : null]
+        }),
+        anyOutside(olderGiven, async id => [await heldDoc(id)]),
+        anyOutside(olderSources, async id => [await heldDoc(id), issuesMap.get(id) ?? null]),
+      ]),
+    ])
+    const olderOut = olderMarked.includes(true)
     const inProject = new Set<string>(projectFiles.map(f => f.fileId))
-    const outside = quoted || older || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
+    const outside = quoted || olderOut || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
       || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
     return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)), origins }
