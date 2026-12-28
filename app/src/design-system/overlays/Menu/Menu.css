@@ -5,6 +5,8 @@
   box-shadow: var(--shadow-menu);
 }
 .menu-search { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 14px; margin: calc(-1 * var(--space-1-5)) 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }
+.menu-popup .menu-search { position: sticky; top: calc(-1 * var(--space-1-5)); z-index: 1; background: var(--raised); }
+.menu-search ~ .menu-list > .menu-item { scroll-margin-block: calc(36px + var(--space-1-5)) var(--space-1-5); }
 .menu-top { margin: calc(-1 * var(--space-1-5)) 0 var(--space-1-5); border-bottom: .5px solid var(--separator); }
 .menu-search input { flex: 1; min-width: 0; font-size: var(--text-sm); }
 .menu-search input::placeholder { color: var(--caption); }
