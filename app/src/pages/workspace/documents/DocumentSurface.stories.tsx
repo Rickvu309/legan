@@ -12,7 +12,7 @@ import { withVersion } from './deckSlides.ts'
 import { addCongVan, addDeck } from './storySetups.ts'
 import { requestReview } from './runReview.ts'
 import { HOUSE_LOOK, TEMPLATE_FORMATS } from './pageFormats.ts'
-import type { AgentSession, Block, SessionRun, DocRevision, DocumentVersion, Slide, SlideTable } from '../../../../../shared/index.ts'
+import type { AgentSession, Block, Doc, SessionRun, DocRevision, DocumentVersion, Slide, SlideTable } from '../../../../../shared/index.ts'
 
 type TextBlock = Extract<Block, { text: string }>
 type Canvas = ReturnType<typeof within>
@@ -2389,6 +2389,40 @@ export const DocLayoutBarOneRow: Story = {
         await expect(insideBar(tools), `bar overflow at ${width}px`).toBeLessThanOrEqual(0.5)
         await historyNotAlone(c, `at ${width}px`)
       })
+    }
+  },
+}
+
+const LINKING = 'notes-linking', LINKED = 'notes-linked'
+const saveDoc = (id: string, fields: Partial<Doc>) => update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...fields } : d)) }))
+export const LayoutKeepsPagesOnSave: Story = {
+  name: 'A save of another document keeps the pages of the open one',
+  render: () => <OnPage id={LINKING} query={{ view: 'layout' }} setup={() => {
+    addFieldNotes(LINKED)
+    addFieldNotes(LINKING)
+    saveDoc(LINKING, { body: [...getState().documents.find(d => d.id === LINKING)!.body!, { id: 'notes-link', type: 'doc', ref: LINKED }] })
+  }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const pages = await c.findByRole('region', { name: 'Pages' })
+    await waitFor(() => expect(pages.querySelector('[data-block=notes-link]')).toHaveTextContent('Riverside kiosk field notes'))
+    await document.fonts.ready
+    await settle()
+    let measured = 0
+    const watch = new MutationObserver(() => { measured += 1 })
+    watch.observe(canvasElement.querySelector('.dl-probe')!, { childList: true, subtree: true, characterData: true })
+    try {
+      saveDoc(LINKED, { touched: 1, updated: 'Jan 16' })
+      await settle()
+      await expect(measured, 'the pages are not measured again after a save of the linked document').toBe(0)
+      saveDoc(LINKING, { touched: 2, updated: 'Jan 16' })
+      await settle()
+      await expect(measured, 'the pages are not measured again after a save that keeps the text').toBe(0)
+      saveDoc(LINKED, { title: 'Harbour kiosk field notes' })
+      await waitFor(() => expect(pages.querySelector('[data-block=notes-link]')).toHaveTextContent('Harbour kiosk field notes'))
+      await expect(measured, 'the pages are measured again after a new title').toBeGreaterThan(0)
+    } finally {
+      watch.disconnect()
     }
   },
 }
