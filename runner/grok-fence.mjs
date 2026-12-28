@@ -4,7 +4,16 @@ export const fenceProblem = place => PLAIN.test(place) ? null
   : `Legan can keep Grok Build inside a folder only if the path has letters, digits, spaces, dots, dashes and underscores. This one has something else: ${place}. Rename the folder, set LEGAN_HOME to another one if it is Legan’s own, or choose another agent.`
 
 const within = (place, other) => place !== other && place.startsWith(`${other}/`)
-const notOneOf = letters => `[!${[...letters].sort((a, b) => (a === '-') - (b === '-')).join('')}]*`
+const LAST = 0x10ffff
+const ONLY_A_COMMA = '[!\u0001-+.-\u{10ffff}-]'
+
+function otherThan(letters) {
+  const kept = [...letters, '/'].map(one => one.codePointAt(0)).sort((a, b) => a - b)
+  const gaps = [...kept, LAST + 1].map((code, i) => [(kept[i - 1] ?? 0) + 1, code - 1]).filter(([first, last]) => first <= last)
+  const cut = letters.has('-')
+  const ranges = gaps.map(([first, last]) => [first, cut && last === 0x2c ? last - 1 : last].map(code => String.fromCodePoint(code)).join('-'))
+  return [`[${ranges.join('')}]*`, ...(cut ? [`${ONLY_A_COMMA}*`] : [])]
+}
 
 function outsideOf(places) {
   if (!places.length) return ['**', '/**']
@@ -16,10 +25,11 @@ function outsideOf(places) {
       next.set(start, (next.get(start) ?? new Set()).add(letters[i]))
     }
   }
-  return [...next].flatMap(([start, letters]) => {
-    const other = start + notOneOf(letters)
-    return [other, `${other}/**`, ...(start.endsWith('/') || letters.has('/') ? [] : [start, `${start}/**`])]
-  })
+  const unseenBySearch = `/${places[0].split('/')[1]}/..`
+  return [...next].flatMap(([start, letters]) => [
+    ...otherThan(letters).flatMap(other => [start + other, `${start}${other}/**`]),
+    ...(start.endsWith('/') || letters.has('/') ? [] : [start, `${start}/**`]),
+  ]).map(path => unseenBySearch + path)
 }
 
 const letter = one => /[a-z]/i.test(one) ? `[${one.toLowerCase()}${one.toUpperCase()}]` : /[0-9/._ -]/.test(one) ? one : '*'

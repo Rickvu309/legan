@@ -6,8 +6,11 @@ import { fence, fenceProblem } from '../grok-fence.mjs'
 const HOME = '/home/anna/.legan/tasks/t-12 b'
 const GIVEN = '/home/anna/.legan/given/f_1'
 const ONE = { '**': '.*', '*': '[^/]*' }
-const meets = (rule, path) => new RegExp(`^${rule.replace(/\[(!?)([^\]]+)\]|\*\*|\*|[.\\+^$|(){}]/gu, (part, not, some) => some ? `[${not ? '^/' : ''}${some.replaceAll('-', '\\-')}]` : ONE[part] ?? `\\${part}`)}$`, 'u').test(path)
-const closedBy = (rules, tool) => { const own = rules.flatMap(rule => rule.startsWith(`${tool}(`) ? [rule.slice(tool.length + 1, -1)] : []); return path => own.some(rule => meets(rule, path)) }
+const inClass = some => some.replaceAll(/([[\]\\^&~])/gu, '\\$1').replaceAll('--', '-\\-').replace(/^(!?)-/, '$1\\-')
+const asRead = rule => { const [, from, rest] = /^(\/[^/]+)\/\.\.(\/.*)$/su.exec(rule) ?? [null, '', rule]; assert.ok(!from || !rest.includes('/../')); return rest }
+const eitherCase = some => /^\p{L}+/u.test(some) ? some + some.toUpperCase() + some.toLowerCase() : some
+const meets = rule => new RegExp(`^${asRead(rule).replace(/\[(!?)([^\]]+)\]|\*\*|\*|[.\\+^$|(){}]/gu, (part, not, some) => some ? `(?!/)[${not ? '^' : ''}${inClass(not ? eitherCase(some) : some)}]` : ONE[part] ?? `\\${part}`)}$`, 'su')
+const closedBy = (rules, tool) => { const own = rules.flatMap(rule => rule.startsWith(`${tool}(`) ? [rule.slice(tool.length + 1, -1)] : []); const all = new RegExp(own.map(rule => meets(rule).source).join('|'), 'su'); return path => all.test(path) }
 
 function neighbours(place) {
   const parts = place.split('/').slice(1)
@@ -16,14 +19,15 @@ function neighbours(place) {
     const letters = [...part]
     const others = [
       ...letters.map((_, i) => letters.slice(0, i).join('')), ...letters.map((_, i) => letters.with(i, letters[i] === 'x' ? 'y' : 'x').join('')),
-      `${part}x`, `${part} `, `${part}-old`, `.${part}`, '.hidden', 'zz', part.toUpperCase(),
+      ...letters.flatMap((one, i) => [',', '-', '!', '^', ']', '[', '~', ' b', 'ö', '日', '😀', one.toUpperCase(), one.toLowerCase()].flatMap(other => other === one ? [] : [letters.with(i, other).join(''), letters.slice(0, i).join('') + other])),
+      `${part}x`, `${part},`, `${part}😀`, `${part} `, `${part}-old`, `.${part}`, '.hidden', 'zz', part.toUpperCase(),
     ].filter(name => name && name !== part)
     return others.flatMap(name => [`${above}${name}`, `${above}${name}/a.txt`, `${above}${name}/deep/.b`])
   })
 }
 
 test('every neighbour of every part of the folder is closed and the folder itself stays open', () => {
-  for (const place of [HOME, '/w', '/a/b/c', '/Users/đấy/wörk 1/t-1', '/data/data/data']) {
+  for (const place of [HOME, '/w', '/a/b/c', '/Users/đấy/wörk 1/t-1', '/Zz a-.9_z0 A/-a-b', '/data/data/data']) {
     const rules = fence({ read: [place], write: [place] })
     for (const tool of ['Read', 'Edit']) {
       const closed = closedBy(rules, tool)
@@ -33,6 +37,14 @@ test('every neighbour of every part of the folder is closed and the folder itsel
       assert.deepEqual([place, `${place}/a.txt`, `${place}/.env`, `${place}/deep/er/b c.md`].filter(closed), [], `${tool} inside ${place}`)
     }
   }
+})
+
+test('no rule can hide files of the folder from a search in it', () => {
+  for (const place of [HOME, '/w']) for (const rule of fence({ read: [place, GIVEN], write: [place] })) assert.match(rule, /^\w+\(\/(?:home|w)\/\.\.\//u)
+})
+
+test('no rule holds a comma, which would cut it in two', () => {
+  for (const rule of fence({ read: ['/a-b/c+d'.replace('+', '-'), '/a b/.-_'], write: ['/-/z'] })) assert.ok(!rule.includes(','), rule)
 })
 
 test('a file given to the work can be read and not changed', () => {
