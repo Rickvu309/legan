@@ -97,7 +97,7 @@ function savedAt(value: unknown, now: Date): string {
 }
 
 const NO_PLACE = new Set(['no_slot', 'stopped'])
-const TOO_LARGE = new Set(['memory', 'too_large'])
+const TOO_LARGE = new Set(['memory', 'over_message', 'over_text'])
 
 function deckNotMade(error: unknown): ConvertError {
   const why = error instanceof DeckEngineError ? error.reason : 'other'
