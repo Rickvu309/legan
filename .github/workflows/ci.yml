@@ -662,14 +662,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04]
-        part: [service, programs]
+        part: [service, build, keys, read, company, sandbox]
         include:
           - os: macos-latest
             part: build
           - os: macos-latest
             part: service
           - os: macos-latest
-            part: sources
+            part: keys
+          - os: macos-latest
+            part: read
+          - os: macos-latest
+            part: company
+          - os: macos-latest
+            part: sandbox
           - os: macos-latest
             part: tests-builds
           - os: macos-latest
@@ -682,14 +688,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - if: matrix.part == 'programs' || matrix.part == 'build'
+      - if: matrix.part == 'build'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
           no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-      - if: matrix.part == 'programs' || matrix.part == 'build'
+      - if: matrix.part == 'build'
         run: bun install --frozen-lockfile --cwd server
-      - if: matrix.part == 'programs' || matrix.part == 'build'
+      - if: matrix.part == 'build'
         run: |
           node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
           echo "LEGAN_SECOND_PROMPT=$RUNNER_TEMP/second-prompt.json" >> "$GITHUB_ENV"

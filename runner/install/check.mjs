@@ -122,8 +122,8 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
-const GROUPS = ['service', 'build', 'sources']
-const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], sources: ['sources'], rest: ['service', 'sources'] }
+const GROUPS = ['service', 'build', 'keys', 'read', 'company', 'sandbox']
+const PARTS = { service: ['service'], programs: ['build', 'keys', 'read', 'company', 'sandbox'], build: ['build'], keys: ['keys'], read: ['read'], company: ['company'], sandbox: ['sandbox'], sources: ['keys', 'read', 'company', 'sandbox'], rest: ['service', 'keys', 'read', 'company', 'sandbox'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -471,14 +471,16 @@ async function main() {
         ]
         assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
       })
-      group = 'sources'
+      group = 'keys'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
         await installPrograms()
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
       })
+      group = 'read'
       await step('a Factory chat with the real Claude Code and the real Codex reads only its own copy of the repository', async () => {
+        await installPrograms()
         const expected = { 'claude, work': 7, 'claude, outside': 7, 'codex, work': 7, 'claude, control': 6, 'codex, control': 5 }
         const own = baseEnv(process.env.HOME)
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'read-check.mjs')], { encoding: 'utf8', timeout: 120000, killSignal: 'SIGKILL', env: { ...own, PATH: `${dirname(process.execPath)}:${own.PATH}`, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
@@ -489,12 +491,15 @@ async function main() {
         assert.deepEqual([...ran.filter(line => line.startsWith('FAIL')), ...missing.map(([part, found, count]) => `${part}: ${found} of ${count} checks ran`)], [])
         assert.equal(check.status, 0, 'the read check ended with an error')
       })
+      group = 'company'
       await step('where company settings decide which AI the real programs ask, Legan sends no work', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
         assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
       })
+      group = 'sandbox'
       if (process.platform === 'linux') await step('three versions of the real Codex say where they send their requests, without a network', async () => {
         const versions = ['0.139.0', '0.177.3', '0.180.0']
         const programs = versions.map(version => join(work, `codex-${version}`))
@@ -508,6 +513,7 @@ async function main() {
         for (const version of versions) assert.ok(check.stdout.includes(`Every place was looked at with Codex ${version}.`), version)
       })
       await step('a build’s commands don’t see the hub’s door', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
         if (check.status !== 0) console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'the test failed')
