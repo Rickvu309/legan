@@ -57,7 +57,7 @@ export function Notifications({ project }: { project: string }) {
                     <a href={hrefTo(notes.find(one => one.note === latest)!.to)} data-unread={!latest.read || undefined} onClick={() => { read(new Set([latest.id])); panel.close() }}>
                       <Avatar id={latest.who} size={18} />
                       <span className="fac-note-line">{latest.line}</span>
-                      <span className="fac-note-at">{whenText(latest.time, { short: true })}</span>
+                      <span className="fac-note-at">{whenText(latest.at ?? latest.time, { short: true })}</span>
                     </a>
                   </li>
                 ))}

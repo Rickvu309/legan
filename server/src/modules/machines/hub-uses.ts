@@ -121,7 +121,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     },
     async replaced(tx, before, after) {
       const { rows } = await tx.query<UseRow>(
-        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3 returning ${USE_COLUMNS}`,
+        `update machines_hub_uses set machine_id = $2, state = case when state = 'refused' then state else 'silent' end where machine_id = $1 and account_id = $3
+           and not exists (select 1 from machines_hub_uses own where own.machine_id = $2) returning ${USE_COLUMNS}`,
         [before.machineId, after.machineId, after.accountId],
       )
       if (!rows[0]) return
