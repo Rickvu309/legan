@@ -6,7 +6,7 @@ import { LOOK } from './look.ts'
 
 type Row = [string, number, number]
 type Box = { x: number; y: number; w: number; h: number }
-type Node = { id: string; box?: Box; name?: string; origin?: { block: string }; plot?: { x: number }; text?: { chars: string; padding?: { l: number; r: number } } }
+type Node = { id: string; box?: Box; layout?: { y?: { max: number } }; name?: string; origin?: { block: string }; plot?: { x: number }; text?: { chars: string; padding?: { l: number; r: number } } }
 const engine = createDeckEngine({ look: LOOK })
 const nodes = (deck: DeckFile) => Object.values((deck.fold as { nodes: Record<string, Node> }).nodes)
 
@@ -135,13 +135,12 @@ test('long actuals clear a shared plan line in every row at minimum width', asyn
   const { drawn, exported } = await drawing(await stored(rows, 640))
   for (const box of [drawn, exported]) {
     const line = box('Target line')
-    let bottom = 0
     for (const [row] of rows) {
       const value = box(`Value: ${row}`)
       const bar = box(`Bar: ${row}`)
-      assert.ok(value.y >= bottom - 0.1)
-      assert.ok(value.x >= bar.x && end(value) + gap <= line.x + line.w / 2 + 0.1)
-      bottom = value.y + value.h
+      assert.ok(Math.abs(middle(value) - middle(bar)) < 0.1)
+      assert.ok(bar.h < value.h)
+      assert.ok(value.x >= line.x + line.w / 2 + gap - 0.1 && end(value) <= 640.1)
     }
   }
 })
@@ -176,3 +175,21 @@ test('a moved number, resized bar or moved plan keeps the edited layout', async 
     }
   }
 })
+
+for (const shortfall of [0, 1]) {
+  test(shortfall ? 'an actual stays outside a bar one pixel shorter than the text' : 'an actual fits inside a bar exactly as high as the text', async () => {
+    const saved = await stored([['South', 97, 100], ['North', 116, 90]], 1680)
+    const sample = await drawing(saved)
+    const band = nodes(saved).find(node => node.name === 'Plot')?.layout?.y
+    assert.ok(band)
+    band.max = sample.drawn('Value: South').h - shortfall
+    const { drawn, exported } = await drawing(saved)
+    for (const box of [drawn, exported]) {
+      const bar = box('Bar: South')
+      const value = box('Value: South')
+      assert.ok(Math.abs(value.h - bar.h - shortfall) < 0.001, JSON.stringify({ bar, value }))
+      if (shortfall) assert.ok(value.x >= end(box('Target: South')) + gap - 0.1)
+      else assert.ok(Math.abs(end(value) + gap - end(bar)) < 0.1)
+    }
+  })
+}
