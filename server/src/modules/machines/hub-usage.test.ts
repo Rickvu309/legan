@@ -158,6 +158,32 @@ test('a removed hub keeps no numbers, and nobody else reads them', async t => {
   assert.equal((await ctx.count(ctx.desktop, { [ctx.today()]: [total()] })).status, 401)
 })
 
+test('once a day, and when the server starts, only the days that Legan would no longer take are deleted', async t => {
+  const jobs: Array<{ ms: number; job: () => unknown; atOnce: boolean | undefined }> = []
+  const start = new Date('2026-12-27T10:00:00.000Z')
+  const ctx = await setup(t, { hub: { mode: 'on' }, start, every: (ms, job, options) => void jobs.push({ ms, job, atOnce: options?.atOnce }) })
+  const daily = jobs.filter(({ ms }) => ms === DAY_MS)
+  assert.deepEqual(daily.map(({ atOnce }) => atOnce), [true])
+  const tick = () => daily[0]!.job()
+  const days = async () => (await ctx.platform.db.query<{ day: string }>("select to_char(day, 'YYYY-MM-DD') as day from machines_hub_usage order by machines_hub_usage.day")).rows.map(({ day }) => day)
+
+  const [oldest, next] = [ctx.today(-399), ctx.today(-398)]
+  for (const day of [oldest, next, ctx.today()]) assert.equal((await ctx.count(ctx.desktop, { [day]: [total()] })).status, 200)
+  await tick()
+  assert.deepEqual(await days(), [oldest, next, ctx.today()])
+
+  const today = ctx.today()
+  ctx.platform.clock.advance(14 * 60 * 60_000)
+  assert.equal((await ctx.count(ctx.desktop, { [oldest]: [total()] })).status, 200)
+  await tick()
+  assert.deepEqual(await days(), [oldest, next, today])
+
+  ctx.platform.clock.advance(1)
+  assert.equal((await ctx.count(ctx.desktop, { [oldest]: [total()] })).code, 'hub_day_out_of_range')
+  await tick()
+  assert.deepEqual(await days(), [next, today])
+})
+
 test('a call that breaks a limit is refused and changes nothing', async t => {
   const ctx = await setup(t)
   const day = ctx.today()

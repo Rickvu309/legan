@@ -5,6 +5,7 @@ import { useStore, getState } from '../../lib/store.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system/index.ts'
 import { Page, Go, Val, MenuRow, MetaGap, setIn, logAudit, download, csvCell, nameOf, me } from './kit.tsx'
+import { auditTitles } from './auditTitles.ts'
 import { SOURCES } from './agents.tsx'
 
 const asInvite = (v: string) => v as SecuritySettings['invite']
@@ -99,16 +100,18 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
   const [q, setQ] = useState(query['q'] ?? '')
   const [actor, setActor] = useState('all')
 
+  const searching = !!q.trim()
+  const titles = useMemo(() => searching ? auditTitles(log, issues) : null, [searching, log, issues])
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase()
     return log.filter(e => {
       if (actor !== 'all' && e.actor !== actor) return false
       if (!t) return true
-      const title = issues.find(i => i.id === e.issue)?.title ?? ''
-      return [e.time, e.date, nameOf(e.actor), e.event, e.issue ?? '', title].some(x => x.toLowerCase().includes(t))
+      const title = e.issue == null ? '' : titles?.get(e.issue) ?? ''
+      return [e.time, e.date, nameOf(e.actor, people), e.event, e.issue ?? '', title].some(x => x.toLowerCase().includes(t))
     })
-  }, [log, q, actor, issues])
-  const actors = useMemo(() => [{ value: 'all', label: 'All actors' }, ...[...new Set(log.map(e => e.actor))].map(a => ({ value: a, label: nameOf(a) }))], [log, people])
+  }, [log, q, actor, titles, people])
+  const actors = useMemo(() => [{ value: 'all', label: 'All actors' }, ...[...new Set(log.map(e => e.actor))].map(a => ({ value: a, label: nameOf(a, people) }))], [log, people])
   const ids = [...new Set(rows.map(r => r.issue).filter(Boolean))]
   const single = ids.length === 1 && rows.every(r => r.issue === ids[0]) ? ids[0] : null
   const singleIssue = single && issues.find(i => i.id === single)

@@ -1,6 +1,7 @@
 import { readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { localScans } from './clean-files.mjs'
 import { mergeBase } from './diff.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -15,6 +16,7 @@ try {
   baseError = (e.stderr?.trim() || e.message).split('\n')[0]
 }
 
+const cache = localScans(root)
 let failed = 0
 for (const name of names) {
   const mod = await import(pathToFileURL(join(folder, `${name}.mjs`)))
@@ -24,7 +26,7 @@ for (const name of names) {
     failed++
     continue
   }
-  const problems = mod.check({ root, base })
+  const problems = mod.check({ root, base, cache })
   if (!problems.length) {
     console.log(`pass  ${tag}  ${mod.summary}`)
     continue
@@ -34,5 +36,6 @@ for (const name of names) {
   for (const p of problems) console.log(`    ${p}`)
   console.log(`    Fix: ${mod.fix}`)
 }
+cache?.save()
 console.log(failed ? `${failed} of ${names.length} checks failed.` : `All ${names.length} checks passed.`)
 process.exit(failed ? 1 : 0)

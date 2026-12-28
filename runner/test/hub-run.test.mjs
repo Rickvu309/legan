@@ -14,6 +14,7 @@ import { fakeAgent } from './fake-agents.mjs'
 import { settingsThatOutrankAKey } from './fake-source.mjs'
 import { WITH_ME, ask, standInProvider } from './hub-provider.mjs'
 import { eventually } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { RECORDED, lookFor } from './recorded.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -51,7 +52,7 @@ async function laptop(t, { program = PROGRAM, uses = true } = {}) {
   const saw = join(dir, 'saw')
   const work = join(dir, 'work')
   mkdirSync(work)
-  const env = { PATH: process.env.PATH, HOME: join(dir, 'person'), NODE_OPTIONS: WITH_ME, LEGAN_HOME: home.home, LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude, SAW: saw }
+  const env = { PATH: process.env.PATH, HOME: join(dir, 'person'), NODE_OPTIONS: nodeOptions(WITH_ME), LEGAN_HOME: home.home, LEGAN_TAILSCALE: tailscale, LEGAN_CLAUDE: claude, SAW: saw }
   const seen = () => existsSync(saw) ? readFileSync(saw, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   function start(args = [], extra = {}) {
     const child = spawn(process.execPath, [CLI, 'hub', 'run', 'claude', ...args], { cwd: work, env: { ...env, ...extra }, detached: true })

@@ -9,7 +9,7 @@ import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
 import { readingOf } from './controls.ts'
 import { beforeOpenId, type Shown } from './documentIds.ts'
-import { markStart, marksIn, withoutMarks } from './marks.ts'
+import { markStart, marksIn, unmarkWith, withoutMarks } from './marks.ts'
 import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
@@ -446,7 +446,8 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       const marks = rows[0]?.marks
       if (!marks) return null
       const show = await shown(accountId, [written])
-      return (text, isOpen) => show(withoutMarks(isOpen ? beforeOpenId(text.slice(0, markStart(text, marks))) : text, marks))
+      const unmark = unmarkWith(marks)
+      return (text, isOpen) => show(unmark(isOpen ? beforeOpenId(text.slice(0, markStart(text, marks))) : text))
     },
 
     async close(tx, accountId) {

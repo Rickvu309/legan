@@ -36,6 +36,7 @@ Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the set
   stories | a11y | parity [--only <story id pattern>] [--shard k/n | --machines <n>]
                                           Either check a single shard or split the selected stories across 2 to ${LIMITS.shards} runners in one run. The shards share one Storybook build.
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
+  server --machines <n>                   split all server tests across 2 to ${LIMITS.shards} runners and run server:static once
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
                                           or one group of them in sequence, as CI runs them: ${Object.keys(GROUPS).join(', ')}
   drive <step>...                         node ci/verify.mjs drive with these steps on a fresh stack
@@ -126,7 +127,7 @@ export function taskFromArgs(positionals, values) {
   else if (task === 'drive') options.steps = rest
   else if (rest.length) throw new Stop(2, `${task} takes no ${rest.length === 1 ? 'argument' : 'arguments'} ${rest.join(' ')}.\n${USAGE}`)
   if (values.machines !== undefined && values.site === undefined) {
-    if (!STORY_TASKS.includes(task)) throw new Stop(2, `--machines goes with stories, a11y, parity or drive --site. A stack drive runs on one.\n${USAGE}`)
+    if (task !== 'server' && !STORY_TASKS.includes(task)) throw new Stop(2, `--machines goes with server, stories, a11y, parity or drive --site. A stack drive runs on one.\n${USAGE}`)
     if (values.repeat !== undefined) throw new Stop(2, '--machines cannot be combined with --repeat.')
     options.machines = Number(values.machines)
   }

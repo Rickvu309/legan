@@ -65,7 +65,7 @@ function commented(now: unknown, from: unknown, to: unknown): unknown {
 const NEWEST_FIRST = ['comments', 'activity']
 const LISTS = ['labels', 'files', 'links', 'resources', 'milestones', 'projects', 'members', 'teams', 'fields', 'value']
 
-const WORDS = ['name', 'label', 'placeholder', 'text']
+const WORDS = ['name', 'label', 'placeholder']
 
 function nameOf(field: string, item: unknown): string {
   if (!isData(item)) return JSON.stringify(item)

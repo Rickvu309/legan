@@ -163,7 +163,9 @@ export type SaidCriterion = { id: string; claim: 'done' | 'not_done' | 'not_sure
 
 export type SaidDecision = { chose: string; instead: string; why: string; path: SaidPlace | null }
 
-export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[] }
+export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; differs: string[]; notRun: string[]; missing: string[]; alsoFound: string[]; short?: ShortSaid }
+
+export type ShortSaid = { texts?: number; places?: number }
 
 export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
@@ -197,6 +199,8 @@ export type ChangedFile = {
   removed: number | null
 }
 
+export type LeftOut = { files?: number; unseen?: number; touched?: number; packages?: number }
+
 export type WorkEvidence = {
   repository: string
   base: string
@@ -212,6 +216,9 @@ export type WorkEvidence = {
   without?: WithoutChange
   fits?: WorkFits
   packages?: { changed: string[] }
+  patchWhole?: true
+  left?: LeftOut
+  unread?: { files: string[]; more?: number }
   again?: { at: string; install: WorkCheck | null }
 }
 
@@ -398,7 +405,8 @@ export type ReviewGap =
   | { kind: 'check'; name: string; status: Exclude<CheckStatus, 'passed'>; reason?: string }
   | { kind: 'check_doubt'; name: string; reason: string }
   | { kind: 'weak_tests' }
-  | { kind: 'unseen'; files: string[] }
+  | { kind: 'unseen'; files: string[]; more?: number }
+  | { kind: 'unread_tests'; files: string[]; more?: number }
   | { kind: 'changes' }
   | { kind: 'criterion'; id: string; text: string; verdict: Exclude<CriterionVerdict['verdict'], 'met'> | null }
 
