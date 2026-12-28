@@ -278,7 +278,11 @@ test('a computer and a sign-in count only for the person who paired it', () => {
   assert.deepEqual(decide(ask('build', { pick: { source: CLAUDE, machine: 'desktop' } }), both), refused)
   assert.deepEqual(decide(ask('chat'), { ...both, starter: 'acct_third' }), refused)
   assert.deepEqual(told(decide(ask('chat', { pick: { source: CLAUDE } }), given(place({ state: 'offline' }), place(theirs)))), { source: CLAUDE, model: null, machine: null, reason: 'picked', because: null, waits: { state: 'offline', computer: 'Laptop' } })
-  assert.equal('refused' in decide({ ...ask('chat', { machine: 'desktop' }), kind: 'delivery' }, { ...both, starter: 'acct_third' }), false)
+  for (const kind of ['delivery', 'checks'] as const) {
+    const work = { kind, setting, machine: 'desktop' }
+    assert.deepEqual(decide(work, both), decide({ ...work, machine: 'gone' }, both))
+    assert.deepEqual(decide(work, { ...both, starter: theirs.owner }), decide(work, facts()))
+  }
 })
 
 const HUB = 'claude/hub/desktop'

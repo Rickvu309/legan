@@ -135,7 +135,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
   const facts = mine(all)
   const { kind, pick, earlier, setting } = ask
   if (NO_AI.has(kind)) {
-    const machine = facts.computers.find(c => c.id === ask.machine)
+    const machine = facts.computers.find(c => c.id === ask.machine && mayUse(c, facts.starter))
     if (!machine) return { refused: 'machine_unknown', waits: null }
     return { agent: null, model: null, reason: 'built_here', bound: null, source: null, label: null, machine: machine.id, lender: null, because: 'built_here', waits: null }
   }
