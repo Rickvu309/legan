@@ -2,6 +2,7 @@
 node_modules
 dist/
 storybook-static/
+cli-stories/
 server/src/**/*.built.js
 storybook-live/
 coverage/

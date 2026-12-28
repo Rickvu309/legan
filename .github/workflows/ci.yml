@@ -349,11 +349,44 @@ jobs:
           path: ci-shaky
           retention-days: 1
 
-  cli:
+  cli-build:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'cli')
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    steps:
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
+      - *fallback-default
+      - uses: ./.github/actions/setup-app
+      - run: exec node ci/run.mjs cli:stories --only build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cli-stories
+          path: |
+            cli-stories/**
+            !cli-stories/app/node_modules
+            !cli-stories/app/node_modules/**
+          if-no-files-found: error
+          retention-days: 1
+      - if: always() && hashFiles('ci-shaky/*') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          path: ci-shaky
+          retention-days: 1
+
+  cli:
+    name: cli (${{ matrix.part }})
+    needs: [changes, cli-build]
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'cli')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [qa-collection, qa-issues, qa-settings, qa-table, qa-detail, qa-board]
     steps:
       - *checkout-default
       - *clean-checkout
@@ -363,7 +396,13 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: exec node ci/run.mjs cli:stories
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: cli-stories
+          path: cli-stories
+      - run: exec node ci/run.mjs cli:stories --only "$PART"
+        env:
+          PART: ${{ matrix.part }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
