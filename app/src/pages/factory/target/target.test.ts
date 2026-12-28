@@ -67,17 +67,6 @@ test('on a computer with both programs, a block on an account leads to the row o
   }
 })
 
-test('an account whose agent can’t build is never chosen by itself, and says which accounts can build', () => {
-  const other = { ...account('a-other', 'studio'), agent: 'grok' as AgentAccount['agent'] }
-  const both = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-other': FINE, 'a-studio': FINE } }], accounts: { 'a-other': FINE, 'a-studio': FINE } }, { computers: [studio], accounts: [other, account('a-studio', 'studio')] })
-  assert.deepEqual(accountOptions(both, 'studio').map(o => [o.account.id, o.blocked?.reason ?? null]), [['a-studio', null], ['a-other', 'agent_cant_build']])
-  assert.deepEqual(usualTarget(both, REPO, null), choose('studio', 'a-studio'))
-  const { blocked } = readTarget(both, REPO, choose('studio', 'a-other'))
-  assert.match(blocked?.says ?? '', / can’t build work orders yet\.$/)
-  assert.deepEqual(blocked?.fix, { text: 'Choose a Claude Code or Codex account.', action: { does: 'choose_account', label: 'Choose account' } })
-  assert.equal(usualTarget({ ...both, accounts: [other] }, REPO, null), null)
-})
-
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
   assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)

@@ -1,18 +1,19 @@
 import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, anyAgent, firstAble, knowsAgent, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
+import { AGENTS, anyAgent, can, firstAble, knowsAgent, mayPick, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
+import { agentsThat } from '../kit/agentsThat.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_unasked' | 'account_unnamed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_limit' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
+  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_cant_build' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_limit' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
 
-type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
+type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen' | 'agent_not_chosen'
 
 export type TargetReason = ComputerReason | AccountReason | ChoiceReason
 
@@ -112,6 +113,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: withCommand(n, 'Install', AGENTS[n.agent].install) }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', AGENTS[n.agent].update) }),
+  agent_cant_build: n => ({ says: `${agentName(n)} can’t build work orders yet.`, fix: { text: `Choose a ${agentsThat('builds')} account.`, action: CHOOSE.account } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
@@ -121,9 +123,10 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
   computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '', action: CHOOSE.computer } }),
   account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '', action: CHOOSE.account } }),
+  agent_not_chosen: n => ({ says: `${agentName(n)} is ready on ${n.accountComputer}. Choose it as your default agent to use it for this work.`, fix: { text: '', action: { does: 'open_computers', label: 'Choose default agent', at: 'default-agent' }, also: CHOOSE.account } }),
 }
 
-const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: 'claude', repository: 'The repository', hub: 'the hub' }
+const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: firstAble('builds'), repository: 'The repository', hub: 'the hub' }
 
 export const explain = (reason: TargetReason, names: Partial<TargetNames> = {}): Blocked => {
   const { says, short = says, fix } = WORDS[reason]({ ...NAMELESS, ...names })
@@ -147,6 +150,8 @@ const planName = (plan: string | null): string => (plan ? plan.charAt(0).toUpper
 
 export const accountName = (a: Pick<AgentAccount, 'agent' | 'plan'> & Partial<Pick<AgentAccount, 'source' | 'label'>>): string => isHubSource(a.source) ? `${AGENTS[a.agent].label}, ${throughHub(a.label ?? null)}` : [AGENTS[a.agent].label, planName(a.plan)].filter(Boolean).join(' ')
 
+export const byItself = ({ agent }: Pick<AgentAccount, 'agent'>): boolean => mayPick(agent, 'builds')
+
 const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...list.filter(x => !x.blocked), ...list.filter(x => x.blocked)]
 
 export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
@@ -158,7 +163,7 @@ export function computerOptions({ computers, answer }: Facts, repository: string
 }
 
 export const hubAccounts = (places: readonly HubPlace[], computers: readonly Pick<Computer, 'id'>[]): AgentAccount[] => places.filter(({ machine }) => computers.some(({ id }) => id === machine)).map(({ source, label, machine, users }) => (
-  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent: 'claude', method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+  { id: source, source, machine: computers.find(({ id }) => users.includes(id))?.id ?? machine, agent: firstAble('hub'), method: 'hub', plan: null, label, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
 ))
 
 function notListed({ users }: HubPlace, builder: Computer | undefined): TargetReason {
@@ -171,6 +176,8 @@ function toldApart(options: AccountOption[]): AccountOption[] {
   return options.map(option => isHubSource(option.account.source) && option.computer && twins(option.account.label)
     ? { ...option, account: { ...option.account, label: `${option.account.label}, used by ${option.computer.name}` } } : option)
 }
+
+const cantBuild = (agent: AgentId): Blocked | null => knowsAgent(agent) && !can(agent, 'builds') ? explain('agent_cant_build', { agent }) : null
 
 const elsewhere = ({ guest, machine }: HubPlace, builder: Computer | undefined): boolean => guest && !!builder && machine !== builder.id
 
@@ -198,7 +205,7 @@ export function accountOptions(facts: Facts, machine: string | null, saved: stri
     const names = { accountComputer: computer.name, ...(builder && { computer: builder.name }), agent: one.agent, os: computer.os, seen: computer.lastSeenAt }
     const home = answer?.computers.find(c => c.id === computer.id)
     const stranded = !builder && !found?.block && !!home?.block && !computer.proxy
-    return [{ account: one, computer, blocked: stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }]
+    return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null }]
   })
   return usableFirst(toldApart(options).sort((a, b) => Number(b.account.machine === machine) - Number(a.account.machine === machine)))
 }
@@ -210,7 +217,7 @@ export function addressOptions({ computers, addresses = [], answer }: Facts, mac
     const shown = listed.find(one => one.source === source)
     const found = (chosen && !chosen.block ? chosen : answer)?.accounts[id]
     if (!shown || (answer && !found) || (!knowsAgent(agent) && id !== saved)) return []
-    const blocked = found?.block ? explain('address_blocked', { detail: found.block.text }) : null
+    const blocked = cantBuild(agent) ?? (found?.block ? explain('address_blocked', { detail: found.block.text }) : null)
     const account: AgentAccount = { id, machine: home, agent, source, label, method: 'address', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
     return [{ account, computer: shown.computer, blocked, warning: found?.warning ?? null, address: { name: shown.name, pays: shown.cost, model } }]
   }))
@@ -230,6 +237,11 @@ function onlineChecks(computer: Computer, repository: string | null): string | n
   return names.length === 1 ? `The check ${names[0]} uses the internet.` : `${names.length} checks use the internet: ${names.join(', ')}.`
 }
 
+export function waitsForChoice(accounts: readonly AccountOption[]): AccountOption | null {
+  const usable = accounts.filter(one => !one.blocked)
+  return usable.some(one => byItself(one.account)) ? null : usable[0] ?? null
+}
+
 function whatBlocks(facts: Facts, repository: string | null, choice: Choice, computers: ComputerOption[], accounts: AccountOption[]): Blocked | null {
   const computer = computers.find(c => c.computer.id === choice.machine)
   const account = accounts.find(a => a.account.id === choice.account)
@@ -244,7 +256,9 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
   if (!accounts.length) return explain('no_accounts')
   if (accounts.every(a => a.blocked)) return explain('no_usable_account')
   if (!computer) return explain(account ? 'computer_not_chosen' : 'nothing_chosen')
-  return account ? null : explain('account_not_chosen')
+  if (account) return null
+  const waiting = waitsForChoice(accounts)
+  return waiting ? explain('agent_not_chosen', { agent: waiting.account.agent, accountComputer: waiting.computer?.name ?? computer.computer.name }) : explain('account_not_chosen')
 }
 
 export function readTarget(facts: Facts, repository: string | null, choice: Choice): TargetState {
@@ -283,7 +297,7 @@ function loneOf<T extends { blocked: Blocked | null }>(options: readonly T[]): T
 
 export function filledIn(facts: Facts, repository: string | null, choice: Choice): Choice {
   const machine = choice.machine ?? loneOf(computerOptions(facts, repository))?.computer.id ?? null
-  const account = choice.account ?? loneOf(accountOptions(facts, machine).filter(one => !isHubSource(one.account.source)))?.account.id ?? null
+  const account = choice.account ?? loneOf(accountOptions(facts, machine).filter(one => !isHubSource(one.account.source) && byItself(one.account)))?.account.id ?? null
   return { machine, account, model: choice.account ? choice.model : null }
 }
 
@@ -301,7 +315,7 @@ export function usualChoice(facts: Facts, repository: string | null, last: Choic
   if (usual?.account) return isAddress(usual.account) ? { ...usual, model: null } : usual
   if (usual) return { ...usual, machine: usual.machine ?? filledIn(facts, repository, usual).machine }
   const machine = facts.computers.find(c => c.id === last?.machine)?.id ?? null
-  const account = facts.accounts.find(a => a.id === last?.account && !isHubSource(a.source, 'guest'))?.id ?? null
+  const account = facts.accounts.find(a => a.id === last?.account && !isHubSource(a.source, 'guest') && byItself(a))?.id ?? null
   return filledIn(facts, repository, { machine, account, model: last?.model ?? null })
 }
 

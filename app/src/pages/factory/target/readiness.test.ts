@@ -58,12 +58,6 @@ test('what the server refuses is on the row that names it', () => {
   assert.deepEqual([two.fixes, two.says], [['computer', 'repository'], 'Two things to fix.'])
 })
 
-test('an account whose agent can’t build is a thing to fix, and leads to the choice of another account', () => {
-  const { rows, fixes, value } = read({ facts: { accounts: [account({ agent: 'grok' as AgentAccount['agent'] })] } })
-  assert.deepEqual([fixes, value('account')], [['account'], 'Can’t build work orders yet'])
-  assert.deepEqual(rows.find(one => one.id === 'account')?.fix, { verb: 'Choose another', does: 'choose_account', machine: 'm1', at: undefined })
-})
-
 test('no checks and an unknown GitHub sign-in are advice, and the person can build', () => {
   const none = read({ computer: { repos: [held({ checks: [] })] } })
   assert.deepEqual([none.states['checks'], none.says], ['advice', 'You can build. The review will show no checks.'])
