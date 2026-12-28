@@ -34,6 +34,8 @@ export function codexLimits(answer) {
   return { reached: !!rateLimitReachedType || answer?.ordinaryUsageAllowed === false, windows }
 }
 
+export const grokLimits = said => ({ reached: /\bstatus (?:402|429)\b|"http_status": ?(?:402|429)\b/.test(said), windows: [] })
+
 export const windowsUsed = ({ windows, said = windows }) => said
   .filter(({ window, used }) => window && window !== 'overage' && used !== null)
   .map(({ window, used, resetsAt = null }) => ({ window, used, resetsAt }))
