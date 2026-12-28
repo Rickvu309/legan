@@ -412,7 +412,11 @@ const STEPS = {
   ],
   runner: [shard ? atRoot('runner:test', `node ci/runner-tests.mjs ${shard}`) : cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
   site: only ? SITE[only] : [atOnce(...Object.values(SITE))],
-  docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
+  docs: [
+    atRoot('docs:build', 'bun run --cwd docs-site build'),
+    atRoot('docs:test', 'bun run --cwd docs-site test'),
+    atRoot('docs:browser', 'bun run --cwd docs-site check:browser'),
+  ],
   image: [
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),
