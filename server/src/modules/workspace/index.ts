@@ -3,7 +3,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
-import { checkReason, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
+import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -20,12 +20,15 @@ type ServerOrigin = `server:${string}`
 
 export type Origin = 'browser' | ServerOrigin
 
+type Personal = { [K in keyof typeof inventory]: typeof inventory[K] extends { by: 'person' } ? K : never }[keyof typeof inventory]
+type Ownership<C extends string> = string extends C ? { person?: AccountId } : C extends Personal ? { person: AccountId } : { person?: never }
+
 type MutationKey<C extends string> = { mutationId: string; collection: C; id: string; baseRev?: number; from?: Record<string, unknown>; fromLong?: Record<string, string> }
 
 export type Mutation<C extends string = string> = MutationKey<C> & (
-  | { op: 'put'; data?: DataOf<C> }
-  | { op: 'patch'; data?: Partial<DataOf<C>> }
-  | { op: 'delete'; data?: Record<string, unknown> }
+  | ({ op: 'put'; data?: DataOf<C> } & Ownership<C>)
+  | ({ op: 'patch'; data?: Partial<DataOf<C>> } & Ownership<C>)
+  | { op: 'delete'; data?: Record<string, unknown>; person?: string extends C ? AccountId : C extends Personal ? AccountId : never }
 )
 
 export type WorkspaceRecord<C extends string = string> = {
@@ -72,13 +75,13 @@ type Reading = { tx?: Queryable }
 export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
-  snapshot(accountId: AccountId): Promise<Snapshot>
+  snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
-  changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
+  changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -136,18 +139,24 @@ export const workspace: Module<WorkspaceHandle> = {
       return result
     }
     const handle: WorkspaceHandle = {
-      mutate: (accountId, origin, mutations, options = {}) =>
-        inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
+      mutate: async (accountId, origin, mutations, options = {}) => {
+        if (origin !== 'browser') {
+          for (const m of mutations) {
+            if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
+          }
+        }
+        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
           for (const handler of deletedHandlers) await handler(tx, accountId, issues)
-        })),
+        }))
+      },
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
-      snapshot: accountId => readSnapshot(platform.db, accountId),
+      snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
       everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
-      changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
+      changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {
