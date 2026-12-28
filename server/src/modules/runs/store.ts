@@ -2192,7 +2192,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (input.tool && (chat || factory)) throw new HttpError(422, 'chat_takes_no_tool', 'A tool can’t start in this chat. Open an issue and choose the tool there.')
     if (factory && !platform.config.router && input.agent && input.agent !== 'claude') throw new HttpError(422, 'factory_needs_claude', 'A Factory chat works with Claude Code only. Choose Claude Code, then send it again.')
     const kind: WorkKind = factory ? 'factory_chat' : input.kind
-    if (chat) mayChat(computers, platform.config.router || (input.pick && namesItsOwn({ ...input, kind }, settings.settings)) ? input.pick?.machine ?? null : targetOf(computers, input.machineId).machineId, input)
+    if (chat) {
+      const named = platform.config.router || (input.pick && namesItsOwn({ ...input, kind }, settings.settings)) ? input.pick?.machine ?? null : targetOf(computers, input.machineId).machineId
+      mayChat(named ? computers : computers.filter(c => mayUse(c, input.startedBy)), named, input)
+    }
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
     const left = leftByFailed(input, earlier.at(-1))

@@ -805,3 +805,16 @@ for (const router of [true, false]) {
     assert.equal((await latest(newAccount()))?.runId, other.id)
   })
 }
+
+for (const router of [true, false]) {
+  test(`${router ? 'the rule on' : 'ROUTER=off'}: a chat needs a recent version of Legan on a computer its starter can use`, async () => {
+    const s = await bench({ router })
+    const mine = await s.computer('Mine')
+    const other = await theirsIn(s)
+    await s.poll(mine, undefined, [], AGENTS, { version: '0.2.39' })
+    await s.poll(other, undefined, [], AGENTS, { version: '1.0.0' })
+    const before = await conversation(s)
+    await assert.rejects(s.start({ mode: 'chat' }), { code: 'computer_too_old' })
+    assert.deepEqual(await conversation(s), before)
+  })
+}
