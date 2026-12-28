@@ -14,7 +14,6 @@ import { fileTitle, saveFile } from './saveFile.ts'
 
 type Pages = ReturnType<typeof filePages>
 type WordBlock = Pages['blocks'][number]
-type Metadata = { title: string; workspace: string }
 const twips = (pt: number) => Math.round(pt * 20)
 const mono = 'Courier New'
 const run = ({ paper, look: { colors } }: PageSetup, text: string, style: TextStyle, marks: Marks = {}) => new TextRun({
@@ -100,29 +99,34 @@ function grid(setup: PageSetup, { widths, cells, above, after }: Grid) {
 }
 
 type Source = { doc: Parameters<typeof filePages>[0]; state: Parameters<typeof filePages>[1]; template: Parameters<typeof filePages>[2] }
+type Plain = { title: string; workspace: string; blocks: TextContent[] }
 
-export async function saveWord(input: Source | (Metadata & (Pages | { blocks: TextContent[] }))) {
-  const content = 'doc' in input
-    ? { title: input.doc.title, workspace: input.state.workspace.name, ...filePages(input.doc, input.state, input.template) }
-    : input
-  const setup = 'setup' in content ? content.setup : pageSetup(houseLook)
-  const { paper, look: { number }, types } = setup
+export async function saveWord(input: Source | Plain) {
+  const source = 'doc' in input
+  const { title, workspace } = source ? { title: input.doc.title, workspace: input.state.workspace.name } : input
+  const { setup, blocks } = source
+    ? filePages(input.doc, input.state, input.template)
+    : { setup: pageSetup(houseLook), blocks: input.blocks.map(b => ({ ...b, text: typeset(b.text || '') })) }
+  const { paper, look: { colors, number }, types } = setup
+  const running = source && setup.look.running && !!title
   const { left, top, bottom, right } = paper.margins
   const pageNumber = new Paragraph({
     alignment: number.align,
     children: [new TextRun({ children: [PageNumber.CURRENT], font: paper.font, size: 2 * number.size, color: number.color })],
   })
-  const blocks = 'setup' in content ? content.blocks : content.blocks.map(b => ({ ...b, text: typeset(b.text || '') }))
+  const runningTitle = new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: title, font: paper.font, size: 16, color: colors.caption })] })
+  const footer = () => new Footer({ children: [pageNumber] })
   const doc = new Document({
-    title: content.title, creator: content.workspace,
+    title, creator: workspace,
     sections: [{
-      properties: { titlePage: !number.first, page: {
+      properties: { titlePage: running || !number.first, page: {
         size: { width: twips(paper.width), height: twips(paper.height) },
-        margin: { left: twips(left), top: twips(top), bottom: twips(bottom), right: twips(right), [number.at]: twips(mm(number.edge)) },
+        margin: { left: twips(left), top: twips(top), bottom: twips(bottom), right: twips(right), [number.at]: twips(mm(number.edge)), ...(running ? { header: twips(mm(number.edge)) } : {}) },
       } },
       ...(number.at === 'header'
         ? { headers: { default: new Header({ children: [pageNumber] }), first: new Header({ children: [] }) } }
-        : { footers: { default: new Footer({ children: [pageNumber] }) } }),
+        : { footers: { default: footer(), ...(running ? { first: footer() } : {}) } }),
+      ...(running ? { headers: { default: new Header({ children: [runningTitle] }), first: new Header({ children: [] }) } } : {}),
       children: blocks.flatMap((b): (Paragraph | Table)[] => {
         if (b.type === 'grid') return grid(setup, b)
         if (b.type === 'picture') return [paragraph(setup, { id: b.id, type: 'p', text: leftOut(b.alt) })]
@@ -131,5 +135,5 @@ export async function saveWord(input: Source | (Metadata & (Pages | { blocks: Te
       }),
     }],
   })
-  saveFile(await Packer.toBlob(doc), fileTitle(content.title) + '.docx')
+  saveFile(await Packer.toBlob(doc), fileTitle(title) + '.docx')
 }

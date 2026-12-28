@@ -91,8 +91,8 @@ export async function exportTemplated(docId: string, { onFill, format, force = f
         const { saveWord } = await import('./documentWord.ts')
         const current = getState()
         const latest = current.documents.find(d => d.id === docId)
-        if (latest) return await saveWord({ doc: latest, state: current, template: templateOf(latest, current) })
-        return
+        if (!latest) throw new Error('The document is gone')
+        return await saveWord({ doc: latest, state: current, template: templateOf(latest, current) })
       }
       await flushDocument(docId)
       await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
