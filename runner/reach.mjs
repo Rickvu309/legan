@@ -77,7 +77,7 @@ export function tempForRuns() {
 }
 export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
 export const grokHomes = () => both([join(homedir(), '.grok'), ...(process.env.GROK_HOME ? [resolve(process.env.GROK_HOME)] : [])])
-export const grokSignIn = () => resolve(process.env.GROK_AUTH_PATH || join(process.env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'))
+export const grokSignIn = (env = process.env) => resolve(env.GROK_AUTH_PATH || join(env.GROK_HOME || join(homedir(), '.grok'), 'auth.json'))
 const besideGrok = path => [path, `${path}.lock`, `${path}.commit.lock`]
 const signIns = () => both([
   ...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME, process.env.GROK_HOME].filter(Boolean).map(path => resolve(path)),
