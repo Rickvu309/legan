@@ -6,6 +6,7 @@ import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { IssueList } from '../../docs/IssueList.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { Tooltip, type TooltipProps } from './Tooltip.tsx'
 import { ResourceLink } from '../../components/data-display/ResourceLink/ResourceLink.tsx'
@@ -633,5 +634,33 @@ export const LongPressTipBesideAtTop: Story = {
     const target = button.getBoundingClientRect()
     await expect(tip.left, 'the tip sits to the right of the icon').toBeGreaterThanOrEqual(target.right)
     await expect(tip.top < target.bottom && tip.bottom > target.top, 'the tip sits level with the icon, not below it').toBe(true)
+  },
+}
+
+export const FocusAfterKey: Story = {
+  name: 'Enter and a shortcut move the focus ring without opening a tooltip',
+  render: () => (
+    <Stack onKeyDown={e => {
+      if (e.key === 'Enter' || e.ctrlKey && e.key === 'k') e.currentTarget.querySelector('button')?.focus()
+    }}>
+      <Input bare aria-label="Filter" />
+      <Tooltip label="Apply filter"><Button>Apply</Button></Tooltip>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox')
+    const button = c.getByRole('button')
+    for (const key of ['{Control>}k{/Control}', '{Enter}']) {
+      await userEvent.click(button)
+      await expect(getComputedStyle(button).outlineStyle).toBe('none')
+      await userEvent.click(field)
+      await userEvent.keyboard('j')
+      await expect(document.documentElement).not.toHaveAttribute('data-focus', 'key')
+      await userEvent.keyboard(key)
+      await expect(button).toHaveFocus()
+      await expect(getComputedStyle(button).outlineStyle).toBe('solid')
+      await expect(screen.queryByRole('tooltip')).toBeNull()
+    }
   },
 }
