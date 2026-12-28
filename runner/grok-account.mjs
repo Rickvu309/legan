@@ -37,24 +37,34 @@ function checkEnv(scratch) {
 
 const running = new Map()
 
-function saidBy(command, args, scratch, { input, until = () => false } = {}) {
+function saidBy(command, args, scratch, lastMs, { input, until = () => false } = {}) {
   const key = JSON.stringify([command, args, scratch, grokSignIn()])
   const known = running.get(key)
   if (known) return known
+  const found = resolveCommand(command)
+  if (!found) return null
   const said = new Promise(answer => {
-    const found = resolveCommand(command)
-    if (!found) return answer(null)
     const child = spawn(found.file, [...found.prefix, ...args], { cwd: scratch, env: checkEnv(scratch), stdio: ['pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true })
-    const last = setTimeout(() => child.kill('SIGKILL'), LAST_MS)
-    last.unref()
+    for (const held of [child, child.stdin, child.stdout]) held?.unref()
     let text = ''
+    const over = result => {
+      clearTimeout(last)
+      if (running.get(key) === said) running.delete(key)
+      answer(result)
+    }
+    const last = setTimeout(() => {
+      try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      child.stdout.destroy()
+      over(null)
+    }, lastMs)
+    last.unref()
     child.stdin.on('error', () => {})
     createInterface({ input: child.stdout }).on('line', line => {
       text += `${line}\n`
       if (until(line)) child.stdin.end()
     })
-    child.once('error', () => { clearTimeout(last); running.delete(key); answer(null) })
-    child.once('close', () => { clearTimeout(last); running.delete(key); answer(text) })
+    child.once('error', () => over(null))
+    child.once('close', () => over(text))
     if (input) child.stdin.write(`${JSON.stringify(input)}\n`)
     else child.stdin.end()
   })
@@ -77,31 +87,31 @@ export function grokSaid(text) {
   return { state, models }
 }
 
-async function holdsSignIn(command, scratch) {
-  const text = await saidBy(command, ['agent', 'stdio'], scratch, { input: GREETING, until: line => parsed(line)?.id === GREETING.id })
+async function holdsSignIn(command, scratch, lastMs) {
+  const text = await saidBy(command, ['agent', 'stdio'], scratch, lastMs, { input: GREETING, until: line => parsed(line)?.id === GREETING.id })
   const methods = (text ?? '').split('\n').map(parsed).find(said => said?.id === GREETING.id)?.result?.authMethods
   return Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null
 }
 
-async function look(command, scratch) {
+async function look(command, scratch, lastMs) {
   let said
   for (let tries = 0; tries < 2; tries++) {
-    said = grokSaid(await saidBy(command, ['models'], scratch))
+    said = grokSaid(await saidBy(command, ['models'], scratch, lastMs))
     if (said.state !== 'signed_out') return said
   }
-  return await holdsSignIn(command, scratch) === false ? said : { state: 'unknown', models: [] }
+  return await holdsSignIn(command, scratch, lastMs) === false ? said : { state: 'unknown', models: [] }
 }
 
-export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS }) {
+export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS, lastMs = LAST_MS }) {
   if (process.platform === 'win32') return { state: 'unknown', models: [] }
   mkdirSync(scratch, { recursive: true })
-  return await within(answerMs, signal, look(command, scratch)) ?? { state: 'unknown', models: [] }
+  return await within(answerMs, signal, look(command, scratch, lastMs)) ?? { state: 'unknown', models: [] }
 }
 
 export async function grokVersion(command, scratch) {
   if (process.platform === 'win32') return null
   mkdirSync(scratch, { recursive: true })
-  return /^grok (\d+\.\d+\.\d+)\b/m.exec(await within(ANSWER_MS, null, saidBy(command, ['--version'], scratch)) ?? '')?.[1] ?? null
+  return /^grok (\d+\.\d+\.\d+)\b/m.exec(await within(ANSWER_MS, null, saidBy(command, ['--version'], scratch, LAST_MS)) ?? '')?.[1] ?? null
 }
 
 export async function probeGrok({ command, scratch }) {

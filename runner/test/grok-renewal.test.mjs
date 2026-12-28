@@ -64,7 +64,7 @@ async function ended(t) {
   assert.equal(code, 0)
   await sleep(1200)
   const file = () => Object.values(JSON.parse(readFileSync(signIn, 'utf8')))[0]
-  return { service, start, signIn, file, state: (scratch, more) => grokState({ command, scratch: join(dir, scratch), ...more }) }
+  return { service, start, command, scratch: join(dir, 'one'), signIn, file, state: (scratch, more) => grokState({ command, scratch: join(dir, scratch), ...more }) }
 }
 
 test('a sign-in with a real Grok Build', NEEDS, async t => {
@@ -88,6 +88,22 @@ test('a sign-in with a real Grok Build', NEEDS, async t => {
       await eventually(() => g.service.asked === 1, 'the renewal to begin')
       stop.abort()
       assert.equal((await asked).state, 'unknown')
+      await eventually(() => g.file().refresh_token === 'made-up-1', 'the renewed sign-in')
+    }),
+    t.test('is still renewed to its end when the command that asked has ended', async t => {
+      const g = await ended(t)
+      g.service.waitMs = 4000
+      const code = `import { grokState } from ${JSON.stringify(new URL('../grok-account.mjs', import.meta.url).href)}
+const stop = new AbortController()
+process.stdin.once('data', () => stop.abort())
+await grokState({ command: ${JSON.stringify(g.command)}, scratch: ${JSON.stringify(g.scratch)}, signal: stop.signal })
+process.stdin.destroy()`
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'ignore', 'inherit'] })
+      const over = once(child, 'close')
+      await eventually(() => g.service.asked === 1, 'the renewal to begin')
+      child.stdin.write('stop')
+      assert.equal((await over)[0], 0)
+      assert.equal(g.service.renewals, 0, 'the command ended before the renewal')
       await eventually(() => g.file().refresh_token === 'made-up-1', 'the renewed sign-in')
     }),
     t.test('leaves a whole file when a run is ended in the middle of a renewal', async t => {
