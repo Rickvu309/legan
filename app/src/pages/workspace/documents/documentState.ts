@@ -37,6 +37,8 @@ export function documentRole(doc: Placed, { me, alone }: Reader): DocAccessRole 
   return doc.visibility === 'Workspace' ? 'Can view' : null
 }
 
+export const canOpen = (s: Pick<AppState, 'documents' | 'session'>, id: string): boolean => s.documents.some(doc => doc.id === id && documentRole(doc, s.session))
+
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 
 export function linkedName(s: Pick<AppState, 'documents' | 'issues' | 'session'>, { type, ref }: Pick<LinkBlock, 'type' | 'ref'>): string {
@@ -44,8 +46,7 @@ export function linkedName(s: Pick<AppState, 'documents' | 'issues' | 'session'>
     const issue = s.issues.find(one => one.id === ref)
     return issue ? `${issue.id} ${issue.title}` : 'An issue you can’t open'
   }
-  const doc = s.documents.find(one => one.id === ref)
-  return doc && documentRole(doc, s.session) ? doc.title || 'Untitled' : 'A document you can’t open'
+  return canOpen(s, ref) ? s.documents.find(one => one.id === ref)?.title || 'Untitled' : 'A document you can’t open'
 }
 
 export function documentScope(query: { scope?: string; team?: string | null }, teams: readonly Pick<Team, 'id' | 'name' | 'joined' | 'archived'>[], access?: DocumentAccess): Scope {
