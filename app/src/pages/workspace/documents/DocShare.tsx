@@ -33,6 +33,7 @@ function ShareBody({ id }: BodyProps) {
   const [active, setActive] = useState(0)
   const listId = useId()
   const highlighted = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
   useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [active])
   if (!doc) return null
   const access = accessOf(doc, me)
@@ -53,7 +54,7 @@ function ShareBody({ id }: BodyProps) {
     { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can edit')) },
     { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can view')) },
     { separator: true },
-    { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
+    { id: 'rm', label: 'Remove access', onSelect: () => { shareDocument(id, list => withRole(list, a, null)); field.current?.focus() } },
   ]
   const general = documentRole(doc, '\u0000') || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
@@ -64,7 +65,7 @@ function ShareBody({ id }: BodyProps) {
   return (
     <>
       {shareable && <div className="ws-sp-add">
-        <Input bare className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
+        <Input bare ref={field} className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
           role="combobox" aria-autocomplete="list" aria-expanded={!!options.length} aria-controls={options.length ? listId : undefined}
           aria-activedescendant={options[active] && `${listId}-${active}`}
           onChange={e => { setQ(e.target.value); setActive(0) }}

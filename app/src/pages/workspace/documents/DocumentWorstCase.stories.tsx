@@ -344,7 +344,7 @@ export const RemoveByKeyboard: Story = {
   ...inWindow('few-people', 720, 450, 'Removing access'),
   name: 'Removing a person by keyboard keeps the focus in the sharing box',
   play: async ({ canvasElement }) => {
-    const { doc, user, dialog, d } = await opened(canvasElement, 'few-people')
+    const { doc, user, d } = await opened(canvasElement, 'few-people')
     d.getByRole('button', { name: /^Access for Trần Văn 1\b/ }).focus()
     await user.keyboard('{Enter}')
     const remove = await within(doc.body).findByRole('menuitem', { name: 'Remove access' })
@@ -352,7 +352,7 @@ export const RemoveByKeyboard: Story = {
     await waitFor(() => expect(remove.classList.contains('active') || remove === doc.activeElement || doc.activeElement?.getAttribute('aria-activedescendant') === remove.id).toBe(true))
     await user.keyboard('{Enter}')
     await waitFor(() => expect(d.queryByText('Trần Văn 1')).toBeNull())
-    await waitFor(() => expect(dialog.contains(doc.activeElement), 'the focus is in the box').toBe(true))
+    await waitFor(() => expect(d.getByRole('combobox', { name: 'Add people' }), 'the focus goes to the field').toHaveFocus())
   },
 }
 
