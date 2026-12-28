@@ -1,1 +1,2 @@
 .vlist-gap { flex: none; pointer-events: none; }
+.vlist[data-windowed][data-uneven] { overflow-anchor: none; }

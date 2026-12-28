@@ -753,3 +753,58 @@ test('what Legan proposed before reading was turned off goes with no work that i
   await turnOff(before)
   assert.match(await before.handed(before.taken[0] ?? []) ?? '', /The history/)
 })
+
+test('a plain yes that replies to an older message is not tied to the newest question', async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.propose()
+  const { rows } = await c.db.query<{ id: string }>("select id from bot_entries where kind = 'question'")
+  await c.propose()
+  const yes = await c.turn('Yes, do that', { repliesTo: rows[0]?.id ?? '' })
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  await yes.reply('All right.')
+  assert.deepEqual((await c.db.query("select item_id from bot_steps where state = 'taken'")).rows, [{ item_id: 'ISS-1' }])
+})
+
+const asksToSend = async (t: TestContext) => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.item('ISS-2', false)
+  await (await c.turn('What is late?')).reply('One letter is late.\nLEGAN_ASKS: Should I send ISS-2?')
+  const own = async (value: boolean | null) => assert.equal((await c.db.query("update bot_entries set own_only = $1 where kind = 'question'", [value])).rowCount, 1)
+  const placed = async () => (await c.db.query<{ item_id: string | null }>("select item_id from bot_steps where state = 'taken'")).rows.map(row => row.item_id)
+  return { ...c, own, placed }
+}
+
+for (const [what, value] of [['is not only the person’s own', false], ['has no record', null]] as const) test(`a question that ${what} chooses no place, and a plain yes to it alone starts nothing in an item`, async t => {
+  const c = await asksToSend(t)
+  await c.own(value)
+  const yes = await c.turn('Yes, do that')
+  for (const item of ['ISS-1', 'ISS-2']) assert.match(await yes.use('continue_work', { item, messages: [yes.id] }), /^REFUSED: The person’s short answer/)
+  await yes.reply('Please write it in one sentence.')
+  assert.deepEqual(await c.placed(), [])
+})
+
+for (const value of [true, false]) test(`a plain yes after a newer message of Legan goes where it was put${value ? '' : ', also when the older question is not only the person’s own'}`, async t => {
+  const c = await asksToSend(t)
+  await c.own(value)
+  await c.say('later', { itemId: 'ISS-1', text: 'All of it?' })
+  c.at(1000)
+  const yes = await c.turn('Yes, do that')
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted, but what you proposed can’t go with it\./)
+  await yes.reply('All right.')
+  assert.deepEqual(await c.placed(), ['ISS-1'])
+})
+
+test('a yes that was carried in from an earlier turn goes where it was put, and one of this turn is tied', async t => {
+  const c = await asksToSend(t)
+  const earlier = await c.write('Yes, do that')
+  const yes = await c.turn('Yes, do it')
+  assert.equal((await c.db.query("update bot_entries set answer = $1 where kind = 'question'", [yes.id])).rowCount, 1)
+  assert.equal((await c.db.query("update bot_turns set carried = array[$1] where state = 'running'", [earlier])).rowCount, 1)
+  assert.equal((await c.db.query('delete from bot_turn_entries where entry_id = $1', [earlier])).rowCount, 1)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [earlier] }), /^Noted, and what you proposed goes with it\./)
+  assert.match(await yes.use('continue_work', { item: 'ISS-1', messages: [yes.id] }), /^Noted as new work, not in ISS-1:/)
+  await yes.reply('All right.')
+  assert.deepEqual((await c.placed()).toSorted(), ['ISS-1', null])
+})

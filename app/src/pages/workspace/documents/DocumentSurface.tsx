@@ -858,7 +858,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 {titleNotice}
-                <div className="ws-doc-metarow"><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
+                <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
                 {painting && painting.status !== 'ready' ? <PaintedReading painting={painting} /> : <DeckReading slides={(review.shows as AnySlide[] | null) ?? slides!} title={doc!.title} onChange={readOnly || painting || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />}
                 {review.layer}
@@ -937,7 +937,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
             </div>
             {titleNotice}
-            <div className="ws-doc-metarow">
+            <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}>
               {doc ? <DocByline doc={doc} home={home} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}

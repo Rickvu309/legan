@@ -25,6 +25,7 @@ import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -33,7 +34,7 @@ const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
 
 async function earlier(t, onTerm = '{}') {
-  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => ${onTerm}); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => ${onTerm}); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   let up = false
   child.stdout.once('data', () => { up = true })
@@ -72,7 +73,7 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-hubcmd-'))
   const backend = await fakeBackend({ me: hub === null ? {} : { hub } })
   const home = legan(join(dir, 'home'))
-  const env = { NODE_OPTIONS: WITH_ME, LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
+  const env = { NODE_OPTIONS: nodeOptions(WITH_ME), LEGAN_HOME: home.home, LEGAN_TAILSCALE: standInTailscale(dir, tailscale) }
   const { token } = await pair(backend, home)
   const store = hubStore(home)
   const network = tailnetOf(backend.url, env.LEGAN_TAILSCALE)
@@ -679,7 +680,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
       const here = await desk(t)
       const clock = join(here.dir, 'clock')
       const setClock = to => writeFileSync(clock, String(to))
-      here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
+      Object.assign(here.env, { NODE_OPTIONS: nodeOptions(WITH_ME, clockIn(clock)) })
       const held = Promise.withResolvers()
       const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
       await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))

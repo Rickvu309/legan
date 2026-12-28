@@ -42,6 +42,8 @@ export interface BoardCardProps {
   footer?: ReactNode
   selected?: boolean
   dragging?: boolean
+  setSize?: number
+  posInSet?: number
   onClick?: (event: MouseEvent<HTMLElement>) => void
   className?: string
 }
@@ -89,11 +91,11 @@ export function BoardColumn({ title, count, meta, badge, glyph, onMore, menuOpen
   )
 }
 
-export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = false, chips, footer, selected = false, dragging = false, onClick, className = '' }: BoardCardProps) {
+export function BoardCard({ id, parent, assignee, status, glyph, title, wrap = false, chips, footer, selected = false, dragging = false, setSize, posInSet, onClick, className = '' }: BoardCardProps) {
   const interactive = !!onClick
   const cls = ['board-card', selected && 'selected', dragging && 'dragging', interactive && 'interactive', wrap && 'wraps', className].filter(Boolean).join(' ')
   return (
-    <article className={cls} data-selected={selected || undefined}
+    <article className={cls} data-selected={selected || undefined} aria-setsize={setSize} aria-posinset={posInSet}
       onClick={interactive ? e => { if (isSurfaceClick(e)) onClick(e) } : undefined}>
       {(id || parent || assignee) && (
         <div className="board-card-top">

@@ -42,17 +42,23 @@ export const weekQuery = z.object({ from: z.iso.date() })
 
 export const tooMany = () => new HttpError(400, 'hub_usage_too_many', 'Legan keeps no more different counts for this day.')
 
+const keptFrom = (now: Date) => new Date(now.getTime() - MAX_AGE_DAYS * DAY_MS)
+
 export function inRange(days: readonly { day: string }[], now: Date) {
   for (const { day } of days) {
     const at = Date.parse(day)
-    if (at < now.getTime() - MAX_AGE_DAYS * DAY_MS || at > now.getTime() + DAY_MS) throw new HttpError(400, 'hub_day_out_of_range', `Legan keeps no count for ${day}. Check the date of this computer.`)
+    if (at < keptFrom(now).getTime() || at > now.getTime() + DAY_MS) throw new HttpError(400, 'hub_day_out_of_range', `Legan keeps no count for ${day}. Check the date of this computer.`)
   }
 }
 
 type WeekRow = { first: string | null; callers: HubUsageWeek['callers'] | null; accounts: HubUsageWeek['accounts'] | null; rows: HubUsageWeek['rows'] | null }
 
 export function createHubUsage({ platform, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
-  const { db, clock } = platform
+  const { db, clock, log } = platform
+
+  const deleteOld = () =>
+    db.query("delete from machines_hub_usage where day < $1::timestamptz at time zone 'UTC'", [keptFrom(clock.now())]).catch((error: unknown) => log.warn('machines.hub_usage_not_deleted', { error }))
+  platform.every(DAY_MS, deleteOld, { atOnce: true })
 
   async function save(accountId: AccountId, hubId: MachineId, { ledger, names, days }: z.output<typeof usageBody>) {
     inRange(days, clock.now())

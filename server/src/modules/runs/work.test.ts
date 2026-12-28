@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
-import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { SaidByNumber, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
@@ -256,6 +257,25 @@ test('what was left out of a result and which tests could not be read are kept, 
     assert.deepEqual({ patchWhole, left, unread }, kept, String(attempt))
     assert.deepEqual([done?.said?.differs, done?.said?.short], [['One.'], attempt === 1 ? { texts: 2, places: 9 } : undefined])
   }
+})
+
+test('two results that the runner shortened are kept as it sent them, and no list lost anything without a count', async () => {
+  const results = JSON.parse(readFileSync(new URL('../../../../runner/fixtures/short-results.json', import.meta.url), 'utf8')) as { evidence: WorkEvidence; said: SaidByNumber }[]
+  const s = await bench()
+  const left = []
+  for (const [i, sent] of results.entries()) {
+    const run = await s.start(work(s.laptop.machineId, i + 1))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    await s.report(s.laptop.token, run.id, leaseToken, [sent])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.ok(done?.evidence?.left && done.evidence.unread)
+    assert.deepEqual([done.state, done.evidence, done.said], ['done', sent.evidence, sent.said])
+    const { files, touched, packages, unread, patchWhole } = done.evidence
+    const all = { files: files.length + (done.evidence.left.files ?? 0), touched: (touched?.length ?? 0) + (done.evidence.left.touched ?? 0), packages: (packages?.changed.length ?? 0) + (done.evidence.left.packages ?? 0), unread: unread.files.length + (unread.more ?? 0) }
+    assert.deepEqual([all, patchWhole, done.said?.short], [{ files: 40, touched: 12, packages: 5, unread: 6 }, true, { texts: 1, places: 6 }])
+    left.push(Object.keys(done.evidence.left).toSorted())
+  }
+  assert.deepEqual(left, [['files', 'packages', 'unseen'], ['files', 'packages', 'touched', 'unseen']])
 })
 
 test('what the computer measured beside the checks is kept, and one fact Legan can’t read costs neither the build nor the others', async () => {
