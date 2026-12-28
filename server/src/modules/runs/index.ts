@@ -89,6 +89,7 @@ export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pic
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
   resolve: Resolve
+  checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
@@ -106,6 +107,7 @@ export type RunsHandle = {
   buildHold(hold: BuildHold, accounts: ReadonlySet<AccountId>): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
+  startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
@@ -204,6 +206,8 @@ function receiveArtifact<T>(c: Context<Env>, take: (fields: Map<string, string>,
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/)
+const pageRequest = requestId.refine(id => !/^(?:(?:attempt|test|press|try|deliver|refresh|timer|channels|tap):|(?:turn|req)_)/.test(id))
+const serverSession = /^(?:wo|test|press|try|fits|pull|ch)-/
 const agent = z.enum(['claude', 'codex'])
 const machineId = z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').transform(value => value as MachineId)
 const fileId = z.string().refine(value => parseId('file', value) !== null, 'Not a file id.').transform(value => value as FileId)
@@ -245,8 +249,8 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried })
-const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
+const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried })
+const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
@@ -545,6 +549,12 @@ export const runs: Module<RunsHandle> = {
       start,
       resolve: store.resolve,
       readPick,
+      async checkStart(accountId, { requestId: id, sessionId }) {
+        pageRequest.parse(id)
+        if (!serverSession.test(sessionId) || await session(accountId, sessionId)) return
+        const arrived = await platform.db.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and request_id = $3', [accountId, sessionId, id])
+        if (!arrived.rowCount) throw new HttpError(400, 'invalid_request', 'Invalid input')
+      },
       answer,
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
@@ -554,6 +564,7 @@ export const runs: Module<RunsHandle> = {
         return { resolve, target, owns, start: input => queue(workOf(input)) }
       },
       going: store.going,
+      startedBy: async (accountId, runId, person) => (await store.ownRuns(accountId, person, [runId])).has(runId),
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
         async stop(accountId, waitMs) {
@@ -656,6 +667,7 @@ export const runs: Module<RunsHandle> = {
         app.post('/runs', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const body = startBody.parse(whole(await c.req.json()))
+          await handle.checkStart(accountId, body)
           const { inputs, missing } = await attached(accountId, body.files)
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {

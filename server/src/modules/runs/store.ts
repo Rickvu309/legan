@@ -940,9 +940,15 @@ async function asideFor(tx: Tx, row: RunRow, name: string | null, files: Map<str
   return rows.length ? name : null
 }
 
-async function byRequest(tx: Tx, accountId: AccountId, { requestId, startedBy }: Pick<QueueInput, 'requestId' | 'startedBy'>) {
+async function byRequest(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'requestId' | 'startedBy'> & { work?: WorkSpec }, answer = false): Promise<RunRow | null> {
+  const { requestId, startedBy, work } = input
   if (!requestId) return null
   const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2`, [accountId, requestId])
+  if (row && work && (row.work?.action !== work.action || row.work.order !== work.order || row.work.attempt !== work.attempt)) {
+    if (answer || requestId.includes('/')) throw notFound()
+    input.requestId = requestId + '/' + work.action
+    return byRequest(tx, accountId, input)
+  }
   if (row && row.started_by !== startedBy) throw notFound()
   return row
 }
@@ -2371,7 +2377,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!asked) throw notFound()
       requireStarter(asked.started_by, input.startedBy, 'answer')
     }
-    const repeat = await byRequest(tx, accountId, input)
+    const repeat = await byRequest(tx, accountId, input, answers !== null)
     if (repeat) return view(repeat)
     const computers = await looks.computers()
     const removed = () => new HttpError(409, machines.removed.reason, answers ? 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' : machines.removed.text)
