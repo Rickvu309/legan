@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { ChatMessage, Doc } from '../../../../shared/index.ts'
+import type { AgentSession, ChatMessage, Doc, SessionActivity } from '../../../../shared/index.ts'
+import { demoComputer } from '../../lib/agent/computer.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { addServerDocuments } from '../workspace/documents/storySetups.ts'
@@ -128,5 +129,65 @@ export const ThousandsOfDocuments: Story = {
     const body = within(canvasElement.ownerDocument.body)
     await userEvent.click(await body.findByRole('button', { name: 'Add to chat' }))
     await waitFor(() => expect(body.getByText('Showing 30 of 1,284. Type to narrow.')).toBeInTheDocument())
+  },
+}
+
+const LINK = 'https://dichvucong.example/ho-so/tra-cuu/ket-qua-giai-quyet-thu-tuc-hanh-chinh/2026/12/24/H35.18-261224-0042/phu-luc-bien-ban-ban-giao-va-giay-chung-nhan-dang-ky-doanh-nghiep'
+const WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'
+const longChat = (where: 'page' | 'panel') => () => {
+  const at = new Date(Date.now() - 60_000).toISOString()
+  const say = (run: string, type: SessionActivity['type'], body: string, more: Partial<SessionActivity> = {}): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body, ...more })
+  update(s => ({
+    computer: { ...demoComputer(), ...s.computer, status: 'online' },
+    agentSessions: [{
+      id: 'story-long', issue: null, document: null, documents: [], project: null, title: DECK_TITLE, creator: s.session.me, createdAt: at, seenAt: at, agent: 'claude', sessionId: 'story-long', folder: 'work-story-long',
+      plan: [{ text: DECK_TITLE, state: 'completed' }, { text: WORD, state: 'pending' }],
+      runs: (['done', 'failed', 'waiting_input'] as const).map((state, i) => ({ id: `long-${i}`, state, startedAt: at, ...(i < 2 && { endedAt: at }), agent: 'claude' as const, model: 'sonnet' })),
+      activities: [
+        say('long-0', 'prompt', 'Đọc hồ sơ rồi viết biên bản.'), say('long-0', 'response', `- [ ] ${DECK_TITLE}\n- [x] Xong **trước** thứ Sáu`),
+        say('long-1', 'prompt', 'Đọc cả phụ lục.'), say('long-1', 'error', `Couldn’t open /home/office/${LONG}\nTry again later.`),
+        say('long-2', 'prompt', 'Đọc lại.'), say('long-2', 'elicitation', `Which date should the memo use?\n\n1. **6 March**, from ${LINK}\n2. **19 March**, from the budget file`, { choices: [DECK_TITLE, WORD + WORD, 'A'] }),
+      ],
+    } as AgentSession, ...s.agentSessions],
+  }))
+  if (where === 'page') return '/workbench/story-long'
+  update({ agentPanel: { key: 'panel-long', path: '/projects', session: 'story-long' } })
+  return '/projects'
+}
+const staysInside = async (scroller: HTMLElement) => {
+  await expect(scroller.scrollWidth, 'the chat does not scroll sideways').toBeLessThanOrEqual(scroller.clientWidth)
+  for (const button of scroller.querySelectorAll<HTMLElement>('.ses-choice')) await expect(button.scrollWidth, button.textContent).toBeLessThanOrEqual(button.clientWidth)
+}
+export const LongChat: Story = { ...page('/workbench', { setup: longChat('page') }), name: 'Chat with long words in a question, an error and a checklist' }
+export const LongChatPhone: Story = {
+  ...inFrame('pages-chat-worst--long-chat', 360, 'Long chat at 360px'),
+  name: 'Chat with long words in a question, an error and a checklist at 360px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-chat-worst--long-chat', d => d.querySelector('.ses-choice'))
+    await doc.fonts.ready
+    await staysInside(doc.querySelector<HTMLElement>('.as-sess-scroll')!)
+    const question = doc.querySelector<HTMLElement>('.tone-pending')!
+    await expect([...question.querySelectorAll('strong')].map(el => el.textContent)).toEqual(['6 March', '19 March'])
+    const said = doc.querySelector<HTMLElement>('.tone-error p')!
+    await expect(getComputedStyle(said).whiteSpace, 'an error keeps its lines').toMatch(/pre/)
+    const task = doc.querySelector<HTMLElement>('.as-md-task')!
+    const words = doc.createRange()
+    words.selectNodeContents(task)
+    words.setStartAfter(task.querySelector('.checkbox')!)
+    const box = task.querySelector('.checkbox')!.getBoundingClientRect(), line = words.getClientRects()[0]!
+    await expect(box.right, 'the checkbox stands before the words').toBeLessThanOrEqual(line.left)
+    await expect(box.top, 'the checkbox stands on the first line').toBeGreaterThanOrEqual(line.top - 4)
+    await expect(box.bottom).toBeLessThanOrEqual(line.bottom + 4)
+    within(doc.body).getByRole('button', { name: 'Chat details' }).click()
+    const plan = await waitFor(() => { const found = doc.querySelector<HTMLElement>('.ses-plan ul'); expect(found).not.toBeNull(); return found! })
+    await expect(plan.scrollWidth, 'the plan does not scroll sideways').toBeLessThanOrEqual(plan.clientWidth)
+  },
+}
+export const LongChatPanel: Story = {
+  ...page('/workbench', { setup: longChat('panel') }),
+  name: 'Panel with long words in a question, an error and a checklist',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.ses-choice')).not.toBeNull())
+    await staysInside(canvasElement.ownerDocument.querySelector<HTMLElement>('.ap-body')!)
   },
 }
