@@ -92,7 +92,7 @@ for (const [what, told, act] of [
   ['new work without what Legan proposed', /^Noted, but what you proposed can’t go with it\./, async c => {
     await c.mailed()
     await c.ask('It is short.', 'Should I write a longer one?', 'ISS-1')
-    return noted(await c.say(YES))
+    return noted(await c.say('Write a longer letter.'))
   }],
   ['new work after someone else’s text was read', /^Noted\. /, async c => {
     await c.mailed()

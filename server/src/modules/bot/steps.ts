@@ -91,6 +91,15 @@ async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnI
   return last ? { ...last, why: last.why ?? ((await isClosed(records, tx, accountId, [last])) ? 'closed' : null) } : null
 }
 
+async function bareYes(tx: Tx, turnId: string): Promise<boolean> {
+  const { rows } = await tx.query<{ text: string | null }>(
+    `select e.text from bot_turn_entries m join bot_entries e on e.id = m.entry_id
+     left join lateral (select q.at, q.seq from bot_entries q join bot_turn_entries a on a.entry_id = q.answer
+       where a.turn_id = m.turn_id and q.kind = 'question' and q.reason = 'turn' order by q.at desc, q.seq desc limit 1) q on true
+     where m.turn_id = $1 and e.origin = 'own' and (q.seq is null or (e.at, e.seq) > (q.at, q.seq))`, [turnId])
+  return rows.length > 0 && rows.every(row => onlyAgrees(row.text ?? ''))
+}
+
 async function pointsAt(tx: Tx, turnId: string): Promise<{ id: string; given: 'yes' | 'no' | null; agrees: boolean; to: string | null; wasQuestion: boolean }[]> {
   const { rows } = await tx.query<{ id: string; text: string | null; own: boolean; to: string | null; was_question: boolean }>(
     `select e.id, e.text, e.origin = 'own' as own, ${repliedTo('e', 'b.id')} as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
@@ -342,8 +351,13 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
   }
 
   async function take(tx: Tx, accountId: AccountId, place: Place, steps: readonly Step[]): Promise<void> {
+    const blocked = steps.some(step => step.unhanded) && await bareYes(tx, place.turnId)
+    if (blocked) await close(tx, accountId, steps.filter(step => step.unhanded), 'refused', over)
+    let started = false
     for (const step of steps) {
+      if (blocked && step.unhanded) continue
       const why = await refusal(tx, accountId, step)
+      started ||= why === null
       if (why === null) await tx.query("update bot_steps set state = 'taken' where id = $1", [step.id])
       else {
         await close(tx, accountId, [step], 'refused', over)
@@ -351,6 +365,10 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       log.info('bot.step', { stepId: step.id, turnId: step.turn_id, accountId, continues: step.item_id !== null, taken: why === null })
     }
+    if (blocked && !started) await voice.say(tx, accountId, {
+      key: `turn:${place.turnId}:refused`, channel: place.channel, belongsTo: place.belongsTo, ownOnly: true,
+      text: 'I haven’t started anything yet. Please write the whole request in one sentence.',
+    })
   }
 
   async function actionOf(tx: Tx, accountId: AccountId, step: Step): Promise<string> {
@@ -399,8 +417,9 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       const { last, said, elsewhere } = await proposalIn(tx, accountId, turnId)
       const isTied = item !== null && !!last?.isLast && !elsewhere.length && wanted.every(id => said.some(message => message.id === id && message.agrees))
-      if (isTied && last.why) {
-        log.info('bot.proposal_kept_back', { turnId, accountId, why: last.why })
+      const why = elsewhere.length ? 'other_message' : last?.why
+      if (why && (isTied || await bareYes(tx, turnId))) {
+        log.info('bot.proposal_kept_back', { turnId, accountId, why })
         throw new ToolRefused(SHORT_ANSWER)
       }
       const place = isTied && !(await isAbout(tx, accountId, { text: last.text ?? '', opened: last.opened }, item)) ? null : item

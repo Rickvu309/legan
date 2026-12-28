@@ -81,10 +81,10 @@ test('a proposal that was made after text from someone else gives no title', asy
   const c = await proposing(t)
   await c.mailed()
   await c.propose({ question: MOVES }, c.write, 'ISS-1')
-  assert.match(await c.agree('Yes, change it.'), /can’t go with it/)
-  await c.write('yes')
-  await c.settle()
-  assert.deepEqual((await c.items()).filter(item => item.description === 'Yes, change it.').map(item => item.title), ['Yes, change it'])
+  const before = await c.items()
+  assert.match(await c.agree('Yes, change it.'), /^REFUSED: The person’s short answer/)
+  assert.deepEqual(await c.items(), before)
+  assert.deepEqual(await c.work(), [])
 })
 
 test('a proposal about an issue that is closed to Legan before the work begins gives no title', async t => {

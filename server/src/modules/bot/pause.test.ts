@@ -7,7 +7,7 @@ const HOUR = 60 * 60_000
 const STRANGE = 'The mail is about blue elephants.'
 const LEFT_OUT = 'Older lines are left out here'
 const GOES = /^Noted, and what you proposed goes with it\./
-const HELD = /^Noted, but what you proposed can’t go with it\./
+const HELD = /^The person’s short answer/
 
 async function noted(t: TestContext) {
   const c = await chat(t, { ownRuns: true })
@@ -45,6 +45,7 @@ async function noted(t: TestContext) {
     const yes = await turn('Yes, do that')
     const told = await yes.use('start_work', { messages: [yes.id] })
     await yes.reply('All right.')
+    if (HELD.test(told)) assert.equal((await c.db.query("select 1 from bot_steps where state = 'taken' and turn_id in (select turn_id from bot_turn_entries where entry_id = $1)", [yes.id])).rowCount, 0)
     return { ...yes, told }
   }
   const item = (id: string, title: string) => c.records.createIssue(c.accountId, 'server:channels', { mutationId: `channels:${id}`, id, issue: { team: null, title, description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: AT.toISOString(), source: { kind: 'telegram', from: '@an_vn', name: null, message: id, at: AT.toISOString() }, outside: true } })
