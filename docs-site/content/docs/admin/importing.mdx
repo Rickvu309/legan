@@ -17,6 +17,7 @@ The first row of the file must hold column names. Each row after it becomes one 
 | **Owner** | Who is responsible. | A person's email or name in the workspace. |
 | **Team** | Where the issue goes. | A team's identifier or name. |
 | **Due date** | When it is due. | Written as `YYYY-MM-DD`, for example `2027-01-31`. |
+| **Creation date** | When the issue was first created. | Written as `YYYY-MM-DD`, for example `2026-11-03`. An exact time needs its time zone, for example `2026-11-03T08:15:00Z`. If Legan can't read it, the issue comes in without one. |
 | **Priority** | How urgent it is. | `Urgent`, `High`, `Medium`, `Low` or `No priority`. |
 
 A file without a **Team** column puts every issue in your first team.
