@@ -1,0 +1,8 @@
+metadata:
+  purpose: The one list of the agents Legan knows, with the name of each, what it can do and how it differs from the others. An agent that isn't on it can do nothing.
+layer: server-platform
+dependencies:
+  - shared
+public: [agentList.ts]
+enforce_public_types: true
+max_public_names: 6
