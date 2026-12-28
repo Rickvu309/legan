@@ -14,11 +14,14 @@ test('a run red only on the body or title, and on ci because of them, is rerun',
 })
 
 test('a run also red on a lane, red on no description job, green or missing is left alone', () => {
-  assert.equal(decide(failed, jobs(['pr-body', 'server', 'ci'])).line, 'ci run 7 also failed on server. Fix that and push: the new run checks the title and body again.')
+  assert.equal(decide(failed, jobs(['pr-body', 'server', 'ci'])).all, true)
+  assert.equal(decide(failed, jobs(['server', 'ci'])).line, 'ci run 7 failed on server, ci, not on the title or body.')
   assert.equal(decide(failed, jobs(['server', 'ci'])).rerun, false)
   assert.equal(decide({ ...failed, conclusion: 'success' }, jobs([])).rerun, false)
   assert.equal(decide(null, []).rerun, false)
   assert.equal(decide({ ...failed, conclusion: 'cancelled' }, jobs(['pr-body'])).line, 'ci run 7 was cancelled, so the newer run on this PR checks the title and body.')
+  assert.equal(decide({ ...failed, conclusion: 'cancelled' }, jobs(['pr-body', 'ci'])).rerun, false)
+  assert.equal(decide(failed, [...jobs(['pr-body', 'ci']).map(job => job.name === 'server' ? { ...job, conclusion: 'cancelled' } : job)]).all, true)
   assert.equal(decide({ ...failed, status: 'in_progress' }, []).rerun, false)
 })
 
@@ -47,6 +50,26 @@ async function edit(options = {}) {
 
 test('an edit repeats the failed check on the open pull request’s current tip', async () => {
   assert.deepEqual(await edit(), [7])
+})
+
+test('an edit after an early halt reruns the whole run, because the other jobs were cancelled', async () => {
+  const cancelled = jobs(['pr-body', 'ci']).map(job => job.name === 'server' ? { ...job, conclusion: 'cancelled' } : job)
+  const all = []
+  const failedOnly = []
+  const verdict = await recheck('abc', {
+    pr: 3,
+    current: () => open,
+    read: () => failed,
+    jobs: () => cancelled,
+    rerun: run => failedOnly.push(run.id),
+    rerunAll: run => all.push(run.id),
+    wait: () => assert.fail('unexpected wait'),
+    out: () => {},
+  })
+  assert.equal(verdict.rerun, true)
+  assert.equal(verdict.all, true)
+  assert.deepEqual(all, [7])
+  assert.deepEqual(failedOnly, [])
 })
 
 test('an earlier edit leaves the newer tip’s run alone', async () => {
@@ -131,7 +154,7 @@ const during = states => Object.entries(states).map(([name, conclusion]) => ({ n
 test('while ci runs, the wait ends as soon as no end of the run can be rerun for the title or body', async () => {
   for (const [states, line] of [
     [{ title: 'success', 'pr-body': 'success', server: null, ci: null }, 'ci run 7 is still running, and its title and pr-body jobs already passed, so no end of it is rerun.'],
-    [{ title: 'success', 'pr-body': 'failure', server: 'failure', ci: null }, 'ci run 7 is still running and has already failed on server. Fix that and push: the new run checks the title and body again.'],
+    [{ title: 'success', 'pr-body': 'success', server: 'failure', ci: null }, 'ci run 7 is still running and has already failed on server. Fix that and push: the new run checks the title and body again.'],
     [{ title: null, 'pr-body': null, 'journeys (group-1)': 'cancelled' }, 'ci run 7 is still running and has already failed on journeys (group-1). Fix that and push: the new run checks the title and body again.'],
   ]) {
     const lines = []
@@ -139,6 +162,10 @@ test('while ci runs, the wait ends as soon as no end of the run can be rerun for
     assert.equal(verdict.rerun, false)
     assert.deepEqual(lines, [line])
   }
+})
+
+test('while ci runs, a cancelled sibling after a title or body failure is waited out so the whole run can be rerun', () => {
+  assert.equal(settled(running, during({ title: 'success', 'pr-body': 'failure', 'journeys (group-1)': 'cancelled' })), null)
 })
 
 test('while ci runs, a title or body job that is red, not done or not listed yet is waited for', () => {
