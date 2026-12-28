@@ -58,10 +58,12 @@ const SHIFT_ON_LOAD = `(async () => {
   return { total, shifted: shifted.slice(0, 6), fontAt: font ? font.responseEnd : -1, paintAt: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1 }
 })()`
 const served = []
+let holdNext = false
 const ASSETS = {
   async fetch(input) {
     const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
     served.push(path)
+    if (holdNext && path === '/assets/app/login') { holdNext = false; await new Promise(ok => setTimeout(ok, 9000)) }
     if (missing(path)) return new Response(readFileSync(join(dist, '404.html')), { status: 404, headers: { 'content-type': types['.html'] } })
     const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html']
     for (const candidate of candidates) {
@@ -1079,6 +1081,7 @@ async function checkDeploySkew() {
     let where = 'a deploy whose new script is missing for the first four loads'
     let before = await fresh(where)
     const asked = []
+    holdNext = true
     missing = path => {
       if (path !== entry) return false
       const load = pages() - before
