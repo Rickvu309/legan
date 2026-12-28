@@ -18,7 +18,6 @@ import {
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
-import { copyOf } from '../issue/lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import { openFromList } from '../issue/issueNav.ts'
 import { DisplayMenu } from './DisplayMenu.tsx'
@@ -231,11 +230,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: () => setSel(new Set()) })
-  const copyIssue = (id: string) => {
-    const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ ...copyOf(i), status: i.status })
-  }
+  const endSelection = () => setSel(new Set())
+  const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: endSelection })
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
   const showOptions = () => setPop('display')
@@ -525,7 +521,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} side={menu.side} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
-            onCopyIssue={copyIssue} onDelete={removeIssues}
+            onDeleted={endSelection}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind as keyof typeof PROP_MENUS]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
     </Collection>

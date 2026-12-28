@@ -5,7 +5,7 @@ import { useStore, getState, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { agentIssue } from '../assist/access.ts'
 import { canStartWork, stopIssueWork, undelegate, workOnIssue } from '../assist/sessions.ts'
-import { detachIssue } from './lifecycle.ts'
+import { copyOf, detachIssue } from './lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import type { Issue, Label, Person } from '../../../../shared/index.ts'
 import './icons.ts'
@@ -71,6 +71,11 @@ export function deleteIssues(ids: readonly string[], then: Deleted): void {
     afterFailure: { retry: 'Try again', anyway: 'Delete anyway' },
     onConfirm: () => Promise.all(ids.map(stopIssueWork)),
   }).then(confirmed => { if (confirmed) removeIssues(ids, then) })
+}
+
+export function copyIssue(id: string): void {
+  const issue = getState().issues.find(i => i.id === id)
+  if (issue) actions.newIssue?.({ ...copyOf(issue), status: issue.status })
 }
 
 const MENU_STATUSES = [...STATUSES.filter(s => s.id !== 'triage'), ...STATUSES.filter(s => s.id === 'triage')]
