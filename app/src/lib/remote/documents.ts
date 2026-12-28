@@ -666,7 +666,7 @@ export function createSaver({
   function hide(refused = false): Promise<unknown[]> {
     if (stopped) return Promise.resolve([])
     let budget = keepaliveBytes
-    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys(), ...storing.keys(), ...(refused ? refusals.keys() : [])])
+    const ids = new Set([...timers.keys(), ...running.keys(), ...waitingOn.keys(), ...stuck.keys(), ...storing.keys(), ...(refused ? refusals.keys() : [])])
     const out: Promise<unknown>[] = []
     for (const id of ids) {
       const answer = answered.get(id)
