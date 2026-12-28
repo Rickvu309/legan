@@ -50,7 +50,7 @@ function openZip(bytes: Uint8Array): Promise<Zip> {
   })
 }
 
-type Token = { tag: string; close: boolean; selfClose: boolean; attrs: string } | { text: string }
+type Token = { tag: string; close: boolean; selfClose: boolean; attrs: string; bindings: Map<string, string> } | { text: string }
 
 const PIECE = 1_000_000
 const ATTR_CHARS = 65_536
@@ -112,11 +112,40 @@ const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--
 
 const runsOver = (attrs: string): boolean => /[<"']|;\S/.test(attrs.replace(/"[^"]*"|'[^']*'/g, ';'))
 
-function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> {
+const PREFIX_LIMIT = 256
+const DECLARATION_LIMIT = 512
+const namespaces = new Map([['http://schemas.openxmlformats.org/package/2006/relationships', 'pkg:']])
+for (const [part, prefix] of Object.entries({ spreadsheetml: '', wordprocessingml: 'w:', drawingml: 'a:', presentationml: 'p:' })) {
+  namespaces.set(`http://schemas.openxmlformats.org/${part}/2006/main`, prefix)
+  namespaces.set(`http://purl.oclc.org/ooxml/${part}/main`, prefix)
+}
+for (const uri of ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships']) namespaces.set(uri, 'r:')
+
+const changesTag = (key: string, prefix?: string) => prefix !== undefined && prefix !== (key ? key + ':' : '') &&
+  (key === '' || key === 'w' || key === 'a' || key === 'p' || (prefix !== '#' && prefix !== 'r:'))
+
+function qualified(name: string, bindings: Map<string, string>, fallback = ''): string {
+  const colon = name.indexOf(':')
+  if (colon > PREFIX_LIMIT) return ''
+  const prefix = bindings.get(colon < 0 ? '' : name.slice(0, colon))
+  if (prefix === undefined) return colon < 0 ? fallback + name : name
+  if (prefix === '#' || name.indexOf(':', colon + 1) >= 0) return ''
+  return prefix + name.slice(colon + 1)
+}
+
+function* tokens(xml: string, damaged: () => void = () => {}, fallback = ''): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
   const endOf = tagEnds(xml)
   const open = new Set(SECTIONS)
   const name = /<(\/?)([\p{L}_][\p{L}\p{M}\p{N}_.:·-]*)/uy
+  const bindings = new Map<string, string>()
+  const scopes: { depth: number; key: string; previous: string | undefined }[] = []
+  let resolutionCount = fallback ? 1 : 0
+  function bind(key: string, prefix?: string) {
+    resolutionCount += Number(changesTag(key, prefix)) - Number(changesTag(key, bindings.get(key)))
+    if (prefix === undefined) bindings.delete(key)
+    else bindings.set(key, prefix)
+  }
   let seen = false
   let depth = 0
   for (let at = 0; at < xml.length;) {
@@ -137,11 +166,29 @@ function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> 
       if (end >= 0) {
         const selfClose = end > from && xml[end - 1] === '/'
         const close = tag[1] === '/'
-        const attrs = xml.slice(from, selfClose ? end - 1 : end)
+        const attrs = from === end ? '' : xml.slice(from, selfClose ? end - 1 : end)
         seen = true
-        if (!selfClose) depth += close ? -1 : 1
-        if (attrs.includes('<') && runsOver(attrs)) damaged()
-        yield { tag: tag[2] ?? '', close, selfClose, attrs }
+        if (!close) depth++
+        if (attrs.length >= 8 && !close && attrs.includes('xmlns')) {
+          for (const m of attrs.matchAll(attributePattern())) {
+            if (m[1] !== 'xmlns' && !m[1]?.startsWith('xmlns:')) continue
+            const key = m[1].slice(6)
+            if (key.length > PREFIX_LIMIT || scopes.length >= DECLARATION_LIMIT) throw new Error('xml_namespace_limit')
+            scopes.push({ depth, key, previous: bindings.get(key) })
+            const uri = attributeValue(m)
+            bind(key, uri ? namespaces.get(uri) ?? (depth === 1 ? undefined : '#') : undefined)
+          }
+        }
+        if (attrs && attrs.includes('<') && runsOver(attrs)) damaged()
+        const raw = tag[2] ?? ''
+        yield { tag: resolutionCount ? qualified(raw, bindings, fallback) : raw, close, selfClose, attrs, bindings }
+        if (close || selfClose) {
+          while (scopes.length && scopes[scopes.length - 1]?.depth === depth) {
+            const scope = scopes.pop()
+            if (scope) bind(scope.key, scope.previous)
+          }
+          if (!close || !selfClose) depth--
+        }
         at = end + 1
         continue
       }
@@ -163,11 +210,12 @@ function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> 
   if (!seen || depth) damaged()
 }
 
-const attributes = (attrs: string) => attrs.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)
+const attributePattern = () => /(?<![\p{L}\p{M}\p{N}_.:·-])([\p{L}\p{M}\p{N}_.:·-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu
 const attributeValue = (match: RegExpExecArray) => decode((match[2] ?? match[3] ?? '').slice(0, ATTR_CHARS))
 
 function attr(attrs: string, name: string): string | undefined {
-  for (const m of attributes(attrs)) if (m[1] === name) return attributeValue(m)
+  const pattern = attributePattern()
+  for (let m = pattern.exec(attrs); m; m = pattern.exec(attrs)) if (m[1] === name) return attributeValue(m)
   return undefined
 }
 
@@ -248,8 +296,8 @@ const PART_REFERENCES = 100_000
 
 function relationships(xml: string, from: string, damaged?: () => void): Map<string, string | null> {
   const map = new Map<string, string | null>()
-  for (const token of tokens(xml, damaged)) {
-    if ('text' in token || token.tag !== 'Relationship' || token.close) continue
+  for (const token of tokens(xml, damaged, 'pkg:')) {
+    if ('text' in token || token.tag !== 'pkg:Relationship' || token.close) continue
     const id = attr(token.attrs, 'Id')
     const target = attr(token.attrs, 'Target')
     if (!id || !target) continue
@@ -267,23 +315,15 @@ const byNumber = (a: string, b: string) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 
 
 const SHEET_NAME = 200
 
-const RELATIONSHIP_NAMESPACES = new Set(['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships'])
-
 function* listedParts(xml: string, listTag: string, itemTag: string, damaged: () => void) {
-  const prefixes = new Set(['r'])
   let inList = false
   for (const token of tokens(xml, damaged)) {
     if ('text' in token) continue
-    if (!token.close && token.attrs.includes('xmlns:')) {
-      for (const match of attributes(token.attrs)) {
-        if (match[1]?.startsWith('xmlns:') && RELATIONSHIP_NAMESPACES.has(attributeValue(match))) prefixes.add(match[1].slice(6))
-      }
-    }
     if (token.tag === listTag) inList = !token.close && !token.selfClose
     else if (inList && token.tag === itemTag && !token.close) {
       let id: string | undefined
-      for (const match of attributes(token.attrs)) {
-        if (match[1]?.endsWith(':id') && prefixes.has(match[1].slice(0, -3))) {
+      for (const match of token.attrs.matchAll(attributePattern())) {
+        if (match[1]?.endsWith(':id') && qualified(match[1], token.bindings) === 'r:id') {
           id = attributeValue(match)
           break
         }
