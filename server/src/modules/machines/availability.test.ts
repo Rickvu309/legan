@@ -5,7 +5,7 @@ import { newId, type AccountId, type MachineId, type Module } from '../../platfo
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { checksBlock, tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
+import { checksBlock, tooOldFor, workAvailability, workTargets, type WorkAsk } from './availability.ts'
 import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
 import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
@@ -150,7 +150,37 @@ test('an account on another computer needs that computer to be ready and to take
   assert.equal(reason(across({ proxy: PROXY, status: 'offline' })), 'machine_offline')
   assert.equal(reason(across({ proxy: PROXY, pausedAt: '2026-01-01T00:00:00.000Z' })), 'machine_paused')
   assert.match(workAvailability(across({ proxy: PROXY, status: 'offline' })).block?.text ?? '', /^Desk is offline/)
-  assert.match(workAvailability(across({ proxy: PROXY, commands: false })).warning ?? '', /^Desk can’t run commands, so the agent there only edits files/)
+})
+
+const checked = { ...REPO, checks: [{ name: 'Links', command: 'npm run links' }] }
+const desk = computer({ name: 'Desk', proxy: PROXY, runnerVersion: LENDS_CODEX_FROM })
+const lent = (changes: Partial<Computer> = {}, lender = desk) => workAvailability({
+  computer: computer({ repos: [checked], ...changes }), repository: REPO.key, account: account(lender.id), accountComputer: lender,
+})
+const edits = 'With the account on Desk, Claude Code can edit files but can’t run commands.'
+
+test('a build with Claude Code on another computer names where checks run', () => {
+  assert.deepEqual(lent(), { block: null, warning: `${edits} Legan still runs your checks on Studio.` })
+})
+
+test('a build with no checks describes only what Claude Code can do', () => {
+  assert.equal(lent({ repos: [{ ...checked, key: 'other' }, REPO] }, { ...desk, commands: false }).warning, edits)
+  assert.equal(lent({ repos: [REPO] }).warning, edits)
+})
+
+test('the build computer reports whether it can run checks', () => {
+  assert.equal(lent({ commands: false }).warning, 'Studio can’t run commands, so your checks will show as not run.')
+  assert.equal(lent({ commands: null }).warning, `${edits} Legan doesn’t know yet whether Studio can run your checks.`)
+})
+
+test('local accounts, hubs and Codex keep the usual build status', () => {
+  const studio = computer({ repos: [checked], runnerVersion: '9.0.0' })
+  const local = account(studio.id)
+  const codex = account(desk.id, { id: 'other', agent: 'codex' })
+  const targets = workTargets([studio, desk], [local, codex], REPO.key, [{
+    source: 'hub', own: 'key', agent: 'claude', label: 'Hub', machine: studio.id, machineName: studio.name, owner: studio.owner, state: 'ready', on: true, shares: true, hub: desk.name,
+  }])
+  for (const id of [local.id, codex.id, 'hub']) assert.deepEqual(targets.computers[0]?.accounts[id], { block: null, warning: null })
 })
 
 test('a target is read live under a lock: it follows pause, disconnect and removal, and nobody can aim at another person’s computer or account', async () => {

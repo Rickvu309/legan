@@ -235,12 +235,18 @@ export const Removed: Story = {
 
 export const NoComputers: Story = { name: 'No computer yet', args: { scene: { computers: [], accounts: [], order: order(null) } } }
 
+const LENT = 'With the account on Workstation, Claude Code can edit files but can’t run commands. Legan still runs your checks on Studio Mac.'
+
 export const Running: Story = {
   name: 'Fixed while an attempt runs',
-  args: { scene: { ...both, order: order({ machine: 'studio', account: 'a-desk', model: 'sonnet' }), fixed: true } },
+  args: { scene: {
+    ...both, computers: [{ ...STUDIO, commands: true, repos: [{ ...CLIENT, checks: [{ name: 'Links', command: 'npm run links' }] }] }, WORKSTATION],
+    order: order({ machine: 'studio', account: 'a-desk', model: 'sonnet' }), fixed: true, warning: LENT,
+  } },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByText('Claude Code Max on Workstation')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent(LENT))
     await expect(c.queryByRole('button', { name: /Computer/ })).toBeNull()
   },
 }
