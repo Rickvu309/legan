@@ -17,7 +17,7 @@ export const AGENT_UNKNOWN = {
 export const waitsForUnknown = (agent: string): Said | null =>
   isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
 
-export const saysChoose = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent to use it for this work.` })
+export const saysChoose = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then send this again.` })
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 

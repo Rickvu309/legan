@@ -8,7 +8,7 @@ import { settingFor } from './setting.ts'
 import { account, AGENTS, bench, MARK, REPO } from './testing/router.ts'
 import { readyForTurn } from './turn.ts'
 
-const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent to use it for this work.'
+const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then send this again.'
 const [CLAUDE, CODEX] = [account('claude', MARK), account('codex', null)]
 const ready = (id: AgentId) => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer)
 const place = (agent: AgentId): SourcePlace => ({ source: `${agent}/mark/one`, own: 'agac_1/1', agent, label: 'm•••@e•••.com', machine: 'desk', machineName: 'Desk', owner: 'acct_me', state: 'ready', on: true, shares: false })
