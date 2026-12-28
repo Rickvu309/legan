@@ -37,12 +37,12 @@ export function ReadyList({ rows, note, mayBuild, checking, onRetry, onFix, repo
   return (
     <>
       <SettingsCard flush className="ft-ready">
-        {!mayBuild && <SettingsRow compact label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}><span className="ft-value">Not open yet</span></SettingsRow>}
+        {!mayBuild && <SettingsRow size="sm" label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}><span className="ft-value">Not open yet</span></SettingsRow>}
         {rows.map(one => {
           const { icon, words } = MARKS[one.state]
           const fix = one.fix && !(one.fix.does && one.fix.does !== 'resume' && idle.includes(one.fix.does)) ? one.fix : null
           return (
-            <SettingsRow key={one.id} compact data-ready={one.id} data-state={one.state} tabIndex={-1} label={<><Icon name={icon} size={16} className="ft-mark" />{one.label}{words && <span className="sr-only">, {words.toLowerCase()}</span>}</>}>
+            <SettingsRow key={one.id} size="sm" data-ready={one.id} data-state={one.state} tabIndex={-1} label={<><Icon name={icon} size={16} className="ft-mark" />{one.label}{words && <span className="sr-only">, {words.toLowerCase()}</span>}</>}>
               <span className="ft-value">{one.id === 'repository' && one.state === 'good' && repositories ? <Button kind="ghost" size="sm" className="ft-repository" to={repositories}>{one.value}</Button> : one.value}</span>
               {fix && <Button size="sm" loading={busy !== null && busy === fix.machine && fix.does === 'resume'} aria-label={`${fix.verb}, ${one.label}`} onClick={() => act(one, fix)}>{fix.verb}</Button>}
             </SettingsRow>

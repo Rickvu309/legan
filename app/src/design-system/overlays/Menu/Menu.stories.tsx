@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { expect, fn, userEvent, waitFor, within, screen } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within, screen } from 'storybook/test'
 import { copyWithToast } from '../OverlayHost/OverlayHost.tsx'
 import { Inline, Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
@@ -9,7 +9,8 @@ import { usePopover } from '../Popover/Popover.tsx'
 import { Button } from '../../components/actions/Button/Button.tsx'
 import { StatusIcon, STATUSES } from '../../components/data-display/Status/Status.tsx'
 import { PriorityIcon, PRIORITIES } from '../../components/data-display/Priority/Priority.tsx'
-import { settled } from '../../testing/motion.ts'
+import { settled, withReducedMotion } from '../../testing/motion.ts'
+import { DURATION } from '../../foundations/motion.ts'
 
 interface MenuStoryArgs extends Partial<MenuProps> {
   onSelect: (value: string) => void
@@ -802,6 +803,177 @@ const drillsDuringEntrance = (width: number): Story => ({
 
 export const DrillDuringEntranceAt390 = drillsDuringEntrance(390)
 export const DrillDuringEntranceAt480 = drillsDuringEntrance(480)
+
+const popOf = (menu: HTMLElement) => menu.closest<HTMLElement>('.popover')!
+const xOf = (transform: unknown) => new DOMMatrixReadOnly(String(transform ?? 'none')).m41
+
+interface Slide {
+  move: Animation
+  leaving: boolean
+  from: number
+  to: number
+  duration: unknown
+}
+
+const slides = (pop: HTMLElement): Slide[] => pop.getAnimations({ subtree: true }).flatMap(move => {
+  const effect = move.effect as KeyframeEffect
+  const leaving = effect.target!.classList.contains('exit-ghost')
+  if (!leaving && !effect.target!.classList.contains('menu-stage')) return []
+  const frames = effect.getKeyframes()
+  return [{ move, leaving, from: xOf(frames[0]!['transform']), to: xOf(frames.at(-1)!['transform']), duration: effect.getTiming().duration }]
+})
+
+async function slidesOn(pop: HTMLElement, event: 'click' | 'keydown', act: () => Promise<unknown>) {
+  let seen: Slide[] | undefined
+  const read = () => setTimeout(() => { seen = slides(pop) })
+  document.addEventListener(event, read, { once: true })
+  await act()
+  await waitFor(() => expect(seen, 'the slides were read right after the ' + event).toBeTruthy())
+  return seen!
+}
+
+async function slidesTo(moves: Slide[], dir: 1 | -1) {
+  const incoming = moves.filter(move => !move.leaving)
+  const leaving = moves.filter(move => move.leaving)
+  await expect([incoming.length, leaving.length], 'one level comes in and one leaves').toEqual([1, 1])
+  await expect([incoming[0]!.from, incoming[0]!.to], 'the new level comes in from the ' + (dir > 0 ? 'right' : 'left')).toEqual([24 * dir, 0])
+  await expect(leaving[0]!.to, 'the old level leaves to the ' + (dir > 0 ? 'left' : 'right')).toBe(-24 * dir)
+  await expect(moves.map(move => move.duration)).toEqual([DURATION.base, DURATION.base])
+}
+
+async function onlyLevel(pop: HTMLElement, name: string) {
+  await settled(pop, { subtree: true })
+  await waitFor(() => expect([...pop.querySelectorAll('[role=menu]')].map(menu => menu.getAttribute('aria-label')), 'only ' + name + ' is left in the menu').toEqual([name]))
+  await expect(pop.scrollLeft).toBe(0)
+}
+
+async function openSettled(canvasElement: HTMLElement) {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions' }))
+  const menu = await screen.findByRole('menu', { name: 'Actions' })
+  await settled(popOf(menu), { subtree: true })
+  return popOf(menu)
+}
+
+const moveRow = () => screen.getByRole('menuitem', { name: /^Move to/ })
+const statusRow = () => screen.getByRole('menuitem', { name: /^Status/ })
+const activeIs = (menu: HTMLElement, row: HTMLElement) => expect(menu).toHaveAttribute('aria-activedescendant', row.id)
+
+export const DrillSlidesAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 a submenu slides in from the right and back out, and focus moves with it at once',
+  play: async ({ canvasElement }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    const forward = await slidesOn(pop, 'click', () => userEvent.click(moveRow()))
+    await slidesTo(forward, 1)
+    const level = screen.getByRole('menu', { name: 'Move to' })
+    await expect(level).toHaveFocus()
+    await onlyLevel(pop, 'Move to')
+    await activeIs(level, screen.getByRole('menuitem', { name: 'Advisory' }))
+    const backward = await slidesOn(pop, 'click', () => userEvent.click(backRow()!))
+    await slidesTo(backward, -1)
+    await onlyLevel(pop, 'Actions')
+    const menu = screen.getByRole('menu', { name: 'Actions' })
+    await expect(menu).toHaveFocus()
+    await activeIs(menu, moveRow())
+  }),
+}
+
+export const DrillSearchSlidesAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 a submenu with a search field slides in and the field holds focus',
+  play: async ({ canvasElement }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    await slidesTo(await slidesOn(pop, 'click', () => userEvent.click(statusRow())), 1)
+    await expect(screen.getByRole('textbox', { name: 'Change status…' })).toHaveFocus()
+    await onlyLevel(pop, 'Status')
+  }),
+}
+
+export const DrillByKeyIsInstantAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 a submenu opened from the keyboard appears at once',
+  play: async ({ canvasElement }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(await slidesOn(pop, 'keydown', () => userEvent.keyboard('{ArrowRight}'))).toEqual([])
+    await expect(screen.getByRole('menu', { name: 'Move to' })).toHaveFocus()
+    await expect(await slidesOn(pop, 'keydown', () => userEvent.keyboard('{Escape}'))).toEqual([])
+    await onlyLevel(pop, 'Actions')
+    await expect(screen.getByRole('menu', { name: 'Actions' })).toHaveFocus()
+  }),
+}
+
+export const DrillWithReducedMotionAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 with reduced motion a submenu replaces its menu and nothing slides',
+  play: async ({ canvasElement }) => narrow(390, () => withReducedMotion(async () => {
+    const pop = await openSettled(canvasElement)
+    await expect(await slidesOn(pop, 'click', () => userEvent.click(moveRow()))).toEqual([])
+    await onlyLevel(pop, 'Move to')
+    await expect(screen.getByRole('menu', { name: 'Move to' })).toHaveFocus()
+    await expect(await slidesOn(pop, 'click', () => userEvent.click(backRow()!))).toEqual([])
+    await onlyLevel(pop, 'Actions')
+  })),
+}
+
+async function duringSlide(pop: HTMLElement, act: () => Promise<unknown>) {
+  let running = false
+  document.addEventListener('pointerdown', () => { running = slides(pop).some(({ move }) => move.playState === 'running') }, { once: true, capture: true })
+  await act()
+  await expect(running, 'the tap lands while the level is still sliding').toBe(true)
+}
+
+export const DrillInterruptedAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 a tap during the slide goes back or picks a row, and no old level stays behind',
+  play: async ({ canvasElement, args }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    await userEvent.click(moveRow())
+    await duringSlide(pop, () => userEvent.click(backRow()!))
+    await onlyLevel(pop, 'Actions')
+    await expect(screen.getByRole('menu', { name: 'Actions' })).toHaveFocus()
+    await userEvent.click(moveRow())
+    await duringSlide(pop, () => userEvent.click(screen.getByRole('menuitem', { name: 'Sales' })))
+    await expect(args.onSelect).toHaveBeenCalledTimes(1)
+    await expect(args.onSelect).toHaveBeenCalledWith('Sales')
+    await expect(screen.queryByText('Copy'), 'the closing menu does not show the old level again').toBeNull()
+    await expect(within(canvasElement).getByRole('button', { name: 'Actions' })).toHaveFocus()
+  }),
+}
+
+export const DrillDoubleTapAt390: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'At 390 the second click of a double click picks nothing in the level that just opened',
+  play: async ({ canvasElement, args }) => narrow(390, async () => {
+    const pop = await openSettled(canvasElement)
+    await userEvent.click(moveRow())
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Advisory' }), { detail: 2 })
+    await expect(args.onSelect).not.toHaveBeenCalled()
+    await fireEvent.click(backRow()!, { detail: 2 })
+    await onlyLevel(pop, 'Move to')
+    await userEvent.click(backRow()!)
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Copy' }), { detail: 2 })
+    await expect(args.onSelect).not.toHaveBeenCalled()
+    await onlyLevel(pop, 'Actions')
+    await userEvent.click(moveRow())
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sales' }))
+    await expect(args.onSelect).toHaveBeenCalledTimes(1)
+    await expect(args.onSelect).toHaveBeenCalledWith('Sales')
+  }),
+}
+
+export const MoveToMidSlide: Story = {
+  render: args => <TeamMenu {...args} />,
+  name: 'A submenu halfway through its slide',
+  play: async ({ canvasElement }) => {
+    const pop = await openSettled(canvasElement)
+    await userEvent.click(moveRow())
+    for (const { move } of slides(pop)) {
+      move.pause()
+      move.currentTime = 40
+    }
+  },
+}
 
 export const MoveToTapped: Story = {
   render: args => <TeamMenu {...args} />,
