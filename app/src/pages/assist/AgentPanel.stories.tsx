@@ -540,6 +540,18 @@ export const AgentPanelHistorySearch: Story = {
   },
 }
 
+export const AgentPanelHistoryFound: Story = {
+  ...AgentPanelHistorySearch,
+  name: 'Find a chat with typed accents, open',
+  play: async () => {
+    const root = await panel()
+    await userEvent.click(within(root).getByRole('button', { name: 'New chat, chat history' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Chat history' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find a chat…' }), 'báo')
+    await waitFor(() => expect(menu.getAllByRole('menuitem')[0]).toHaveTextContent('Báo cáo kho'))
+  },
+}
+
 const until = async <T,>(find: () => T | null | undefined): Promise<T | null> => {
   for (let i = 0; i < 400; i++) {
     const found = find()
