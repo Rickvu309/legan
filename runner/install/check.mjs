@@ -122,8 +122,8 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
-const GROUPS = ['service', 'build', 'sources']
-const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], sources: ['sources'], rest: ['service', 'sources'] }
+const GROUPS = ['service', 'build', 'escape', 'sources']
+const PARTS = { service: ['service'], programs: ['build', 'escape', 'sources'], build: ['build'], escape: ['escape'], sources: ['sources'], rest: ['service', 'sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
@@ -465,11 +465,14 @@ async function main() {
       await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
         await installPrograms()
         const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex'), LEGAN_LENT_CODEX: lentCodex() }
-        const faults = [
-          faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
-          faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),
-        ]
-        assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
+        const fault = faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env })
+        assert.equal(fault, null, fault ?? 'a build could not work inside its folder')
+      })
+      group = 'escape'
+      await step('a build cannot leave its folder', async () => {
+        await installPrograms()
+        const fault = faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.')
+        assert.equal(fault, null, fault ?? 'a build could leave its folder')
       })
       group = 'sources'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
