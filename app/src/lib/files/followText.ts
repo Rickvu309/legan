@@ -1,6 +1,6 @@
 import { api } from '../remote/index.ts'
 import { update } from '../store.ts'
-import { rememberText, type Read } from './knownText.ts'
+import { knownText, rememberText, type Read } from './knownText.ts'
 
 const following = new Map<string, Promise<Read | null>>()
 
@@ -20,7 +20,7 @@ async function follow(fileId: string): Promise<Read | null> {
   return read
 }
 
-export function readText(fileId: string): Promise<Read | null> {
+function readText(fileId: string): Promise<Read | null> {
   const joined = following.get(fileId)
   if (joined) return joined
   const read = follow(fileId).finally(() => following.delete(fileId))
@@ -28,8 +28,8 @@ export function readText(fileId: string): Promise<Read | null> {
   return read
 }
 
-export async function followText(fileId: string): Promise<Read | null> {
-  const read = await readText(fileId)
-  if (read) record(fileId, read)
+export async function followText(fileId: string, { readOnly = false } = {}): Promise<Read | null> {
+  const read = (readOnly && knownText(fileId)) || await readText(fileId)
+  if (read && !readOnly) record(fileId, read)
   return read
 }

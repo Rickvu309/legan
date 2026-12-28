@@ -4,7 +4,7 @@ import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIc
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
 import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
-import { readText } from './followText.ts'
+import { followText } from './followText.ts'
 import { knownText, rememberText } from './knownText.ts'
 import { previewText } from './preview.ts'
 import { fileSubtitle } from './subtitle.ts'
@@ -129,7 +129,7 @@ function useCurrent(file: ShownFile): ShownFile {
   const known = waiting ? knownText(waiting) : undefined
   const [asked, setAsked] = useState<FileId>(null)
   useEffect(() => {
-    if (waiting && !known) void readText(waiting).then(() => setAsked(waiting))
+    if (waiting && !known) void followText(waiting, { readOnly: true }).then(() => setAsked(waiting))
   }, [waiting, known])
   if (known) return { ...file, ...known }
   return waiting && asked !== waiting ? { ...file, reading: true } : file

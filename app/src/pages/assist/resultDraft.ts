@@ -81,5 +81,6 @@ export function resultLine(items: Pick<ResultItem, 'kind'>[], files: { path: str
   if (files.some(file => FILES[file.path]?.kind === missing) || (missing === 'deck' && slides)) {
     return saving ? `Saving the ${missing}…` : `The ${missing} wasn’t saved.`
   }
+  if (slides || files.some(file => FILES[file.path])) return ''
   return saving ? 'Saving another result…' : 'Another result wasn’t saved.'
 }

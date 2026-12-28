@@ -91,6 +91,9 @@ test('a saved result shares its turn with the result still to come', () => {
     assert.equal(resultLine([saved], files, false), 'The ' + kind + ' wasn’t saved.')
   }
   assert.equal(resultLine([document, deck], files, false), '')
+  assert.equal(resultLine([document], [files[0]!], true), '')
+  assert.equal(resultLine([deck], [], true, true), '')
+  assert.equal(resultLine([document], [files[0]!], true, true), 'Saving the deck…')
   assert.equal(resultLine([document], [], true), 'Saving another result…')
   assert.equal(resultLine([deck], [], false), 'Another result wasn’t saved.')
   assert.equal(resultLine([], files, true), 'Saving the result…')

@@ -96,3 +96,15 @@ test('a file that is put off, or that cannot be asked for, stays waiting in its 
   assert.equal(await followText('file_1'), null)
   assert.equal(getState().issues, issues)
 })
+
+test('reading a source twice shares the answer and leaves projects and issues untouched', async () => {
+  update({ session: { ...getState().session } })
+  records()
+  const { projects, issues } = getState()
+  let asked = 0
+  files.text = async () => { asked++; return { status: 'unread' } }
+  const read = () => followText('file_1', { readOnly: true })
+  await Promise.all([read(), read()])
+  assert.equal((await read())?.text, 'unread')
+  assert.deepEqual([asked, projects === getState().projects, issues === getState().issues], [1, true, true])
+})
