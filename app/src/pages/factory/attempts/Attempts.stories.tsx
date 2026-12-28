@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Hub } from '../../../../../shared/index.ts'
+import type { Hub, WorkHold } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
 import { editRecord } from '../kit/useEdits.ts'
@@ -24,7 +24,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const scene = (next: Scene, path = '/work-order/WO-1') => page(path, { setup: () => show(next) })
+const scene = (next: Scene | (() => Scene), path = '/work-order/WO-1') => page(path, { setup: () => show(typeof next === 'function' ? next() : next) })
 const phone = (story: string): Story => inFrame(`pages-attempts--${story}`, 320, 'Attempts on a phone')
 const attempts = () => getState().workAttempts!
 const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
@@ -205,6 +205,99 @@ export const Queued: Story = {
   },
 }
 export const QueuedOnAPhone: Story = phone('queued')
+
+const held = (waits: WorkHold['waits'], resetsAt?: () => string) => scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt: resetsAt?.() ?? null } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } }))
+
+const EVERY = 'Go on lets every build that waits with this one start.'
+const heldOnAPhone = (story: string): Story => ({
+  ...phone(story),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `pages-attempts--${story}`, (found: Document) => found.querySelector('.fac-at-quiet button'))
+    const button = within(await within(doc.body).findByRole('article', { name: 'Attempt 1' })).getByRole('button', { name: 'Go on' })
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    const quiet = button.closest<HTMLElement>('.fac-at-quiet')!
+    await expect(button.previousElementSibling).toHaveTextContent(EVERY)
+    await expect(button.offsetWidth, 'Go on is as wide as its words').toBeLessThan(quiet.clientWidth / 2)
+    const { left, right } = quiet.getBoundingClientRect()
+    for (const one of quiet.children) {
+      const box = one.getBoundingClientRect()
+      expect(box.left, one.textContent!).toBeGreaterThanOrEqual(left)
+      expect(box.right, one.textContent!).toBeLessThanOrEqual(right)
+      expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth + 1)
+    }
+    button.closest('article')!.scrollIntoView({ block: 'center' })
+    await expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(doc.documentElement.clientHeight)
+  },
+})
+
+const saysPlan = async (one: Awaited<ReturnType<typeof card>>) => {
+  await expect(one.getByRole('status')).toHaveTextContent('Waiting for the AI account')
+  const button = one.getByRole('button', { name: 'Go on' })
+  await expect(button.offsetWidth, 'Go on is as wide as its words').toBeLessThan(button.parentElement!.clientWidth / 4)
+  await expect(button.previousElementSibling).toHaveTextContent(EVERY)
+}
+
+export const WaitsForThePlan: Story = {
+  ...held('reset', () => new Date(Date.now() + 3_600_000).toISOString()),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(/^Waiting for the AI account\. Its limit resets (today|tomorrow), /)).toBeVisible()
+    await saysPlan(one)
+    await expect((await side(canvasElement)).getByText('Waiting for the AI account.')).toBeVisible()
+  },
+}
+export const WaitsForThePlanOnAPhone: Story = heldOnAPhone('waits-for-the-plan')
+export const WaitsWhileOneTries: Story = {
+  ...held('trial'),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('One build goes first, to see if the account has room again.')).toBeVisible()
+  },
+}
+export const WaitsForGoOn: Story = {
+  ...held('go_on'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The account’s limit was reached. Select Go on to start.')).toBeVisible()
+    await userEvent.click(one.getByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
+    await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
+    await expect(one.queryByText(EVERY)).toBeNull()
+    await expect(one.getByRole('status')).toHaveTextContent('Waiting for a computer')
+  },
+}
+const tomorrowAt = (hour: number, minute: number): string => {
+  const day = new Date()
+  day.setDate(day.getDate() + 1)
+  day.setHours(hour, minute, 0, 0)
+  return day.toISOString()
+}
+export const WaitsForGoOnBeforeTheReset: Story = {
+  ...held('go_on', () => tomorrowAt(15, 20)),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The account’s limit resets tomorrow, 3:20 PM. Select Go on to start.')).toBeVisible()
+    await saysPlan(one)
+    await expect(one.getByRole('button', { name: 'Go on' })).toBeEnabled()
+  },
+}
+export const WaitsForGoOnBeforeTheResetOnAPhone: Story = heldOnAPhone('waits-for-go-on-before-the-reset')
+export const GoOnRefused: Story = {
+  ...held('go_on'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    const words = 'The account’s limit was reached. Select Go on to start.'
+    standIn.reachable = false
+    await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
+    await expect(screen.queryByText('The waiting builds can start')).toBeNull()
+    await expect(one.getByText(words)).toBeVisible()
+    await expect(attempts()[0]!.hold).toMatchObject({ id: 'hld_1', waits: 'go_on' })
+    standIn.reachable = true
+    await userEvent.click(one.getByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(one.queryByText(words)).toBeNull())
+    await expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible()
+  },
+}
 
 export const Running: Story = {
   ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),

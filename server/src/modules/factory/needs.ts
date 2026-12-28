@@ -118,7 +118,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
     session: attempt?.session ?? null,
     run: (DELIVERY.has(stage) && latestDelivery ? place.deliveries.get(latestDelivery)?.run : attempt?.run) || null,
   }]
-  if (BUILDING.has(stage)) return row('working', buildingStep(stage, attempt), attempt?.startedAt)
+  if (BUILDING.has(stage)) return row('working', buildingStep(stage, attempt, attempt && place.lastRun.get(attempt.session)), attempt?.startedAt)
   if (stage === 'ready') return isBlocked(place, order) ? [] : row('waiting', 'Build it')
   if (stage === 'delivered' && lostCommit(place, order)) return row('waiting', 'Check the accepted commit')
   if ((stage === 'accepted' || stage === 'delivery_failed') && order.repository && !order.repository.startsWith('github.com/')) return row('waiting', 'See the branch')
@@ -128,9 +128,9 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   return row(stage === 'failed' || stage === 'delivery_failed' ? 'failed' : 'waiting', step)
 }
 
-function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined): string {
+function buildingStep(stage: WorkOrderStage, attempt: WorkAttempt | undefined, run: Run | undefined): string {
   if (stage === 'delivering') return 'Opening the pull request'
-  if (stage === 'queued') return 'Waiting for a computer'
+  if (stage === 'queued') return run?.queuedCause === 'plan_limit' ? 'Waiting for the AI account' : 'Waiting for a computer'
   if (attempt?.state === 'stopping') return 'Stopping'
   return attempt?.target.machineName ? `Building on ${attempt.target.machineName}` : 'Building'
 }
