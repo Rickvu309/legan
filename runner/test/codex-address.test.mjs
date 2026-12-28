@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { addressNow, addressStamp, follow, readAccount, watchAccounts } from '../accounts.mjs'
-import { codexAddress, settingsStamp } from '../codex-address.mjs'
+import { addressNow, addressStamp, follow, readAccount, rulesNow, watchAccounts } from '../accounts.mjs'
+import { codexAddress, codexRules, settingsStamp } from '../codex-address.mjs'
 import { codexPrints } from '../codex-app.mjs'
 import { look, OWN_CASES } from '../install/address-check.mjs'
 import { UNIX } from './builder.mjs'
@@ -107,6 +107,21 @@ test('an answer Legan can’t read for certain is not known, and never OpenAI', 
 
 const KEY = 'a1'.repeat(32)
 const ACCOUNT = { account: { type: 'chatgpt', email: 'lan@example.org', planType: 'plus' } }
+const FORCED = { modelProvider: 'company', modelProviders: { company: { name: 'Made up' } } }
+
+test('what Codex answers before work is read by its form', () => {
+  const says = requirements => codexRules({ id: 2, result: { requirements } })
+  for (const free of [null, {}, { modelProvider: null, allowedModelProviders: null }, { modelProviders: FORCED.modelProviders }, { allowedApprovalPolicies: ['never'] }]) assert.equal(says(free), false, JSON.stringify(free))
+  for (const decided of [FORCED, { allowedModelProviders: ['openai'] }, { allowedModelProviders: [] }]) assert.equal(says(decided), true, JSON.stringify(decided))
+  for (const strange of [undefined, 'none', 7, [], { modelProvider: 7 }, { modelProvider: { id: 'company' } }, { allowedModelProviders: 'openai' }, { allowedModelProviders: [7] }, { ...FORCED, allowedModelProviders: {} }]) assert.equal(says(strange), undefined, JSON.stringify(strange))
+  for (const nothing of [undefined, null, {}, { result: null }]) assert.equal(codexRules(nothing), undefined)
+  const refused = (code, message) => codexRules({ id: 2, error: { code, message } })
+  assert.equal(refused(-32601, 'Method not found'), false)
+  assert.equal(refused(-32600, 'Invalid request: unknown variant `configRequirements/read`, expected one of `initialize`'), false)
+  assert.equal(refused(-32600, 'failed to load configuration: unknown variant `made-up`'), undefined)
+  assert.equal(refused(-32603, 'Internal error'), undefined)
+})
+
 const plant = (ctx, what, value) => writeFileSync(join(ctx.dir, `codex.${what}.json`), JSON.stringify(value))
 const configured = (ctx, config, requirements = null) => plant(ctx, 'config', { config, layers: [layer(['user', config])], requirements })
 const watch = ctx => watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }) })
@@ -153,6 +168,33 @@ test('a Codex that doesn’t answer the question has no address in the report, a
   await accounts.check()
   assert.ok(codexOf(accounts).fingerprint)
   assert.equal('address' in codexOf(accounts), false)
+})
+
+test('the last answer of Codex is kept until it gives another one', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'account', ACCOUNT)
+  let changes = 0
+  const accounts = watchAccounts({ commands: ctx.commands, home: ctx.home, me: async () => ({ accountsKey: KEY }), onChange: () => { changes++ } })
+  const look = async answer => {
+    plant(ctx, 'config', { config: {}, ...answer })
+    const before = changes
+    await accounts.check()
+    return [accounts.ruled(), changes > before]
+  }
+  await look({})
+  assert.deepEqual(await look({}), [false, false])
+  assert.deepEqual(await look({ requirements: FORCED }), [true, true])
+  assert.equal((await look({ rules: 'silent' }))[0], true)
+  assert.equal((await look({ rules: { error: { code: -32600, message: 'failed to load configuration' } } }))[0], true)
+  assert.deepEqual([(await look({}))[0], accounts.ruled()], [false, false])
+})
+
+test('a Codex from before the question is not asked it', async t => {
+  const ctx = await setup(t)
+  plant(ctx, 'config', { config: {}, requirements: FORCED })
+  const ask = version => rulesNow({ command: ctx.commands.codex, home: ctx.home, version })
+  assert.deepEqual([await ask('0.155.9'), existsSync(join(ctx.dir, 'codex.config.json.asked'))], [false, false])
+  assert.deepEqual([await ask('0.156.0'), await ask(undefined)], [true, true])
 })
 
 test('what an older runner wrote down about the address of Codex is not reported until it is read again', async t => {

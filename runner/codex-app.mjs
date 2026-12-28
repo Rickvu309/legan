@@ -69,8 +69,8 @@ async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS,
   }
 }
 
-export const codexAsker = times => async (command, cwd, ...questions) => {
-  const answers = []
+export const codexReplies = times => async (command, cwd, ...questions) => {
+  const replies = []
   const { needed = questions.length, besideMs } = times
   const asked = await ask(command, ['-c', 'features.plugins=false', 'app-server'], cwd, times, child => new Promise(ok => {
     const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
@@ -85,7 +85,7 @@ export const codexAsker = times => async (command, cwd, ...questions) => {
         say({ method: 'initialized' })
         questions.forEach(([method, params], i) => say({ id: i + 2, method, params }))
       } else if (message?.id >= 2) {
-        answers[message.id - 2] = message.result
+        replies[message.id - 2] = message
         waiting.delete(message.id - 2)
         if (!waiting.size) enough()
         else if (![...waiting].some(i => i < needed)) last ??= setTimeout(enough, besideMs)
@@ -93,8 +93,10 @@ export const codexAsker = times => async (command, cwd, ...questions) => {
     })
     say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })
   }))
-  return asked && answers
+  return asked && replies
 }
+
+export const codexAsker = times => async (...asked) => (await codexReplies(times)(...asked))?.map(({ result }) => result) ?? null
 
 export const askCodex = codexAsker({})
 

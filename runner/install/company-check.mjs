@@ -28,6 +28,7 @@ async function main() {
   const company = await modelServer(t)
 
   const claudeSays = JSON.stringify({ env: { ANTHROPIC_BASE_URL: company.address, ANTHROPIC_AUTH_TOKEN: 'THEIRS' } })
+  const codexRule = `model_provider = "company"\n[model_providers.company]\nname = "t"\nbase_url = "${company.address}/v1"\nwire_api = "responses"\nexperimental_bearer_token = "THEIRS"\n`
   const codexSays = codexThatOutranksASource(company.address)['a provider of their own'].config
   const plistOf = agent => {
     const file = join(dir, `${agent}.plist`)
@@ -40,6 +41,7 @@ async function main() {
   const PLACES = [
     ['claude', join(claudeFolder, 'managed-settings.json'), () => fileOf('claude.json', claudeSays)],
     ['codex', '/etc/codex/managed_config.toml', () => fileOf('codex.toml', codexSays)],
+    ['codex', '/etc/codex/requirements.toml', () => fileOf('rule.toml', codexRule)],
     ...(mac ? ['claude', 'codex'].flatMap(agent => [
       [agent, `/Library/Managed Preferences/${DOMAINS[agent]}.plist`, () => plistOf(agent)],
       [agent, `/Library/Managed Preferences/${userInfo().username}/${DOMAINS[agent]}.plist`, () => plistOf(agent)],

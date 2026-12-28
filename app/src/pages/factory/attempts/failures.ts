@@ -49,7 +49,7 @@ const OPEN_ADDRESS: Fix['action'] = { does: 'open_computers', label: 'Open compu
 function atAddress({ reason, limit, target: { agent, accountLabel: name, accountMachineName: computer } }: Attempt, error: string): Pick<Failure, 'title' | 'text' | 'action'> | null {
   if (reason === 'source_refused') return { title: `“${name}” refused its key`, text: `Change the key on ${computer}, then build again.`, action: OPEN_ADDRESS }
   if (reason === 'source_missing') return { title: `“${name}” can’t be used on ${computer} now`, text: 'Check that it’s there and turned on, or choose another account on the work order. Then build again.', action: OPEN_ADDRESS }
-  if (reason === 'source_managed') return { title: `“${name}” can’t be used on ${computer}`, text: `${error || `Company settings on ${computer} decide which AI builds use there.`} Choose another account on the work order.` }
+  if (reason === 'source_managed') return { title: `“${name}” can’t be used on ${computer}`, text: `${error || (agent === 'codex' ? `Your company’s settings for Codex can decide which AI it uses on ${computer}.` : `Company settings on ${computer} decide which AI builds use there.`)} Choose another account on the work order.` }
   if (reason === 'account_changed') return { title: `${AGENTS[agent].label} didn’t start with the key of “${name}”`, text: `Legan stopped it, and nothing else was tried. Look for another key or sign-in in the ${AGENTS[agent].label} settings on ${computer} and remove it, then build again.` }
   return reason === 'plan_limit' ? { ...atLimit(limit ?? {}, error), title: `“${name}” is at its limit` } : null
 }

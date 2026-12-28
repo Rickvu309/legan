@@ -86,6 +86,11 @@ const MANAGED = { claude: managedSettings, codex: managedCodex }
 export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
 export const managedFor = agent => MANAGED[agent]()
 
+export const COMPANY_SAYS = {
+  claude: place => `Your company’s Claude Code settings on this computer decide which AI it uses${place}, so Legan sends no work to another source here.`,
+  codex: place => `Your company’s settings for Codex can decide which AI it uses${place}, so Legan sends no work to another source here.`,
+}
+
 export const withoutNames = (path, { home = homedir(), user = userName() } = {}) =>
   (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path).split('/').map(part => part && part === user ? '<user>' : part).join('/')
 const CODEX_REFUSAL = /^(?:Reconnecting\.\.\. \d+\/\d+ \()?unexpected status (\d{3})\b/
@@ -99,7 +104,7 @@ function statusOf(event) {
 export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
-  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${withoutNames(managed)}), so Legan sends no work to another source here.`, 'source_managed')
+  if (managed) throw refused(COMPANY_SAYS[agent](` (${withoutNames(managed)})`), 'source_managed')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))

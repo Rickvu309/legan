@@ -153,6 +153,18 @@ test('company settings are reported with the source, and said when it is added',
   assert.equal(reportSources(home, { managed: () => '/etc/company.json' })[0].problem, 'company_settings')
 })
 
+test('what Codex answers is said when an address for it is added, and not asked for another program', UNIX, async t => {
+  const { say, lines } = setup(t)
+  let asked = 0
+  const add = async (agent, answer) => {
+    const from = lines.length
+    assert.equal(await say(['add'], [`Gateway ${agent} ${answer}`, ADDRESS, KEY, '', agent], { ruled: async () => { asked++; return answer } }), 0)
+    return lines.slice(from).includes('Your company’s settings for Codex can decide which AI it uses, so Legan sends no work to it here.')
+  }
+  assert.deepEqual([await add('codex', true), await add('codex', false), await add('codex', undefined), asked], [true, false, false, 3])
+  assert.deepEqual([await add('claude', true), asked], [false, 3])
+})
+
 test('the real command reads the key from its input and prints it nowhere', UNIX, async t => {
   const ctx = await bench(t, { backend: { me: { sources: true } } })
   const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, NODE_OPTIONS: nodeOptions(), LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })

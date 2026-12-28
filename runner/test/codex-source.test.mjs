@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -15,7 +15,7 @@ import { plainly } from './builder.mjs'
 import { calls, fakeAgent, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, setup, withEnv } from './harness.mjs'
+import { alive, eventually, setup, withEnv } from './harness.mjs'
 import { literal, lookFor } from './recorded.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
@@ -90,7 +90,7 @@ test('company settings for Codex stop a source, and an empty file does not', UNI
   writeFileSync(join(own, 'managed_config.toml'), 'model_provider = "company"\n')
   const managed = managedCodex({ folder, own })
   assert.equal(managed, join(own, 'managed_config.toml'))
-  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /company’s Codex settings/ })
+  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed }), { reason: 'source_managed', message: /^Your company’s settings for Codex can decide which AI it uses \(.*managed_config\.toml\), so / })
 })
 
 test('company settings for Codex on this computer stop a document and a build before Codex starts, and without them both run', UNIX, async t => {
@@ -110,6 +110,68 @@ test('company settings for Codex on this computer stop a document and a build be
   }
 })
 
+const FORCED = { config: {}, requirements: { modelProvider: 'company' } }
+const NOT_ASKED = /^Legan couldn’t ask Codex on this computer .* and was not sent to any AI\. Try again\.$/
+const askedIn = c => { try { return readFileSync(join(c.dir, 'codex.config.json.asked'), 'utf8').trim().split('\n').map(Number) } catch { return [] } }
+const worksIn = c => calls(c.dir, 'codex').filter(({ args }) => args[0] === 'exec').length
+const looked = c => eventually(() => askedIn(c).length && !askedIn(c).some(alive), 'the first look at Codex')
+
+for (const kind of ['document', 'build']) {
+  test(`a Codex ${kind} on a source begins only after an answer that lets it`, UNIX, async t => {
+    const c = await computer(t, { backend: { me: { sources: true } } })
+    await looked(c)
+    const problems = () => c.backend.machines.get(c.config.machineId).sources?.map(({ agent, problem }) => `${agent} ${problem}`)
+    let turn = 0
+    const ask = async answer => {
+      c.says({ config: {}, ...answer })
+      const [sent, works] = [c.models[200].asked.length, worksIn(c)]
+      const { type, error, reason } = (await c.ask(kind, { folder: `${kind}-${++turn}` })).at(-1)
+      return { type, error, reason, sent: c.models[200].asked.length - sent, works: worksIn(c) - works, asked: askedIn(c).length }
+    }
+    for (const requirements of [FORCED.requirements, { allowedModelProviders: ['openai'] }]) {
+      const { error, ...rest } = await ask({ requirements })
+      assert.deepEqual(rest, { type: 'failed', reason: 'source_managed', sent: 0, works: 0, asked: 1 })
+      assert.equal(error, 'Your company’s settings for Codex can decide which AI it uses, so Legan sends no work to another source here.')
+    }
+    await eventually(() => problems()?.includes('codex company_settings'), 'the report to say so')
+    assert.ok(problems().includes('claude null'))
+    for (const rules of ['ends', { error: { code: -32600, message: 'failed to load configuration' } }, { result: { requirements: { modelProvider: 7 } } }]) {
+      const { error, ...rest } = await ask({ rules })
+      assert.deepEqual(rest, { type: 'failed', reason: undefined, sent: 0, works: 0, asked: 2 }, JSON.stringify(rules))
+      assert.match(error, NOT_ASKED)
+    }
+    assert.ok(problems().includes('codex company_settings'), 'no answer changes nothing in the report')
+    assert.deepEqual(c.left(), ['list.json'])
+    assert.deepEqual(await ask({ rules: ['ends', null] }), { type: 'done', error: undefined, reason: undefined, sent: 1, works: 1, asked: 2 })
+    await eventually(() => problems()?.includes('codex null'), 'the report to be free again')
+  })
+
+  test(`a Codex ${kind} keeps its lease while Codex is asked, and no Codex is left after it`, UNIX, async t => {
+    const c = await computer(t, { backend: { leaseMs: 1500 }, rules: { answerMs: 2500, limitMs: 4000 } })
+    await looked(c)
+    c.says({ config: {}, rules: 'silent' })
+    const last = (await c.ask(kind)).at(-1)
+    assert.deepEqual([last.type, NOT_ASKED.test(last.error)], ['failed', true], JSON.stringify(last))
+    assert.equal(worksIn(c), 0)
+    await eventually(() => !askedIn(c).some(alive), 'every Codex to end')
+  })
+
+  test(`a Codex ${kind} can be stopped while Codex is asked, and no Codex is left after it`, UNIX, async t => {
+    const c = await computer(t)
+    await looked(c)
+    c.says({ config: {}, rules: 'silent' })
+    const run = c.queue(kind)
+    await eventually(() => askedIn(c).length === 1, 'the question')
+    const began = performance.now()
+    c.backend.askStop(run.id)
+    await c.backend.settled(run.id)
+    assert.ok(performance.now() - began < 10_000)
+    assert.equal(c.backend.events(run.id).at(-1).type, 'stopped')
+    await eventually(() => !askedIn(c).some(alive), 'every Codex to end')
+    assert.deepEqual([worksIn(c), askedIn(c).length, c.left()], [0, 1, ['list.json']])
+  })
+}
+
 test('only a refusal of the key counts as one, not a word of the work', UNIX, t => {
   const opened = openSource({ address: 'https://models.example', key: KEY }, { agent: 'codex', sources: place(t), managed: null })
   const said = [
@@ -122,9 +184,16 @@ test('only a refusal of the key counts as one, not a word of the work', UNIX, t 
   assert.equal(opened.refused(), true)
 })
 
-async function computer(t, { real = false, version } = {}) {
+const NO_RULES = { config: {} }
+
+async function computer(t, { real = false, version, ...options } = {}) {
   withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
-  const ctx = await setup(t, { sandbox: plainly })
+  const ctx = await setup(t, { sandbox: plainly, ...options })
+  const says = answer => {
+    rmSync(join(ctx.dir, 'codex.config.json.asked'), { force: true })
+    writeFileSync(join(ctx.dir, 'codex.config.json'), JSON.stringify(answer))
+  }
+  says(NO_RULES)
   if (version) ctx.commands.codex = fakeAgent(ctx.dir, 'old-codex', `if (process.argv.includes('--version')) console.log('codex-cli ${version}'); else process.exitCode = 1`)
   if (real) {
     ctx.commands.codex = REAL
@@ -132,7 +201,7 @@ async function computer(t, { real = false, version } = {}) {
     withEnv(t, { CODEX_HOME: own, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' })
   }
   const models = Object.fromEntries(await Promise.all([200, 401, 403, 500].map(async status => [status, await modelServer(t, { refuses: status === 200 ? 0 : status })])))
-  ctx.home.writeSources({ ...Object.fromEntries(Object.entries(models).map(([status, { address }]) => [`source-${status}`, { agent: 'codex', address: `${address}/v1`, key: KEY }])), other: { agent: 'claude', address: models[200].address, key: KEY } })
+  ctx.home.writeSources({ ...Object.fromEntries(Object.entries(models).map(([status, { address }]) => [`source-${status}`, { agent: 'codex', name: `Gateway ${status}`, address: `${address}/v1`, key: KEY }])), other: { agent: 'claude', name: 'Other', address: models[200].address, key: KEY } })
   const code = repository(ctx.dir)
   assert.equal(await repo(ctx.home, ['add', code.folder], () => {}), 0)
   const started = ctx.start()
@@ -142,7 +211,7 @@ async function computer(t, { real = false, version } = {}) {
     await ctx.backend.settled(run.id)
     return ctx.backend.events(run.id)
   }
-  return { ...ctx, ...started, models, queue, ask, left: () => readdirSync(ctx.home.sources) }
+  return { ...ctx, ...started, models, queue, ask, says, left: () => readdirSync(ctx.home.sources) }
 }
 
 for (const kind of ['document', 'build']) {

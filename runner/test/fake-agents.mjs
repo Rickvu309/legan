@@ -280,12 +280,20 @@ if (process.argv.includes('app-server')) {
   if (!fs.existsSync(planted) && !fs.existsSync(limits) && !fs.existsSync(config)) process.exit(2)
   const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
+  const rulesAsked = () => { const file = config + '.asked'; fs.appendFileSync(file, process.pid + '\\n'); return fs.readFileSync(file, 'utf8').split('\\n').length - 2 }
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
     if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
     if (method === 'config/read' || method === 'configRequirements/read') {
-      const { requirements = null, layers = [], ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
+      const { requirements = null, layers = [], rules, ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
+      if (method === 'configRequirements/read') {
+        const turn = rulesAsked()
+        const says = Array.isArray(rules) ? rules[Math.min(turn, rules.length - 1)] : rules
+        if (says === 'silent') return
+        if (says === 'ends') return process.exit(1)
+        if (says) return console.log(JSON.stringify({ id, ...says }))
+      }
       if (!read.config) return console.log(JSON.stringify({ id, error: { code: -32600, message: 'Invalid request: unknown variant' } }))
       console.log(JSON.stringify({ id, result: method === 'config/read' ? { ...read, origins: {}, ...(params.includeLayers && { layers }) } : { requirements } }))
     }

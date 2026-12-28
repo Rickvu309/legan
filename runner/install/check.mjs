@@ -493,7 +493,7 @@ async function main() {
         const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
-        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 9 : 3, 'every place was looked at')
       })
       if (process.platform === 'linux') await step('three versions of the real Codex say where they send their requests, without a network', async () => {
         const versions = ['0.139.0', '0.177.3', '0.180.0']
@@ -506,6 +506,10 @@ async function main() {
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real Codex answered in a way Legan reads wrongly')
         for (const version of versions) assert.ok(check.stdout.includes(`Every place was looked at with Codex ${version}.`), version)
+        const cloud = spawnSync('sudo', ['-n', 'unshare', '--net', '--', 'sh', '-c', 'ip link set lo up && exec "$@"', '-', 'sudo', '-n', '-u', userInfo().username, 'env', ...env, `PATH=${dirname(process.execPath)}:${process.env.PATH}`, process.execPath, join(import.meta.dirname, 'cloud-check.mjs'), ...given.slice(1)], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' })
+        console.log(cloud.stdout + cloud.stderr)
+        assert.equal(cloud.status, 0, 'a real Codex answered in a way Legan reads wrongly')
+        assert.equal(cloud.stdout.match(/^pass /gm)?.length, 10, 'every answer of the made-up cloud was tried')
       })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })

@@ -6,16 +6,21 @@ import { join } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
-import { closeCodex, codexAsker } from './codex-app.mjs'
+import { ADDRESS_QUESTIONS, RULES_QUESTION, codexAddress, codexRules, settingsStamp } from './codex-address.mjs'
+import { closeCodex, codexAsker, codexReplies } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
+import { newer } from './update.mjs'
 
 const READ_MS = 10_000
 const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
+const RULES_LIMIT_MS = 45_000
+const RULES_ANSWER_MS = 25_000
+const RULES_TRIES = 2
+const RULES_SINCE = '0.156.0'
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
@@ -155,10 +160,12 @@ async function readClaude(command, home, key, { build, times }) {
 
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
 
-async function readCodex(command, home, key, { learnLeft, times }) {
+async function readCodex(command, home, key, { learnLeft, hearRules, times }) {
   const ask = async (...questions) => {
     const limits = questions.length ? { needed: questions.length, besideMs: ADDRESS_MS } : { turnMs: ADDRESS_TURN_MS, answerMs: ADDRESS_MS }
-    const answers = await codexAsker({ ...times, ...limits })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
+    const replies = await codexReplies({ ...times, ...limits })(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
+    if (learnLeft) hearRules?.(codexRules(replies?.[questions.length + ADDRESS_QUESTIONS.indexOf(RULES_QUESTION)]))
+    const answers = replies?.map(({ result }) => result)
     return answers && { answers, sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
   }
   if (process.env.CODEX_API_KEY) {
@@ -190,11 +197,24 @@ export async function addressNow(agent, { command, home, signal } = {}) {
   }
 }
 
+export async function rulesNow({ command, home, version, signal, limitMs = RULES_LIMIT_MS, answerMs = RULES_ANSWER_MS }) {
+  if (version && newer(RULES_SINCE, version)) return false
+  mkdirSync(home.tasks, { recursive: true })
+  const limited = AbortSignal.any([AbortSignal.timeout(limitMs), ...(signal ? [signal] : [])])
+  const last = performance.now() + limitMs
+  for (let tries = 0; tries < RULES_TRIES && !limited.aborted; tries++) {
+    const [reply] = await codexReplies({ turnMs: last - performance.now(), answerMs, signal: limited })(command, home.tasks, RULES_QUESTION) ?? []
+    const ruled = codexRules(reply)
+    if (ruled !== undefined) return ruled
+  }
+  return undefined
+}
+
 const READERS = { claude: readClaude, codex: readCodex }
 
-export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, ...times }) {
+export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, hearRules, ...times }) {
   mkdirSync(home.tasks, { recursive: true })
-  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, times }) : OUT
+  return command && READERS[agent] ? READERS[agent](command, home, key, { build, learnLeft, hearRules, times }) : OUT
 }
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
@@ -348,6 +368,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   let settings = settingsStamp()
   let settingsAt = -Infinity
   let settled = false
+  let ruled = false
   const left = {}
 
   const report = () => {
@@ -361,6 +382,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     kept = { ...kept, ...changes }
     if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
     if (JSON.stringify(report()) !== before) onChange()
+  }
+
+  function hearRules(said) {
+    if (said === undefined || said === ruled) return
+    ruled = said
+    onChange()
   }
 
   function used(agent, reading) {
@@ -403,7 +430,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (stamp !== settings) settingsAt = ticks()
     settings = stamp
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
+    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true, hearRules })]))
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
@@ -427,6 +454,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
+    ruled: () => ruled,
+    async ruledNow(asked) {
+      const said = await rulesNow({ ...asked, command: commands.codex, home })
+      hearRules(said)
+      return said
+    },
     async problem(agent, sent, signal) {
       if (!sent) return null
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal })

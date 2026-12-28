@@ -16,6 +16,11 @@ const STATES = {
   company_settings: { tone: 'error', says: 'Blocked' },
 } as const
 
+const COMPANY_SAYS: Record<AiSource['agent'], string> = {
+  claude: `Company settings on this computer decide which AI ${AGENTS.claude.label} uses, so Legan sends no work here.`,
+  codex: 'Your company’s settings for Codex can decide which AI it uses, so Legan doesn’t use this address.',
+}
+
 function SourceRow({ source, computer, addresses }: { source: AiSource; computer: Computer; addresses: Addresses }) {
   const [busy, setBusy] = useState(false)
   const { name, kind, host, model, state, agent } = source
@@ -42,7 +47,7 @@ function SourceRow({ source, computer, addresses }: { source: AiSource; computer
           {agent === 'codex' && <span className="pc-line">The address must speak OpenAI’s Responses API.</span>}
           <span className="pc-line">{kind === 'key' ? 'Costs money per use. Legan uses it only when you choose it.' : `Runs on ${computer.name}. Good for drafts and small jobs. Legan uses it only when you choose it.`}</span>
           {address && <AddressLines name={name} state={address} onCheck={() => addresses.check(source.id)} />}
-          {state === 'company_settings' && <span className="pc-line">Company settings on this computer decide which AI {AGENTS[agent].label} uses, so Legan sends no work here.</span>}
+          {state === 'company_settings' && <span className="pc-line">{COMPANY_SAYS[agent]}</span>}
           {state === 'key_refused' && <span className="pc-line">To give it a new key, add it again with the same name.</span>}
           {state === 'key_refused' && <span className="pc-run"><CopyChip text={leganCommand('source add', computer.os)} /></span>}
         </>

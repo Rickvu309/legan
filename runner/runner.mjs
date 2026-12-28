@@ -22,7 +22,7 @@ import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
-import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
+import { COMPANY_SAYS, forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
@@ -38,6 +38,7 @@ import { invalidTest, testAttempt } from './tests.mjs'
 import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
+const RULES_UNASKED = 'Legan couldn’t ask Codex on this computer whether your company decides which AI it uses, so this work did not start and was not sent to any AI. Try again.'
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const BATCH = 100
 const TRIES = 3
@@ -70,7 +71,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, rules = {}, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -496,12 +497,24 @@ export function createRunner({
     if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
     const loads = run.job || run.agent === 'codex' ? [] : [settingsOfPerson()]
     if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, onLimit: () => visit?.askNow(), log: line => log(`run ${run.id}: ${line}`) })
+    addressOf(run)
+    if (run.agent === 'codex' && !managedFor(run.agent)) await heedRules(run)
+    const source = openSource(addressOf(run), { sources: home.sources, agent: run.agent, loads })
+    hide(source.secrets)
+    return source
+  }
+
+  function addressOf(run) {
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Add it again there, or send the job to another account.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-    const source = openSource(known[run.source], { sources: home.sources, agent: run.agent, loads })
-    hide(source.secrets)
-    return source
+    return known[run.source]
+  }
+
+  async function heedRules({ agent, work }) {
+    const ruled = await accounts.ruledNow({ ...rules, version: agents.find(({ id }) => id === agent)?.version, signal: work.signal })
+    if (ruled) throw Object.assign(new Error(COMPANY_SAYS.codex('')), { reason: 'source_managed' })
+    if (ruled === undefined) throw new Error(RULES_UNASKED)
   }
 
   const modelOf = run => run.model ?? run.near?.model ?? null
@@ -707,6 +720,7 @@ export function createRunner({
       source = await sourceOf(run)
     } catch (error) {
       void drop()
+      if (run.state !== 'preparing' || lifetime.signal.aborted) return
       return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
@@ -1115,7 +1129,7 @@ export function createRunner({
 
   function facts(more) {
     hideKeys()
-    const sources = reportSources(home, { managed })
+    const sources = reportSources(home, { managed: agent => managed(agent) ?? (agent === 'codex' && accounts.ruled()) })
     const shown = agents?.map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
     return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }

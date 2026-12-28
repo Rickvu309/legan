@@ -26,6 +26,11 @@ const hostOf = address => new URL(address).host
 const isHere = address => URL.canParse(address) && /^(localhost|127\.[\d.]+|\[::1\])(:\d+)?$/.test(hostOf(address))
 const kindOf = ({ address, key }) => !key && isHere(address) ? 'local' : 'key'
 
+const COMPANY_SAYS = {
+  claude: `Company settings on this computer decide which AI ${PROGRAMS.claude} uses, so Legan sends no work to it here.`,
+  codex: 'Your company’s settings for Codex can decide which AI it uses, so Legan sends no work to it here.',
+}
+
 export function reportSources(home, { managed = managedFor } = {}) {
   if (process.platform === 'win32') return []
   let known, problemOf
@@ -76,7 +81,7 @@ async function keptOut(home, api) {
   }
 }
 
-async function add(home, values, { print, terminal, now, managed }) {
+async function add(home, values, { print, terminal, now, managed, ruled }) {
   const { ask, close } = terminal()
   try {
     const name = values.name?.trim() || await ask('Name, as you will see it in Legan: ')
@@ -101,7 +106,7 @@ async function add(home, values, { print, terminal, now, managed }) {
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')
     if (agent === 'codex') print('Codex needs an address that speaks OpenAI’s Responses API. One that only speaks Chat Completions doesn’t work.')
-    if (managed(agent)) print(`Company settings on this computer decide which AI ${PROGRAMS[agent]} uses, so Legan sends no work to it here.`)
+    if (managed(agent) || (agent === 'codex' && await ruled())) print(COMPANY_SAYS[agent])
     return 0
   } catch (error) {
     print(error.message)
@@ -111,14 +116,14 @@ async function add(home, values, { print, terminal, now, managed }) {
   }
 }
 
-export async function sourceCommand(home, args, { print, terminal = askOn, now = Date.now, managed = managedFor, api } = {}) {
+export async function sourceCommand(home, args, { print, terminal = askOn, now = Date.now, managed = managedFor, ruled = () => false, api } = {}) {
   const { positionals: [action, name, ...more], values } = read(args) ?? { positionals: [], values: null }
   if (values === null || (action === 'add' && name)) { print(KEY_OUTSIDE); print(usage(USAGE)); return 64 }
   if (process.platform === 'win32') { print('Legan uses an AI address with a key on Linux and macOS only.'); return 1 }
   if (action === 'add') {
     const reason = await keptOut(home, api)
     if (reason) { print(reason); return 1 }
-    return add(home, values, { print, terminal, now, managed })
+    return add(home, values, { print, terminal, now, managed, ruled })
   }
   if (action === 'list' && !name) {
     const known = Object.values(home.readSources())
