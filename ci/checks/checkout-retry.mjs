@@ -35,6 +35,7 @@ function commentsCheckout(steps) {
     && typeof fetch === 'string'
     && fetch.includes('refs/heads/main:refs/remotes/origin/main')
     && fetch.includes('git merge-base origin/main HEAD')
+    && fetch.includes('git cat-file -e "$parent"')
     && isDeepStrictEqual(clean, cleanup)
     && retry?.id === 'retry'
     && retry?.if === failed

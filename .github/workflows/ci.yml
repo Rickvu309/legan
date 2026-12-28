@@ -788,7 +788,9 @@ jobs:
             if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
             base=$(git merge-base origin/main HEAD)
             git rev-list "$base"..HEAD >/dev/null
-            while read -r commit; do git rev-parse "$commit"^@ >/dev/null; done < <(git rev-list "$base"..HEAD)
+            while read -r commit; do
+              while read -r parent; do git cat-file -e "$parent"; done < <(git cat-file commit "$commit" | sed -n 's/^parent //p')
+            done < <(git rev-list "$base"..HEAD)
           fi
       - *clean-checkout
       - &retry-comments
