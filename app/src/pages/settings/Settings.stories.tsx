@@ -91,6 +91,10 @@ export const WorkspaceTimeZoneUnset = workspaceWithZone('')
 export const WorkspaceTimeZoneOldLabel = workspaceWithZone('Ho Chi Minh City (GMT+7)')
 export const WorkspaceTimeZoneAt320: Story = {
   ...inFrame('pages--workspace-time-zone-old-label', 320, 'Workspace time zone at 320'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--workspace-time-zone-old-label', (found: Document) => found.body.textContent!.includes('Asia/Ho Chi Minh'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
 }
 
 export const SettingsMembers: Story = { ...page('/settings/members'), name: 'Members' }
