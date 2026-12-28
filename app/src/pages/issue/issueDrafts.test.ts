@@ -59,3 +59,13 @@ test('the issue leaves its description out only when the tool’s input holds th
   assert.equal(asked({ ...blank, description }), description)
   assert.equal(asked({ ...working, description, outside: true }), description)
 })
+
+test('creating an issue clears its slot with just the files sent on that issue', async () => {
+  const { finishForm } = await import('./issueDrafts.ts')
+  const { update, getState } = await import('../../lib/store.ts')
+  update({ issueDrafts: { mkt: working, 'mkt:2': blank } })
+  const ready = [{ fileId: 'file-1', name: 'report', size: 4, text: 'ok', lineCount: 1, truncated: false }]
+  const calls: unknown[] = []
+  finishForm('mkt', { clear: sent => calls.push(sent) }, ready)
+  assert.deepEqual([getState().issueDrafts, calls], [{ 'mkt:2': blank }, [ready]])
+})

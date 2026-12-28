@@ -1,4 +1,5 @@
 import type { AppState } from '../store.ts'
+import { draftFiles } from './draftFiles.ts'
 import { ONE_WRITER, PREFIX, keysOf } from './device.ts'
 import { OWNERS, REST } from './owners.ts'
 import type { TabLocks } from './tabs.ts'
@@ -161,6 +162,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   const current = store.getState()
   store.update(Object.fromEntries(SLICES.map(slice => [slice, { ...saved[slice], ...current[slice] }])))
   const last = Object.fromEntries(SLICES.map(slice => [slice, store.getState()[slice] ?? {}])) as Record<Slice, Data>
+  const attachments = draftFiles(id => readDraft(storage, account, 'composerDrafts', id))
   const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
   let timer: unknown = null
   let told = false
@@ -174,13 +176,17 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
     timer = null
     if (!SLICES.some(slice => dirty[slice].size)) return true
     const older = olderOf(storage, account)
+    attachments.prepare()
     const put = () => {
       let done: Written = true
       const all = SLICES.flatMap(slice => [...dirty[slice]].map(id => ({ slice, id, gone: !VALID[slice](last[slice][id]) })))
       for (const { slice, id } of all.sort((a, b) => Number(b.gone) - Number(a.gone))) {
-        const stored = writeDraft(storage, account, slice, id, last[slice][id], older)
-        if (stored === true) dirty[slice].delete(id)
-        else if (done !== 'full' && (stored || done !== 'most')) done = stored
+        const value = last[slice][id]
+        const stored = writeDraft(storage, account, slice, id, slice === 'composerDrafts' ? attachments.merge(id, value) : value, older)
+        if (stored === true) {
+          dirty[slice].delete(id)
+          if (slice === 'composerDrafts') attachments.saved(id)
+        } else if (done !== 'full' && (stored || done !== 'most')) done = stored
       }
       return done
     }
@@ -209,6 +215,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       if (after === before) continue
       for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
         if (before[id] === after[id]) continue
+        if (slice === 'composerDrafts') attachments.change(id, before[id], after)
         dirty[slice].delete(id)
         dirty[slice].add(id)
         any = true
