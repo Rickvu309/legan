@@ -147,31 +147,35 @@ export function forgetReply(id: string, requestId: string): void {
 
 const stopsKey = (id: string): DraftKey => `session:${id}:stop:unsent`
 const MOST_STOPS = 5
-const readStops = (saved: string | undefined): string[] => {
+type Stop = string | { tried: string[]; issueId: string | null }
+const readStops = (saved: string | undefined): Stop[] => {
   try {
     const list: unknown = JSON.parse(saved ?? '[]')
-    return Array.isArray(list) ? list.filter(stop => typeof stop === 'string') : []
+    return Array.isArray(list) ? list.filter(stop => typeof stop === 'string' || (Array.isArray(stop?.tried) && stop.tried.every((id: unknown) => typeof id === 'string'))) : []
   } catch {
     return []
   }
 }
-const stopsOf = (id: string): string[] => readStops(getState().composerDrafts?.[stopsKey(id)])
-function keepStops(id: string, stops: readonly string[]): void {
+const stopsOf = (id: string): Stop[] => readStops(getState().composerDrafts?.[stopsKey(id)])
+function keepStops(id: string, stops: readonly Stop[]): void {
   if (stops.length || stopsOf(id).length) saveDraft(stopsKey(id), stops.length ? JSON.stringify(stops.slice(-MOST_STOPS)) : '')
 }
 
-function addStop(id: string, requestId: string): void {
-  unmarkSent(requestId)
-  keepStops(id, [...stopsOf(id).filter(stop => stop !== requestId), requestId])
+export function addStop(id: string, request: Stop): void {
+  const stops = stopsOf(id)
+  if (typeof request === 'string') unmarkSent(request)
+  else if (stops.some(stop => typeof stop !== 'string')) return
+  keepStops(id, [...stops.filter(stop => stop !== request), request])
 }
 
 export function dropStop(id: string, requestId: string): void {
   const stops = stopsOf(id)
-  if (stops.includes(requestId)) keepStops(id, stops.filter(stop => stop !== requestId))
+  const left = stops.filter(stop => typeof stop === 'string' ? stop !== requestId : !stop.tried.includes(requestId))
+  if (left.length !== stops.length) keepStops(id, left)
 }
 
 const STOPS = /^session:([^:]+):stop:unsent$/
-export const keptStops = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, string[]][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
+export const keptStops = ({ composerDrafts }: Partial<Pick<AppState, 'composerDrafts'>>): [string, Stop[]][] => Object.entries(composerDrafts ?? {}).flatMap(([key, saved]) => {
   const id = STOPS.exec(key)?.[1]
   return id ? [[id, readStops(saved)]] : []
 })

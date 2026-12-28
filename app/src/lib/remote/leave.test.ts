@@ -261,6 +261,13 @@ test('a comment that wasn’t saved is named once for its issue, also beside one
 })
 const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
 
+test('signing out counts a reply waiting for the first run as unsent before and after a reload', () => {
+  const composerDrafts = { 'start:ses-1': 'edited' }
+  const pendingWork = { 'ses-1': { waitingForFirst: true } }
+  assert.deepEqual(countedIn({ composerDrafts, pendingWork }), ['messages/ses-1 stuck'])
+  assert.deepEqual(countedIn({ composerDrafts }), ['messages/ses-1 stuck'])
+})
+
 test('whatever was written or attached and not sent is asked about, once for each message, and so is every started record that has content', () => {
   const file = (state: string) => JSON.stringify([{ key: 'k', name: 'lease.pdf', state }])
   assert.deepEqual(countedIn({ composerDrafts: {

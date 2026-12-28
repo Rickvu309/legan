@@ -229,7 +229,7 @@ test('the migration keeps every old row, replies to old messages find their item
     before.db.query("insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at) values ($1, 'acct_old', 'ISS-2', $2, 'sent', $3, $4)", [key, channel, JSON.stringify(payload), new Date(Date.UTC(2026, 10, 1, 0, 1, second))])
   await send('channels:reply:run_1:0', 'telegram', { kind: 'text', text: 'Part one.' }, 1)
   await send('channels:reply:run_1:1', 'telegram', { kind: 'file', fileId: 'file_1', name: 'memo.docx', caption: 'memo.docx' }, 1)
-  await send('channels:reply:run_2', 'email', { to: 'an@khachhang.vn', subject: 'Re: Old request', text: 'Words of an old reply', messageId: '<legan.1@in.legan.app>', inReplyTo: '<old.1@khachhang.vn>', references: [], replyTo: 'x', files: [] }, 2)
+  await send('channels:reply:run_2', 'email', { to: 'an@khachhang.vn', subject: 'Re: Old request', text: 'Words of an old reply', messageId: '<legan.1@in.legan.app>', inReplyTo: '<old.1@khachhang.vn>', references: [], replyTo: 'x', files: [{ name: 'old.txt' }, { fileId: 'file_2', name: 'new.txt' }] }, 2)
   await send('channels:reply:run_3', 'email', {}, 3)
   await before.db.query("insert into channels_outbound (id, account_id, work_item_id, channel, bot_id, chat_id, telegram_message_id, created_at) values ('out_1', 'acct_old', 'ISS-2', 'telegram', $1, $2, 900, now())", [BOT_ID, an.id])
   await before.close()
@@ -245,13 +245,18 @@ test('the migration keeps every old row, replies to old messages find their item
   await s.copy()
   await db.query('update channels_inbound set recorded = false')
   await s.copy()
+  const [listed] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'old-issue', collection: 'issues', id: 'ISS-2', op: 'put', data: { team: null, title: 'Old request', status: 'done', priority: 'none', assignee: null, creator: null, labels: [] } }])
+  assert.equal(listed?.status, 'applied')
   const entries = ((await (await s.app.request('/api/bot/history', { headers })).json()) as { entries: Entry[] }).entries.toReversed()
   assert.deepEqual(entries.map(e => [e.author, e.origin, e.itemId, e.text, e.content, entries.findIndex(p => p.id === e.belongsTo)]), [
     ['person', 'outside', 'ISS-1', null, { subject: 'Old request', from: { address: 'an@khachhang.vn', name: 'An' }, files: [] }, -1],
     ['person', 'outside', 'ISS-2', 'An old forward, perhaps', { files: [] }, -1],
     ['legan', 'outside', 'ISS-2', 'Part one.', { files: [{ fileId: 'file_1', name: 'memo.docx' }] }, -1],
-    ['legan', 'outside', 'ISS-2', null, { subject: 'Re: Old request', to: 'an@khachhang.vn', files: [] }, 0],
+    ['legan', 'outside', 'ISS-2', null, { subject: 'Re: Old request', to: 'an@khachhang.vn', files: ['old.txt', { fileId: 'file_2', name: 'new.txt' }] }, 0],
   ])
+  const saved = await (await s.app.request('/api/bot/export', { headers })).text()
+  assert.match(saved, /Files: old\.txt, new\.txt/)
+  assert.doesNotMatch(saved, /file_2/)
   assert.deepEqual(await counts(), { inbound: 5, sends: 4, outbound: 1 })
 
   await onTelegram(s, accountId)

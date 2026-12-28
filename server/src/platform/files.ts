@@ -14,18 +14,21 @@ export type FileStore = {
   open(key: string): Readable
   remove(key: string): Promise<void>
   removeFolder(key: string): Promise<void>
+  writing?: ReadonlySet<string>
 }
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)*$/
 
 export function diskFileStore(root: string): FileStore {
   const base = resolve(root)
+  const writing = new Set<string>()
   const path = (key: string) => {
     const full = join(base, key)
     if (!KEY.test(key) || !full.startsWith(base + sep)) throw new Error(`Invalid file key ${JSON.stringify(key)}`)
     return full
   }
   return {
+    writing,
     async put(key, body) {
       const target = path(key)
       await mkdir(dirname(target), { recursive: true })
@@ -39,12 +42,15 @@ export function diskFileStore(root: string): FileStore {
           done(null, chunk)
         },
       })
+      writing.add(partial)
       try {
         await pipeline(body instanceof Readable ? body : Readable.from([body]), count, createWriteStream(partial))
         await rename(partial, target)
       } catch (error) {
         await rm(partial, { force: true })
         throw error
+      } finally {
+        writing.delete(partial)
       }
       return { size, sha256: hash.digest('hex') }
     },
