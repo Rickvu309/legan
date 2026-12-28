@@ -11,7 +11,8 @@ export type CheckBlock = BlockBase & InlineText & { type: 'check'; done: boolean
 export type QuoteBlock = BlockBase & InlineText & { type: 'quote' }
 export type CalloutBlock = BlockBase & InlineText & { type: 'callout' }
 export type CodeBlock = BlockBase & { type: 'code'; text: string }
-export type TableBlock = BlockBase & { type: 'table'; chartKind?: PaintedChart['kind']; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
+export type TableBlock = BlockBase & { type: 'table'; chartKind?: ChartKind; rows: string[][]; cellHtml?: (string | null)[][]; text?: '' }
+export type ChartKind = 'column' | 'bar' | 'line'
 export type PictureBlock = BlockBase & { type: 'picture'; file: string; alt: string; width: number; height: number }
 export type IssueLinkBlock = BlockBase & { type: 'issue'; ref: string }
 export type DocLinkBlock = BlockBase & { type: 'doc'; ref: string }
@@ -56,7 +57,7 @@ export type Slide = {
 
 export type SlideText = { node: string; text: string; title?: boolean; over?: boolean }
 
-export type PaintedChart = { node: string; kind: 'column' | 'bar' | 'line'; categories: string[]; series: { name: string; values: (number | null)[] }[] }
+export type PaintedChart = { node: string; kind: ChartKind; categories: string[]; series: { name: string; values: (number | null)[] }[] }
 
 export type PaintedSlide = { id: string; title: string; notes: string; html: string; ready?: boolean; texts?: SlideText[]; charts?: PaintedChart[] }
 
