@@ -11,7 +11,6 @@ import { StillPicture } from './PictureBlock.tsx'
 import { safeHref, toHtml } from './richText.ts'
 import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
-import { useScrollCue } from './tableScroll.ts'
 import './DocHistory.css'
 
 export function RunText({ runs }: { runs: Run[] }) {
@@ -40,10 +39,9 @@ const ROLES: { [kind in BlockEntry['kind']]?: string } = { added: 'insertion', r
 const isAmount = (text: string) => numericColumns([['', ''], ['', text]])[1]
 
 function TableText({ block }: { block: Extract<DocBlock, { type: 'table' }> }) {
-  const [cue, more] = useScrollCue()
   const numeric = numericColumns(block.rows), runs = cellRuns(block)
   return (
-    <div className={'ws-vh-table-scroll' + (more ? ' scrolls' : '')} ref={cue} role="group" aria-label="Table" tabIndex={0}>
+    <div className="ws-vh-table-scroll table-fade" role="group" aria-label="Table" tabIndex={0}>
       <table className="ws-vh-table"><tbody>{block.rows.map((row, r) => (
         <tr key={r}>{row.map((text, c) => {
           const Cell = r ? 'td' : 'th'

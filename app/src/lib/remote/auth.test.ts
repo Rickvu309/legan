@@ -38,7 +38,7 @@ test('each step sends the request the server expects', async () => {
     ['POST', '/api/auth/verify', '{"email":"a@b.co","code":"123456",a key}'],
     ['POST', '/api/auth/workspace', '{"name":"Kestrel Co"}'],
   ])
-  assert.deepEqual(calls[0], { url: '/api/auth/session', method: 'GET', headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' })
+  assert.deepEqual(calls[0], { url: '/api/auth/session', method: 'GET', headers: { accept: 'application/json', 'x-legan-page-session': 'open' }, credentials: 'same-origin', cache: 'no-store' })
   assert.equal(calls[1]?.headers['content-type'], 'application/json')
 })
 
@@ -117,4 +117,10 @@ test('signing in is done only with an answer that was read whole', async () => {
   const empty = recorder(() => reply(200))
   assert.deepEqual(await createAuthApi({ fetch: empty.fetch, pauseMs: 1 }).verify({ token: 't' }), { ok: false, status: 0, code: 'network' })
   assert.equal(empty.calls.length, 2)
+})
+
+test('the fallback signs out the sign-in of the opening page', async () => {
+  const { calls, fetch } = recorder(() => reply(204))
+  await createAuthApi({ fetch }).signOut('acct_1', 'first')
+  assert.equal(calls[0]?.headers['x-legan-page-session'], 'first')
 })

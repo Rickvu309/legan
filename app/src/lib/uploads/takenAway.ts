@@ -30,6 +30,9 @@ export function createTakenAway(hear: () => void) {
 
   return {
     has: (box: string, key: string): boolean => [box, ''].some(at => heard.has(nameOf(who(), at, key))),
+    returnTo(box: string, key: string): void {
+      heard.delete(nameOf(who(), box, key))
+    },
     say(box: string, files: readonly Taken[]): void {
       if (!who() || !files.length) return
       said = [...said.filter(({ at }) => Date.now() - at < UNSTORED_MS), ...files.map(file => ({ ...file, box, at: Date.now() }))]

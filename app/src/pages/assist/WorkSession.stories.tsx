@@ -1795,11 +1795,11 @@ export const SessionResultActions = docStory('Session result shows the document 
   await expect(within(older).getAllByRole('button').map(button => button.textContent)).toEqual(['Open'])
 })
 
-export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once someone else’s version replaces it', {}, async ({ canvasElement }) => {
+export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once a newer run replaces it', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
   await expect(card.querySelector('.ses-doc-page')).toBeVisible()
-  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, reason: 'saved', run: null, by: s.session.me }] }))
+  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, run: 'another-run' }] }))
   await waitFor(() => expect(card.querySelector('.ses-doc-page')).toBeNull())
   await expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Open', 'Ask again'])
   restoreOne()

@@ -1,4 +1,4 @@
-.dtable { width: 100%; min-width: 0; padding: 0 var(--space-2); overflow-x: auto; }
+.dtable { position: relative; width: 100%; min-width: 0; padding: 0 var(--space-2); overflow-x: auto; }
 .dtable-table { width: 100%; min-width: var(--table-min, 0); border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: var(--text-sm); }
 
 .dtable-th { height: 36px; padding: 0 var(--space-3); text-align: left; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--caption); white-space: nowrap; }
