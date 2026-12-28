@@ -26,12 +26,11 @@ const TOLD_ELSEWHERE = new Map([
   ['documents', ['title', 'parent', 'body', 'slides', 'design']],
 ])
 
-const WHY = new Map([
-  ['too_large', 'It’s too large. Make it smaller, then try again.'],
-  ['deleted', 'It was deleted.'],
-  ['not_found', 'It was deleted.'],
-  ['server_owned', 'It can’t be changed here.'],
-])
+const why = (reason: string | undefined, collection: string): string => {
+  if (reason === 'too_large') return 'It’s too large. Make it smaller, then try again.'
+  const kind = KINDS.get(collection)
+  return kind && (reason === 'deleted' || reason === 'not_found') ? `The ${kind} was deleted.` : ''
+}
 
 const isToldElsewhere = ({ op, collection, data }: RefusedChange): boolean => {
   const fields = TOLD_ELSEWHERE.get(collection)
@@ -54,7 +53,7 @@ export function tellNotSaved(client: RefusingClient, nameOf: Naming, say: (text:
   const tell = () => {
     const [first, ...others] = waiting.flatMap(({ change, reason }) => {
       const failed = whatFailed(change, nameOf)
-      return failed ? [[failed, WHY.get(reason ?? '')].filter(Boolean).join(' ')] : []
+      return failed ? [[failed, why(reason, change.collection)].filter(Boolean).join(' ')] : []
     })
     waiting = []
     if (first) say(others.length ? `${others.length + 1} changes weren’t saved.` : first)

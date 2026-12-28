@@ -112,7 +112,7 @@ test('Settings and Favorites: a refused change is told', async () => {
   const page = await opened({ reason: 'server_owned' })
   await page.change('settings', () => ({ theme: 'dark' }))
   await page.change('favorites', () => ['ENG-1'])
-  assert.deepEqual(page.said, ['Your change to Settings wasn’t saved. It can’t be changed here.', 'Your change to Favorites wasn’t saved. It can’t be changed here.'])
+  assert.deepEqual(page.said, ['Your change to Settings wasn’t saved.', 'Your change to Favorites wasn’t saved.'])
   page.stop()
 })
 
@@ -123,7 +123,7 @@ test('it says why when the server gave a reason a person can use', async () => {
   large.stop()
   const gone = await opened({ reason: 'deleted' })
   await gone.change('labels', rows => rows.map(row => ({ ...row, name: 'Fault' })))
-  assert.deepEqual(gone.said, ['Your change to the label “Bug” wasn’t saved. It was deleted.'])
+  assert.deepEqual(gone.said, ['Your change to the label “Bug” wasn’t saved. The label was deleted.'])
   gone.stop()
 })
 
