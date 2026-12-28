@@ -409,6 +409,12 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[cancelled]')) { step('c1', 'write', { file_path: 'note.md', content: 'x' }, 'failed'); console.error('permission required: Write was not run'); return end('cancelled') }
   if (prompt.includes('[broken]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }
   if (prompt.includes('[unkept]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { unkept: true }) }
+  if (prompt.includes('[limited]')) {
+    const file = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+    fs.mkdirSync(file, { recursive: true })
+    fs.appendFileSync(file + '/updates.jsonl', JSON.stringify({ timestamp_us: Date.now() * 1000, method: '_x.ai/session/update', params: { sessionId: session, update: { sessionUpdate: 'retry_state', type: 'exhausted', attempts: 0, reason: 'API error (status 429 Too Many Requests): Slow down please', is_rate_limited: true } } }) + '\\n')
+    out({ type: 'error', message: 'Slow down please' }); console.error('Error: Slow down please'); process.exitCode = 1; return
+  }
   if (prompt.includes('[lingers]')) { out({ type: 'error', message: 'Not signed in. To authenticate without a browser, run:' }); setInterval(() => {}, 1000); return }
   if (prompt.includes('[unheld]')) { process.stderr.write('note\\nwarning: Deny rule Read(/a/) from --de'); setTimeout(() => process.stderr.write('ny matches no path: a pattern ending. Fix or remove it.\\n' + 'x'.repeat(5000)), 50); setTimeout(() => { say('Fine.'); end('end_turn'); process.exit(0) }, prompt.includes('[slow]') ? 60000 : 100); return }
   if (prompt.includes('[no-end]')) { say('Half of it'); return }
