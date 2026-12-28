@@ -6,7 +6,7 @@ import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
 import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
-import { capture, runCheck } from './checks.mjs'
+import { capture, runCheck, saveLog } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { newestOnRemote } from './newest.mjs'
@@ -406,7 +406,8 @@ export async function commandRun(command, log, place, online, context, timeout =
     start = contained(command, sandboxOf(place, context, online))
   } catch (error) {
     if (!(error instanceof NotArranged)) throw error
-    writeFileSync(log, `${error.message}\n`, { mode: 0o600 })
+    const message = `${error.message}\n`
+    saveLog(log, typeof log === 'function' ? cleaner(place, secrets)(message) : message)
     return { status: 'not_run', exitCode: null, durationMs: null, reason: error.message, needs: false, unsaved: null, noSandbox: false }
   }
   const { left, ...ended } = await runCommand(start, { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
