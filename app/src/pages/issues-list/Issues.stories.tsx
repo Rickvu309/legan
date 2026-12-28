@@ -139,6 +139,41 @@ export const CommandMenuToSearch: Story = {
     await expect(await within(canvasElement).findByRole('combobox', { name: 'Search' })).toHaveValue('zzqqxx')
   },
 }
+export const CommandMenuIssueKey: Story = {
+  ...page('/issues'),
+  name: 'Command menu opens a matching issue key directly',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const query = await screen.findByRole('combobox', { name: /Type a command/ })
+    await userEvent.type(query, 'ADV-999999')
+    await waitFor(() => expect(screen.getByRole('option', { name: /Go to Search/ })).toBeVisible())
+    await userEvent.clear(query)
+    await userEvent.type(query, 'adv1')
+    const title = getState().issues.find(i => i.id === 'ADV-1')!.title
+    const result = await screen.findByRole('option', { name: /ADV-1/ })
+    await expect(result).toHaveTextContent(title)
+    await expect(result).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveValue(title)
+  },
+}
+export const CommandMenuIssuePrefix: Story = {
+  ...page('/issue/ADV-1056', { setup: () => {
+    insert('issues', { id: 'ADV-1056', title: 'Meeting summary', team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] })
+  } }),
+  name: 'An exact issue key comes before actions for a longer key',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Meeting summary')
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'ADV-1')
+    const title = getState().issues.find(i => i.id === 'ADV-1')!.title
+    await expect(await screen.findByRole('option', { name: 'ADV-1 ' + title })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue(title))
+  },
+}
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
 export const BoardRelationships: Story = {
   ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
