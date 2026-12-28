@@ -6,7 +6,7 @@ import { useStore } from '../../lib/store.ts'
 import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { ProposedIssues } from './ProposedIssues.tsx'
 import { fillFields } from './fillFields.ts'
-import { KIND, OUTCOME, coverOf, editedFrom, explains, outcomeOf, placeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
+import { OUTCOME, coverOf, editedFrom, explains, kindOf, outcomeOf, placeOf, previewLines, resultLine, textVersion } from './resultCard.ts'
 import type { Cover, ResultItem } from './resultCard.ts'
 import type { Doc, VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
@@ -127,7 +127,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
     <>
       <article className={'ses-doc is-card is-result' + (open ? ' is-open' : '') + (className ? ' ' + className : '')} data-outcome={outcome}
         aria-labelledby={`${id}-title ${id}-line`} aria-current={open || undefined} onClick={press}>
-        <CardHead id={id} icon={KIND[item.kind].icon} title={title} line={resultLine(item, { changes, restorer, edited })} why={why}>
+        <CardHead id={id} icon={kindOf(item.kind).icon} title={title} line={resultLine(item, { changes, restorer, edited })} why={why}>
           <Button size="sm" aria-label={`Open ${title}`} onClick={openIt}>Open</Button>
           {exportable && item.checks && <Button size="sm" aria-label={`Download ${title}`} onClick={() => download(doc)}>Download</Button>}
           {exportable && !item.checks && (

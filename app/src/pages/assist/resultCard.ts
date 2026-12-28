@@ -37,7 +37,7 @@ export const OUTCOME: Record<Outcome, OutcomeRow> = {
   updated: { words: (item, { changes }) => ['Updated', (changes ?? 0) > 0 && plural(changes!, 'change'), `Version ${item.n}`], countsChanges: true },
 }
 
-export const KIND: Record<ResultItem['kind'], { label: string; icon: string }> = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
+const KIND: Record<ResultItem['kind'], { label: string; icon: string }> = { document: { label: 'Document', icon: 'docRow' }, deck: { label: 'Deck', icon: 'deck' } }
 
 export const kindOf = (kind: string): { label: string; icon: string } => KIND[kind as ResultItem['kind']] ?? KIND.document
 
