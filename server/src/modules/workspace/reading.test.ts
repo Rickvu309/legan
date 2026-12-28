@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId, type Tx } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
-import { readingIn } from './reading.ts'
+import { personIn, readingIn } from './reading.ts'
 
 const workspace = newId('acct')
 const person = newId('acct')
@@ -45,6 +45,52 @@ test('workspace roles and document roles follow the current membership', t => fi
   const guest = await readingIn(tx, reader, async () => ({ role: 'Guest', sole: false, rightsRevision: '0' }))
   assert.equal(guest.documentRole({ visibility: 'Workspace' }), null)
   assert.equal(guest.documentRole({ access: [{ person, role: 'Can edit' }] }), 'Can edit')
+}))
+
+const STORED_OWNER = 'mv'
+const roles = async (tx: Tx, docs: readonly unknown[]) => {
+  const ask = async (who: typeof reader, role: 'Owner' | 'Admin' | 'Member') => {
+    const { documentRole } = await readingIn(tx, who, async () => ({ role, sole: false, rightsRevision: '0' }))
+    return docs.map(doc => documentRole(doc))
+  }
+  return { owner: await ask(owner, 'Owner'), admin: await ask(reader, 'Admin'), member: await ask(reader, 'Member') }
+}
+
+test('the stored id of the owner and their account id name one person, and nobody else', t => fixture(t, async tx => {
+  const another = newId('acct')
+  for (const [stored, isOwner] of [[STORED_OWNER, true], [workspace, true], [person, false]] as const) {
+    await tx.query('delete from workspace_records')
+    await tx.query(`insert into workspace_records values
+      ($1,'teams','board',jsonb_build_object('access','private','members',jsonb_build_array($2::text)),false),
+      ($1,'teams','others',jsonb_build_object('access','private','members',jsonb_build_array($3::text)),false),
+      ($1,'projects','launch',jsonb_build_object('team','others','members',jsonb_build_array($2::text)),false)`, [workspace, stored, another])
+    const docs = [
+      { owner: stored, draft: true },
+      { owner: another, visibility: 'Restricted', access: [{ person: stored, role: 'Can view' }] },
+      { owner: another, visibility: 'Restricted', access: [{ person: stored, role: 'Owner' }] },
+      { owner: another, visibility: 'Board', team: 'board' },
+      { owner: another, visibility: 'Launch', project: 'launch' },
+    ]
+    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit'], docs.map(() => null)]
+    assert.deepEqual(await roles(tx, docs), isOwner ? { owner: open, admin: closed, member: closed } : { owner: closed, admin: open, member: open }, stored)
+  }
+}))
+
+test('only the stored id of the owner is read as the account id, and anything else comes back as it was', () => {
+  const list = [STORED_OWNER]
+  const values = [workspace, person, 'MV', ' mv', '', null, undefined, 0, list, { id: STORED_OWNER }]
+  assert.equal(personIn(workspace, STORED_OWNER), workspace)
+  assert.deepEqual(values.map(value => personIn<unknown>(workspace, value) === value), values.map(() => true))
+})
+
+test('a lead or an assignee alone opens nothing, whichever id names them', t => fixture(t, async tx => {
+  for (const stored of [STORED_OWNER, workspace, person]) {
+    await tx.query('delete from workspace_records')
+    await tx.query(`insert into workspace_records values
+      ($1,'teams','board',jsonb_build_object('access','private','lead',$2::text,'members','[]'::jsonb),false)`, [workspace, stored])
+    const docs = [{ owner: newId('acct'), visibility: 'Board', team: 'board' }, { owner: newId('acct'), assignee: stored, visibility: 'Restricted' }]
+    assert.deepEqual(await roles(tx, docs), { owner: [null, null], admin: [null, null], member: [null, null] }, stored)
+  }
 }))
 
 test('document places use live team and project ids within the workspace', t => fixture(t, async tx => {
