@@ -152,19 +152,22 @@ async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-test('a finished report goes first and a download waits at most two turns while builds keep starting', async () => {
-  const order: string[] = []
-  const queue = (line: 'starts' | 'results' | 'downloads', account: string) => inTurn(async () => {
-    order.push(line)
-  }, { line, account })
-  const jobs = await whileTaken(async () => [
-    ...['a', 'b', 'c', 'd'].map(account => queue('starts', account)),
-    queue('downloads', 'reader'),
-    queue('results', 'finished'),
-  ])
-  await Promise.all(jobs)
-  assert.equal(order[0], 'results')
-  assert.ok(order.slice(0, 3).includes('downloads'))
+test('a download follows two builds and lets up to four jobs go first while finished reports wait', async () => {
+  async function orderOf(builds: number, reports: number) {
+    const order: string[] = []
+    const queue = (line: 'starts' | 'results' | 'downloads', account: string) => inTurn(async () => void order.push(line), { line, account })
+    const jobs = await whileTaken(async () => [
+      ...Array.from({ length: builds }, (_, n) => queue('starts', String(n))),
+      queue('downloads', 'reader'),
+      ...Array.from({ length: reports }, (_, n) => queue('results', String(n))),
+    ])
+    await Promise.all(jobs)
+    return order
+  }
+  assert.deepEqual(await orderOf(3, 0), ['starts', 'starts', 'downloads', 'starts'])
+  assert.deepEqual(await orderOf(2, 1), ['results', 'starts', 'downloads', 'starts'])
+  assert.deepEqual(await orderOf(0, 5), ['results', 'results', 'results', 'results', 'downloads', 'results'])
+  assert.deepEqual(await orderOf(1, 4), ['results', 'results', 'starts', 'results', 'downloads', 'results'])
 })
 
 test('while downloads of three accounts never stop, a result, a file for a channel and a start each get their turn in a short time', async () => {
