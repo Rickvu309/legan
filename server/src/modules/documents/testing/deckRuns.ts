@@ -22,7 +22,7 @@ export const toolsOf = (spec: RunSpec): Tools => {
   return spec.tools
 }
 
-export async function setup(engine: { on?: boolean } = {}) {
+export async function setup(engine: { on?: boolean; working?: number } = {}) {
   let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
