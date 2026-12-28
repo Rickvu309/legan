@@ -40,8 +40,8 @@ const USE_COLUMNS = 'machine_id, mark, name, state, forms, limited'
 
 const shown = ({ machine_id, mark: by, name: called, state, forms, limited }: UseRow): Omit<HubUse, 'id'> => ({ machine: machine_id, mark: by, name: called, state, forms, limited })
 
-export async function usesOf(q: Queryable, accountId: AccountId, machineId: MachineId | null, lock: '' | 'for share'): Promise<UseRow[]> {
-  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses where account_id = $1 and ($2::text is null or machine_id = $2) order by machine_id ${lock}`, [accountId, machineId])
+export async function usesOf(q: Queryable, accountId: AccountId, machineIds: readonly string[] | null, lock: '' | 'for share'): Promise<UseRow[]> {
+  const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses where account_id = $1 and ($2::text[] is null or machine_id = any($2)) order by machine_id ${lock}`, [accountId, machineIds])
   return rows
 }
 
@@ -108,7 +108,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
       if (!field.success) return
       const { uses } = field.data
       if (!uses || !open(accountId)) return end(tx, accountId, machineId)
-      const [before] = await usesOf(tx, accountId, machineId, '')
+      const [before] = await usesOf(tx, accountId, [machineId], '')
       const forms = uses.forms ?? (before?.mark === uses.mark ? before.forms : [])
       const next: UseRow = { machine_id: machineId, ...uses, forms }
       if (isDeepStrictEqual(before, next)) return
