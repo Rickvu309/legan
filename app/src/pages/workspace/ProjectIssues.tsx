@@ -62,9 +62,6 @@ type IssueRowProps = {
 }
 const IssueRow = IssueListRow as ComponentType<IssueRowProps>
 
-type IssueRowMenuProps = { anchor: Anchor; ids: string[]; favorite: boolean; onFavorite: () => void; openProp: (kind: string) => void; onClose: () => void }
-const IssueRowMenu = RowMenu as ComponentType<IssueRowMenuProps>
-
 type PropMenuProps = { anchor: Anchor; ids: string[]; onClose: () => void }
 const PROP_MENU = PROP_MENUS as unknown as Record<string, ComponentType<PropMenuProps> | undefined>
 
@@ -261,7 +258,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
         defaults={{ ...defaultPrefs(scope), completed: true }} />}
       {menu && (menu.kind === 'row'
-        ? <IssueRowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
+        ? <RowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} onDeleted={() => { setSel(new Set()); setFocusId(null) }} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENU[menu.kind]; return M ? <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={() => setMenu(null)} /> : null })())}
     </>
   )
