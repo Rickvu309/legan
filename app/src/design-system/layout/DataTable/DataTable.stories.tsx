@@ -272,6 +272,7 @@ export const ScrollsSideways: Story = {
     const table = c.getByRole('table', { name: 'Projects' })
     const box = table.parentElement!
     const short = c.getByRole('table', { name: 'Short projects' }).parentElement!
+    await expect(getComputedStyle(box).position, 'the box holds the hidden texts of its cells').toBe('relative')
     await expect(short.scrollWidth, 'the short table fits its box').toBeLessThanOrEqual(short.clientWidth)
     await waitFor(() => expect(fadesOf(box), 'at the start only the right edge fades').toEqual({ drawn: true, left: 0, right: 32 }))
     await expect(fadesOf(short), 'a table that fits has no fade').toEqual(NO_FADE)
