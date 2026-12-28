@@ -105,7 +105,22 @@ test('with yes the choices move over under their own ids, and the earlier entry 
   assert.equal(await s.mine('PUT', `/machines/${old.machineId}/paused`, { paused: true }), 200)
   assert.equal(await s.mine('PUT', `/machines/${old.machineId}/at-once`, { atOnce: 4 }), 200)
   const ids = await Promise.all([s.find('agentAccounts', old, 'claude'), s.find('aiSources', old, 'src-cellar')].map(async row => (await row).id))
+  const { accountId } = s.person
+  const { seq } = await s.records.snapshot(accountId, accountId)
   assert.equal(await s.answer(now, old, true), 204)
+  for (const person of [accountId, newId('acct')]) {
+    const { records } = await s.records.snapshot(accountId, person)
+    const page = await s.records.changesSince(accountId, seq, { person })
+    assert.equal(page.resync, false)
+    assert.equal(page.more, false)
+    for (const rows of [records, page.changes]) {
+      for (const [index, collection] of ['agentAccounts', 'aiSources'].entries()) {
+        const moved = rows.findLast(row => row.collection === collection && row.id === ids[index])
+        if (person === accountId) assert.equal(moved?.data?.['machine'], now.machineId, collection)
+        else assert.equal(moved, undefined, collection)
+      }
+    }
+  }
   await s.report(now)
   assert.deepEqual(await s.states(now), KEPT)
   assert.deepEqual([(await s.find('agentAccounts', now, 'claude')).id, (await s.find('aiSources', now, 'src-cellar')).id], ids)
