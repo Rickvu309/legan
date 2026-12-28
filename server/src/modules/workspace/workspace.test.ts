@@ -19,8 +19,8 @@ function start(p: Platform): WorkspaceHandle {
 }
 
 const ws = start(platform)
-ws.policy('documents', { owner: 'documents', strictFields: ['body'], serverOwnedFields: ['agentState'] })
-ws.policy('runLog', { owner: 'runs' })
+ws.policy('documents', { owner: 'documents', reads: 'document', strictFields: ['body'], serverOwnedFields: ['agentState'] })
+ws.policy('runLog', { owner: 'runs', reads: 'owner' })
 
 const account = () => newId('acct')
 let counter = 0
@@ -303,7 +303,7 @@ test('a browser write to a server-owned field is refused, a server origin may wr
   const [kept] = await ws.mutate(a, 'browser', [put('documents', 'd-2', { title: 'z' })])
   assert.ok(kept?.status === 'applied')
   assert.deepEqual(kept.record.data, { title: 'z', agentState: 'running' })
-  assert.throws(() => ws.policy('documents', { owner: 'runs' }), /already has a policy/)
+  assert.throws(() => ws.policy('documents', { owner: 'runs', reads: 'document' }), /already has a policy/)
 })
 
 test('limits refuse one mutation by name without sinking the others, and results come back in order', async () => {
@@ -464,7 +464,7 @@ async function until(check: () => boolean, ms = 5000) {
 
 for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hubUses']) {
   test(`a repeated browser change to ${collection} gets the same server_owned refusal as a new change`, async () => {
-    ws.policy(collection, { owner: 'machines', serverOwned: true })
+    ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const a = account()
     const change = by('machines', put(collection, 'one', { name: 'Desk' }))
     assert.deepEqual(statuses(await ws.mutate(a, 'server:machines', [change])), ['applied'])
@@ -477,7 +477,7 @@ for (const collection of ['computers', 'agentAccounts', 'hubs', 'aiSources', 'hu
 }
 
 test('a server-owned collection refuses every browser put, patch and delete, and lets server origins through', async () => {
-  ws.policy('serverRuns', { owner: 'runs', serverOwned: true })
+  ws.policy('serverRuns', { owner: 'runs', reads: 'owner', serverOwned: true })
   const a = account()
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('serverRuns', 'r-1', { status: 'queued' })])), ['refused:server_owned'])
   assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [by('runs', put('serverRuns', 'r-1', { status: 'queued' }))])), ['applied'])
@@ -490,7 +490,7 @@ test('a server-owned collection refuses every browser put, patch and delete, and
 })
 
 test('a field the server derives from the text follows a browser write, in that same write', async () => {
-  ws.policy('derivedDocs', { owner: 'documents', serverOwnedFields: ['state', 'pressed'], derived: data => ({ state: data['pressed'] && data['text'] ? 'ready' : 'draft' }) })
+  ws.policy('derivedDocs', { owner: 'documents', reads: 'owner', serverOwnedFields: ['state', 'pressed'], derived: data => ({ state: data['pressed'] && data['text'] ? 'ready' : 'draft' }) })
   const a = account()
   await ws.mutate(a, 'server:documents', [by('documents', put('derivedDocs', 'd-1', { text: 'Send one email.', pressed: true, state: 'ready' }))])
   const cleared = patch('derivedDocs', 'd-1', { text: '' })
@@ -506,13 +506,13 @@ test('a field the server derives from the text follows a browser write, in that 
 })
 
 test('a policy can derive only fields the server owns', async () => {
-  ws.policy('wrongDocs', { owner: 'documents', serverOwnedFields: ['state'], derived: () => ({ text: 'Not yours.' }) })
+  ws.policy('wrongDocs', { owner: 'documents', reads: 'owner', serverOwnedFields: ['state'], derived: () => ({ text: 'Not yours.' }) })
   await assert.rejects(ws.mutate(account(), 'browser', [put('wrongDocs', 'd-1', { text: 'Mine.' })]), /derives text, which the server does not own/)
 })
 
-ws.policy('takenRuns', { owner: 'takers' })
+ws.policy('takenRuns', { owner: 'takers', reads: 'owner' })
 ws.policy('takenNotes', {
-  owner: 'takers',
+  owner: 'takers', reads: 'owner',
   openWhile: settings => settings !== 'off',
   async takes(tx, accountId, m) {
     const run = await ws.get(accountId, 'takenRuns', String(m.data?.['run']), { tx })
@@ -536,7 +536,7 @@ test('a collection whose owner takes the browser’s writes sees what came befor
 })
 
 test('a write that a collection’s owner takes gets the server_owned refusal when it repeats a change to a server-owned record', async () => {
-  ws.policy('takenComputers', { owner: 'takers', serverOwned: true })
+  ws.policy('takenComputers', { owner: 'takers', reads: 'owner', serverOwned: true })
   const a = account()
   const change = by('takers', put('takenComputers', 'c-1', { name: 'Desk' }))
   assert.deepEqual(statuses(await ws.mutate(a, 'server:takers', [change])), ['applied'])
@@ -579,7 +579,7 @@ test('text the database refuses is repaired before the owner of a collection tak
 })
 
 ws.policy('takenPages', {
-  owner: 'takers',
+  owner: 'takers', reads: 'owner',
   rewrite: async ({ id, before, next, read, past }) => ({ ...next, was: before?.['place'] ?? null, seen: [...new Set((await past(['place'])).map(one => one['place']))], open: !!(await read('takenRuns', String(next['place']))), id }),
 })
 
@@ -706,7 +706,7 @@ test('the versions of a collection are counted up to a limit, with those of dele
 
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
   const a = account()
-  ws.policy('ownedByRuns', { owner: 'runs' })
+  ws.policy('ownedByRuns', { owner: 'runs', reads: 'owner' })
   await assert.rejects(ws.mutate(a, 'server:channels', [by('channels', put('ownedByRuns', 'r-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /channels may not write ownedByRuns, which runs owns/.test(e.message))
   await assert.rejects(ws.mutate(a, 'server:channels', [by('channels', put('activity', 'act-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /which workspace owns/.test(e.message))
   await assert.rejects(ws.mutate(a, 'server:runs', [by('runs', put('unclaimed', 'u-1', {}))]), (e: WorkspaceError) => e.code === 'not_owner' && /No module owns unclaimed/.test(e.message))
@@ -715,7 +715,7 @@ test('a server module may write only the collections it owns, with mutation ids 
   assert.deepEqual((await ws.snapshot(a)).records, [], 'a refused batch writes nothing')
   assert.deepEqual(statuses(await ws.mutate(a, 'server:runs', [by('runs', put('ownedByRuns', 'r-1', {}))])), ['applied'])
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'mine' }), put('activity', 'act-0', { text: 'hi' })])), ['applied', 'applied'])
-  assert.throws(() => ws.policy('issues', { owner: 'channels' }), /already has a policy/)
+  assert.throws(() => ws.policy('issues', { owner: 'channels', reads: 'owner' }), /already has a policy/)
 })
 
 test('issues and activity change on the server only through the workspace functions, which keep the caller as origin', async () => {
@@ -791,7 +791,7 @@ test('intra-batch sequential mutations on the same record and intra-batch duplic
 })
 
 test('a stamped field is the server’s time when the browser creates the record, stays as it is on later edits, and is refused from the browser', async () => {
-  const stamped = { owner: 'factory', stampedFields: ['at'] }
+  const stamped = { owner: 'factory', reads: 'owner' as const, stampedFields: ['at'] }
   ws.policy('stampedNotes', stamped)
   const a = account()
   const before = platform.clock.now().toISOString()
@@ -873,7 +873,7 @@ test('the migration marks the issues that came from a channel or were given a me
 })
 
 test('a deleted record made again keeps its mark, and brings back only the server fields its policy names', async () => {
-  ws.policy('undoneNotes', { owner: 'factory', serverOwnedFields: ['stamp', 'yes'], undeletedFields: ['yes'], marks: { outside: ws.isOutside } })
+  ws.policy('undoneNotes', { owner: 'factory', reads: 'owner', serverOwnedFields: ['stamp', 'yes'], undeletedFields: ['yes'], marks: { outside: ws.isOutside } })
   const a = account()
   const data = { text: 'x', stamp: 1, yes: 2, outside: true }
   await ws.mutate(a, 'server:factory', [by('factory', put('undoneNotes', 'n-1', data))])
@@ -959,7 +959,7 @@ test('every other write to a project gives what the page sent', async () => {
 })
 
 test('a record marked in place keeps its number and adds no change, and one deleted before comes back marked', async () => {
-  ws.policy('markedNotes', { owner: 'factory', marks: { outside: ws.isOutside } })
+  ws.policy('markedNotes', { owner: 'factory', reads: 'owner', marks: { outside: ws.isOutside } })
   const a = account()
   await ws.mutate(a, 'browser', [put('markedNotes', 'n-1', { text: 'x' }), put('markedNotes', 'n-2', { text: 'y' }), put('markedNotes', 'n-3', { text: 'z' })])
   await ws.mutate(a, 'browser', [del('markedNotes', 'n-2')])

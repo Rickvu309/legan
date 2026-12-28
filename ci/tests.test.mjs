@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { changes } from './changes.mjs'
 import { TEST_GLOBS, isFile, selectTests, testMap } from './tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -38,10 +39,10 @@ test('a ci file runs its own test and the tests of every file that imports or na
   assert.ok(tests.includes('ci/dev/land.test.mjs'), 'land imports the title check')
   assert.ok(!tests.includes('ci/ops/deploy.test.mjs'))
   assert.ok(pick('ci/verify/journeys/sign-in.steps').tests.includes('ci/journeys.test.mjs'), 'journeys reads the steps folder')
-  assert.deepEqual(pick(at('ci/ops', 'release/harness.mjs')).tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), [])
 })
 
 test('a change to the Nx config, tools, registry, plugin, launcher, adapter or check runs both Nx tests', () => {
+  assert.ok(pick(at('ci/nx', 'projects.json')).tests.includes('ci/report-fields.test.mjs'))
   for (const path of ['nx.json', 'ci/nx/bun.lock', 'ci/nx/package.json', at('ci/nx', 'projects.json'), 'ci/nx/plugin.cjs', at('ci/nx', 'task.mjs'), at('ci/nx', 'boundaries.mjs'), at('ci/nx', 'audit.mjs'), at('ci', 'nx.mjs'), at('ci/checks', 'nx.mjs')]) {
     const { tests, why } = pick(path)
     assert.deepEqual(why, [], path)
@@ -121,4 +122,69 @@ test('a period after quoted text does not name the folder of every importing tes
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('workflow and action edits select every CI test even alongside mapped files', () => {
+  const workflows = ['ci', 'description', 'live', 'metrics', 'nx-fresh', 'red-main', 'remote', 'shaky'].map(name => `.github/workflows/${name}.yml`)
+  const checks = ['ci/checks/checkout-retry.mjs', 'ci/checks/checkout-retry.test.mjs']
+  const all = map.find(group => group.name === 'ci').tests.map(t => t.test).sort()
+  for (const paths of [[workflows[2]], [...workflows, ...checks], ['.github/actions/setup-app/action.yml'], ['.github/actions/setup-app/README.md']]) {
+    const { tests } = selectTests(root, paths, paths.length > 1 ? checks : [])
+    assert.ok(changes(paths).lanes.includes('static'))
+    assert.ok(tests.includes('ci/verify/live.test.mjs'))
+    assert.deepEqual(tests.filter(t => t.startsWith('ci/')), all)
+  }
+})
+
+test('a CI edit selects tests that read a sibling, copy it or launch it by a relative path', () => {
+  for (const [path, file] of [
+    ['ci/run.mjs', 'ci/verdict.test.mjs'],
+    ['ci/comments.mjs', 'ci/changes.test.mjs'],
+    ['ci/parse.mjs', 'ci/stories.test.mjs'],
+    ['ci/acceptance/agent.mjs', 'ci/verify/core/call-log.test.mjs'],
+  ]) assert.ok(pick(path).tests.includes(file), `${path} should select ${file}`)
+})
+
+test('an edit selects a directory reader without selecting unrelated tests', () => {
+  const { tests } = pick(at('ci/ops', 'release/harness.mjs'))
+  assert.deepEqual(tests.filter(t => !t.startsWith('ci/ops/') && t !== 'ci/tests.test.mjs'), ['ci/verify/clean-env.test.mjs'])
+})
+
+test('a helper can list a fixed folder or load a file named in pieces', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-readers-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'ci'), { recursive: true })
+  mkdirSync(join(dir, 'data/notes'), { recursive: true })
+  writeFileSync(join(dir, 'data/info.json'), '{}')
+  writeFileSync(join(dir, 'ci/read.test.mjs'), "import './helper.mjs'")
+  writeFileSync(join(dir, 'ci/helper.mjs'), `
+    const folder = 'notes'
+    const notes = resolve(import.meta.dirname, '..', 'data', folder)
+    readdirSync(notes)
+    readFileSync(join(import.meta.dirname, '..', 'data', 'info.json'))
+  `)
+  for (const path of ['data/notes/a.md', 'data/info.json']) assert.deepEqual(selectTests(dir, [path]).tests, ['ci/read.test.mjs'])
+  assert.deepEqual(selectTests(dir, ['data/other.md']).tests, [])
+})
+
+test('editing a dependency selects both its own test and the test that launches its importer', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-child-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'ci'))
+  writeFileSync(join(dir, 'ci/read.test.mjs'), "spawnSync(process.execPath, [join(import.meta.dirname, '../ci/child.mjs')])")
+  writeFileSync(join(dir, 'ci/child.mjs'), "import './dep.mjs'")
+  writeFileSync(join(dir, 'ci/dep.test.mjs'), "import './dep.mjs'")
+  writeFileSync(join(dir, 'ci/dep.mjs'), '')
+  assert.deepEqual(selectTests(dir, ['ci/dep.mjs']).tests, ['ci/dep.test.mjs', 'ci/read.test.mjs'])
+})
+
+test('an explicit sibling import cannot hide an unmapped file with the same name', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-sibling-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'ci/checks'), { recursive: true })
+  writeFileSync(join(dir, 'ci/other.test.mjs'), '')
+  writeFileSync(join(dir, 'ci/checks/read.test.mjs'), "import './child.mjs'")
+  writeFileSync(join(dir, 'ci/checks/child.mjs'), '')
+  writeFileSync(join(dir, 'ci/child.mjs'), '')
+  assert.deepEqual(selectTests(dir, ['ci/child.mjs']).tests, ['ci/checks/read.test.mjs', 'ci/other.test.mjs'])
 })

@@ -2,7 +2,15 @@ type Beside = 'word' | 'deck' | 'unchanged'
 
 const FILE_ATTACHED: Readonly<Record<Beside, string>> = { word: ' The Word file is attached.', deck: ' The PowerPoint file is attached.', unchanged: '' }
 
+const titles = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
+
 export const PDF_LINES = {
+  missing(later: string[], unavailable: string[]): string {
+    const words: string[] = []
+    if (later.length) words.push(later.length === 1 ? `The PDF of ${titles(later)} was not ready, but you can try downloading it in Legan.` : `The PDFs of ${titles(later)} were not ready, but you can try downloading them in Legan.`)
+    if (unavailable.length) words.push(`Legan can’t make ${unavailable.length === 1 ? 'a PDF' : 'PDFs'} of ${titles(unavailable)}.`)
+    return words.length ? `\n\n${words.join(' ')}` : ''
+  },
   notMade: (why: string, beside: Beside, canDownload: boolean): string => `The PDF ${why}.${beside === 'unchanged' && canDownload ? ' You can try to download it in Legan.' : FILE_ATTACHED[beside]}`,
   letters: (beside: Beside): string => `A PDF can’t show all letters in this document.${FILE_ATTACHED[beside] || ' You can download it as a Word file in Legan.'}`,
   olderDeck: (beside: Beside): string => `This deck can’t be made into a PDF.${FILE_ATTACHED[beside] || ' You can download it as a PowerPoint file in Legan.'}`,
