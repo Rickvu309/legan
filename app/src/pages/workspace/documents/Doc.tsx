@@ -64,7 +64,13 @@ onDocumentSave(e => {
     update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version!.n } }))
     if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
   }
-  else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
+  else if (e.status === 'error') {
+    const message = refusalText(e.error, 'save')
+    const text = e.copyText
+    if (text) Object.assign(options, { action: 'Copy text', onAction: () => copyWithToast(text, 'Text copied') })
+    else if (e.discard) Object.assign(options, { action: 'Discard', onAction: e.discard })
+    toast(e.discard ? `“${e.title || 'Untitled'}” wasn’t saved. ${message}` : message, options)
+  }
 })
 
 subscribe(() => {
