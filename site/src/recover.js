@@ -94,7 +94,6 @@
     }
     if (!write({ tries: state.tries + 1, last: Date.now() })) return whenReady(() => show('stuck'))
     whenReady(() => show('updating'))
-    setTimeout(() => location.reload(), GAPS_MS[state.tries])
   }
 
   addEventListener('error', event => {
