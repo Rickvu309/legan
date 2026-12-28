@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect, createServer as tcp } from 'node:net'
@@ -11,7 +10,7 @@ import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
 import { within } from './clock.mjs'
-import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider, waitEvent } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const test = (name, body) => run(name, { timeout: 30_000 }, body)
@@ -66,7 +65,7 @@ for (const [form, path] of [['Anthropic', '/v1/messages?beta=true'], ['Responses
     const { provider, port, headers } = await chain(t, {
       answer: async (_, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
-        for (const piece of pieces) { res.write(piece); await new Promise(ok => { next = ok }) }
+        for (const piece of pieces) { res.write(piece); await within(20_000, new Promise(ok => { next = ok }), 'the caller to read the streamed piece') }
         res.end()
       },
     })
@@ -75,10 +74,10 @@ for (const [form, path] of [['Anthropic', '/v1/messages?beta=true'], ['Responses
     req.end(body)
     const reader = (await answered)[Symbol.asyncIterator]()
     for (const piece of pieces) {
-      assert.equal(String((await reader.next()).value), piece)
+      assert.equal(String((await within(15_000, reader.next(), 'the next streamed answer piece')).value), piece)
       next()
     }
-    assert.equal((await reader.next()).done, true)
+    assert.equal((await within(15_000, reader.next(), 'the end of the streamed answer')).done, true)
     assert.equal(provider.requests[0].path, path)
     assert.equal(String(provider.requests[0].body), body)
   })
@@ -142,11 +141,11 @@ test('the request at the provider ends when the program leaves, and when the job
     req.end('{}')
     const res = await answered
     res.on('error', () => {})
-    await once(res, 'data')
+    await waitEvent(res, 'data', 'the provider to begin answering before the job ends')
     leave(req)
     await eventually(() => provider.requests.at(-1).left)
   }
-  assert.equal(await door.ended, null)
+  assert.equal(await within(20_000, door.ended, 'the job door to close'), null)
   assert.equal(facts.length, 1)
   await assert.rejects(ask(port, { headers, body: '{}' }))
 })

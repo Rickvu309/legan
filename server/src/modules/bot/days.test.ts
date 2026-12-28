@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { Day } from './removing.ts'
 import { answered, chat } from './testing/chat.ts'
@@ -163,12 +164,13 @@ test('an answer that begins while a day is being deleted starts again without th
   await c.handle.look()
   const turn = c.queued[0] ?? ''
   const held = Promise.withResolvers<void>()
+  t.after(() => held.resolve())
   const began = Promise.withResolvers<string>()
   const beginning = c.db.tx(async tx => {
     began.resolve((await c.handle.begin(tx, c.accountId, turn)) ?? '')
-    await held.promise
+    await waitFor('the day deletion to release the turn', held.promise)
   })
-  assert.match(await began.promise, /apples/)
+  assert.match(await waitFor('the turn to begin before its day is deleted', began.promise, { during: beginning, seen: () => `${c.queued.length} queued` }), /apples/)
   const removed = c.call('DELETE', '2026-12-20', '?zone=UTC')
   for (let tries = 0; tries < 200 && !(await c.db.query("select 1 from pg_locks where not granted")).rowCount; tries++) await new Promise(go => { setTimeout(go, 10) })
   held.resolve()
@@ -188,9 +190,10 @@ test('an answer that ends while its day is being deleted goes too', async t => {
   c.at(1000)
   const running = await c.next()
   const held = Promise.withResolvers<void>()
+  t.after(() => held.resolve())
   const ending = c.db.tx(async tx => {
     await tx.query("select 1 from bot_turns where account_id = $1 for update", [c.accountId])
-    await held.promise
+    await waitFor('the day deletion to release the turn', held.promise)
     await tx.query("update bot_turns set state = 'done', ended_at = $2, now = null, now_at = null where id = $1", [running?.id, c.platform.clock.now()])
     await c.handle.record(tx, c.accountId, { key: `turn:${running?.id}:said`, kind: 'message', author: 'legan', origin: 'legan', channel: 'telegram', text: 'Noted, apples.', content: { files: [] }, at: c.platform.clock.now() })
   })

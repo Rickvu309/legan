@@ -11,7 +11,14 @@ const found = async () => ({
 
 async function inThread(): Promise<unknown> {
   try {
-    return (await once(new Worker(new URL(import.meta.url)), 'message'))[0]
+    const thread = new Worker(new URL(import.meta.url))
+    const result = Promise.race([
+      once(thread, 'message', { signal: AbortSignal.timeout(10_000) }).catch(error => {
+        throw new Error('Failed while waiting for the probe thread to report its load permissions', { cause: error })
+      }),
+      once(thread, 'exit').then(([code]) => { throw new Error(`The probe thread exited with ${code} before reporting its load permissions`) }),
+    ]).finally(() => { void thread.terminate() })
+    return (await result)[0]
   } catch (error) {
     return codeOf(error)
   }

@@ -240,3 +240,14 @@ test('a browser can not write, change or remove a result', async () => {
   }
   assert.deepEqual(await t.tries(), [before])
 })
+
+test('a try asked from a page that was opened before the computer was paired again runs on that computer, once', async () => {
+  const t = await setup()
+  const desk = await t.computer(t.person, 'Desk', t.desk.token)
+  await desk.claim([], RUNNER)
+  const { status, tried } = await t.ask('t1')
+  assert.deepEqual([status, tried?.machine], [200, desk.machineId])
+  assert.equal((await t.ask('t1')).tried?.run, tried?.run)
+  assert.equal((await t.ask('t2', { machine: desk.machineId })).tried?.run, tried?.run)
+  assert.deepEqual((await desk.claim([], RUNNER)).map(run => run.id), [tried?.run])
+})

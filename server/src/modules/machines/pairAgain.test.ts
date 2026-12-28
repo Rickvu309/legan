@@ -85,7 +85,7 @@ async function setup(t: TestContext) {
     assert.deepEqual(await choices(), off(first.machineId))
     return first
   }
-  return { platform, hub, accountId, headers, call, code, send, pair, poll, report, lost, shown, listed, choices, limit, linked }
+  return { app, platform, hub, accountId, headers, call, code, send, pair, poll, report, lost, shown, listed, choices, limit, linked }
 }
 
 test('pairing again keeps what the person switched off, also when the answer to the pairing before got lost', async t => {
@@ -371,4 +371,76 @@ test('erasing an account whose computer was paired again leaves none of its entr
   await eraseAccount(platform, handles, s.accountId, { settleMs: 0, stopMs: 0 })
   assert.deepEqual(await countAccount(platform, handles, s.accountId), { rows: {}, rawMails: 0 })
   assert.equal((await s.platform.db.query('select 1 from machines_computers')).rowCount, 0)
+})
+
+const AGAIN = [409, { error: { code: 'computer_paired_again', message: 'It was connected again after you opened this page. To remove it, open it from the list of computers.' } }]
+
+for (const reports of [true, false]) test(`a removal from a page that was opened before the computer was paired again says that it was not removed${reports ? '' : ', also when it has not reported yet'}`, async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const again = await s.pair(first.token)
+  if (reports) await s.report(again.token)
+  const res = await s.call('DELETE', `/machines/${first.machineId}`, s.headers)
+  assert.deepEqual([res.status, await res.json()], AGAIN)
+  assert.deepEqual(await s.listed(), [again.machineId])
+  for (const id of [again.machineId, again.machineId, first.machineId]) assert.equal((await s.call('DELETE', `/machines/${id}`, s.headers)).status, 204)
+  assert.deepEqual(await s.listed(), [])
+})
+
+test('a second removal from the same page leaves a computer that was linked again in between', async t => {
+  const s = await setup(t)
+  const remove = (machineId: string) => s.call('DELETE', `/machines/${machineId}`, s.headers)
+  const first = await s.linked()
+  assert.equal((await remove(first.machineId)).status, 204)
+  assert.deepEqual(await s.listed(), [])
+  const wanted = await s.pair(first.token)
+  await s.report(wanted.token)
+  await remove(first.machineId)
+  assert.deepEqual(await s.listed(), [wanted.machineId])
+
+  const next = await s.pair(wanted.token)
+  await s.report(next.token)
+  await remove(wanted.machineId)
+  const last = await s.pair(next.token)
+  await s.report(last.token)
+  await remove(wanted.machineId)
+  assert.deepEqual(await s.listed(), [last.machineId])
+  assert.equal((await s.poll(last.token)).status, 200)
+})
+
+test('a removal says nothing of a computer in another account, also when it was paired again', async t => {
+  const s = await setup(t)
+  const other = await testSignIn(s.app, s.platform, 'binh@example.com')
+  const first = await s.linked()
+  const again = await s.pair(first.token)
+  for (const id of [first.machineId, again.machineId]) assert.equal((await s.call('DELETE', `/machines/${id}`, other.headers)).status, 404)
+  assert.deepEqual(await s.listed(), [again.machineId])
+})
+
+test('a removal that waits for a pairing of the same computer says that it was not removed', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const given = await s.code()
+  const gate = Promise.withResolvers<void>()
+  let isHeld = false
+  const restore = whileQueries(s.platform, async sql => {
+    if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+    isHeld = true
+    await gate.promise
+  })
+  const pairing = s.send(given, first.token)
+  let removing: Promise<Response> | undefined
+  try {
+    await until('the pairing did not hold its entry', () => isHeld)
+    removing = Promise.resolve(s.call('DELETE', `/machines/${first.machineId}`, s.headers))
+    await until('the removal did not wait', async () => (await waiting(s.platform)) === 1)
+  } finally {
+    isHeld = true
+    gate.resolve()
+    await Promise.allSettled([pairing, removing])
+    restore()
+  }
+  const res = await removing
+  assert.deepEqual([res.status, await res.json()], AGAIN)
+  assert.deepEqual(await s.listed(), [(await pairing).machineId])
 })

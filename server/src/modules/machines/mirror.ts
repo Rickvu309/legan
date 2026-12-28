@@ -72,7 +72,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
 
   async function reconcile(tx: Tx, machineId: MachineId) {
     const { rows } = await tx.query<Row>(
-      `select account_id, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for update`,
+      `select account_id, revoked_at, shown, shown_rev, ${COMPUTER_COLUMNS} from machines_computers where id = $1 for no key update`,
       [machineId],
     )
     const row = rows[0]

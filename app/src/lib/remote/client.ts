@@ -160,6 +160,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const pendingIds = new Set<string>()
   const echoed = new Map<string, ServerRecord>()
   const own = new Set<string>()
+  const settledOwn = new Set<string>()
   const byKey = new Map<SyncedKey, Set<string>>()
   const shadow: Data = {}
   const conflictHandlers = new Map<string, (conflict: Conflict) => void>()
@@ -178,7 +179,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let checked = false
   let holds = 0
   const heldListeners = new Set<(collection: string, id: string, edited: boolean) => void>()
-  const queueListeners = new Set<() => void>()
+  const queueListeners = new Set<(change?: { added?: PendingEntry; dropped?: PendingEntry }) => void>()
   const edits: Edit[] = []
   let keeper: Keeper | null = null
   const turnedAway = new Map<PendingEntry, Outcome>()
@@ -232,7 +233,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function reached(answered: boolean) {
     if (unreachable === !answered) return
     unreachable = !answered
-    for (const fn of queueListeners) fn()
+    for (const fn of queueListeners) fn({})
   }
 
   function shown(): SyncStatus {
@@ -311,10 +312,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function addPending(entry: PendingEntry) {
     pending.push(entry)
     pendingIds.add(entry.m.mutationId)
+    settledOwn.delete(entry.m.mutationId)
     const list = pendingByRk.get(entry.rk)
     if (list) list.push(entry)
     else pendingByRk.set(entry.rk, [entry])
-    for (const fn of queueListeners) fn()
+    for (const fn of queueListeners) fn({ added: entry })
   }
 
   function dropPending(entry: PendingEntry, applied = false, undoneHere = false) {
@@ -328,6 +330,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const land of landings.get(entry) ?? []) land(saved)
     landings.delete(entry)
     pendingIds.delete(entry.m.mutationId)
+    settleOwn(entry.m.mutationId)
     if (echo) {
       echoed.delete(entry.m.mutationId)
       if (!applied) setServer(echo)
@@ -339,17 +342,28 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (i >= 0) list.splice(i, 1)
       if (!list.length) pendingByRk.delete(entry.rk)
     }
-    for (const fn of queueListeners) fn()
+    for (const fn of queueListeners) fn({ dropped: entry })
+  }
+
+  function trimOwn() {
+    while (own.size > OWN_LIMIT && settledOwn.size > 0) {
+      const old = settledOwn.values().next().value!
+      settledOwn.delete(old)
+      if (!pendingIds.has(old)) own.delete(old)
+    }
+  }
+
+  function settleOwn(id: string) {
+    if (!own.has(id)) return
+    settledOwn.add(id)
+    trimOwn()
   }
 
   function remember(id: string) {
     own.add(id)
-    if (own.size <= OWN_LIMIT) return
-    for (const old of own) {
-      if (own.size <= OWN_LIMIT) break
-      if (pendingIds.has(old)) continue
-      own.delete(old)
-    }
+    settledOwn.delete(id)
+    trimOwn()
+    if (!pendingIds.has(id)) settledOwn.add(id)
   }
 
   function saveCache() {
@@ -935,10 +949,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (outcome.record) setServer(outcome.record)
     } else if (list.part) setServer({ collection: entry.m.collection, id: entry.m.id, data: null, rev: server.get(entry.rk)?.rev ?? 0, deleted: true })
     markDirty(entry.key)
-    pendingIds.delete(entry.m.mutationId)
+    const oldId = entry.m.mutationId
+    pendingIds.delete(oldId)
+    settleOwn(oldId)
     entry.m = { ...entry.m, mutationId: listId({ ...list, turn: ++list.turn }) }
     remember(entry.m.mutationId)
     pendingIds.add(entry.m.mutationId)
+    settledOwn.delete(entry.m.mutationId)
     entry.tries++
     entry.sent = false
     if (entry.tries > REJOINS) {
@@ -948,7 +965,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         void flush()
       })
     }
-    for (const fn of queueListeners) fn()
+    for (const fn of queueListeners) fn({})
   }
 
   function joinAfter(entry: PendingEntry, list: ListEntry, before: Data): Mutation {
@@ -985,11 +1002,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const { mutationId: old } = entry.m
     const echo = echoed.get(old)
     pendingIds.delete(old)
+    settleOwn(old)
     echoed.delete(old)
     if (echo) setServer(echo)
     entry.m = { ...entry.m, mutationId: mutationId(), ...(baseRev !== undefined && { baseRev }) }
     remember(entry.m.mutationId)
     pendingIds.add(entry.m.mutationId)
+    settledOwn.delete(entry.m.mutationId)
     entry.tries++
     entry.sent = false
   }
@@ -1563,7 +1582,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])), passed: !!entry.passed }
   }
 
-  const onQueue = (fn: () => void) => {
+  const onQueue = (fn: (change?: { added?: PendingEntry; dropped?: PendingEntry }) => void) => {
     queueListeners.add(fn)
     return () => queueListeners.delete(fn)
   }
