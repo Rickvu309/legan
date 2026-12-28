@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor, within } from 'storybook/test'
-import { signOutFailed } from './areas.ts'
-import { page, pageParameters } from './pages/StoryPage.tsx'
+import { signOutFailed } from '../areas.ts'
+import { page, pageParameters } from './StoryPage.tsx'
 
 const meta = {
   title: 'Pages/Session',
