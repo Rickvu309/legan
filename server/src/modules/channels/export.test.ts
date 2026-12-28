@@ -74,7 +74,7 @@ test('a reply never attaches template.json: a templated report goes back as one 
   const s = await setup(t)
   const { accountId, computer, spec } = await started(s)
   await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', fields: [{ id: 'to', label: 'To' }] } }])
-  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }, { path: 'template.json', content: JSON.stringify({ template: 'legal-memo', fields: { to: 'Công ty Bình Minh' } }) }])
+  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }, { path: 'template.json', content: JSON.stringify({ template: 'legal-memo', fields: { to: 'Công ty Mây Đồng' } }) }])
   await drainUntilSent(s)
 
   assert.equal(s.platform.mail.sent.length, 1)
