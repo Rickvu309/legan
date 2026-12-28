@@ -689,6 +689,7 @@ test('CI hands the remote cache token only to the ci/run.mjs step of the jobs th
     if (body.includes('nx.mjs') || body.includes('ci/run.mjs')) assert.match(body, /^ {4}timeout-minutes: \d+$/m, name)
   }
   assert.match(workflowJobs('nx-fresh.yml')['fresh-compare'], /^ {4}timeout-minutes: \d+$/m)
+  assert.match(workflowJobs('nx-fresh.yml')['read-audit'], /^ {4}timeout-minutes: \d+$/m)
   assert.ok(!readFileSync(join(root, '.github/workflows/nx-fresh.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the nightly fresh compare runs live, never from the remote cache')
   assert.ok(!readFileSync(join(root, '.github/workflows/remote.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the remote workflow holds no secret, so remote runs use the local cache only')
 })
