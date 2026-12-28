@@ -341,7 +341,8 @@ export function visibleIssues(base: Issue[], { filters, prefs, team, index }: { 
   if (prefs.completedByRecency) {
     const day = todayDay()
     const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b, day) - completedDay(a, day))
-    sorted = sorted.map(i => isClosed(i) ? recent.shift()! : i)
+    let next = 0
+    sorted = sorted.map(i => isClosed(i) ? recent[next++]! : i)
   }
   return sorted
 }

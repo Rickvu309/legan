@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { CriterionVerdict, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { feedbackFor } from './feedback.ts'
+import { attemptsOf, feedbackFor } from './feedback.ts'
 
 type Review = Pick<WorkReview, 'n' | 'attempt' | 'order' | 'note' | 'criteria' | 'decision'>
 
@@ -45,4 +45,25 @@ test('a long review history reads each verdict a bounded number of times', async
   assert.deepEqual(open, asked)
   assert.equal(asked.length, reviews.length)
   assert.ok(reads <= reviews.length * 4, `read ${reads} verdicts`)
+})
+
+test('attemptsOf fetches only the order attempt ids when canonical and falls back for custom ids', async () => {
+  const calls: { collection: string; ids?: readonly string[] }[] = []
+  const list = (async (_: AccountId, collection: string, options?: { ids?: readonly string[] }) => {
+    calls.push({ collection, ...(options?.ids && { ids: options.ids }) })
+    if (options?.ids) return options.ids.map((id, i) => ({ id, data: { order: 'wo-1', n: i + 1 } }))
+    return [{ id: 'att-1', data: { order: 'wo-2', n: 1 } }, { id: 'other', data: { order: 'wo-9', n: 1 } }]
+  }) as unknown as WorkspaceHandle['list']
+
+  assert.deepEqual(await attemptsOf({ list }, {} as Tx, 'acct_a' as AccountId, { id: 'wo-0', attempts: 0, latestAttempt: null }), [])
+  assert.deepEqual(await feedbackFor({ list }, {} as Tx, 'acct_a' as AccountId, { id: 'wo-0', attempts: 0, latestAttempt: null }), { asked: [], open: [] })
+  assert.equal(calls.length, 0)
+
+  const canonical = await attemptsOf({ list }, {} as Tx, 'acct_a' as AccountId, { id: 'wo-1', attempts: 2, latestAttempt: 'wo-1:2' })
+  assert.deepEqual(canonical.map(item => item.id), ['wo-1:1', 'wo-1:2'])
+  assert.deepEqual(calls, [{ collection: 'workAttempts', ids: ['wo-1:1', 'wo-1:2'] }])
+
+  const custom = await attemptsOf({ list }, {} as Tx, 'acct_a' as AccountId, { id: 'wo-2', attempts: 1, latestAttempt: 'att-1' })
+  assert.deepEqual(custom.map(item => item.id), ['att-1'])
+  assert.deepEqual(calls[1], { collection: 'workAttempts' })
 })

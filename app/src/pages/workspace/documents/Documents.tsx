@@ -15,7 +15,8 @@ import { documentLocations, documentRole, visibleSelection, documentSections, do
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
-import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
+import { DocumentFilters, PinnedCard, filterProps, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
+import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { activityStamp, ago, createStamp, createdOn, createdSort, deletedDay, editStamp, lastEdit, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
 import './Documents.css'
@@ -133,6 +134,13 @@ export function Documents({ query, path }: DocumentsProps) {
   const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab), [documents, library, projects, me, tab])
   const fields = useDocumentFields(base)
   const whereOf = useMemo(() => documentLocations(projects, teams), [projects, teams])
+  const peopleById = useMemo(() => {
+    const map = new Map<string, (typeof people)[number]>()
+    for (const p of people) if (!map.has(p.id)) map.set(p.id, p)
+    return map
+  }, [people])
+  const teamsById = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams])
+  const ownerFor = useMemo(() => (d: Pick<Doc, 'owner' | 'createdBy'>) => ownerIdOf(d) === LEGAN.id ? LEGAN : (d.owner ? peopleById.get(d.owner) : undefined), [peopleById])
   const { rows, context, sections } = useMemo(() => {
     const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
     const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
@@ -141,7 +149,7 @@ export function Documents({ query, path }: DocumentsProps) {
     const getters = {
       name: (d: Listed) => d.title.toLowerCase(),
       where: (d: Listed) => (tab === 'library' ? d.visibility || '' : whereOf(d)).toLowerCase(),
-      owner: (d: Listed) => (ownerOf(d, people)?.name || '').toLowerCase(),
+      owner: (d: Listed) => (ownerFor(d)?.name || '').toLowerCase(),
       activity: (d: Listed) => activityStamp(d) || lastEdit(d),
       updated: lastEdit,
       edited: lastEdit,
@@ -149,7 +157,7 @@ export function Documents({ query, path }: DocumentsProps) {
     }
     const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams })
     return { rows, context, sections }
-  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, whereOf, people])
+  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, whereOf, ownerFor])
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))
@@ -328,7 +336,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const span = columns.length + 2
   const cell: Record<ColumnId, (d: Listed) => ReactNode> = {
     where: d => {
-      const team = teams.find(t => t.id === d.team)
+      const team = d.team ? teamsById.get(d.team) : undefined
       const icon = d.project ? 'project' : d.team ? team?.icon || 'teamClient' : d.visibility === 'Workspace' ? 'building' : 'shield'
       return <span role="cell" key="where" className="wx-w">{!lib && <Icon name={icon} size={d.team && !d.project ? 14 : 16} className={d.project ? 'ws-pj' : ''} />}<span>{lib ? d.visibility : whereOf(d)}</span></span>
     },
@@ -336,14 +344,14 @@ export function Documents({ query, path }: DocumentsProps) {
     updated: d => <span role="cell" key="updated" className="wx-d">{ago(updatedDay(d), editStamp(d))}</span>,
     created: d => <span role="cell" key="created" className="wx-d wx-cr">{ago(createdOn(d), createStamp(d))}</span>,
     owner: d => {
-      const owner = ownerOf(d, people)
+      const owner = ownerFor(d)
       return <span role="cell" key="owner" className="wx-o"><Avatar person={owner} size={16} /><span>{owner?.name}</span></span>
     },
     edited: d => <span role="cell" key="edited" className="wx-d">{updatedDay(d)}</span>,
   }
   const headFor = (id: string): Head => {
     if (group !== 'location') return { label: id }
-    const team = teams.find(t => t.id === id)
+    const team = teamsById.get(id)
     if (team) return { label: team.name, icon: team.icon || 'teamClient', team: true, add: { label: `New document in the ${team.name} team`, to: '/document/new?team=' + team.id } }
     if (id === 'workspace') return { label: 'Workspace', icon: 'building', add: { label: 'New workspace document', to: '/document/new?scope=workspace' } }
     return { label: 'Private', icon: 'shield' }

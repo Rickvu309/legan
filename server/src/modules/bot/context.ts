@@ -6,7 +6,7 @@ import { stillRecalled, type Kind } from './controls.ts'
 import { repliedTo, type Origin } from './entries.ts'
 import { factsOf, noteIn, SAID_NOW } from './facts.ts'
 import { closedParts, hiddenAmong, listOf } from './hidden.ts'
-import { documentsOf, issueOf, LINK_FIELDS, readableDocuments } from './links.ts'
+import { createLinkIndex, LINK_FIELDS, readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import { behindNeed, closedAmong, type Need } from './needs.ts'
 import { buildTurnPrompt, type Card, type Own, type Past, type RepliedTo } from './prompt.ts'
@@ -137,14 +137,15 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   const readable = await readableDocuments({ records, documents }, tx, accountId, linked, { fields: LINK_FIELDS, tx })
   const alsoTold = new Map<string, string[]>()
   const strangeDocuments = new Set<string>()
+  const links = createLinkIndex(readable, issues)
   for (const issue of shownIssues) {
-    const has = documentsOf(readable, issue)
+    const has = links.documentsOf(issue)
     known.set(issue.id, { ...known.get(issue.id)!, documents: has.documents })
     alsoTold.set(issue.id, has.given)
     if (has.outside) strangeDocuments.add(issue.id)
   }
   for (const { doc } of readable) {
-    const issue = known.has(doc.id) && issueOf(doc, issues)
+    const issue = known.has(doc.id) && links.issueOf(doc)
     if (!issue) continue
     known.set(doc.id, { ...known.get(doc.id)!, issue })
     alsoTold.set(doc.id, [issue])
