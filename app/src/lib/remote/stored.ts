@@ -122,7 +122,7 @@ export function readDrafts(storage: DraftStorage, account: string): Record<Slice
 
 export type Content = { body?: unknown; slides?: unknown; title?: unknown }
 
-export type KeptDocument = { requestId?: unknown; baseRev?: unknown; content?: Content | null; base?: unknown; conflict?: unknown; at?: unknown }
+export type KeptDocument = { requestId?: unknown; baseRev?: unknown; content?: Content | null; base?: unknown; conflict?: unknown; at?: unknown; refused?: unknown }
 
 export const LEFT_PREFIX = 'legan.drafts.documents.'
 export const ASIDE = '\n'
