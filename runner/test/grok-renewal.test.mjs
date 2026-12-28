@@ -35,6 +35,7 @@ async function signInService(t) {
         if (has.used.has(given.get('refresh_token'))) return say({ error: 'invalid_grant' }, 400)
         has.used.add(given.get('refresh_token'))
         await sleep(has.waitMs)
+        await has.held
         has.renewals++
       }
       const [now, life] = [Math.floor(Date.now() / 1000), renews ? 3600 : 1]
@@ -92,7 +93,9 @@ test('a sign-in with a real Grok Build', NEEDS, async t => {
     }),
     t.test('is still renewed to its end when the command that asked has ended', async t => {
       const g = await ended(t)
-      g.service.waitMs = 4000
+      let release
+      g.service.held = new Promise(ok => { release = ok })
+      t.after(release)
       const code = `import { grokState } from ${JSON.stringify(new URL('../grok-account.mjs', import.meta.url).href)}
 const stop = new AbortController()
 process.stdin.once('data', () => stop.abort())
@@ -102,8 +105,9 @@ process.stdin.destroy()`
       const over = once(child, 'close')
       await eventually(() => g.service.asked === 1, 'the renewal to begin')
       child.stdin.write('stop')
-      assert.equal((await over)[0], 0)
+      assert.equal((await Promise.race([over, sleep(25_000, [])]))[0], 0)
       assert.equal(g.service.renewals, 0, 'the command ended before the renewal')
+      release()
       await eventually(() => g.file().refresh_token === 'made-up-1', 'the renewed sign-in')
     }),
     t.test('leaves a whole file when a run is ended in the middle of a renewal', async t => {
