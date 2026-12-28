@@ -25,8 +25,8 @@ const taken = ({ platform }: Bench, computers: readonly { machineId: string }[])
   return held
 })
 
-const build = (n: number, machineId: string, source: string, id: string) => ({
-  sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', machineId, pick: { source, machine: machineId },
+const build = (s: Bench, n: number, machineId: string, source: string, id: string) => ({
+  startedBy: s.person.accountId, sessionId: `wo-${n}`, requestId: `build-${n}`, message: 'Build it.', machineId, pick: { source, machine: machineId },
   work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
 }) as StartInput
 
@@ -136,7 +136,7 @@ test('builds hold the computers of all the lost jobs in their conversations too'
   const lost: string[] = []
   for (const [at, on] of [first, second].entries()) {
     const { id, source } = await s.keyOf(on, 'claude')
-    const run = await s.runs.start(s.person.accountId, build(at + 1, on.machineId, source, id))
+    const run = await s.runs.start(s.person.accountId, build(s, at + 1, on.machineId, source, id))
     const [spec] = await s.claim(on)
     assert.equal(spec?.id, run.id)
     await s.report(on.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }])
@@ -189,7 +189,7 @@ for (const [what, change] of [
   await s.poll(other, undefined, [], undefined, { hub: { rev: null, state: null } })
   await s.poll(hub, undefined, [], undefined, { hub: { rev: null, state: REPORT } })
   const { id, source } = await s.keyOf(laptop, 'claude')
-  const builds = [1, 2].map(n => build(n, laptop.machineId, source, id))
+  const builds = [1, 2].map(n => build(s, n, laptop.machineId, source, id))
   const { changed, started } = await s.platform.db.tx(async tx => {
     await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, builds.map(one => one.sessionId), async () => builds.map(({ sessionId, pick = null }) => ({ sessionId, repository: REPO, pick })))
     const asked = change(s, other.machineId, hub.machineId)

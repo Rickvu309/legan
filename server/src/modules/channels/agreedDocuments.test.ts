@@ -346,7 +346,7 @@ test('a yes with a document answers the build that the issue’s chat waits on, 
   const [signedIn] = await c.s.machines.signIns(c.platform.db, c.accountId, c.computer.machineId)
   assert.ok(signedIn)
   const build = await c.s.runs.start(c.accountId, {
-    sessionId: 'wo-wor_1', requestId: 'attempt:wor_1:1', title: 'WO-1 Add the job', message: 'Attempt 1', prompt: 'Build the job.', agent: 'claude', model: 'haiku', machineId: c.computer.machineId,
+    startedBy: c.accountId, sessionId: 'wo-wor_1', requestId: 'attempt:wor_1:1', title: 'WO-1 Add the job', message: 'Attempt 1', prompt: 'Build the job.', agent: 'claude', model: 'haiku', machineId: c.computer.machineId,
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add the job', repository, from: null, account: signedIn.id, proxy: null },
   })
   await c.put('agentSessions', 'wo-wor_1', 'patch', { issue: 'ISS-1' })

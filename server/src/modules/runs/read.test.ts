@@ -45,7 +45,7 @@ async function bench(router = true) {
   const project = (repository: string | null = REPO) => put('projects', 'portal', { name: 'Portal', repository })
   const usual = (on: Paired) => put('settings', 'computer', { agent: 'claude', models: {}, machine: on.machineId })
   let n = 0
-  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
+  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { startedBy: person.accountId, sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
   const end = async (on: Paired, spec: { id: string; leaseToken: string }, read: object | null = { repository: REPO, commit: COMMIT }) =>
     assert.equal((await s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-session-${on.machineId.slice(-6).toLowerCase()}`, ...(read && { read }) }, { seq: 2, type: 'done', text: `Answer ${n}` }])).status, 200)
   const readOf = async (id: Parameters<typeof s.runs.get>[1]) => (await s.runs.get(person.accountId, id))?.read

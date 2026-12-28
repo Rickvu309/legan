@@ -351,7 +351,7 @@ test('a build runs on a source, asks for no grant, and has no way through anothe
   const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: null }))
   assert.deepEqual(target.target && [target.target.account, target.target.accountLabel, target.target.agent], [id, 'My gateway', 'claude'])
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const [job] = await s.jobs(desk, [KEY], { agents: OUT })
@@ -404,7 +404,7 @@ test('a build on an address uses the address’s own model, whatever model was s
   const target = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: desk.machineId, account: id, repository: REPO, model: 'opus' }))
   assert.equal(target.target?.model, 'big-model')
   await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source, machine: desk.machineId, model: 'opus' }, model: 'opus', machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   assert.deepEqual((await s.jobs(desk, [KEY], { agents: OUT })).map(job => [job.source, job.model]), [['src-one', 'big-model']])
@@ -417,7 +417,7 @@ test('a build that waits for a source that is gone ends with its name, and holds
   assert.equal((await s.request('PUT', `/api/machines/${desk.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
   const { id, source } = await s.only()
   const build = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const usual = await s.start()
@@ -768,7 +768,7 @@ test('with ROUTER=off a first build on an address is not offered, and one that i
   const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.desk.machineId, account: id, repository: REPO, model: null }))
   assert.match(answer.target === null ? answer.block.text : '', /isn’t using AI addresses of your own at the moment/)
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
@@ -779,7 +779,7 @@ test('with ROUTER=off the answer to a build that ran on an address doesn’t go 
   const s = await benchUsing('pick')
   const { id } = await s.only()
   const run = await s.runs.start(s.person.accountId, {
-    sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: 'attempt-1', message: 'Attempt 1', prompt: 'Build it.', pick: { source: s.source }, machineId: s.desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const [job] = await s.jobs(s.desk, [KEY])
@@ -819,7 +819,7 @@ async function benchBuilding() {
   await s.report(desk, [KEY], NEWER)
   const { id, source } = await s.only()
   const build = (repository = REPO) => s.runs.start(s.person.accountId, {
-    sessionId: `wo-${repository}`, requestId: repository, message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
+    startedBy: s.person.accountId, sessionId: `wo-${repository}`, requestId: repository, message: 'Attempt 1', prompt: 'Build it.', pick: { source }, machineId: desk.machineId,
     work: { action: 'build', order: 'wo-1', key: 'WO-1', attempt: 1, title: 'Build it', repository, branch: 'legan/wo-1', from: null, account: id, proxy: null },
   })
   const why = async (run: Parameters<typeof s.run>[0]) => {

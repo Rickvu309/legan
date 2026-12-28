@@ -113,7 +113,7 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const beat = async () => (await s.poll(laptop, [], [], AGENTS.map(agent => ({ ...agent, problem: 'signed_out' })), { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const hub = 'claude/hub/guest_anna'
   const build = (n: number): StartInput => ({
-    sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: n, title: 'Add it', repository: REPO, branch: `legan/wo-1-${n}`, from: null, account: hub, proxy: null } as WorkSpec,
   })
   await beat()

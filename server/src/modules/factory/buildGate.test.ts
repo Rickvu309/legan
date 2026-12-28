@@ -48,7 +48,7 @@ test('nothing that starts or answers a build gets around the list from inside th
   const { accountId } = s.person
   const refused = { status: 403, code: 'build_not_open', message: REASON }
   await assert.rejects(s.runs.answer(accountId, run.id, { text: 'UTC' }), refused)
-  await assert.rejects(s.runs.start(accountId, { sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), refused)
+  await assert.rejects(s.runs.start(accountId, { startedBy: accountId, sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), refused)
   assert.equal((await s.attempt(1)).state, 'waiting_input')
   s.mayBuild(s.person, true)
   await s.settle(s.runs.answer(accountId, run.id, { text: 'UTC' }))

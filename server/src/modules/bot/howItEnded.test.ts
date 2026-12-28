@@ -31,7 +31,7 @@ async function desk(t: TestContext) {
     put('issues', id, { team: null, title, description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, createdAt: AT.toISOString(), ...more }, { account })
   const begins = async (more: Partial<Parameters<typeof c.runs.start>[1]> = {}) => {
     c.at(1000)
-    const made = await c.runs.start(c.accountId, { sessionId: 'ses-1', issueId: 'ISS-1', machineId: worker.machineId, agent: 'claude', message: 'Go', ...more })
+    const made = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', issueId: 'ISS-1', machineId: worker.machineId, agent: 'claude', message: 'Go', ...more })
     const spec = (await worker.poll()).find(run => run.id === made.id)
     assert.ok(spec)
     return spec

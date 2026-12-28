@@ -129,14 +129,12 @@ export type StartInput = {
   sources?: string[]
   chosen?: Chosen
   inputs?: RunFile[]
-  work?: WorkSpec | null
   prompt?: string | null
   factory?: FactoryPlace | null
   mode?: 'chat'
   tool?: RunTool | null
-  startedBy?: AccountId
   startedFrom?: string | null
-}
+} & ({ work: WorkSpec; startedBy: AccountId } | { work?: null; startedBy?: AccountId })
 
 export type IncomingEvent = { seq: number; type: string } & Record<string, unknown>
 
@@ -990,6 +988,19 @@ async function newestOn(q: Queryable, accountId: AccountId, issueId: string): Pr
   return row && view(row)
 }
 
+async function buildStarters(q: Queryable, accountId: AccountId, attempts: readonly string[] | null): Promise<ReadonlyMap<string, AccountId>> {
+  if (attempts?.length === 0) return new Map()
+  const { rows } = await q.query<{ attempt: string; build_starter: AccountId | null }>(
+    `select distinct on (work->>'order', work->>'attempt') (work->>'order') || ':' || (work->>'attempt') as attempt, started_by as build_starter
+     from runs_runs where account_id = $1 and work->>'action' = 'build' and (work->>'order') || ':' || (work->>'attempt') = any(coalesce($2::text[], array(
+       select (work->>'order') || ':' || (work->>'attempt') from runs_runs
+       where account_id = $1 and started_by is null and work is not null and state in ('queued', 'running', 'stopping')
+     )))
+     order by work->>'order', work->>'attempt', n`, [accountId, attempts],
+  )
+  return new Map(rows.flatMap(row => row.build_starter ? [[row.attempt, row.build_starter] as const] : []))
+}
+
 async function buildOf(q: Queryable, accountId: AccountId, { order, attempt }: WorkAttemptRef): Promise<RunView | null> {
   const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and work is not null and work->>'order' = $2 and (work->>'attempt')::int = $3 and work->>'action' = 'build' order by n desc limit 1`, [accountId, order, attempt])
   return row && view(row)
@@ -1163,7 +1174,8 @@ export type Store = {
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
   resolve: Resolve
-  answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
+  answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
+  buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
@@ -2262,13 +2274,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return view(inserted)
   }
 
-  async function answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView> {
+  async function answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView> {
     return db.tx(async tx => {
       const asked = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [accountId, runId])
       if (!asked?.work || !asked.machine_id) throw notFound()
       return queueWork(tx, accountId, {
         sessionId: asked.session_id, requestId: answer.requestId, projectId: asked.project_id, title: null, message: answer.text,
-        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, startedBy: accountId,
+        prompt: answeredPrompt(asked.prompt, asked.question ?? '', answer.text), agent: asked.agent, model: asked.model, machineId: asked.machine_id, work: asked.work, pick: null, startedBy: person,
       }, { answers: asked.id })
     })
   }
@@ -3552,6 +3564,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     queueWork,
     resolve,
     answerWork,
+    buildStarters,
     buildOf,
     answersOf,
     textAbove,
