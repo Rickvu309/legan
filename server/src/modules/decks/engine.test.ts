@@ -55,6 +55,87 @@ test('a deck process that passes its memory cap is ended', async () => {
   engine.end()
 })
 
+for (const [files, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
+  test(`of ${files} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
+    const { engine } = open()
+    const deck = (await send(engine, 'made', 'airdesign_execute', { deck: deckId((await send(engine, 'made', 'airdesign_get_app_state')).text), script: 'update({ target: "s:4", text: "Lease" })' })).changed!
+    engine.end()
+    const { engine: small } = open({ memoryMb: 1 })
+    const made = await Promise.allSettled(Array.from({ length: files }, () => small.file('a', 'pdf', deck)))
+    assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: files }, () => reason))
+    small.end()
+  })
+}
+
+function readsMemory(t: TestContext, of: (pid: number) => number) {
+  const promises = process.getBuiltinModule('node:fs/promises')
+  const real = promises.readFile
+  t.mock.method(promises, 'readFile', (async (path: string, ...rest: []) => {
+    const pid = /^\/proc\/(\d+)\/status$/.exec(String(path))?.[1]
+    return pid ? `RssAnon: ${of(Number(pid)) * 1024} kB` : real(path, ...rest)
+  }) as typeof real)
+  process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+  })
+}
+
+async function usedEngine(t: TestContext, usedMb: number, freshMb: number) {
+  let used: number | null = null
+  readsMemory(t, pid => (used === null ? 100 : pid === used ? usedMb : freshMb))
+  const { engine, logs } = open()
+  t.after(() => engine.end())
+  const deck = (await send(engine, 'made', 'airdesign_execute', { deck: deckId((await send(engine, 'made', 'airdesign_get_app_state')).text), script: 'update({ target: "s:4", text: "Lease" })' })).changed!
+  engine.close('made')
+  await engine.file('a', 'pdf', deck)
+  const known = new Set(await childrenNow())
+  for (const pid of known) if ((await flagsOf(pid)).includes('--max-old-space-size=600')) used = pid
+  assert.ok(used)
+  process.kill(used, 'SIGSTOP')
+  const file = () => engine.file('a', 'pdf', deck).then(made => Buffer.from(made).subarray(0, 5).toString(), (error: DeckEngineError) => error.reason)
+  const ended = () => logs.filter(log => log['event'] === 'decks.process_ended' && log['runId'] === 'shared').map(log => log['reason'])
+  return { engine, deck, file, ended }
+}
+
+test('a deck made right after one that left the process over its memory cap gets its file, from a fresh process', async t => {
+  const { file, ended } = await usedEngine(t, 800, 100)
+  assert.equal(await file(), '%PDF-')
+  assert.deepEqual(ended(), ['memory'])
+})
+
+test('a deck too large by itself hears memory after one more process, also where the first was used before', async t => {
+  const { file, ended } = await usedEngine(t, 800, 800)
+  assert.equal(await file(), 'memory')
+  assert.deepEqual(ended(), ['memory', 'memory'])
+})
+
+test('a deck whose second try has another beside it hears memory_shared, and there is no third', async t => {
+  const { file, ended } = await usedEngine(t, 800, 800)
+  const first = file()
+  while (!ended().length) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual(await Promise.all([first, file()]), ['memory_shared', 'memory_shared'])
+  assert.deepEqual(ended(), ['memory', 'memory'])
+})
+
+test('in a used process, work that is not a file hears memory_shared and is not asked again', async t => {
+  const { engine, deck, ended } = await usedEngine(t, 800, 100)
+  await assert.rejects(engine.outline('a', deck), { reason: 'memory_shared' })
+  assert.deepEqual(ended(), ['memory'])
+})
+
+test('in a run’s own process, each call hears memory, also beside another and after others', async t => {
+  let mb = 100
+  readsMemory(t, () => mb)
+  const { engine } = open()
+  t.after(() => engine.end())
+  await send(engine, 'own', 'airdesign_get_app_state')
+  for (const pid of await childrenNow()) if ((await flagsOf(pid)).includes('--max-old-space-size=384')) process.kill(pid, 'SIGSTOP')
+  mb = 800
+  const calls = await Promise.allSettled([1, 2].map(() => send(engine, 'own', 'airdesign_get_app_state')))
+  assert.deepEqual(calls.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), ['memory', 'memory'])
+})
+
 test('more decks than may work at once wait in line, all finish, and only the allowed idle ones stay awake', async () => {
   const { engine, logs } = open({ working: 2, awake: 1 })
   const runs = Array.from({ length: 6 }, (_, i) => `run${i}`)
@@ -139,18 +220,27 @@ test('the server starts the painter of a run, and no deck process may start a pr
   engine.end()
 })
 
-test('a run and its painter are counted together and ended together', async () => {
+async function until(t: TestContext, isSo: () => boolean | Promise<boolean>) {
+  while (!t.signal.aborted && !(await isSo())) await new Promise(resolve => setTimeout(resolve, 10))
+}
+
+test('a run and its painter are counted together and ended together', { timeout: 30_000 }, async t => {
   const { engine, logs, processes, painters } = await painting('paint')
-  await new Promise(resolve => setTimeout(resolve, 700))
+  t.after(() => engine.end())
   const run = (await Promise.all(processes.map(async pid => ((await flagsOf(pid)).includes('--max-old-space-size=384') && !painters.includes(pid) ? [pid] : [])))).flat()
-  assert.equal(run.length, 1)
-  const [together, alone] = [await memoryMb([...run, ...painters]), await memoryMb(run)]
+  assert.deepEqual([run.length, painters.length], [1, 1])
+  const pair = [...run, ...painters]
+  for (const pid of pair) assert.ok((await memoryMb([pid])) > 0)
+  const looked = new Set<number>()
+  readsMemory(t, pid => {
+    looked.add(pid)
+    return painters.includes(pid) ? 200 : 400
+  })
+  await until(t, () => pair.every(pid => looked.has(pid)))
   engine.close('paint')
-  await new Promise(resolve => setTimeout(resolve, 200))
+  await until(t, async () => !(await childrenNow()).some(pid => pair.includes(pid)))
   assert.equal((await childrenNow()).filter(pid => processes.includes(pid)).length, processes.length - 2)
-  const peak = Number(logs.find(log => log['event'] === 'decks.process_ended')?.['peakMb'])
-  assert.ok(peak > (alone + together) / 2, `${peak} MB were counted; the run held ${alone} MB, with its painter ${together} MB`)
-  engine.end()
+  assert.deepEqual(logs.filter(log => log['event'] === 'decks.process_ended').map(log => [log['runId'], log['reason'], log['peakMb']]), [['paint', 'closed', 600]])
 })
 
 test('a run whose painter has ended gets its next picture from a new one', async () => {

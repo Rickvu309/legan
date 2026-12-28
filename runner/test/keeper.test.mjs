@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ import test, { describe } from 'node:test'
 import { capture, runCheck } from '../checks.mjs'
 import { bootOf, endLeft, markOf, startOf } from '../family.mjs'
 import { drained, keep } from '../launch.mjs'
-import { within } from './clock.mjs'
+import { HOURS, ownClock, within } from './clock.mjs'
 import { SAY_PID, WIDE, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }
@@ -162,6 +163,20 @@ test('what an earlier runner left is ended, and a process that has its number no
   await endLeft({ pid: later.pid, started: before, boot: bootOf(), child: { pid: later.pid, started: before } }, 200)
   assert.equal(alive(later.pid), true)
   assert.equal(later.exitCode ?? later.signalCode, null)
+})
+
+test('what an earlier runner left has its whole time to end, also when the clock jumps ahead', UNIX, async t => {
+  const setClock = ownClock(t)
+  const code = `process.on('SIGTERM', () => setTimeout(() => process.exit(7), 800)); process.stdout.write('x'); ${WAIT}`
+  const keeper = spawn(process.execPath, ['-e', code], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  t.after(() => keeper.kill('SIGKILL'))
+  const ended = once(keeper, 'exit')
+  await once(keeper.stdout, 'data')
+  const record = { pid: keeper.pid, started: startOf(keeper.pid), boot: bootOf() }
+  const jump = setTimeout(() => setClock(HOURS), 200)
+  t.after(() => clearTimeout(jump))
+  assert.equal(await within(WIDE, endLeft(record, 0), 'the wait'), 0)
+  assert.deepEqual(await ended, [7, null])
 })
 
 async function leaderless(t, mark) {

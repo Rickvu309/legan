@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import type { BotNotices } from '../../../../shared/index.ts'
 import { newId, type AccountId } from '../../platform/index.ts'
@@ -186,6 +187,18 @@ test('with reading turned off a turn can’t look anything up and knows why, and
   assert.doesNotMatch(off.run.prompt, /With find_work/)
 })
 
+test('continue_work is only for what the item is about, and a yes to a proposal about something else is new work', async t => {
+  const c = await reading(t)
+  const turn = await c.turn()
+  const { rows: [asked] } = await c.db.query<{ id: string }>("select id from bot_entries where author = 'person' order by seq desc limit 1")
+  const { result } = (await (await turn.post({ method: 'tools/list' })).json()) as { result: { tools: { name: string; description: string }[] } }
+  const about = (name: string) => result.tools.find(one => one.name === name)?.description ?? ''
+  assert.match(about('continue_work'), /Use it only for what that item is already about, or to answer a question from that item\./)
+  assert.match(about('continue_work'), /A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar\./)
+  assert.match(about('start_work'), /A yes to what you proposed is new work too, unless an open item is already about that same document or matter\./)
+  assert.match(await turn.use('continue_work', { item: 'doc-none', messages: [asked?.id] }), /^REFUSED: doc-none is not an open item\. For new work, call start_work\./)
+})
+
 test('find_messages finds with and without accents, own messages and Legan’s answers, never outside text', async t => {
   const c = await reading(t)
   const forward = await c.write('Ngân sách quý Đông là 40 triệu', { origin: 'outside' })
@@ -246,6 +259,29 @@ test('a document counts as someone else’s until every version of it is judged,
   }
 })
 
+test('a file that is still being read says so at the limit, and its text is there when it is opened again', { timeout: 20_000 }, async t => {
+  const c = await reading(t)
+  const { promise: free, resolve } = Promise.withResolvers<void>()
+  const { open } = c.platform.files
+  const { answerMs } = c.files.limits
+  t.after(() => {
+    c.files.limits.answerMs = answerMs
+    resolve()
+  })
+  t.mock.method(c.platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await free
+    yield* open.call(c.platform.files, key)
+  })(), { objectMode: false }))
+  const file = await c.files.put(c.accountId, { name: 'brief.txt', body: Buffer.from('The brief from the client'), source: 'upload' })
+  await c.item('ISS-1', 'Brief', { files: [{ fileId: file.id, name: 'brief.txt', size: 25, text: 'waiting', lineCount: null, truncated: false }] })
+  const turn = await c.turn()
+  c.files.limits.answerMs = 300
+  assert.match(await turn.use('read_work', { id: 'ISS-1', file: file.id }), /\nLegan is still reading this file\. Open it again in a moment\.\n<<<END/)
+  c.files.limits.answerMs = answerMs
+  resolve()
+  assert.match(await turn.use('read_work', { id: 'ISS-1', file: file.id }), /\nThe brief from the client\n<<<END/)
+})
+
 test('a file that waits to be read says that it is tried again, any other file without text says that none could be read, and both are marked as someone else’s', async () => {
   const account = 'acct_1' as AccountId
   let status = ''
@@ -253,7 +289,7 @@ test('a file that waits to be read says that it is tried again, any other file w
   const reader = createReader({
     records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
     documents: { markdown: async () => '', unjudged: async () => [] },
-    files: { text: async () => ({ status, lines: [], truncated: false }) },
+    files: { limits: { answerMs: 25_000 }, text: async () => ({ status, lines: [], truncated: false }) },
   } as unknown as ReaderDeps)
   const NONE = 'No text could be read from this file.'
   const said = { waiting: 'Legan could not read this file right now. It will try again.', unread: NONE, failed: NONE, none: NONE }
@@ -272,7 +308,7 @@ test('a file with a part that could not be read says so before its text, and its
   const readerOf = (more: object) => createReader({
     records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
     documents: { markdown: async () => '', unjudged: async () => [] },
-    files: { text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
+    files: { limits: { answerMs: 25_000 }, text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
   } as unknown as ReaderDeps)
   const NOTE = '[A part of this file could not be read, so this text is not complete.]\n'
   for (const from of [0, 12_000]) {

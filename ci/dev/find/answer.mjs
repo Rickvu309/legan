@@ -412,6 +412,20 @@ function distance(a, b) {
   return row[b.length]
 }
 
+async function shorterPhrases(r, parts) {
+  if (parts.length < 2) return []
+  const paths = [...CODE, ...STYLE]
+  if (parts.length >= 6) {
+    const middle = Math.floor(parts.length / 2)
+    const left = parts.slice(0, middle).join(' ')
+    const right = parts.slice(middle).join(' ')
+    if (!await r.mayContainEither(left, right, paths)) return []
+  }
+  const shorter = unique(parts.map((_, i) => parts.filter((__, j) => j !== i).join(' ')))
+  const counts = await Promise.all(shorter.map(p => r.grep(['-i', '-F', p], paths).then(h => h.length, () => 0)))
+  return shorter.filter((_, i) => counts[i])
+}
+
 async function guesses(r, query) {
   const [defs, classes, files] = await Promise.all([
     r.grep(['-o', '-E', '(function|class|const)[[:space:]]+[A-Za-z_$][[:alnum:]_$]*'], CODE.filter(c => c !== '*.html'), ['app/src', 'server/src', 'site', 'runner', 'ci']),
@@ -424,12 +438,7 @@ async function guesses(r, query) {
   for (const t of r.tokens()) words.add(t.name)
   for (const f of files) if (/\.(jsx?|mjs|tsx?|css)$/.test(f)) words.add(posix.basename(f))
   const parts = query.split(/\s+/).filter(Boolean)
-  const phrases = []
-  if (parts.length > 1) {
-    const shorter = unique(parts.map((_, i) => parts.filter((__, j) => j !== i).join(' ')))
-    const counts = await Promise.all(shorter.map(p => r.grep(['-i', '-F', p], [...CODE, ...STYLE]).then(h => h.length, () => 0)))
-    shorter.forEach((p, i) => { if (counts[i]) phrases.push(p) })
-  }
+  const phrases = await shorterPhrases(r, parts)
   const target = parts.length > 1 ? parts.reduce((a, b) => b.length > a.length ? b : a) : query
   const lower = target.toLowerCase().replace(/^[.]/, '')
   const seen = new Set()

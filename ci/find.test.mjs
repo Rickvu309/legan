@@ -41,3 +41,36 @@ test('a miss is final, and a literal -E stays a search term', async () => {
   await r.grep(['-o', '-E', 'missing'])
   assert.deepEqual(calls, [['-i', '-P', 'missing'], ['-F', '-e', '-E'], ['-o', '-P', 'missing']])
 })
+
+test('removing one word leaves at least one complete half, so a miss takes one suggestion scan', async t => {
+  const files = fixture({ 'app/src/Text.tsx': 'const label = "No results"' })
+  t.after(files.cleanup)
+  const scans = []
+  let failProbe = false
+  const tree = repo(files.root, (command, args, options, done) => {
+    if (args.includes('-F')) scans.push(args)
+    if (failProbe && args.includes('-q')) return done({ code: 128 }, '')
+    return execFile(command, args, options, done)
+  })
+  const ask = async query => (await find(query, { repo: tree })).text
+  const miss = 'a long message with several completely missing pieces of text'
+  const result = await ask(miss)
+  assert.equal(scans.length, 2)
+  assert.ok(scans[1].includes('-q'))
+  failProbe = true
+  assert.equal(await ask(miss), result)
+  assert.equal(scans.length, 4 + miss.split(' ').length)
+  files.write('app/src/new.css', '.x { content: "TWO THREE FOUR FIVE SIX SEVEN" }')
+  failProbe = false
+  const query = 'one two three four five six seven'
+  assert.match(await ask(query), /"two three four five six seven"/)
+  files.write('app/src/new.css', '')
+  files.write('app/src/more.ts', 'const text = "one two three four five six"')
+  assert.match(await ask(query), /"one two three four five six"/)
+  files.write('app/src/new.css', '.x { content: "TWO THREE FOUR FIVE SIX SEVEN" }')
+  failProbe = true
+  const exact = await ask(query)
+  assert.match(exact, /"two three four five six seven"\n +node ci\/dev.mjs find "one two three four five six"/)
+  failProbe = false
+  assert.equal(await ask(query), exact)
+})

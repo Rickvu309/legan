@@ -1,0 +1,54 @@
+import type { AccountId, Queryable } from '../../platform/index.ts'
+import type { Mutation } from './index.ts'
+
+export const PEOPLE_COLLECTION = 'people'
+
+const WITH_MEMBERS = ['teams', 'projects']
+
+type Data = Readonly<Record<string, unknown>>
+
+type Known = {
+  isLive: boolean
+  stored: () => Promise<Data | null>
+  past: () => Promise<readonly Data[]>
+  left: (people: readonly string[]) => Promise<readonly string[]>
+}
+
+const membersIn = (data: Data | null | undefined): readonly unknown[] => (Array.isArray(data?.['members']) ? data['members'] : [])
+
+const except = (list: readonly unknown[], others: readonly unknown[]): unknown[] => {
+  const known = new Set(others)
+  return list.filter(one => !known.has(one))
+}
+
+const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
+
+export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && Array.isArray((data as Data | undefined)?.['members'])
+
+export async function withMembers(m: Mutation, { isLive, stored, past, left }: Known): Promise<{ m: Mutation; staysOut: boolean }> {
+  const now = membersIn(await stored())
+  const sent = membersIn(m.data)
+  const saysChange = !!m.from && 'members' in m.from
+  const before = membersIn(m.from)
+  const wanted = saysChange && except(before, now).length + except(now, before).length > 0 ? [...except(now, except(before, sent)), ...except(except(sent, before), now)] : sent
+  const added = named(except(wanted, now))
+  const entering = isLive ? added : named(wanted)
+  const returning = saysChange || !added.length ? [] : except(added, except(added, (await past()).flatMap(membersIn)))
+  const out = entering.length ? [...returning, ...await left(entering)] : []
+  const { members: _, ...from } = m.from ?? {}
+  return { m: { ...m, data: { ...m.data, members: except(wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
+}
+
+export async function readLeft(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<ReadonlySet<string>> {
+  const { rows } = await q.query<{ id: string }>('select id from workspace_records where account_id = $1 and collection = $2 and id = any($3::text[]) and deleted', [accountId, PEOPLE_COLLECTION, people])
+  return new Set(rows.map(row => row.id))
+}
+
+export async function readWithout(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<{ collection: string; id: string; members: unknown[] }[]> {
+  const { rows } = await q.query<{ collection: string; id: string; members: unknown[] }>(
+    `select collection, id, data -> 'members' as members from workspace_records
+     where account_id = $1 and collection = any($2::text[]) and not deleted and jsonb_typeof(data -> 'members') = 'array' and data -> 'members' ?| $3::text[] order by collection, id`,
+    [accountId, WITH_MEMBERS, people],
+  )
+  return rows.map(row => ({ ...row, members: except(row.members, people) }))
+}

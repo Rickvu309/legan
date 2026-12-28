@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { RunSpec } from '../machines/index.ts'
+import { talking } from './testing/talking.ts'
+
+const SHOP = 'doc-shop1'
+const OFFICE = 'doc-office1'
+const CUT_OFFICE = `Should I cut Rule 2 from Office rules (${OFFICE})?`
+const YES = 'Yes, change it.'
+const MOVED = /^Noted as new work, not in ISS-1: the yes answers your last question\. What you proposed goes with it\./
+const KEPT = /^Noted in ISS-1: the yes answers your last question\. What you proposed goes with it\./
+const REFUSED = /^REFUSED: The person’s short answer/
+
+type Said = { open?: readonly string[]; text?: string; question: string }
+
+async function withShopWork(t: TestContext) {
+  const c = await talking(t)
+  let writes = 0
+  const put = async (collection: string, id: string, data: object, op: 'put' | 'patch' = 'put') => {
+    const [result] = await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: `w-${++writes}`, op, collection, id, data: { ...data } }])
+    assert.equal(result?.status, 'applied')
+  }
+  const document = (id: string, title: string, text: string) => put('documents', id, { title, issue: null, owner: null, body: [{ id: 'b1', type: 'p', text }] })
+  await document(SHOP, 'Shop rules', 'Count the cups.')
+  await document(OFFICE, 'Office rules', 'Water the plants.')
+  const ask = async ({ open = [], text = 'Two rules say the same.', question }: Said) => {
+    await c.write('Look at my rules and ask me')
+    const turn = await c.turn()
+    for (const id of open) assert.doesNotMatch(await turn.use('read_work', { id }), /^REFUSED/)
+    await turn.done(`${text}\nLEGAN_ASKS: ${question}`)
+    await c.settle()
+    c.platform.clock.advance(1000)
+  }
+  const answer = async (words = YES, item: string | null = 'ISS-1', times = 1) => {
+    await c.write(words)
+    const turn = await c.turn()
+    const told: string[] = []
+    for (let i = 0; i < times; i++) told.push(await turn.use(item ? 'continue_work' : 'start_work', { ...(item && { item }), messages: turn.ids.slice(-1) }))
+    await turn.done()
+    await c.settle()
+    c.platform.clock.advance(1000)
+    return told
+  }
+  const placed = async (runs?: RunSpec[]) => Promise.all((runs ?? await c.work()).map(async run => {
+    const view = await c.s.runs.get(c.accountId, run.id)
+    return [view?.issueId, view?.sources.toSorted()]
+  }))
+  const end = async (runs: RunSpec[], text = 'Done.') => {
+    for (const run of runs) await c.computer.finish(run, text)
+    await c.settle()
+    c.platform.clock.advance(1000)
+  }
+  await ask({ open: [SHOP], question: `Should I cut Rule 2 from Shop rules (${SHOP})?` })
+  assert.match((await answer(YES, null))[0] ?? '', /^Noted, and what you proposed goes with it\./)
+  const first = await c.work()
+  assert.deepEqual(await placed(first), [['ISS-1', [SHOP]]])
+  return { ...c, put, document, ask, answer, placed, end, first }
+}
+
+async function finished(t: TestContext) {
+  const c = await withShopWork(t)
+  await c.end(c.first)
+  return c
+}
+
+for (const [language, question, yes] of [
+  ['English', CUT_OFFICE, YES],
+  ['Vietnamese', `Tôi bỏ Điều 2 trong Office rules (${OFFICE}) nhé?`, 'Có, sửa đi nhé'],
+] as const) test(`a plain yes in ${language} to a question about another document is new work with only that document`, async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question })
+  assert.match((await c.answer(yes))[0] ?? '', MOVED)
+  const [run, ...others] = await c.work()
+  assert.ok(run)
+  assert.deepEqual([others.length, await c.placed([run])], [0, [['ISS-2', [OFFICE]]]])
+  assert.match(run.prompt, /Water the plants/)
+  assert.doesNotMatch(run.prompt, /Count the cups/)
+})
+
+for (const [what, asked, before] of [
+  ['an item above the question does not choose the place', { open: [OFFICE], text: 'ISS-1 is done. Two rules say the same.', question: CUT_OFFICE }],
+  ['every opened document must belong to the item', { open: [SHOP, OFFICE], question: 'Should I cut Rule 2 from Office rules?' }],
+  ['every document that the question names must belong to the item', { question: `Should I cut Rule 2 from ${SHOP} and ${OFFICE}?` }],
+  ['more opened documents than can go along choose no item', { open: [SHOP, OFFICE, 'doc-more1', 'doc-more2'], text: 'ISS-1 is done.', question: 'Should I cut Rule 2?' }],
+  ['a document that went into an item does not belong to it', { open: [OFFICE], question: CUT_OFFICE }, { copiedFor: ['ISS-1'] }],
+  ['a question about no known work', { text: 'All is quiet.', question: 'Should I write to An?' }],
+  ['an item that the question does not name', { question: 'Should I send ISS-2 and ISS-3?' }],
+  ['an item that the text does not name', { text: 'ISS-2 is late.', question: 'Should I send it?' }],
+] satisfies [string, Said, object?][]) test(`a plain yes is new work: ${what}`, async t => {
+  const c = await finished(t)
+  for (const n of [1, 2]) await c.document(`doc-more${n}`, `More rules ${n}`, 'We open at eight.')
+  for (const n of [2, 3]) await c.put('issues', `ISS-${n}`, { title: `Letter ${n}`, status: 'todo', project: null })
+  if (before) await c.put('documents', OFFICE, before, 'patch')
+  await c.ask(asked)
+  assert.match((await c.answer())[0] ?? '', MOVED)
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-4'])
+})
+
+for (const [what, asked, before] of [
+  ['the question is about a document that was agreed to in it', { open: [SHOP], question: `Should I cut Rule 3 from Shop rules (${SHOP})?` }],
+  ['the question names it', { open: [OFFICE], question: `Should I add this to Office rules (${OFFICE}) in ISS-1?` }],
+  ['the question is about a document of its own', { open: [OFFICE], question: CUT_OFFICE }, { issue: 'ISS-1' }],
+  ['only it is named, and no document is', { text: 'ISS-1 is late.', question: 'Should I send it?' }],
+] satisfies [string, Said, object?][]) test(`a plain yes goes on in the item when ${what}`, async t => {
+  const c = await finished(t)
+  if (before) await c.put('documents', OFFICE, before, 'patch')
+  await c.ask(asked)
+  assert.match((await c.answer())[0] ?? '', KEPT)
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+})
+
+test('a plain yes goes on in an item that waits for the person when the question is about no known work', async t => {
+  const c = await withShopWork(t)
+  const [run] = c.first
+  assert.ok(run)
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'All of it?' }])).status, 200)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.ask({ text: 'It waits for you.', question: 'Should I go on?' })
+  assert.match((await c.answer())[0] ?? '', KEPT)
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+})
+
+for (const [question, open] of [['Should I write a new page like the one in ISS-1?', []], [`Should I cut Rule 3 from Shop rules (${SHOP})?`, [SHOP]]] as const) test(`new work stays new work, whatever the question names: ${question}`, async t => {
+  const c = await finished(t)
+  await c.ask({ open, question })
+  assert.match((await c.answer(YES, null))[0] ?? '', /^Noted, and what you proposed goes with it\./)
+  const [run] = await c.work()
+  assert.ok(run)
+  assert.ok(run.prompt.includes('What Legan proposed just before'))
+  assert.deepEqual((await c.placed([run])).map(([issue]) => issue), ['ISS-2'])
+})
+
+for (const [what, change] of [
+  ['is about a document that is closed now', async c => {
+    await c.put('issues', 'SHUT-1', { title: 'Salary', importedPrivate: true, project: null })
+    await c.put('documents', OFFICE, { issue: 'SHUT-1' }, 'patch')
+  }],
+  ['was made from reading that is off now', async c => assert.equal((await c.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)],
+] satisfies [string, (c: Awaited<ReturnType<typeof finished>>) => Promise<unknown>][]) test(`a question that ${what} chooses no place, and a plain yes to it alone starts nothing in an item`, async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question: `Should I add Office rules (${OFFICE}) to ISS-1?` })
+  await change(c)
+  assert.match((await c.answer())[0] ?? '', REFUSED)
+  assert.deepEqual(await c.placed(), [])
+})
+
+for (const words of ['Yes, in ISS-1', 'Yes, and Shop rules too', 'Yes, but only Rule 2', 'Yes?']) test(`the person’s own words count when they say more than yes: ${words}`, async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question: CUT_OFFICE })
+  assert.match((await c.answer(words))[0] ?? '', /^Noted, and what you proposed goes with it\./)
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+})
+
+test('a plain yes after an item’s own question goes to that item', async t => {
+  const c = await withShopWork(t)
+  const [run] = c.first
+  assert.ok(run)
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }])).status, 200)
+  await c.ask({ open: [OFFICE], question: CUT_OFFICE })
+  assert.equal((await c.computer.events(run, [{ seq: 2, type: 'question', text: 'All of it?' }])).status, 200)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  assert.match((await c.answer())[0] ?? '', /^Noted, but what you proposed can’t go with it\./)
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+})
+
+test('of a plain yes and another request in one turn only the yes is tied to the question', async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question: CUT_OFFICE })
+  for (const text of [YES, 'Count the plates too']) await c.write(text)
+  const turn = await c.turn()
+  const [yes, more] = turn.ids.slice(-2)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: [more] }), /^Noted, and/)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: [yes] }), MOVED)
+  await turn.done()
+  await c.settle()
+  assert.deepEqual((await c.placed()).map(([issue]) => issue).toSorted(), ['ISS-1', 'ISS-2'])
+})
+
+test('a step that holds a plain yes and another request goes where it was put', async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question: CUT_OFFICE })
+  for (const text of [YES, 'Count the plates too']) await c.write(text)
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids.slice(-2) }), /^Noted, and/)
+  await turn.done()
+  await c.settle()
+  assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+})
+
+test('the same call made twice gives one piece of work, compared with the place that was kept', async t => {
+  const c = await finished(t)
+  await c.ask({ open: [OFFICE], question: CUT_OFFICE })
+  const [first = '', second] = await c.answer(YES, 'ISS-1', 2)
+  assert.match(first, MOVED)
+  assert.equal(second, 'Noted already.')
+  assert.deepEqual(await c.placed(), [['ISS-2', [OFFICE]]])
+})

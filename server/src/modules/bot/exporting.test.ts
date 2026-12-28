@@ -115,7 +115,7 @@ test('a long conversation is read page by page as it is taken, each message once
   const parts: string[] = []
   let queries = 0
   const db = { ...c.db, query: ((...given: Parameters<typeof c.db.query>) => { queries++; return c.db.query(...given) }) as typeof c.db.query }
-  const reading = conversationText({ db, clock: c.platform.clock }, c.accountId, 'UTC')
+  const reading = conversationText({ db, clock: c.platform.clock }, c.accountId, 'UTC', async () => text => text)
   for (let n = 0; n < 2; n++) parts.push((await reading.next()).value ?? '')
   assert.equal(queries, 1, 'only what was taken is read')
   await c.handle.record(c.db, c.accountId, { key: 'late', kind: 'message', author: 'person', origin: 'own', channel: 'telegram', text: 'Too late', content: { files: [] }, at: new Date(AT.getTime() + 2 * DAY) })

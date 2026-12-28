@@ -18,6 +18,7 @@ const MAX_CALLERS = 200
 const MAX_GUESTS = 200
 const MAX_SEEN_LIMITS = 20
 const MAX_ENDED = 100
+const MAX_BEFORE = 5
 
 type JoinId = Id<'join'>
 type Shown = Omit<Hub, 'id'>
@@ -57,7 +58,8 @@ const guestSchema: z.ZodType<Guest> = z.object({
   used: z.object({ tokens: z.int().min(0), until: z.iso.datetime() }).nullable().catch(null),
   reached: z.boolean().catch(false),
   change: z.string().regex(/^[\w-]{1,64}$/).nullable().catch(null),
-}).transform(({ limit, ...guest }) => ({ ...guest, ...(limit !== undefined && { limit }) }))
+  before: z.array(z.string().regex(TEAMMATE)).max(MAX_BEFORE).optional().catch(undefined),
+}).transform(({ limit, before, ...guest }) => ({ ...guest, ...(limit !== undefined && { limit }), ...(before && { before }) }))
 
 function readableList<T>(schema: z.ZodType<T>, value: unknown, max: number): T[] {
   if (!Array.isArray(value)) return []
@@ -92,6 +94,7 @@ const answerBody = z.union([z.object({ join: z.string(), joined: z.literal(true)
 
 export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
 export const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
+const ofAnother = () => new HttpError(403, 'hub_of_another', 'This hub belongs to another person. To use it, ask them to invite you.')
 const gone = () => new HttpError(404, 'hub_join_gone', 'This computer has no such request to use a hub. It may have been stopped in Legan.')
 const guestGone = () => new HttpError(404, 'hub_guest_gone', 'This person no longer uses the hub.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
@@ -103,6 +106,31 @@ function wantedOf(machineId: MachineId, { links, removed, limits }: Pick<Standin
   const ends = { ...(removed.length && { removed }), ...(limits.length && { limits }) }
   return { rev: createHash('sha256').update(JSON.stringify([callers, join, ...removed, ...limits])).digest('hex').slice(0, 32), callers, join, ...ends }
 }
+
+type Heirs = Record<string, string[]>
+
+function heirsOf(guests: readonly Guest[]): Heirs {
+  const listed = new Set(guests.map(({ id }) => id))
+  const heirs: Heirs = {}
+  for (const { id, before = [] } of guests) for (const mark of new Set(before)) if (!listed.has(mark)) (heirs[mark] ??= []).push(id)
+  return heirs
+}
+
+function waitingLimits(limits: readonly Change[], guests: readonly Guest[], heirs: Heirs): Change[] {
+  const now = limits.map(one => {
+    const [heir, ...more] = heirs[one.guest] ?? []
+    return heir && !more.length ? { ...one, guest: heir } : one
+  })
+  return now.filter((one, at) => !now.slice(at + 1).some(later => later.guest === one.guest) && guests.some(guest => guest.id === one.guest && guest.change !== one.change))
+}
+
+const waitingRemovals = (removed: readonly string[], guests: readonly Guest[], heirs: Heirs): string[] =>
+  [...new Set(removed.flatMap(id => heirs[id] ?? [id]))].filter(id => guests.some(guest => guest.id === id))
+
+const removedNow = (guests: string, heirs: string) => `array(select id from (
+  select coalesce(heir, old) as id, min(n * 1000 + coalesce(m, 0)) as place from unnest(machines_hubs.removed) with ordinality each(old, n)
+  left join lateral jsonb_array_elements_text(${heirs}::jsonb->old) with ordinality heirs(heir, m) on true group by 1) now
+  where ${guests} @> jsonb_build_array(jsonb_build_object('id', id)) order by place)`
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
@@ -133,6 +161,16 @@ const remember = (tx: Tx, { id, caller_id, hub_id }: Pick<JoinRow, 'id' | 'calle
     [hub_id, id, caller_id, MAX_ENDED],
   )
 
+async function ended(tx: Tx, machineId: MachineId, ids: readonly string[], guests: readonly Guest[], heirs: Heirs) {
+  if (!ids.length) return
+  await tx.query(
+    `update machines_hubs set removed = ${removedNow('$3::jsonb', '$4')},
+       report = jsonb_set(report, '{guests}', (select coalesce(jsonb_agg(guest order by n), '[]') from jsonb_array_elements(report->'guests') with ordinality each(guest, n) where guest->>'id' <> all($2)))
+     where machine_id = $1`,
+    [machineId, ids, JSON.stringify(guests), JSON.stringify(heirs)],
+  )
+}
+
 const touch = (tx: Tx, machineIds: readonly MachineId[]) =>
   tx.query('select pg_notify($1, $2 || id) from unnest($3::text[]) id', [REVOKED_CHANNEL, NOTICE, [...new Set(machineIds)]])
 
@@ -151,7 +189,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
 
   const open = (accountId: AccountId): boolean => config.hub.mode === 'on' || (config.hub.mode === 'list' && config.hub.accounts.has(accountId))
 
-  const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, now && open(accountId) ? now : NOTHING)
+  const allowed = (accountId: AccountId, now: Standing): Standing => (open(accountId) ? now : { ...NOTHING, removed: now.removed })
+
+  const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, allowed(accountId, now ?? NOTHING))
 
   function tell(machineId: MachineId, rev: string) {
     for (const waiting of holding.get(machineId) ?? []) {
@@ -219,19 +259,20 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     if (!same || report !== row.report) await tx.query('update machines_hubs set report = $2, shown = $3 where machine_id = $1', [machineId, report && JSON.stringify(report), next && JSON.stringify(next)])
   }
 
-  async function choose(accountId: AccountId, from: string, to: string) {
+  async function choose(accountId: AccountId, person: AccountId, from: string, to: string) {
     if (!open(accountId)) throw closed()
     const [callerId, hubId] = [parseId('mach', from), parseId('mach', to)]
     if (!callerId || !hubId) throw notFound()
     return db.tx(async tx => {
-      const { rows } = await tx.query<{ id: MachineId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
-        `select c.id, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
+      const { rows } = await tx.query<{ id: MachineId; owner: AccountId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
+        `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
          where c.account_id = $1 and c.id = any($2) order by c.id for no key update of c`,
         [accountId, [callerId, hubId]],
       )
       const caller = rows.find(row => row.id === callerId)
       const hub = rows.find(row => row.id === hubId)
-      if (!caller || !hub) throw notFound()
+      if (!caller || !hub || caller.owner !== person) throw notFound()
+      if (hub.owner !== person) throw ofAnother()
       for (const { name, revoked_at } of [caller, hub]) if (revoked_at) throw new HttpError(409, 'computer_removed', `${name} was removed from Legan. Connect it again, then try again.`)
       if (/windows/i.test(hub.os)) throw new HttpError(409, 'windows_hub', `${hub.name} runs Windows. It can use a hub, but it can’t be one.`)
       for (const { name, paused_at, answering } of [caller, hub]) {
@@ -254,11 +295,11 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function stop(accountId: AccountId, from: string) {
+  async function stop(accountId: AccountId, person: AccountId, from: string) {
     const callerId = parseId('mach', from)
     if (!callerId) throw notFound()
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, callerId])
+      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, callerId])
       if (!rowCount) throw notFound()
       const { rows: [join] } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 returning *', [callerId])
       if (!join) return
@@ -268,11 +309,11 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function changeGuest(accountId: AccountId, asked: string, id: string, change: (guest: Guest | undefined, now: Pick<Standing, 'removed' | 'limits'>) => Pick<Standing, 'removed' | 'limits'> | null) {
+  async function changeGuest(accountId: AccountId, person: AccountId, asked: string, id: string, change: (guest: Guest | undefined, now: Pick<Standing, 'removed' | 'limits'>) => Pick<Standing, 'removed' | 'limits'> | null) {
     const hubId = parseId('mach', asked)
     if (!hubId) throw notFound()
     await db.tx(async tx => {
-      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, hubId])
+      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, hubId])
       if (!hub) throw notFound()
       const { rows: [now] } = await tx.query<Pick<Standing, 'report' | 'removed' | 'limits'>>('select report, removed, limits from machines_hubs where machine_id = $1 for update', [hub.id])
       const next = change(now?.report?.guests?.find(guest => guest.id === id), now ?? NOTHING)
@@ -283,15 +324,15 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  const removeGuest = (accountId: AccountId, hubId: string, id: string) =>
-    changeGuest(accountId, hubId, id, (guest, { removed, limits }) => {
+  const removeGuest = (accountId: AccountId, person: AccountId, hubId: string, id: string) =>
+    changeGuest(accountId, person, hubId, id, (guest, { removed, limits }) => {
       if (!guest || removed.includes(id)) return null
       if (guest.by === 'command') throw new HttpError(409, 'hub_guest_by_command', 'This computer was let in on the hub’s own computer. End it there with legan hub forget.')
       return { removed: [...removed, id], limits: limits.filter(one => one.guest !== id) }
     })
 
-  const limitGuest = (accountId: AccountId, hubId: string, id: string, limit: HubLimit | null) =>
-    changeGuest(accountId, hubId, id, (guest, { removed, limits }) => {
+  const limitGuest = (accountId: AccountId, person: AccountId, hubId: string, id: string, limit: HubLimit | null) =>
+    changeGuest(accountId, person, hubId, id, (guest, { removed, limits }) => {
       if (!guest || removed.includes(id)) throw guestGone()
       if (guest.limit === undefined) throw new HttpError(409, 'hub_limit_unknown', 'The hub can’t say which limits it has now. Check that Legan on its computer is up to date, then try again.')
       const waits = limits.find(one => one.guest === id)
@@ -349,23 +390,27 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     async reported(tx, { accountId, machineId }: MachineRef, { hub }) {
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
-      if (!open(accountId)) return tell(machineId, wantedOf(machineId, NOTHING).rev)
       const now = await standing(tx, machineId)
       const state = reported.parse(field.data['state'] ?? null)
-      const guests = state?.guests ?? now.report?.guests
+      const guests = state?.guests?.map(({ before: _before, ...guest }) => guest) ?? now.report?.guests
       const report = state ? { ...state, ...(guests && { guests }) } : now.report
-      const left = now.removed.filter(id => !state?.guests || state.guests.some(guest => guest.id === id))
-      const waits = now.limits.filter(one => !state?.guests || state.guests.some(guest => guest.id === one.guest && guest.change !== one.change))
-      tell(machineId, wantedOf(machineId, { ...now, removed: left, limits: waits }).rev)
+      const heirs = heirsOf(state?.guests ?? [])
+      const left = state?.guests ? waitingRemovals(now.removed, state.guests, heirs) : now.removed
+      const waits = state?.guests ? waitingLimits(now.limits, state.guests, heirs) : now.limits
+      tell(machineId, wantedNow(accountId, machineId, { ...now, removed: left, limits: waits }).rev)
+      if (!open(accountId)) return ended(tx, machineId, now.removed.filter(id => !left.includes(id)), state?.guests ?? [], heirs)
       if (now.answering === (state !== null) && isDeepStrictEqual(now.report, report)) return
       await tx.query(
         `insert into machines_hubs (machine_id, account_id, answering, report) values ($1, $2, $3, $4)
          on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
-           removed = case when $5 then array(select id from unnest(machines_hubs.removed) id where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', id))) else machines_hubs.removed end,
-           limits = case when $5 then (select coalesce(jsonb_agg(one order by n), '[]') from jsonb_array_elements(machines_hubs.limits) with ordinality each(one, n)
+           removed = case when $5 then ${removedNow("excluded.report->'guests'", '$6')} else machines_hubs.removed end,
+           limits = case when $5 then (select coalesce(jsonb_agg(one order by n), '[]') from (
+             select distinct on (guest) jsonb_set(one, '{guest}', to_jsonb(guest)) as one, n
+             from (select one, n, coalesce(case when jsonb_array_length($6::jsonb->(one->>'guest')) = 1 then $6::jsonb->(one->>'guest')->>0 end, one->>'guest') as guest from jsonb_array_elements(machines_hubs.limits) with ordinality each(one, n)) named
+             order by guest, n desc) last
              where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest'))
                and not excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest', 'change', one->'change'))) else machines_hubs.limits end`,
-        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests],
+        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs)],
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))
@@ -386,20 +431,22 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       app.put('/machines/:id/hub', async c => {
         const accountId = await requireAccount(c)
         const { hub } = chooseBody.parse(await c.req.json())
-        return c.json({ join: await choose(accountId, c.req.param('id'), hub) })
+        return c.json({ join: await choose(accountId, accountId, c.req.param('id'), hub) })
       })
       app.delete('/machines/:id/hub', async c => {
-        await stop(await requireAccount(c), c.req.param('id'))
+        const accountId = await requireAccount(c)
+        await stop(accountId, accountId, c.req.param('id'))
         return c.body(null, 204)
       })
       app.delete('/machines/:id/hub/guests/:guest', async c => {
-        await removeGuest(await requireAccount(c), c.req.param('id'), c.req.param('guest'))
+        const accountId = await requireAccount(c)
+        await removeGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'))
         return c.body(null, 204)
       })
       app.put('/machines/:id/hub/guests/:guest/limit', async c => {
         const accountId = await requireAccount(c)
         if (!open(accountId)) throw closed()
-        await limitGuest(accountId, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
+        await limitGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
         return c.body(null, 204)
       })
       app.get('/runner/hub', async c => {

@@ -9,7 +9,7 @@ export type TurnOutcome = { state: 'done' | 'asked'; text: string } | { state: '
 export type TurnKeeper = {
   begin(tx: Tx, accountId: AccountId, turn: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome): Promise<boolean>
-  cleaner?(accountId: AccountId, turn: string): Promise<Clean | null>
+  cleaner?(accountId: AccountId, turn: string, written: string): Promise<Clean | null>
 }
 
 export type TurnWait = Pick<WaitsFor, 'state' | 'computer' | 'guest'>
@@ -34,14 +34,22 @@ const cleanIn = (value: unknown, clean: Clean): unknown =>
 
 const isWritten = ({ type, data }: StoredEvent): boolean => (type === 'text' || type === 'textDelta') && typeof data['text'] === 'string'
 
-export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean): StoredEvent[] {
-  const last = page.findLast(isWritten)
+function lastText(events: readonly StoredEvent[]): string {
   let text = ''
   let id: unknown = null
-  for (const { type, data } of [...before, ...page].filter(isWritten)) {
+  for (const { type, data } of events.filter(isWritten)) {
     text = type === 'textDelta' && data['id'] === id ? text + String(data['text']) : String(data['text'])
     id = data['id']
   }
+  return text
+}
+
+export const writtenIn = (page: readonly StoredEvent[], before: readonly StoredEvent[]): string =>
+  [lastText([...before, ...page]), ...page.filter(event => !isWritten(event)).map(({ data }) => JSON.stringify(data))].join('\n')
+
+export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean): StoredEvent[] {
+  const last = page.findLast(isWritten)
+  const text = lastText([...before, ...page])
   return page.flatMap((event): StoredEvent[] => {
     if (!isWritten(event)) return [{ ...event, data: cleanIn(event.data, clean) as StoredEvent['data'] }]
     return event === last ? [{ ...event, type: 'text', data: { ...event.data, text: clean(text, event.type === 'textDelta') } }] : []

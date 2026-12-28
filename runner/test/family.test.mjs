@@ -27,7 +27,7 @@ async function madeUpComputer(t, platform) {
   const lists = []
   const waiting = []
   const on = { signal() {} }
-  const state = { holds: false, silent: () => false, fails: () => false, listMs: 10, user: USER }
+  const state = { holds: false, refuses: () => false, silent: () => false, fails: () => false, listMs: 10, user: USER }
   const began = Math.floor(Date.now() / 1000)
   let clock = 1000
   const begins = (pid, { parent = 1, group = pid, at = 60, marked = false, user = USER, dead = false } = {}) => there.set(pid, { parent, group, at, marked, user, dead })
@@ -36,6 +36,10 @@ async function madeUpComputer(t, platform) {
   t.mock.method(performance, 'now', () => clock)
   t.mock.method(process, 'kill', (pid, name) => {
     if (!there.has(pid)) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    if (state.refuses(pid)) {
+      clock += name === 0 ? 100 : 0
+      throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+    }
     if (name === 0) {
       if (pid !== 1) clock += 100
       return true
@@ -73,7 +77,11 @@ async function madeUpComputer(t, platform) {
   const inProc = path => typeof path === 'string' && /^\/proc(?:\/|$)/.test(path)
   if (platform === 'linux') {
     fs.readFileSync = (path, ...more) => inProc(path) ? files(path) : real.readFileSync(path, ...more)
-    fs.readdirSync = (path, ...more) => inProc(path) ? [...there.keys()].map(String) : real.readdirSync(path, ...more)
+    fs.readdirSync = (path, ...more) => {
+      if (!inProc(path)) return real.readdirSync(path, ...more)
+      if (path === '/proc') clock += state.listMs
+      return [...there.keys()].map(String)
+    }
   }
   syncBuiltinESMExports()
   t.after(() => {
@@ -207,6 +215,16 @@ test('the end of a run says that something may be left when it could not look ag
   mac.state.fails = () => mac.lists.length > 2
   mac.on.signal = (name, pid) => { if (name === 'SIGSTOP' && pid === FIRST) mac.begins(SECOND, { group: FIRST, at: LATER }) }
   assert.equal(await mac.family(ROOT, MARK).end(), 1)
+})
+
+for (const platform of ['darwin', 'linux']) test(`the end of a run counts a process that takes no signal and is still there on ${platform}`, UNIX, async t => {
+  const computer = await madeUpComputer(t, platform)
+  computer.begins(FIRST, { parent: ROOT })
+  computer.begins(SECOND, { parent: ROOT, user: 0 })
+  computer.state.listMs = 500
+  computer.state.refuses = pid => pid === SECOND
+  assert.equal(await computer.family(ROOT, MARK).end(), 1)
+  assert.deepEqual(computer.left(), [SECOND])
 })
 
 test('a computer that is only slow with its list ends a run in full', async t => {
