@@ -30,6 +30,7 @@ const WHY = new Map([
   ['too_large', 'It’s too large. Make it smaller, then try again.'],
   ['deleted', 'It was deleted.'],
   ['not_found', 'It was deleted.'],
+  ['server_owned', 'It can’t be changed here.'],
 ])
 
 const isToldElsewhere = ({ op, collection, data }: RefusedChange): boolean => {
@@ -53,10 +54,10 @@ export function tellNotSaved(client: RefusingClient, nameOf: Naming, say: (text:
   const tell = () => {
     const [first, ...others] = waiting.flatMap(({ change, reason }) => {
       const failed = whatFailed(change, nameOf)
-      return failed ? [`${failed} ${WHY.get(reason ?? '') ?? 'Try again.'}`] : []
+      return failed ? [[failed, WHY.get(reason ?? '')].filter(Boolean).join(' ')] : []
     })
     waiting = []
-    if (first) say(others.length ? `${others.length + 1} changes weren’t saved. Try again.` : first)
+    if (first) say(others.length ? `${others.length + 1} changes weren’t saved.` : first)
   }
   return client.onRefused((change, reason) => {
     waiting.push({ change, reason })
