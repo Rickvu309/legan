@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { update } from '../../lib/store.ts'
+import { rememberText } from '../../lib/files/knownText.ts'
 import type { Doc, Issue, ProjectFile } from '../../../../shared/index.ts'
 import { engagement, type Engagement, type Result } from './projectEngagement.ts'
 
@@ -100,4 +102,14 @@ test('a result the reader may not open and one the project already links are not
   const { deliverables, sources } = engagement({ id: 'p', resources: ['linked'] }, all, [], access, [result('document', 'mine', 3), result('document', 'linked', 2), result('document', 'gone', 1)])
   assert.deepEqual(deliverables, [])
   assert.equal(sources.length, 1)
+})
+
+test('the sources count and order use the text each row can read', () => {
+  update({ projects: [] })
+  const waiting = (fileId: string) => file(fileId, true, { fileId, text: 'waiting' })
+  const project = { id: 'p', files: [waiting('scan'), waiting('brief'), file('list')] }
+  rememberText('scan', { text: 'unread', lineCount: 0, truncated: false })
+  rememberText('brief', { text: 'ok', lineCount: 2, truncated: false })
+  const { reads, sources } = engagement(project, [], [], access)
+  assert.deepEqual([reads, sources.map(s => s.kind === 'file' && s.file.id)], [2, ['brief', 'list', 'scan']])
 })

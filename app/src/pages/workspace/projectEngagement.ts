@@ -1,5 +1,6 @@
 import type { Doc, Issue, Project, ProjectFile } from '../../../../shared/index.ts'
 import type { actions } from '../../shell/actions.ts'
+import { knownText } from '../../lib/files/knownText.ts'
 import { fileNote } from '../../lib/files/files.ts'
 import { dv } from './kit/dates.ts'
 
@@ -44,7 +45,10 @@ export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, docum
   const own = documents.filter(d => !d.sample)
   const byId = new Map(own.map(d => [d.id, d]))
   const docs = linked.map(id => byId.get(id)).filter(d => d !== undefined)
-  const files = [...p.files ?? []].sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
+  const files = (p.files ?? []).map(file => {
+    const read = file.text === 'waiting' && file.fileId ? knownText(file.fileId) : null
+    return read ? { ...file, ...read } : file
+  }).sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
   return {
     deliverables: delivered(own.filter(d => (d.project === p.id || made.has(d.id)) && !linked.includes(d.id) && canSee(d)), results),
     work: issues

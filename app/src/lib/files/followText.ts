@@ -17,14 +17,19 @@ async function follow(fileId: string): Promise<Read | null> {
   if (!answer || answer.status === 'waiting') return null
   const read = { text: answer.status, lineCount: answer.lines?.length ?? 0, truncated: !!answer.truncated, ...(answer.damaged && { damaged: true as const }) }
   rememberText(fileId, read)
-  record(fileId, read)
   return read
 }
 
-export function followText(fileId: string): Promise<Read | null> {
+export function readText(fileId: string): Promise<Read | null> {
   const joined = following.get(fileId)
   if (joined) return joined
   const read = follow(fileId).finally(() => following.delete(fileId))
   following.set(fileId, read)
+  return read
+}
+
+export async function followText(fileId: string): Promise<Read | null> {
+  const read = await readText(fileId)
+  if (read) record(fileId, read)
   return read
 }
