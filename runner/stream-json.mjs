@@ -22,21 +22,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
   const replies = new Map()
   const shown = new Map()
   let texts = 0
-  const flush = (block, force = false) => {
-    if (!streams.includes(DELTA[block.kind]) || (block.kind === 'write' && !block.announced)) return []
-    if (!force && now() - block.last < FLUSH_MS && block.buf.length < FLUSH_CHARS) return []
-    const keep = force ? 0 : held(block.buf, block.kind === 'text' ? folder : '')
-    const text = block.buf.slice(0, block.buf.length - keep)
-    const hider = hiding(block, secrets)
-    block.buf = block.buf.slice(text.length)
-    block.out += hider.push(block.kind === 'text' ? clean(text) : text) + (force ? hider.end() : '')
-    const { out } = block
-    if (!out || (block.kind === 'text' && !block.sent && !out.trim())) return []
-    Object.assign(block, { out: '', last: now(), sent: true })
-    const piece = { type: DELTA[block.kind], id: block.id, text: out }
-    hiddenPieces.add(piece)
-    return [piece]
-  }
+  const flush = livePieces({ streams, now, secrets, clean, folder })
   const settle = id => {
     for (const [key, block] of open) if (block.id === id) return open.delete(key), flush(block, true)
     return []
@@ -82,27 +68,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     }
     return [...out, ...flush(block)]
   }
-  const describe = (name, input = {}) => {
-    switch (name) {
-      case 'Write': return [`Wrote ${file(input.file_path)}`, lineCount(input.content)]
-      case 'Edit': case 'MultiEdit': return [`Edited ${file(input.file_path)}`, '']
-      case 'NotebookEdit': return [`Edited ${file(input.notebook_path)}`, '']
-      case 'Read': return [`Read ${file(input.file_path)}`, '']
-      case 'Glob': return ['Looked for files', [input.pattern, input.path && file(input.path) !== 'the task folder' && `in ${file(input.path)}`].filter(Boolean).join(' ')]
-      case 'Grep': return [`Searched files for “${short(input.pattern)}”`, input.glob || '']
-      case 'WebSearch': return [`Searched the web for “${short(input.query)}”`, '']
-      case 'WebFetch': return [`Opened ${host(input.url)}`, input.url || '']
-      case 'mcp__legan__airdesign_execute': return ['Worked on the slides', '']
-      case 'mcp__legan__airdesign_undo_run': return ['Took back changes to the slides', '']
-      case 'mcp__legan__airdesign_read_skill': case 'mcp__legan__airdesign_get_app_state': case 'mcp__legan__airdesign_stop_run': return ['Checked the slides', '']
-      case 'mcp__legan__read_record': return [`Read ${short(input.key)}`, '']
-      case 'mcp__legan__find_records': return input.words ? [`Looked for “${short(input.words)}” in the project`, ''] : ['Looked at what the project has', '']
-      case 'mcp__legan__suggest_text': return [`Suggested changes to ${short(input.key)}`, '']
-      case 'mcp__legan__suggest_record': return [`Suggested “${short(input.title)}”`, '']
-      case 'mcp__legan__take_back': return ['Took back a suggestion', '']
-      default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
-    }
-  }
+  const describe = stepLabels({ file, short })
 
   return Object.assign(parse, { rest })
 
@@ -155,6 +121,48 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
       return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) }]
     }
     return []
+  }
+}
+
+export function livePieces({ streams, now, secrets, clean, folder }) {
+  return (block, force = false) => {
+    if (!streams.includes(DELTA[block.kind]) || (block.kind === 'write' && !block.announced)) return []
+    if (!force && now() - block.last < FLUSH_MS && block.buf.length < FLUSH_CHARS) return []
+    const keep = force ? 0 : held(block.buf, block.kind === 'text' ? folder : '')
+    const text = block.buf.slice(0, block.buf.length - keep)
+    const hider = hiding(block, secrets)
+    block.buf = block.buf.slice(text.length)
+    block.out += hider.push(block.kind === 'text' ? clean(text) : text) + (force ? hider.end() : '')
+    const { out } = block
+    if (!out || (block.kind === 'text' && !block.sent && !out.trim())) return []
+    Object.assign(block, { out: '', last: now(), sent: true })
+    const piece = { type: DELTA[block.kind], id: block.id, text: out }
+    hiddenPieces.add(piece)
+    return [piece]
+  }
+}
+
+export function stepLabels({ file, short }) {
+  return (name, input = {}) => {
+    switch (name) {
+      case 'Write': return [`Wrote ${file(input.file_path)}`, lineCount(input.content)]
+      case 'Edit': case 'MultiEdit': return [`Edited ${file(input.file_path)}`, '']
+      case 'NotebookEdit': return [`Edited ${file(input.notebook_path)}`, '']
+      case 'Read': return [`Read ${file(input.file_path)}`, '']
+      case 'Glob': return ['Looked for files', [input.pattern, input.path && file(input.path) !== 'the task folder' && `in ${file(input.path)}`].filter(Boolean).join(' ')]
+      case 'Grep': return [`Searched files for “${short(input.pattern)}”`, input.glob || '']
+      case 'WebSearch': return [`Searched the web for “${short(input.query)}”`, '']
+      case 'WebFetch': return [`Opened ${host(input.url)}`, input.url || '']
+      case 'mcp__legan__airdesign_execute': return ['Worked on the slides', '']
+      case 'mcp__legan__airdesign_undo_run': return ['Took back changes to the slides', '']
+      case 'mcp__legan__airdesign_read_skill': case 'mcp__legan__airdesign_get_app_state': case 'mcp__legan__airdesign_stop_run': return ['Checked the slides', '']
+      case 'mcp__legan__read_record': return [`Read ${short(input.key)}`, '']
+      case 'mcp__legan__find_records': return input.words ? [`Looked for “${short(input.words)}” in the project`, ''] : ['Looked at what the project has', '']
+      case 'mcp__legan__suggest_text': return [`Suggested changes to ${short(input.key)}`, '']
+      case 'mcp__legan__suggest_record': return [`Suggested “${short(input.title)}”`, '']
+      case 'mcp__legan__take_back': return ['Took back a suggestion', '']
+      default: return [`Used ${name.startsWith('mcp__') ? name.split('__').at(-1) : name}`, '']
+    }
   }
 }
 
