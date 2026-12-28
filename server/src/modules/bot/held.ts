@@ -1,5 +1,7 @@
-import type { AccountId, Queryable } from '../../platform/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { AccountId, Db, Queryable, Tx } from '../../platform/index.ts'
+import type { FilesHandle } from '../files/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
+import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import type { Entry, EntryFile } from './entries.ts'
 
 const files = (entry: Entry) => {
@@ -45,4 +47,21 @@ export function conversationFiles(db: Queryable, records: Pick<WorkspaceHandle, 
       })
     },
   }
+}
+
+type ReaderParts = {
+  db: Pick<Db, 'tx'>
+  identity: Pick<IdentityHandle, 'membershipIn'>
+  records: Pick<WorkspaceHandle, 'list'>
+  files: Pick<FilesHandle, 'present'>
+  workspaceOf(tx: Tx, entries: readonly string[]): Promise<ReadonlyMap<string, AccountId | null>>
+}
+
+type ReaderFiles = {
+  allows(reader: Reader, entry: string, file: string): Promise<boolean>
+  visible(reader: Reader, entries: Entry[]): Promise<Entry[]>
+}
+
+export function readerFiles(_parts: ReaderParts): ReaderFiles {
+  throw new Error('The files of a conversation have no reader yet.')
 }
