@@ -72,7 +72,11 @@ export function createApi({ server, token, log = () => {} }) {
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
     }
     if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
-    if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`, res.status)
+    if (res.status >= 500) {
+      const error = new Unreachable(`${origin} answered ${res.status}.`, res.status)
+      if (res.status === 503 && signed(res) && (await read(res, signal))?.error?.code === 'database_busy') error.code = 'database_busy'
+      throw error
+    }
     return res
   }
 
