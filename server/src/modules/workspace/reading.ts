@@ -26,6 +26,7 @@ const document = z.object({
 })
 
 export const projectPlace = (data: unknown) => project.safeParse(data).data ?? null
+export type DocumentPlace = z.infer<typeof document>
 export const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
 
 async function placesIn(tx: Tx, workspace: Reader['workspace']) {
@@ -52,11 +53,17 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
   return member.sole && member.role === 'Owner'
 }
 
-export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
+export async function placeRolesIn(tx: Tx, workspace: Reader['workspace']) {
   const places = await placesIn(tx, workspace)
-  return (reader: Reader, role: PersonRole | 'Owner') => (data: unknown): DocAccessRole | null => {
-    const value = documentPlace(data)
-    return value && roleOf(value, reader, { ...places, role })
+  return (reader: Reader, role: PersonRole | 'Owner') => (place: DocumentPlace | null): DocAccessRole | null =>
+    place && roleOf(place, reader, { ...places, role })
+}
+
+export async function documentRolesIn(tx: Tx, workspace: Reader['workspace']) {
+  const roles = await placeRolesIn(tx, workspace)
+  return (reader: Reader, role: PersonRole | 'Owner') => {
+    const roleIn = roles(reader, role)
+    return (data: unknown) => roleIn(documentPlace(data))
   }
 }
 
