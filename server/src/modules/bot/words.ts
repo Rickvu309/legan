@@ -50,6 +50,15 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
   return zone ? said : `${said} UTC`
 }
 
+export const NOTHING_STARTED = 'Nothing has started yet, because I still have a question.'
+
+export function withNothingStarted(answer: string): string {
+  const text = answer.trimEnd()
+  const start = text.lastIndexOf('\n') + 1
+  const above = text.slice(0, start).trimEnd()
+  return above.endsWith(NOTHING_STARTED) ? answer : [above, NOTHING_STARTED, text.slice(start)].filter(Boolean).join('\n\n')
+}
+
 export const NOTHING_STOPPED = 'Nothing I can stop from here was running. Send /now to see all your work.'
 export const CANT_SEND = 'I can’t send this here, because it may be about an issue that is private now. Open Legan to see it.'
 export const QUESTION_DROPPED = 'I wanted to ask you something, but it may be about an issue that is private now, so I dropped the question. Open Legan to see it.'

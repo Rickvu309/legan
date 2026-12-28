@@ -202,6 +202,6 @@ test('the same call made twice gives one piece of work, compared with the place 
   await c.ask({ open: [OFFICE], question: CUT_OFFICE })
   const [first = '', second] = await c.answer(YES, 'ISS-1', 2)
   assert.match(first, MOVED)
-  assert.equal(second, 'Noted already.')
+  assert.match(second ?? '', /^Noted already\. If your answer ends with a question, nothing starts\./)
   assert.deepEqual(await c.placed(), [['ISS-2', [OFFICE]]])
 })
