@@ -181,7 +181,7 @@ export const bot: Module<BotHandle> = {
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         const { is } = readiness(await computers.list(accountId), config.windowsTries.has(accountId))
-        if (is === 'codex_only') return 'needs_claude'
+        if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
       lock: lockConversation,
