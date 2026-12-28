@@ -5,6 +5,7 @@ import { countAccount, eraseAccount, testPlatform } from '../../platform/testing
 import type { RunSpec } from '../machines/index.ts'
 import { withFactory } from './testing/bench.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
+import { giveDeskTo, somebodyElse } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -306,4 +307,18 @@ test('the holds of an account go with the account', async t => {
   assert.equal((await countAccount(own, handles, accountId)).rows['factory_holds'], 1)
   await eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, handles, accountId, { settleMs: 0, stopMs: 0 })
   assert.equal((await countAccount(own, handles, accountId)).rows['factory_holds'], undefined)
+})
+
+test('Go on keeps a held press on the presser’s own computers', async () => {
+  const s = await holding()
+  const { rest: [waiting] } = await s.limited(2)
+  assert.ok(waiting)
+  const hold = await s.holdOf(waiting)
+  assert.equal(hold?.waits, 'go_on')
+  assert.ok(hold)
+  await giveDeskTo(s, somebodyElse())
+  assert.equal((await s.goOn(hold.id)).status, 200)
+  assert.deepEqual(await s.claim(), [])
+  const run = await s.run(waiting)
+  assert.deepEqual([run.state, run.reason], ['failed', 'machine_revoked'])
 })
