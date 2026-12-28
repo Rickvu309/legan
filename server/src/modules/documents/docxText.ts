@@ -1,3 +1,5 @@
+import type { DocumentLanguage } from './documentLanguage.ts'
+
 const UNITS = 'đồng|triệu|tỷ|nghìn|ngàn|VND|USD|EUR|million|billion|thousand|trillion'
 const SPACE_BEFORE = /(?<=\S)[ \u00a0]+([,.;:!?)%])(?=[\s,.;:!?)]|$)/gu
 const SPACE_AFTER_OPEN = /\([ \u00a0]+/g
@@ -129,4 +131,14 @@ export function cellHtmlOf(table: FormattedTable): (row: number, column: number)
   const { rows, cellHtml } = table
   const fits = !!cellHtml && cellHtml.length <= rows.length && cellHtml.every((cells, r) => cells.length <= (rows[r]?.length ?? 0))
   return (row, column) => (fits ? cellHtml[row]?.[column] ?? undefined : undefined)
+}
+
+type ChartRows = { chartKind?: string | undefined; rows: string[][] }
+
+const amountInVietnamese = (cell: string): string =>
+  cell.trim() && Number.isFinite(Number(cell)) ? Number(cell).toLocaleString('vi-VN', { useGrouping: false, maximumFractionDigits: 20 }) : cell
+
+export function chartInLanguage<T extends ChartRows>(table: T, language: DocumentLanguage): T {
+  if (!table.chartKind || language !== 'vi') return table
+  return { ...table, rows: table.rows.map((row, r) => row.map((cell, c) => (r && c ? amountInVietnamese(cell) : cell))) }
 }

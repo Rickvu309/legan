@@ -6,7 +6,7 @@ import JSZip from 'jszip'
 import { blockRuns, isWebHref, type Run } from './inline.ts'
 import { clean, HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
 import { createTables, LINK, MONO, targetOf, type TableColors, type Tables } from './docxTable.ts'
-import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { chartInLanguage, leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
@@ -311,7 +311,7 @@ function build(document: ExportableDocument, parts: Parts): Document {
         },
       ],
     },
-    sections: sections(document, look, layout, parts),
+    sections: sections({ ...document, body: document.body.map(b => (b.type === 'table' ? chartInLanguage(b, language) : b)) }, look, layout, parts),
   })
 }
 
