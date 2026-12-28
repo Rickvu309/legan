@@ -103,3 +103,18 @@ export const CutTitle: Story = {
     await waitFor(() => expect(title.title || screen.queryByRole('tooltip')?.textContent).toBe(full))
   },
 }
+
+export const KeysMoveTheFocus: Story = {
+  ...page(LIST),
+  name: 'J and K move the focus, so a screen reader says the title',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('group', { name: 'Documents' }))
+    const [first, second] = list.getAllByRole('link')
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(first).toHaveFocus())
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(second).toHaveFocus())
+    await userEvent.keyboard('k')
+    await waitFor(() => expect(first).toHaveFocus())
+  },
+}

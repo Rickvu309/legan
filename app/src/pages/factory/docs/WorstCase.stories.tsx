@@ -110,3 +110,53 @@ export const NumbersInOrder: Story = {
     await expect(within(found).getAllByRole('link').map(one => one.textContent.trim())).toEqual(['Giai đoạn 1', 'Giai đoạn 2', 'Giai đoạn 10'])
   },
 }
+
+const MANY = 200
+
+const manyOrders = () => {
+  smallProject()
+  update(s => {
+    const like = s.workOrders!.find(one => one.key === 'WO-2')!
+    const kept = s.factoryRevisions!.find(one => one.of === 'rqm-1')!
+    return {
+      workOrders: Array.from({ length: MANY }, (_, i) => ({ ...like, id: `many-${i}`, key: `WO-${i + 100}`, title: `Invoice step ${i + 1}`, createdAt: new Date(Date.UTC(2027, 0, 10) + i * 60_000).toISOString() })),
+      factoryRevisions: [...s.factoryRevisions!.filter(one => one.of !== 'rqm-1'), ...Array.from({ length: 30 }, (_, i) => ({ ...kept, id: `rqm-1:${i + 1}`, n: i + 1 }))],
+    }
+  })
+}
+
+const paneOf = async (canvasElement: HTMLElement, name: string) => {
+  const beside = within(await within(canvasElement).findByRole('group', { name: 'Beside the text' }))
+  await userEvent.click(beside.getByRole('button', { name }))
+  return within(await within(canvasElement).findByRole('complementary', { name }))
+}
+
+export const ManyRelations: Story = {
+  ...page('/requirement/REQ-1', { now, setup: manyOrders }),
+  name: '200 work orders start as a short list in Relations, and Show all beside the text opens all of them',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const pane = await paneOf(canvasElement, 'Relations')
+    await expect(pane.getAllByRole('link', { name: /WO-\d+/ }).length).toBeLessThanOrEqual(20)
+    await expect(pane.getByRole('button', { name: `Show all ${MANY}` })).toBeVisible()
+    await userEvent.click(within(canvas.getByRole('group', { name: 'Beside the text' })).getByRole('button', { name: 'Relations' }))
+    await userEvent.click(within(await canvas.findByRole('region', { name: 'Work orders' })).getByRole('button', { name: /Show all \d+/ }))
+    const all = within(await canvas.findByRole('complementary', { name: 'Relations' }))
+    await waitFor(() => expect(all.getAllByRole('link', { name: /WO-\d+/ })).toHaveLength(MANY))
+  },
+}
+
+export const ManyInHistory: Story = {
+  ...page('/requirement/REQ-1', { now, setup: manyOrders }),
+  name: 'A long history starts with what is newest, and the rest is one press away',
+  play: async ({ canvasElement }) => {
+    const pane = await paneOf(canvasElement, 'History')
+    await expect(pane.getAllByText(/^Revision \d+$/).length).toBeLessThanOrEqual(20)
+    await expect(pane.getByRole('button', { name: 'Show all 30' })).toBeVisible()
+    const added = () => pane.getAllByText(/added WO-\d+/)
+    await expect(added().length).toBeLessThanOrEqual(20)
+    await expect(added().at(-1), 'the newest one is there').toHaveTextContent(`added WO-${MANY + 99}`)
+    await userEvent.click(pane.getByRole('button', { name: /^Show all 2\d\d$/ }))
+    await waitFor(() => expect(added()).toHaveLength(MANY))
+  },
+}

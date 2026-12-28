@@ -193,3 +193,52 @@ export const WordsBesideAKey: Story = {
     await expect(Math.abs(at(ARABIC).first.right - at(ARABIC).box.right), 'Arabic starts at the right').toBeLessThanOrEqual(2)
   },
 }
+
+export const LongLinked: Story = {
+  ...page('/theme/THM-1', { now, setup: () => {
+    update(s => ({ requirements: s.requirements!.map(one => ({ ...one, title: LABEL.repeat(2) })), blueprints: s.blueprints!.map(one => ({ ...one, title: LABEL.repeat(2) })) }))
+    patch('feedbackThemes', themeOf('THM-1').id, { requirements: ['rqm-1'], workOrders: [] })
+  } }),
+  name: 'The cut title of a linked record can be read in full',
+  play: async ({ canvasElement }) => {
+    const work = within(await within(canvasElement).findByRole('region', { name: 'Work' }))
+    await userEvent.hover(work.getByRole('link', { name: /REQ-1/ }))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LABEL.repeat(2)))
+  },
+}
+
+export const LongLinkedNarrow: Story = {
+  ...inFrame('pages-factory-feedback-worst-case--long-linked', 360, 'A theme at 360 px'),
+  name: 'The title of a linked record keeps most of its row at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-feedback-worst-case--long-linked', (found: Document) => found.querySelector('.fac-refs .fac-ref'))
+    for (const title of doc.querySelectorAll('.fac-refs .fac-ref-title')) await expect(title.getBoundingClientRect().width, title.textContent).toBeGreaterThanOrEqual(200)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(360)
+  },
+}
+
+export const PasteRefused: Story = {
+  ...page('/factory/invoices/feedback', { now }),
+  name: 'A cut line of the preview can be read in full',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New feedback' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New feedback' }))
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    await userEvent.click(dialog.getByRole('textbox', { name: 'Feedback' }))
+    await userEvent.paste(`email,feedback\n${'a'.repeat(320)}@example.com,${LABEL}\n${SENDER},${LABEL}`)
+    await expect(await dialog.findByText('The name or email is too long')).toBeVisible()
+    await userEvent.hover(within(dialog.getByRole('list', { name: 'Feedback to add' })).getAllByText(LABEL)[0]!)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LABEL))
+  },
+}
+
+export const PasteRefusedNarrow: Story = {
+  ...inFrame('pages-factory-feedback-worst-case--paste-refused', 360, 'Add many at 360 px'),
+  name: 'The words of a line that is left out can be recognised at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-feedback-worst-case--paste-refused', (found: Document) => found.querySelector('.fb-preview-list'))
+    for (const words of doc.querySelectorAll('.fb-preview-text')) await expect(words.getBoundingClientRect().width).toBeGreaterThanOrEqual(200)
+    const list = doc.querySelector('.fb-preview-list')!
+    await expect(list.scrollWidth, 'nothing runs out of the preview').toBeLessThanOrEqual(list.clientWidth)
+  },
+}
