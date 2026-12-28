@@ -363,7 +363,7 @@ async function templated(title: string, body: DocumentBody, template: Parameters
 test('a legal memo exports with its template’s page, font, header block and field values', async () => {
   const { file, xml, styles } = await templated('Rủi ro gia hạn', [{ id: 'h', type: 'h', level: 1, text: 'I. Tóm tắt' }, { id: 'p', type: 'p', text: 'Gửi thông báo trước 24/12.' }], {
     layout: 'legal-memo', format: pageFormat(MEMO_FORMAT), guidelines: ['answer-first', 'confidential'],
-    fields: { to: 'Công ty TNHH Bình Minh', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê' },
+    fields: { to: 'Công ty TNHH Mây Đồng', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn hợp đồng thuê' },
   })
   assert.equal(file.fileName, 'Rủi ro gia hạn.docx')
   const m = pgMar(xml)
@@ -372,7 +372,7 @@ test('a legal memo exports with its template’s page, font, header block and fi
   assert.match(styles, /<w:sz w:val="26"\/>/)
   assert.match(styles, /<w:jc w:val="both"\/>/)
   const text = allText(xml)
-  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Gửi:', 'Công ty TNHH Bình Minh', 'Từ:', 'Luật sư An', 'V/v:', 'Gia hạn hợp đồng thuê', 'I. Tóm tắt', 'Gửi thông báo trước 24/12.']) assert.ok(text.includes(piece), piece)
+  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Gửi:', 'Công ty TNHH Mây Đồng', 'Từ:', 'Luật sư An', 'V/v:', 'Gia hạn hợp đồng thuê', 'I. Tóm tắt', 'Gửi thông báo trước 24/12.']) assert.ok(text.includes(piece), piece)
   assert.doesNotMatch(xml, /w:val="Title"/)
   assert.match(xml, /<w:pStyle w:val="Heading1"\/>/)
 })

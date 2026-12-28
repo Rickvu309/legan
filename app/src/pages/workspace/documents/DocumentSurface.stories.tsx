@@ -280,12 +280,12 @@ export const LayoutMatchesExport: Story = {
 
 export const LayoutFirstPage: Story = {
   name: 'Layout, a report opens with who it is for and its text on the first page',
-  render: () => <OnPage id="vn-long" setup={() => addReport('vn-long', 14, 'Kính gửi: Ban Giám đốc Công ty Cà phê Sông Hồng')} query={{ view: 'layout' }} />,
+  render: () => <OnPage id="vn-long" setup={() => addReport('vn-long', 14, 'Kính gửi: Ban Giám đốc Công ty Cà phê Mây Đồng')} query={{ view: 'layout' }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const first = await c.findByRole('region', { name: /^Page 1 of/ })
     const title = within(first).getByRole('heading', { name: 'Báo cáo thẩm định thị trường cà phê đóng chai' })
-    const address = within(first).getByText('Kính gửi: Ban Giám đốc Công ty Cà phê Sông Hồng')
+    const address = within(first).getByText('Kính gửi: Ban Giám đốc Công ty Cà phê Mây Đồng')
     const text = within(first).getAllByText(VN_PARAGRAPH)[0]!
     await expect(address.getBoundingClientRect().top, 'the address sits under the title').toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom)
     await expect(text.getBoundingClientRect().top, 'the text starts on the same page').toBeGreaterThan(address.getBoundingClientRect().bottom)
