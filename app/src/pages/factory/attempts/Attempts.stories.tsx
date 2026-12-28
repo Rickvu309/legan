@@ -24,7 +24,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-const scene = (next: Scene, path = '/work-order/WO-1') => page(path, { setup: () => show(next) })
+const scene = (next: Scene | (() => Scene), path = '/work-order/WO-1') => page(path, { setup: () => show(typeof next === 'function' ? next() : next) })
 const phone = (story: string): Story => inFrame(`pages-attempts--${story}`, 320, 'Attempts on a phone')
 const attempts = () => getState().workAttempts!
 const card = async (canvas: HTMLElement, n: number) => within(await within(canvas).findByRole('article', { name: `Attempt ${n}` }))
@@ -206,7 +206,7 @@ export const Queued: Story = {
 }
 export const QueuedOnAPhone: Story = phone('queued')
 
-const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } })
+const held = (waits: WorkHold['waits'], resetsAt?: () => string) => scene(() => ({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt: resetsAt?.() ?? null } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for the account’s limit to reset.' } } } }))
 
 const EVERY = 'Go on lets every build that waits with this one start.'
 const heldOnAPhone = (story: string): Story => ({
@@ -238,7 +238,7 @@ const saysPlan = async (one: Awaited<ReturnType<typeof card>>) => {
 }
 
 export const WaitsForThePlan: Story = {
-  ...held('reset', new Date(nowMs() + 3_600_000).toISOString()),
+  ...held('reset', () => new Date(Date.now() + 3_600_000).toISOString()),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText(/^Waiting for the AI account\. Its limit resets (today|tomorrow), /)).toBeVisible()
@@ -272,7 +272,7 @@ const tomorrowAt = (hour: number, minute: number): string => {
   return day.toISOString()
 }
 export const WaitsForGoOnBeforeTheReset: Story = {
-  ...held('go_on', tomorrowAt(15, 20)),
+  ...held('go_on', () => tomorrowAt(15, 20)),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('The account’s limit resets tomorrow, 3:20 PM. Select Go on to start.')).toBeVisible()
