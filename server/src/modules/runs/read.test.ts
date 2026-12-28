@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { SourcePlace } from '../../../../shared/index.ts'
-import { choose, placeAgain, type Known } from './choose.ts'
+import { answerFor, choose, placeAgain, type Known } from './choose.ts'
 import type { StartInput } from './index.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
 import { FACTORY_CHARS } from './store.ts'
@@ -343,16 +343,38 @@ test('only a Factory chat has a limit: a long prompt anywhere else keeps every w
   assert.ok(inside!.prompt.length < FACTORY_CHARS + 10_000)
 })
 
-test('waiting builds and checks use the starter’s hub names while chats keep the account’s names', () => {
+test('waiting builds and conversations use the starter’s hub names', () => {
   const source = 'claude/hub/guest_anna'
   const facts = known('ready', 'ready')
   const all = { ...facts, left: new Map([[source, 'Mira’s hub']]), computers: facts.computers.map(c => c.id === 'Desk' ? { ...c, owner: 'other' } : c) }
   const bound = { agent: 'claude' as const, source, only: 'Laptop', prefer: null, repository: REPO, lent: false }
-  for (const kind of ['build', 'test'] as const) {
+  for (const kind of ['build', 'test', 'chat', 'thread', 'message', 'document', 'factory_chat'] as const) {
     const waiting = placeAgain(kind, bound, 'me', all).waiting
     assert.ok(waiting)
     assert.equal(waiting.cause, 'source_gone')
     assert.doesNotMatch(waiting.text, /Mira|guest_anna/)
   }
-  assert.match(placeAgain('chat', bound, 'me', all).waiting?.text ?? '', /Mira’s hub/)
+})
+
+test('a chat preview uses the starter’s computers for both the setting and the waiting message', () => {
+  const source = 'claude/hub/guest_anna'
+  const earlier = { source, agent: 'claude' as const, machine: null, model: null }
+  const facts = known('ready', 'ready')
+  const computers = facts.computers.map(c => ({ ...c, owner: c.id }))
+  const places = facts.places.map(p => ({ ...p, owner: p.machine }))
+  for (const starter of ['Desk', 'Laptop']) {
+    const all = {
+      ...facts, computers, places, settings: { routes: { chat: earlier } },
+      left: new Map([[source, 'Mira’s hub']]),
+      forComputers(ids: ReadonlySet<string>) {
+        assert.deepEqual([...ids], [starter])
+        return { ...noHubs, ended: (key: string | null) => key === source }
+      },
+    }
+    const ask = { kind: 'chat' as const, starter }
+    assert.equal(answerFor(ask, all).chosen?.source, 'mine')
+    const { waiting } = answerFor({ ...ask, earlier }, all)
+    assert.equal(waiting?.cause, 'source_gone')
+    assert.doesNotMatch(waiting!.text, /Mira/)
+  }
 })

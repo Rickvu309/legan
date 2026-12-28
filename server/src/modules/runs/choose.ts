@@ -45,9 +45,9 @@ const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
 }
 
 function visibleTo(kind: WorkKind, starter: string, given: Known): Known {
-  if (!NEVER_WAITS.has(kind)) return given
-  const own = visibleFor(kind, starter, given)
-  return { ...own, ...given.forComputers(new Set(own.computers.map(c => c.id))) }
+  const visible = visibleFor(kind, starter, given)
+  const own = visible.computers.filter(c => mayUse(c, starter))
+  return { ...visible, ...given.forComputers(new Set(own.map(c => c.id))) }
 }
 
 const leftAt = ({ left }: Known, source: string | null | undefined) => (source ? left.get(source) : undefined)
@@ -55,7 +55,7 @@ const leftAt = ({ left }: Known, source: string | null | undefined) => (source ?
 const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Known) =>
   waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.computers, left: leftAt(known, source) })
 
-export type Look = Placed & { bound: Bound; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
+export type Look = Placed & { bound: Bound; hubEnded: boolean; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
 
 const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 
@@ -67,7 +67,7 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
   const bound = ended ? unpicked(before) : before
   const now = placeFor(bound, factsFor(kind, starter, known, modes))
   const placed = names(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
-  return { ...placed, bound, ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known) }
+  return { ...placed, bound, hubEnded: known.ended(placed.source), ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known) }
 }
 
 function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {

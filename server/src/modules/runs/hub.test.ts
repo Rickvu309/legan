@@ -4,7 +4,7 @@ import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '.
 import type { RunId, Tx } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
-import { HUB_MOVED_TOPIC, type HubMoved } from './store.ts'
+import { HUB_MOVED_TOPIC, WAITING_TOPICS, type HubMoved, type RunWaiting } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
@@ -1140,6 +1140,45 @@ test('each message to the Bot takes the account that is set then, whatever the o
 const ENDINGS: [string, object | null][] = [['its owner ended the access', { state: 'refused' }], ['the computer left', null], ['a new code brought another mark', { mark: 'guest_bo', name: 'Bo' }]]
 const LEFT_MIRA = 'Your computer no longer uses Mira’s hub. Ask its owner for a new code, or choose where this work runs, then send it again.'
 const GONE_FOR: Record<string, string> = { 'its owner ended the access': LEFT_MIRA, 'the computer left': GONE, 'a new code brought another mark': GONE }
+
+for (const who of ['the account owner', 'a colleague']) {
+  test(`a chat started by ${who} uses the starter’s hub setting and preview`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    const accountId = s.person.accountId
+    const colleague = newAccount()
+    const [starter, other] = who === 'a colleague' ? [colleague, accountId] : [accountId, colleague]
+    await ownedBy(s.platform.db, s.laptop.machineId, other)
+    const own = await s.computer('Desk', SIGNED_IN.accounts, undefined, starter)
+    await s.set({ routes: { chat: { agent: 'claude', source: MIRAS, model: 'their-model' } } })
+    await s.beat()
+    const run = await s.start({ startedBy: starter })
+    assert.deepEqual([run.choice?.source, run.requestedModel, run.queuedReason], [SHARED, null, null])
+    assert.equal((await s.claim(own))[0]?.id, run.id)
+    if (starter === accountId) assert.equal((await s.runs.resolve(accountId, { kind: 'chat' })).chosen?.source, SHARED)
+  })
+
+  for (const state of ['answers', 'refused']) test(`a chat waiting for ${who} goes by that person’s own hub (${state})`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    const accountId = s.person.accountId
+    const colleague = newAccount()
+    const [starter, other] = who === 'a colleague' ? [colleague, accountId] : [accountId, colleague]
+    await ownedBy(s.platform.db, s.laptop.machineId, starter)
+    const desk = await s.computer('Desk', SIGNED_IN.accounts, undefined, other)
+    const uses = { mark: 'guest_anna', name: 'Nina', state, forms: [{ form: 'anthropic', kind: 'key' }] }
+    await s.poll(desk, SIGNED_IN.accounts, [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })
+    await s.beat({ state: 'silent' })
+    const run = await s.start({ startedBy: starter, pick: { source: MIRAS } })
+    assert.equal(run.queuedCause, 'hub_off')
+    await s.beat(null)
+    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+    const messages = await s.platform.outbox.waiting<RunWaiting>(WAITING_TOPICS)
+    assert.ok(messages.some(one => one.runId === run.id && one.gone))
+    if (starter === accountId) assert.equal((await s.runs.resolve(accountId, { kind: 'chat', sessionId: run.sessionId })).waiting?.text, GONE)
+    await s.runs.stop(accountId, run.id)
+    const next = await s.start({ startedBy: starter, sessionId: run.sessionId })
+    assert.deepEqual([next.queuedCause, next.queuedReason], ['source_gone', GONE])
+  })
+}
 
 for (const [why, over] of ENDINGS) {
   test(`a setting that names another person’s hub counts as not set after ${why}, and its model goes too`, async () => {
