@@ -1,6 +1,5 @@
 import type { Doc, Issue, Project, ProjectFile } from '../../../../shared/index.ts'
 import type { actions } from '../../shell/actions.ts'
-import { knownText } from '../../lib/files/knownText.ts'
 import { fileNote } from '../../lib/files/files.ts'
 import { dv } from './kit/dates.ts'
 
@@ -17,7 +16,8 @@ export type Engagement = {
   reads: number
 }
 
-export type Access = { canSee: (d: Doc) => boolean; agentReads: (d: Doc) => boolean }
+export type SourceText = ReadonlyMap<string, Pick<ProjectFile, 'text' | 'lineCount' | 'truncated' | 'damaged'>>
+export type Access = { current?: SourceText; canSee: (d: Doc) => boolean; agentReads: (d: Doc) => boolean }
 
 export const WORK_ROWS = 5
 export const LINK_ROWS = 6
@@ -39,14 +39,14 @@ function delivered(docs: readonly Doc[], results: readonly Result[]): Deliverabl
   return [...list, ...files.map((file): Deliverable => ({ kind: 'file', file }))]
 }
 
-export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads }: Access, results: readonly Result[] = []): Engagement {
+export function engagement(p: Pick<Project, 'id' | 'resources' | 'files'>, documents: readonly Doc[], issues: readonly Issue[], { canSee, agentReads, current }: Access, results: readonly Result[] = []): Engagement {
   const linked = p.resources ?? []
   const made = new Set(results.map(result => result.id))
   const own = documents.filter(d => !d.sample)
   const byId = new Map(own.map(d => [d.id, d]))
   const docs = linked.map(id => byId.get(id)).filter(d => d !== undefined)
   const files = (p.files ?? []).map(file => {
-    const read = file.text === 'waiting' && file.fileId ? knownText(file.fileId) : null
+    const read = file.text === 'waiting' && file.fileId ? current?.get(file.fileId) : null
     return read ? { ...file, ...read } : file
   }).sort((a, b) => Number(!!fileNote(a)) - Number(!!fileNote(b)))
   return {

@@ -13,7 +13,7 @@ import { useNewDocumentItems } from './documents/pages.ts'
 import { shortDate } from './kit/dates.ts'
 import { ProjectResources } from './ProjectResources.tsx'
 import { ProjectSection, ShowAll } from './ProjectSection.tsx'
-import { LINK_ROWS, WORK_ROWS, engagement, type Deliverable, type Result } from './projectEngagement.ts'
+import { LINK_ROWS, WORK_ROWS, engagement, type Deliverable, type Result, type SourceText } from './projectEngagement.ts'
 
 type ProjectEngagementProps = {
   p: Project
@@ -55,15 +55,22 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   const me = session.me
   const { resultsOf } = actions
   const results = useMemo(() => resultsOf?.(issues.filter(i => i.project === p.id).map(i => i.id), { activity, documents, documentVersions, session }), [resultsOf, issues, p.id, activity, documents, documentVersions, session])
+  const [current, setCurrent] = useState<SourceText>(new Map())
+  useEffect(() => {
+    let active = true
+    setCurrent(new Map())
+    for (const { fileId, text } of p.files ?? []) {
+      if (fileId && text === 'waiting') void followText(fileId, { readOnly: true }).then(read => {
+        if (active && read) setCurrent(previous => new Map(previous).set(fileId, read))
+      })
+    }
+    return () => { active = false }
+  }, [p.files])
   const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
+    current,
     canSee: d => !!documentRole(d, me),
     agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
-  }, results), [p, documents, issues, results, me, settings, people, session, teams, projects])
-  useEffect(() => {
-    for (const source of sources) {
-      if (source.kind === 'file' && source.file.text === 'waiting' && source.file.fileId) void followText(source.file.fileId)
-    }
-  }, [sources])
+  }, results), [current, p, documents, issues, results, me, settings, people, session, teams, projects])
   const newItems = useNewDocumentItems({ project: p.id })
   const [madeOpen, setMadeOpen] = useState(true)
   const [allMade, setAllMade] = useState(false)

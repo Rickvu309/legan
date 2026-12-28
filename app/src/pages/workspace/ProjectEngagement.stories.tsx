@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Doc, Issue, ProjectFile } from '../../../../shared/index.ts'
-import { rememberText } from '../../lib/files/knownText.ts'
+import { api } from '../../lib/remote/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
@@ -198,15 +198,17 @@ export const ProjectOpensResult: Story = {
 }
 
 export const ProjectSourceText: Story = {
-  ...page('/project/' + ID, { setup: () => {
-    engage({ files: FILES.map((f, i) => i === 2 ? f : { ...f, fileId: f.id, text: 'waiting' }) })()
-    rememberText('f-list', { text: 'unread', lineCount: 0, truncated: false })
-    rememberText('f-report', { text: 'ok', lineCount: 7, truncated: false })
-  } }),
+  ...page('/project/' + ID, { setup: engage({ files: FILES.map((f, i) => i === 2 ? f : { ...f, fileId: f.id, text: 'waiting' }) }) }),
+  beforeEach: () => {
+    const files = api().files
+    const original = files.text
+    files.text = async id => ({ status: id === 'f-list' ? 'unread' : 'ok', lines: [] })
+    return () => { files.text = original }
+  },
   name: 'The sources count and order match the text in each file',
   play: async ({ canvasElement }) => {
     const { sources } = await sections(canvasElement)
-    await expect(sources.getByText('3, Legan reads 1')).toBeVisible()
+    await expect(await sources.findByText('3, Legan reads 1')).toBeVisible()
     await expect(sources.getAllByRole('button', { name: /^(Customer list|Launch report|Pricing)/ }).map(b => b.textContent?.split('.')[0])).toEqual(['Launch report 2026', 'Pricing', 'Customer list'])
   },
 }
