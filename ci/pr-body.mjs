@@ -237,7 +237,7 @@ async function main() {
   found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
-    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id> --failed.` : ''
+    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id>.` : ''
     console.log(`${found.length} fault${found.length === 1 ? '' : 's'} in the pull request body. The template is .github/pull_request_template.md.${fix}`)
     process.exit(1)
   }
