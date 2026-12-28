@@ -2126,6 +2126,13 @@ const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): St
 export const SessionClaimedQuickly = quickClaim('Session claimed and confirmed at once goes straight to working', {}, /^Sent$/)
 export const SessionClaimedQuicklyAfterWaiting = quickClaim('Session that waited for a computer goes straight to working', { queuedCause: 'all_offline', queuedReason: REASON.all_offline }, /^Waiting for a computer to come online/)
 
+export const SessionSentStill: Story = {
+  ...page('/workbench', { setup: () => claimStory({ requestedMachine: START.machine }) }),
+  name: 'Session sent to a chosen computer, still',
+}
+
+export const SessionSentStillDark: Story = { ...SessionSentStill, name: 'Session sent to a chosen computer, still, dark', globals: { theme: 'dark' } }
+
 export const SessionClaimedUnconfirmed: Story = {
   ...page('/workbench', { setup: () => claimStory() }),
   name: 'Session its computer hasn’t confirmed says it was sent, then works',
