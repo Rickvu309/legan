@@ -167,7 +167,7 @@ export function stepLabels({ file, short }) {
 }
 
 export const conversationGone = (sessionId, text) => !!sessionId
-  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`].some(words => text.includes(words))
+  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words))
 
 export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd
