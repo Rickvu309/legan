@@ -1,7 +1,9 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable } from '../../platform/index.ts'
 import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
-import type { Change, ChangesSince, Origin, Snapshot, WorkspaceRecord } from './index.ts'
+import type { Change, Origin, Snapshot, WorkspaceRecord } from './index.ts'
+
+export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
 type ChangePageRow = {

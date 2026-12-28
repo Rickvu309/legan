@@ -58,7 +58,7 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
 
 type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_recalled' | 'not_last_word' | 'other_message' | 'closed' | null }
 
-type Answered = Proposal & { answer: string; isLast: boolean; text: string | null; opened: string[] }
+type Answered = Proposal & { turn: string; answer: string; isLast: boolean; text: string | null; opened: string[] }
 
 type Asked = Noted & { text: string | null; at: Date }
 
@@ -77,7 +77,7 @@ const NOT_LAST_WORD = `(exists (select 1 from bot_turn_entries w join bot_entrie
 
 async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Answered | null> {
   const { rows } = await tx.query<Answered & Asked>(
-    `select q.id, q.answer, q.text, q.at, ${notedIn('q')}, case
+    `select q.id, split_part(q.key, ':', 2) as turn, q.answer, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
        when not ${stillRecalled('q')} then 'not_recalled'
@@ -195,14 +195,14 @@ const sameLetters = (text: string): string => nfc(text).toLowerCase()
 const ENDS_IN_WORD = /[\p{L}\p{N}]$/u
 const STARTS_AS_WORD = /^[\p{L}\p{N}]/u
 
-const isWhole = (text: string, from: number, to: number): boolean => !ENDS_IN_WORD.test(text.slice(Math.max(0, from - 2), from)) && !STARTS_AS_WORD.test(text.slice(to, to + 2))
+const isFull = (text: string, from: number, to: number): boolean => !ENDS_IN_WORD.test(text.slice(Math.max(0, from - 2), from)) && !STARTS_AS_WORD.test(text.slice(to, to + 2))
 
 function withoutTitle(text: string, title: string): string {
   let kept = ''
   let done = 0
   for (let at = text.indexOf(title); at >= 0; ) {
     const end = at + title.length
-    const whole = isWhole(text, at, end)
+    const whole = isFull(text, at, end)
     if (whole) {
       kept += `${text.slice(done, at)}\n`
       done = end
@@ -393,7 +393,13 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     const last = await proposalFor(records, tx, accountId, turnId)
     const said = await pointsAt(tx, turnId)
     const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
-    return { last, said, elsewhere }
+    return { last, said, elsewhere, why: elsewhere.length ? 'other_message' as const : last?.why }
+  }
+
+  async function askedForAll(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean> {
+    const { rows } = await tx.query<{ left: boolean }>("select unhanded and state = 'dropped' as left from bot_steps where account_id = $1 and turn_id = $2", [accountId, turnId])
+    if (rows.length) return rows.some(step => step.left)
+    return !!(await proposalIn(tx, accountId, turnId)).why && bareYes(tx, turnId)
   }
 
   return {
@@ -415,18 +421,18 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
         throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. For new work, call start_work. To go on with older work, look for its item with find_work if you can, or ask the person which one they mean.`)
       }
-      const { last, said, elsewhere } = await proposalIn(tx, accountId, turnId)
+      const { last, said, elsewhere, why } = await proposalIn(tx, accountId, turnId)
       const isTied = item !== null && !!last?.isLast && !elsewhere.length && wanted.every(id => said.some(message => message.id === id && message.agrees))
-      const why = elsewhere.length ? 'other_message' : last?.why
       if (why && (isTied || await bareYes(tx, turnId))) {
         log.info('bot.proposal_kept_back', { turnId, accountId, why })
         throw new ToolRefused(SHORT_ANSWER)
       }
       const place = isTied && !(await isAbout(tx, accountId, { text: last.text ?? '', opened: last.opened }, item)) ? null : item
+      const isAllSaid = !!last?.why && !elsewhere.length && await askedForAll(tx, accountId, last.turn)
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
       if (used) {
-        if (used.item_id === place && used.entries.length === wanted.length && used.entries.every(id => wanted.includes(id))) return used.unhanded ? 'Noted already.' : `Noted already. ${ASK_NOTHING}`
+        if (used.item_id === place && used.entries.length === wanted.length && used.entries.every(id => wanted.includes(id))) return used.unhanded && !isAllSaid ? 'Noted already.' : `Noted already. ${ASK_NOTHING}`
         throw new ToolRefused('A message can be used for one step only. Tell the person what you left out.')
       }
       if (steps.length >= MOST_STEPS) throw new ToolRefused(`At most ${MOST_STEPS} steps in one answer. Tell the person what you left out.`)
@@ -446,7 +452,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         log.info('bot.yes_tied', { turnId, accountId, isMoved: place === null })
         return `${place === null ? `Noted as new work, not in ${item}: the yes answers your last question.` : `Noted in ${item}: the yes answers your last question.`} What you proposed goes with it. ${alone}`
       }
-      if (!proposal) return `Noted. ${alone}`
+      if (!proposal || isAllSaid) return `Noted. ${alone}`
       if (handed) return `Noted, and what you proposed goes with it. ${alone}`
       return `Noted, but what you proposed can’t go with it. The work gets only the person’s messages. If they say on their own what to do, that is enough. Ask nothing more. ${told} Only if they don’t, end by asking the person to write the whole request in one sentence. Then nothing starts.`
     },
