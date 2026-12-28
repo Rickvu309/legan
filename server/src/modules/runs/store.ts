@@ -416,7 +416,7 @@ const choiceColumns = (chosen: Choice | null) =>
   [chosen?.source ?? null, chosen?.label ?? null, chosen?.reason ?? null, chosen?.because ?? null, chosen?.bound ? JSON.stringify(chosen.bound) : null] as const
 
 const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'build', checks: 'run these checks', test: 'test', compare: 'compare' }
-const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? 'lend its Codex account to a build' : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
+const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
 function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting | null) {
   const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), label: row.source_label })
@@ -478,7 +478,7 @@ function waitingForWork(computer: Builder | undefined, work: WorkSpec, held: Too
   if (!computer) return null
   if (computer.status !== 'online') return offline(computer.name)
   if (held !== null) return tooOldFor(work, held)
-  return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: false })
+  return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: null })
 }
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` })

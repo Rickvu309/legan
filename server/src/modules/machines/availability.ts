@@ -40,23 +40,25 @@ export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVers
   ? holdsBuild(computer, work.repository)
   : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
+export const neverLends = (agent: AgentId): boolean => !can(agent, 'lending')
+
 export function tooOldToLend(agent: AgentId, version: string | null): boolean {
-  if (!can(agent, 'lending')) return true
+  if (neverLends(agent)) return true
   const from = LENDS_FROM[agent]
   return from !== null && isBehind(version, from)
 }
 
-const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean => status === 'online' && tooOldToLend(agent, runnerVersion ?? null)
+const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean => status === 'online' && !neverLends(agent) && tooOldToLend(agent, runnerVersion ?? null)
 
 export type Asker = Partial<Pick<Computer, 'repos' | 'runnerVersion'>> & Pick<Computer, 'id' | 'name'>
 
-export type TooOld = { name: string; lends: boolean }
+export type TooOld = { name: string; lends: AgentId | null }
 
 export function tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly Pick<SignInNow, 'id' | 'agent' | 'machine'>[]): TooOld | null {
-  if (holdsWork(asker, work)) return { name: asker.name, lends: false }
+  if (holdsWork(asker, work)) return { name: asker.name, lends: null }
   const used = work.action === 'build' ? signIns.find(signIn => signIn.id === work.account) : undefined
   const lender = used && used.machine !== asker.id ? computers.find(computer => computer.id === used.machine) : undefined
-  return used && lender && holdsLoan(used.agent, lender) ? { name: lender.name, lends: true } : null
+  return used && lender && holdsLoan(used.agent, lender) ? { name: lender.name, lends: used.agent } : null
 }
 
 export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
@@ -108,6 +110,7 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (here) return blocked(here)
   if (!account || !accountComputer) return blocked(NO_ACCOUNT)
   const elsewhere = accountComputer.id !== computer.id
+  if (elsewhere && neverLends(account.agent) && can(account.agent, 'builds')) return blocked(onAccount('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet, so only builds on ${accountComputer.name} can use this account.`))
   const there = (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)
   if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its ${nameOf(account.agent)} account to a build. It updates itself when it is idle, or you can update it there.`))

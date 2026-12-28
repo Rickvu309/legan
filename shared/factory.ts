@@ -319,6 +319,7 @@ export type WorkFailure =
   | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
+  | 'account_not_lent'
   | 'computer_folder'
   | 'hub_off'
   | 'hub_limit'

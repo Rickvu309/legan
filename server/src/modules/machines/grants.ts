@@ -5,7 +5,7 @@ import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import { UNREAD, type AccountNow } from './accounts.ts'
-import { LEGAN, tooOldToLend } from './availability.ts'
+import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -102,7 +102,9 @@ function machineRefusal(machine: Side, moment: Moment): Refusal | null {
 }
 
 function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, moment: Moment): Refusal | null {
-  if (moment === 'beat' || !account || caller.id === holder.id || !tooOldToLend(account.agent, holder.version)) return null
+  if (moment === 'beat' || !account || caller.id === holder.id) return null
+  if (neverLends(account.agent)) return refusal('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet. Choose another account, then run the work order again.`)
+  if (!tooOldToLend(account.agent, holder.version)) return null
   return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
 }
 
