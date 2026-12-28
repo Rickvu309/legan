@@ -776,8 +776,7 @@ export const CorrectingBesideNew: Story = {
     await userEvent.click(pane.getByRole('button', { name: 'Save' }))
     await expect(await pane.findByRole('alert')).toHaveTextContent('Legan doesn’t remember this any more.')
     await expect(field).toHaveValue('Jo books the caterer.')
-    await userEvent.click(pane.getByRole('button', { name: 'Cancel' }))
-    await expect(pane.queryByRole('textbox', { name: 'What to remember' })).toBeNull()
+    field.scrollIntoView({ block: 'center' })
   },
 }
 
@@ -788,6 +787,8 @@ export const CorrectionNotSaved: Story = {
     const pane = await correcting(canvasElement, 'Jo books the caterer.')
     await expect(await pane.findByRole('alert')).toHaveTextContent('Couldn’t save this. Check your connection and try again.')
     await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+    await userEvent.click(pane.getByRole('button', { name: 'Cancel' }))
+    await expect(pane.queryByRole('textbox', { name: 'What to remember' })).toBeNull()
   },
 }
 
