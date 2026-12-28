@@ -176,11 +176,25 @@ export const CommandMenuIssuePrefix: Story = {
     const c = within(canvasElement)
     await expect(await c.findByRole('textbox', { name: 'Title' })).toHaveValue('Meeting summary')
     await userEvent.keyboard('{Control>}k{/Control}')
+    await expect(await screen.findByRole('option', { name: /Ask Legan about ADV-1056/ })).toHaveTextContent(/(Ctrl|⌘)\s?J$/)
     await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'ADV-1')
     const title = getState().issues.find(i => i.id === 'ADV-1')!.title
     await expect(await screen.findByRole('option', { name: 'ADV-1 ' + title })).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Title' })).toHaveValue(title))
+  },
+}
+export const CommandMenuFocusedRow: Story = {
+  ...page('/issues'),
+  name: 'Command menu shows no key to ask about a focused row',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(canvasElement.querySelector('.il-row.focused')).not.toBeNull())
+    const id = canvasElement.querySelector<HTMLElement>('.il-row.focused')!.dataset['id']!
+    await userEvent.keyboard('{Control>}k{/Control}')
+    const ask = await screen.findByRole('option', { name: new RegExp('Ask Legan about ' + id) })
+    await expect(ask, 'there the key asks about the list').toHaveTextContent(new RegExp('about ' + id + '$'))
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }

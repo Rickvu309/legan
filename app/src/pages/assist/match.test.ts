@@ -94,7 +94,7 @@ test('a whole issue key comes first by relevance, however it is typed, and other
   assert.deepEqual(searchAll(data, 'ADV-1 first').map(hit => hit.id), ['ADV-10'])
 })
 
-test('completed and canceled projects and initiatives are left out like issues when completed results are not wanted', () => {
+test('completed and canceled projects and initiatives are left out when completed results are not wanted', () => {
   const each = (kind: string) => ['active', 'paused', 'completed', 'canceled'].map(status => ({ id: `${kind}-${status}`, name: `Launch ${status}`, status }))
   const data = { ...state, issues: [], projects: each('project'), initiatives: each('initiative') } as unknown as AppState
   const ids = (done: boolean) => searchAll(data, 'launch', { done }).map(hit => hit.id).toSorted()
