@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { grokArgs, runProblem } from '../agents.mjs'
-import { NOT_CHECKED, answerIn, keptAnswer } from '../grok-session.mjs'
+import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeGrok } from './fake-agents.mjs'
 import { alive, eventually, setup, types } from './harness.mjs'
 
@@ -213,6 +213,7 @@ test('an answer that broke off and was given again reads as the whole answer, al
   for (const { queued, events } of [first, next]) assert.deepEqual([queued.status, events.at(-1).text], ['done', 'Whole answer.'])
   const live = first.events.filter(({ type }) => type === 'textDelta').map(({ text }) => text).join('')
   assert.equal(live, 'Half an Whole answer.')
+  for (const { events } of [first, next]) assert.deepEqual([events.at(-2).type, events.at(-2).text], ['text', 'Whole answer.'])
 })
 
 test('an answer that can’t be checked is kept with its files and says so, also when an earlier one was kept', UNIX, async t => {
@@ -224,6 +225,7 @@ test('an answer that can’t be checked is kept with its files and says so, also
   assert.deepEqual(alone.queued.uploads.map(({ path }) => path), ['note.md'])
   assert.equal(alone.queued.status, 'done')
   assert.equal(alone.events.at(-1).text, `Half an Whole answer.\n\n${NOT_CHECKED}`)
+  assert.equal(alone.events.at(-2).text, alone.events.at(-1).text)
   assert.deepEqual([later.queued.status, later.events.at(-1).text], ['done', `Half an Whole answer.\n\n${NOT_CHECKED}`])
 })
 
@@ -243,6 +245,23 @@ test('a program that has said why it failed and stays open is ended, and the rea
   const { queued, events } = await run({ prompt: '[lingers]', folder: 'l1' })
   assert.deepEqual([queued.status, events.at(-1).reason], ['failed', 'account_expired'])
   assert.equal(alive(calls(dir, 'grok')[0].pid), false)
+})
+
+test('a limit that the program tells only in what it keeps is reported as a limit', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const { queued, events } = await run({ prompt: '[limited]', folder: 'm1' })
+  assert.deepEqual([queued.status, events.at(-1).reason, events.at(-1).limit], ['failed', 'plan_limit', {}])
+  assert.match(events.at(-1).error, /reached a limit/)
+})
+
+test('the kept trouble is the last one of this run', () => {
+  const line = (at, update) => `${JSON.stringify({ timestamp_us: at * 1000, params: { update: { sessionUpdate: 'retry_state', ...update } } })}\n`
+  const limit = line(10, { type: 'exhausted', reason: 'status 429' })
+  assert.equal(troubleIn(limit, 10), 'status 429')
+  assert.equal(troubleIn(limit, 11), null)
+  assert.equal(troubleIn(limit + line(12, { type: 'failed', message: 'status 500' }), 5), 'status 500')
+  assert.equal(troubleIn(limit + line(12, { type: 'retrying', reason: 'broken' }), 5), null)
 })
 
 test('the kept answer is the last one after the latest question, and never an earlier one', () => {

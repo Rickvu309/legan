@@ -695,7 +695,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, answerOf, endsAfterFailure, unheld } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld } = AGENTS[run.agent]
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
@@ -731,6 +731,7 @@ export function createRunner({
     const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
+    const since = clock()
     try {
       launched = startKept(commands[run.agent], args({ model, sessionId: run.resumeSessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach }), { cwd: run.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) } })
     } catch (error) {
@@ -749,6 +750,7 @@ export function createRunner({
     let stderr = ''
     let differs = null
     let lingering = null
+    let held = null
     const differsIn = keyCheck(run)
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
@@ -756,7 +758,11 @@ export function createRunner({
       differs = differsIn(line)
       if (differs) return kill(run)
       if (source?.refuses(line)) kill(run)
-      for (const event of parse(line)) {
+      const events = parse(line)
+      const answered = settles && events.find(({ type }) => type === 'done')?.text
+      held ??= events.find(({ type, text }) => answered && type === 'text' && text === answered) ?? null
+      for (const event of events) {
+        if (event === held) continue
         if (ending.take(event)) {
           const { outcome } = ending
           if (event === outcome) {
@@ -793,8 +799,8 @@ export function createRunner({
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
-      const said = ending.outcome
-      if (answerOf && said?.type === 'done') said.text = answerOf({ text: said.text, parse, reach, sessionId: run.sessionId })
+      const settled = settles?.({ outcome: ending.outcome, parse, reach, sessionId: run.sessionId, source: !!source, since })
+      if (held) emit(run, { ...held, text: settled ?? held.text })
       const dropped = drop()
       if (reach.close) await dropped
       if (saving.delete(run)) {

@@ -15,7 +15,7 @@ import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
-import { NOT_CHECKED, keptAnswer } from './grok-session.mjs'
+import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
 import { createGrokParser } from './grok-json.mjs'
 import { grokPrompt } from './grok-prompt.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
@@ -121,15 +121,22 @@ const GROK_UNHELD = {
   failure: { error: 'Legan can’t keep Grok Build inside the folder of its work on this computer, so it stopped it. Choose another agent.', reason: 'sandbox_unavailable' },
 }
 
-const grokAnswer = ({ text, parse, reach, sessionId }) => {
-  const whole = parse.whole(keptAnswer(reach.env?.GROK_HOME, sessionId))
-  return whole === null ? `${text}\n\n${NOT_CHECKED}` : withoutNoQuestion(whole)
+function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
+  const home = reach.env?.GROK_HOME
+  if (outcome?.type === 'done') {
+    const whole = parse.whole(keptAnswer(home, sessionId))
+    const text = whole ?? `${outcome.text}\n\n${NOT_CHECKED}`
+    Object.assign(outcome, { text: withoutNoQuestion(text) })
+    return text
+  }
+  if (outcome?.type === 'failed' && !outcome.reason) Object.assign(outcome, grokReason(keptTrouble(home, sessionId, since), { source }))
+  return null
 }
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, answerOf: grokAnswer, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
+  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
