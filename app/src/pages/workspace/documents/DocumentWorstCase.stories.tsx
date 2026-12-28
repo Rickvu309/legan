@@ -333,6 +333,15 @@ export const FindPeople: Story = {
     await expect(isWhollyIn(options[12]!, d.getByRole('listbox').getBoundingClientRect()), 'the highlighted person is in view').toBe(true)
 
     await user.clear(field)
+    await user.type(field, 'tran va')
+    const list = d.getByRole('listbox')
+    list.scrollTop = list.scrollHeight
+    await expect(isWhollyIn(d.getAllByRole('option')[0]!, list.getBoundingClientRect()), 'scrolled away from the first person').toBe(false)
+    await user.type(field, 'n')
+    says(d.getAllByRole('option')[0]!, 'one more letter')
+    await expect(isWhollyIn(d.getAllByRole('option')[0]!, list.getBoundingClientRect()), 'one more letter brings the highlighted person back into view').toBe(true)
+
+    await user.clear(field)
     await user.type(field, 'zzz')
     await waitFor(() => expect(d.getByRole('status')).toHaveTextContent('No one found. Type an email to invite.'))
     await expect(field).toHaveAttribute('aria-expanded', 'false')

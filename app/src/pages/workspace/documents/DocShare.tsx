@@ -34,7 +34,7 @@ function ShareBody({ id }: BodyProps) {
   const listId = useId()
   const highlighted = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
-  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [active])
+  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [active, q])
   if (!doc) return null
   const access = accessOf(doc, me)
   const has = (p: Person) => access.some(a => a.person === p.id)
