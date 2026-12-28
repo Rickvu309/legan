@@ -2368,6 +2368,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { pick: pick && await follow(pick), machineId: previous ? machineId : (await follow({ machine: machineId })).machine }
   }
 
+  async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>): Promise<RunFile[]> {
+    const before = await earlierFiles(db, { accountId, before: null, ...run })
+    const paths = new Set(before.map(f => f.path))
+    const found = await Promise.all(before.filter(f => notRead(f) && !f.project && !paths.has(`${f.path}.txt`)).map(async f => ((await stored.meta(accountId, f.fileId))?.text.status === 'ok' ? [f] : [])))
+    return found.flat()
+  }
+
   async function ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]> {
     const { rows } = await db.query<{ inputs: RunFile[]; noted: boolean }>('select inputs, given is not null as noted from runs_runs where account_id = $1 and id = $2', [accountId, runId])
     const { inputs, noted } = rows[0] ?? { inputs: [], noted: true }
@@ -2403,7 +2410,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const closed = rewrite ? new Set(rewrite.without) : await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
     const without = earlier.slice(0, earlier.findLastIndex(run => closed.has(run.id)) + 1).map(run => run.id)
     const folder = folderWithout(input.sessionId, without)
-    const asked = rewrite ? input.inputs : [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
+    const attached = rewrite ? input.inputs : [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
+    const asked = rewrite || !earlier.length ? attached : [...attached, ...await readSince(accountId, { sessionId: input.sessionId, inputs: attached, without })]
     const given = new Set(asked.map(f => f.path))
     const omitQuote = rewrite && input.quote?.some(place => (place.document && (rewrite.removed.includes(place.document) || !rewrite.row.given?.includes(place.document))) || (place.run && without.some(runId => runId === place.run)))
     const from = omitQuote ? [] : input.quote ?? []
