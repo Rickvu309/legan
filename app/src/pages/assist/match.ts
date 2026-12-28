@@ -15,6 +15,8 @@ type Entry = {
   to: string
   title: string
   hay: unknown[]
+  foldedHay?: string
+  namedHay?: string
   lines?: string[]
   code?: string
   status?: string
@@ -121,6 +123,34 @@ const sinceStamp = (...stamps: unknown[]): number | null => {
 const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
 const firstLine = (body: readonly Texted[] | undefined): string | undefined => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text!.split('\n').map(plainLine).find(Boolean)
 
+type DocCache = { key: string; lines: string[]; first: string | undefined; fullHay: string; namedHay: string }
+const docCache = new WeakMap<Doc, DocCache>()
+
+function docIndexed(d: Doc, teamName: string, projectName: string | undefined): DocCache {
+  const key = `${d.title}\0${teamName}\0${projectName ?? ''}`
+  const prev = docCache.get(d)
+  if (prev && prev.key === key) return prev
+  const lines = prev ? prev.lines : [...bodyLines(d.body), ...slideLines(d.slides)]
+  const first = prev ? prev.first : firstLine(d.body)
+  const hay = [d.title, teamName, projectName]
+  const namedHay = folded(hay.filter(Boolean).join(' '))
+  const fullHay = folded([...hay, ...lines].filter(Boolean).join(' '))
+  const next: DocCache = { key, lines, first, fullHay, namedHay }
+  docCache.set(d, next)
+  return next
+}
+
+type IssueCache = { team: string; fullHay: string }
+const issueCache = new WeakMap<Issue, IssueCache>()
+
+function issueFolded(i: Issue, team: string): string {
+  const prev = issueCache.get(i)
+  if (prev && prev.team === team) return prev.fullHay
+  const fullHay = folded([i.id, i.title, i.description, team].filter(Boolean).join(' '))
+  issueCache.set(i, { team, fullHay })
+  return fullHay
+}
+
 function entries(state: AppState, type: string, projects: ById<Project>): Entry[] {
   const out: Entry[] = []
   const wants = (kind: string) => type === 'all' || type === kind
@@ -138,10 +168,12 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
       projectAge.set(project, Math.min(projectAge.get(project) ?? Infinity, updated))
     }
     if (!wants('issues')) continue
+    const team = teamName(i.team)
+    const fullHay = issueFolded(i, team)
     out.push({
       type: 'issues', id: i.id, to: '/issue/' + i.id, title: i.title, code: i.id, status: i.status, team: i.team, done: i.status === 'done' || i.status === 'canceled',
       statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created),
-      hay: [i.id, i.title, i.description, teamName(i.team)],
+      hay: [i.id, i.title, i.description, team], foldedHay: fullHay, namedHay: fullHay,
     })
   }
   const as = state.session.me
@@ -169,10 +201,12 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     const team = project?.team || d.team
     const issue = d.issue ? issues.get(d.issue) : null
     const place = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name
+    const tName = teamName(team)
+    const indexed = docIndexed(d, tName, project?.name)
     out.push({
-      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
+      type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || indexed.first, excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
-      hay: [d.title, teamName(team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
+      hay: [d.title, tName, project?.name], lines: indexed.lines, foldedHay: indexed.fullHay, namedHay: indexed.namedHay,
     })
   }
   const chatTeam = (item: Chat) => projects.get(item.project)?.team ?? issues.get(item.issue)?.team ?? null
@@ -250,10 +284,10 @@ export function searchAll(state: AppState, q: string, { found, type = 'all', don
   for (const e of entries(state, type, projects)) {
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
-    const hay = folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
+    const hay = e.foldedHay ?? folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = folded(e.title + ' ' + (e.code || ''))
-    const named = folded(e.hay.filter(Boolean).join(' '))
+    const named = e.namedHay ?? folded(e.hay.filter(Boolean).join(' '))
     const match = toks.every(t => named.includes(t)) ? undefined : matchedLine(e.lines, toks)
     hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }

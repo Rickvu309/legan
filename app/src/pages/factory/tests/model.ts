@@ -2,6 +2,7 @@ import type { PullRequest, Requirement, TestCase, TestResult, TestRun, TestStatu
 import { alsoOf } from '../caseLinks.ts'
 import { comesToNothing } from '../fix.ts'
 import type { Change } from '../kit/change.ts'
+import { byId } from '../kit/byId.ts'
 import { changedSince, counts, headsOf, inOrder, notUndone, standingOf, type Standing } from '../standing.ts'
 
 export { changedSince }
@@ -33,7 +34,11 @@ export function resultsOf(list: readonly TestResult[]): Results {
   const cases = new Map<string, TestResult[]>()
   const history = new Map<string, TestResult[]>()
   const standings = new Map<string, Map<string, Standing<TestResult>>>()
-  for (const result of list) cases.set(result.case, [...(cases.get(result.case) ?? []), result])
+  for (const result of list) {
+    const group = cases.get(result.case)
+    if (group) group.push(result)
+    else cases.set(result.case, [result])
+  }
   for (const [id, found] of cases) {
     const all = inOrder(found)
     const ordered = notUndone(all)
@@ -74,7 +79,7 @@ export type LastOf = (testCase: TestCase, link?: 'first' | 'second') => Last
 export const countsAs = ({ result, changed }: Last): TestStatus => changed ? 'untested' : result?.status ?? 'untested'
 
 export const criterionNow = ({ requirement, criterion }: Pick<TestCase, 'requirement' | 'criterion'>, requirements: readonly Pick<Requirement, 'id' | 'criteria'>[]): string | null =>
-  requirements.find(one => one.id === requirement)?.criteria.find(one => one.id === criterion)?.text ?? null
+  (requirement ? byId(requirements).get(requirement) : undefined)?.criteria.find(one => one.id === criterion)?.text ?? null
 
 export type Moved = { second: boolean; was: string | null }
 

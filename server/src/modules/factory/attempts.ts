@@ -122,7 +122,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   }
 
   const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, unsent: string | undefined) => {
-    const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last))
+    const before = last > 0 ? await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last)) : null
     const sent = await runs.answersOf(tx, accountId, order)
     const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
     if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
@@ -182,7 +182,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
-    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
+    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
     const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null

@@ -34,7 +34,7 @@ export type AgentRan = { id: string; run: string; case: string; tested: TestedTe
 
 export type Results = {
   textOf(tx: Tx, accountId: AccountId, testCase: TestCase): Promise<TestedText>
-  latestIn(tx: Tx, accountId: AccountId, run: string): Promise<ReadonlyMap<string, TestResult>>
+  latestIn(tx: Tx, accountId: AccountId, run: string, testCases?: readonly string[]): Promise<ReadonlyMap<string, TestResult>>
   addFromAgent(tx: Tx, accountId: AccountId, items: readonly AgentRan[]): Promise<Array<TestResult | null>>
   add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
@@ -98,8 +98,10 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return { title, preconditions, steps: listed, criterion: first, ...(second !== undefined && { also: second }) }
   }
 
-  const latestIn: Results['latestIn'] = async (tx, accountId, run) => {
-    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
+  const latestIn: Results['latestIn'] = async (tx, accountId, run, testCases) => {
+    const cases = testCases ?? (await store.read(accountId, 'testRuns', run, tx))?.data.cases ?? []
+    if (!cases.length) return new Map()
+    const all = (await records.list(accountId, 'testResults', { tx, testCases: cases })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
     return new Map([...Map.groupBy(all, one => one.case)].flatMap(([of, list]) => {
       const { result, toConfirm } = standingIn(list, run)
       const latest = toConfirm && (!result || result.agent) ? toConfirm : result
