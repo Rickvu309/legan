@@ -16,7 +16,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; hub?: string; guest?: true; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; hub?: string; guest?: true; name?: string; costs?: boolean }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 
@@ -68,7 +68,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, unchecked, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }

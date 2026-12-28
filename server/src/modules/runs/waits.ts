@@ -61,7 +61,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -79,6 +79,7 @@ export function saysWaiting({ state, computer, version = null, hub, guest, name,
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '')
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
+  if (state === 'agent_not_ready' && unchecked) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} on ${computer ? `“${computer}”` : 'your computer'} isn’t ready yet. Legan is still checking it there, and then the work begins.` }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   if (isHubKey(source) && !can(agent, 'hub')) return { cause: 'source_gone', text: `${nameOf(agent)} can’t use a hub yet. Choose another account for it, then send this again.` }

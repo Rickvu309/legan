@@ -79,6 +79,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const agent = computer.agents.find(a => a.id === id)
   if (!agent || agent.problem === 'missing') return onAccount('agent_missing', `${label} isn’t installed on ${computer.name}. Install it there.`)
   if (!can(id, 'builds')) return onAccount('sandbox_unavailable', `Legan can’t build with ${label} yet. Choose another account.`)
+  if (agent.problem === 'unchecked') return onAccount('account_unasked', `${label} on ${computer.name} isn’t ready yet. Legan is still checking it there, so try again in a moment.`)
   const oldest = listed(id)?.oldestBuilder ?? null
   const tooOld = oldest !== null && !agent.problem && isBehind(agent.version, oldest)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)

@@ -9,7 +9,7 @@ import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } fr
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
-import { computerState } from './sources.ts'
+import { computerState, uncheckedAt } from './sources.ts'
 import { computerOwner, ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
@@ -95,7 +95,7 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
     const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'sandbox_unavailable' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
-    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, shares: false, custom: { kind: row.kind, model: row.model } }]
+    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
 }
 

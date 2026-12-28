@@ -29,3 +29,8 @@ test('a build starts with a listed agent only, and each one has its own needs', 
   assert.deepEqual(refused({ commands: false }), [null, 'sandbox_unavailable', 'agent_missing', 'sandbox_unavailable'])
   assert.equal(agentBlock('third' as AgentId, computer())?.text, 'Legan can’t build with third yet. Choose another account.')
 })
+
+test('an agent that is still being checked is not ready yet, and nobody reads that the sandbox can’t start', () => {
+  const checking = computer({ agents: [{ id: 'codex', name: 'Codex', version: null, model: null, problem: 'unchecked' }] })
+  assert.deepEqual(agentBlock('codex', checking), { reason: 'account_unasked', about: 'account', text: 'Codex on Studio isn’t ready yet. Legan is still checking it there, so try again in a moment.' })
+})
