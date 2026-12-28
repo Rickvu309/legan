@@ -53,14 +53,15 @@ export function scanSource(file, source) {
   return problems
 }
 
-export function check({ root }) {
+export function check({ root, cache }) {
+  const scan = cache?.wrap(import.meta.filename, scanSource) ?? scanSource
   const listed = execFileSync('git', ['ls-files', '--', 'server/src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
   const problems = []
   for (const file of listed) {
     if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue
     const full = join(root, file)
     if (!existsSync(full)) continue
-    problems.push(...scanSource(file, readFileSync(full, 'utf8')))
+    problems.push(...scan(file, readFileSync(full, 'utf8')))
   }
   return problems
 }

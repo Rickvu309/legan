@@ -125,21 +125,23 @@ export function scanRuntime(file, source) {
   return problems
 }
 
-export function check({ root }) {
+export function check({ root, cache }) {
+  const story = cache?.wrap(import.meta.filename, scanStory) ?? scanStory
+  const runtimeFile = cache?.wrap(import.meta.filename, scanRuntime) ?? scanRuntime
   const problems = []
   const stories = execFileSync('git', ['ls-files', '--', 'app/src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
   for (const file of stories) {
     if (!STORY.test(file)) continue
     const full = join(root, file)
     if (!existsSync(full)) continue
-    problems.push(...scanStory(file, readFileSync(full, 'utf8')))
+    problems.push(...story(file, readFileSync(full, 'utf8')))
   }
   const runtime = execFileSync('git', ['ls-files', '--', 'runner', 'server/src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
   for (const file of runtime) {
     if (!RUNTIME_CODE.test(file) || SKIP_RUNTIME.test(file)) continue
     const full = join(root, file)
     if (!existsSync(full)) continue
-    problems.push(...scanRuntime(file, readFileSync(full, 'utf8')))
+    problems.push(...runtimeFile(file, readFileSync(full, 'utf8')))
   }
   return problems
 }

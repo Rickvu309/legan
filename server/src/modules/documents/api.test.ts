@@ -686,7 +686,7 @@ for (const [saved, on, file, body, words] of [
   const read = await s.app.request(`/api/files/${told[0]?.attach?.[0]?.fileId}`, { headers: browser.headers })
   assert.equal(await read.text(), body)
   assert.deepEqual([await s.doc(browser.accountId, 'doc-both'), await s.doc(browser.accountId, 'deck-both')], before)
-  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: null, applied: false, results: [{ document: null, version: null, applied: false, file: null, checks: null }] })
+  assert.deepEqual(await s.documents.agentOutcome(browser.accountId, run.id), { document: null, applied: false, results: [{ document: null, version: null, applied: false, file: null, checks: null, why: words }] })
 
   const all = await s.records.changesSince(browser.accountId, 0)
   await s.redeliver(browser.accountId, run)

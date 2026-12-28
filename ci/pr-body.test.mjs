@@ -214,7 +214,7 @@ test('a body that credits an AI tool fails, unless the line sits in a code block
 })
 
 test('commits that credit an AI tool fail once, with each commit and the way to fold them', () => {
-  const log = 'aaaaaaaa11111111\x00feat(app): one\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\x01\nbbbbbbbb22222222\x00fix(app): two\n\x01\n'
+  const log = 'aaaaaaaa11111111\x00Ada\x00Ada\x00feat(app): one\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n\x01\nbbbbbbbb22222222\x00Ada\x00GitHub\x00fix(app): two\n\x01\n'
   const commits = parseLog(log)
   assert.deepEqual(commits.map(commit => commit.oid), ['aaaaaaaa11111111', 'bbbbbbbb22222222'])
   const found = commitFaults(commits)
@@ -222,4 +222,19 @@ test('commits that credit an AI tool fail once, with each commit and the way to 
   assert.match(found[0], /^1 commit on this branch credits an AI tool: aaaaaaaa \("Co-Authored-By: Claude Code/)
   assert.match(found[0], /git reset --soft \$\(git merge-base origin\/main HEAD\)/)
   assert.deepEqual(commitFaults([commits[1]]), [])
+})
+
+test('a commit with a clean message fails when an AI tool is its author or its committer', () => {
+  const log = [
+    'aaaaaaaa11111111\x00Claude\x00Claude\x00feat(app): one\n',
+    'bbbbbbbb22222222\x00Ada\x00Cursor Agent\x00fix(app): two\n',
+    'cccccccc33333333\x00Ada Lovelace\x00GitHub\x00fix(app): three\n',
+  ].join('\x01\n')
+  const commits = parseLog(log)
+  assert.deepEqual(commits[2], { oid: 'cccccccc33333333', author: 'Ada Lovelace', committer: 'GitHub', message: 'fix(app): three\n' })
+  const [fault, ...others] = commitFaults(commits)
+  assert.deepEqual(others, [])
+  assert.match(fault, /^2 commits on this branch credit an AI tool: aaaaaaaa \("Author: Claude"\), bbbbbbbb \("Committer: Cursor Agent"\)\./)
+  assert.match(fault, /under a person’s name/)
+  assert.deepEqual(commitFaults([commits[2]]), [])
 })

@@ -6,6 +6,7 @@ import { alive, writePrivate } from './home.mjs'
 
 const WAIT_MS = 5000
 const AGAIN_MS = 25
+const CLOCK_SLIP_MS = 2000
 const NAME = /^lists\.lock\.(\d+)$/
 
 export class Busy extends Error {}
@@ -13,27 +14,30 @@ export class Busy extends Error {}
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const busy = why => new Busy(`Nothing was saved, because ${why}. Try again.`)
 
-function isFree(file) {
+const isLater = (now, started) => Number.isFinite(started) && Date.parse(`${now} UTC`) > started + CLOCK_SLIP_MS
+
+function isFree(file, startOf) {
   try {
     const text = readFileSync(file, 'utf8')
     if (!text) return true
-    const { pid, start } = JSON.parse(text)
+    const { pid, start, started } = JSON.parse(text)
     if (!alive(pid)) return true
-    const now = startOfLiving(pid)
-    return now === null || (!!start && now !== undefined && start !== now)
+    const now = startOf(pid)
+    if (now === null || now === undefined) return now === null
+    return start ? start !== now : isLater(now, started)
   } catch (error) {
     return error.code === 'ENOENT'
   }
 }
 
-export function withLists(folder, act, { waitMs = WAIT_MS } = {}) {
+export function withLists(folder, act, { waitMs = WAIT_MS, startOf = startOfLiving } = {}) {
   const at = number => join(folder, `lists.lock.${number}`)
   const numbers = () => readdirSync(folder).flatMap(name => NAME.exec(name)?.[1] ?? []).map(Number).sort((a, b) => a - b)
   const mine = join(folder, `lists.${randomUUID()}.tmp`)
 
   function take() {
     const last = numbers().at(-1) ?? 0
-    if (last && !isFree(at(last))) return null
+    if (last && !isFree(at(last), startOf)) return null
     try {
       linkSync(mine, at(last + 1))
     } catch (error) {
@@ -46,7 +50,7 @@ export function withLists(folder, act, { waitMs = WAIT_MS } = {}) {
   }
 
   mkdirSync(folder, { recursive: true, mode: 0o700 })
-  writePrivate(mine, { pid: process.pid, start: startOfLiving(process.pid) ?? null })
+  writePrivate(mine, { pid: process.pid, start: startOf(process.pid) ?? null, started: Math.round(performance.timeOrigin) })
   let held = null
   try {
     for (const end = performance.now() + waitMs; !(held = take()); pause(AGAIN_MS)) if (performance.now() >= end) throw busy('another Legan process is still changing who may use this hub')

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import type { Blueprint, ReviewGap, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
 import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { besideFile, isNew, unexplained } from './said.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
+import { barShort, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -137,4 +137,31 @@ test('a passed check with a warning, an unseen file and a change that was not sh
   assert.equal(evidenceShort(gaps), 'Checks: 1 not run. A passed check needs a look. You can’t see run\\u202E.sh here. Not all changes are shown')
   assert.equal(evidenceShort([{ kind: 'unseen', files: ['app/public/logo.png'] }]), 'You can’t see logo.png here')
   assert.equal(evidenceShort([{ kind: 'unseen', files: ['a.png', 'b.png'] }]), 'You can’t see 2 files here')
+  assert.equal(evidenceShort([{ kind: 'unseen', files: [], more: 1 }, { kind: 'unread_tests', files: ['a.test.js'] }]), 'You can’t see 1 file here. Legan couldn’t read a changed test')
+  assert.deepEqual([
+    gapWords({ kind: 'unseen', files: ['a.png'], more: 1200 }, []), gapWords({ kind: 'unseen', files: [], more: 3 }, []),
+    gapWords({ kind: 'unread_tests', files: ['a.test.js'] }, []), gapWords({ kind: 'unread_tests', files: ['a', 'b', 'c', 'd', 'e', 'f'], more: 2 }, []),
+  ], [
+    '1,201 changed files have no text to show: a.png, and 1,200 more.', '3 changed files have no text to show.',
+    'Legan couldn’t read a changed test, so look at it yourself: a.test.js.', 'Legan couldn’t read 8 changed tests, so look at them yourself: a, b, c, d, e, and 3 more.',
+  ])
+})
+
+test('the bar says every reason why accepting is not the main button', () => {
+  const issues: ReviewGap[] = [{ kind: 'evidence' }, { kind: 'checks' }, { kind: 'check', name: 'Lint', status: 'failed' }, { kind: 'check_doubt', name: 'Lint', reason: 'x' }]
+  const other: ReviewGap[] = [{ kind: 'redacted' }, { kind: 'unseen', files: ['a.png'] }, { kind: 'unread_tests', files: ['a.test.js'] }, { kind: 'changes' }]
+  for (const gap of issues) assert.deepEqual(barShort([gap]), { issues: evidenceShort([gap]), weak: '', other: '' })
+  for (const gap of other) assert.deepEqual(barShort([gap]), { issues: '', weak: '', other: evidenceShort([gap]) })
+  assert.ok([...issues, ...other].every(gap => evidenceShort([gap])))
+  assert.deepEqual(barShort([{ kind: 'weak_tests' }]), { issues: '', weak: 'The new tests don’t show that it works', other: '' })
+  assert.equal(barShort([{ kind: 'unread_tests', files: ['a.test.js'] }]).other, 'Legan couldn’t read a changed test')
+})
+
+test('changes that are whole are no gap when only the list of files was cut', () => {
+  const evidence = { repository: 'r', base: 'a', head: 'b', branch: 'x', patch: 'p', patchTruncated: true, redacted: false, files: [{ path: 'a.js', change: 'modified' as const, added: 1, removed: 0 }], checks: [{ name: 'Tests', command: 't', status: 'passed' as const, exitCode: 0, durationMs: 1, log: null }] }
+  const gaps = (more: object, shown = true) => gapsOf({ criteria: [], checks: [], evidence: { ...evidence, ...more } }, [], shown)
+  const whole = { patchWhole: true as const, left: { files: 9 } }
+  assert.deepEqual(gaps(whole), [])
+  assert.deepEqual([gaps(whole, false), gaps({ left: { files: 9 } }), gaps({})], [[{ kind: 'changes' }], [{ kind: 'changes' }], [{ kind: 'changes' }]])
+  assert.deepEqual(gaps({ ...whole, left: { files: 9, unseen: 2 }, unread: { files: ['a.test.js'], more: 1 } }), [{ kind: 'unseen', files: [], more: 2 }, { kind: 'unread_tests', files: ['a.test.js'], more: 1 }])
 })

@@ -42,6 +42,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/modules/factory/proxied-build.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/machines.test.ts': 'runner/package.json',
   'server/src/modules/runs/tokens.test.ts': 'runner/fixtures/events.json',
+  'server/src/modules/runs/work.test.ts': 'runner/fixtures/short-results.json',
 }
 
 const sources = readdirSync(SRC, { recursive: true, encoding: 'utf8' })

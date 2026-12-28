@@ -21,7 +21,7 @@ export const initialsOf = (n: string) => {
   return (w.length === 1 ? w[0]!.slice(0, 2) : w[0]![0]! + w[w.length - 1]![0]!).toUpperCase()
 }
 export const me = () => getState().people.find(p => p.id === getState().session.me) || getState().people[0]!
-export const nameOf = (id: string) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : getState().people.find(p => p.id === id)?.name ?? id
+export const nameOf = (id: string, people = getState().people) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : people.find(p => p.id === id)?.name ?? id
 
 export function download(name: string, text: string, type = 'text/csv') {
   const url = URL.createObjectURL(new Blob([text], { type }))

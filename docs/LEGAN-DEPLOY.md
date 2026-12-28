@@ -110,7 +110,9 @@ end
 $$;
 ```
 
-If either command fails, stop and have the database operator inspect the build. Once both succeed, deploy normally. The migration still takes a lock briefly and records its own completion.
+If either command fails, stop and have the database operator inspect the build. Once both succeed, deploy normally. Migration `038_saving_index.sql` still takes a lock and records its own completion.
+
+Check which other migrations are pending before scheduling the deploy. If `039_plan_limit_cause.sql` is pending, allow time for it to check every row in `runs_runs`. It can block reads and writes until the migration transaction commits, even with the index in place.
 
 ## Move to task.legan.app
 

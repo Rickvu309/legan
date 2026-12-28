@@ -20,7 +20,7 @@ const LEGAN = 'legan'
 const NEWEST = 'The newest work on it'
 const MAY_BE = 'The work that a reply points at may still be what the person means.'
 
-export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
+export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[]; opened?: string[] }
 
 export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
@@ -30,11 +30,11 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'newestOn'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'newestOn'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
-type Opened = { text: string; outside: boolean; files: Named[]; given: string[] }
+type Opened = { text: string; outside: boolean; files: Named[]; given: string[]; document?: string }
 
 const filesOf = (given: readonly unknown[] | undefined): Named[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? safeTitle(String(file.name)) : '' }] : []))
@@ -118,7 +118,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const [issue] = await issuesOf(accountId, { ids: [id] })
     if (issue) return openIssue(accountId, issue)
     const [found] = await ownDocuments(accountId, [id])
-    if (found) return { given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
+    if (found) return { document: found.doc.id, given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
     return project ? openProject(project, isOutside(project)) : null
   }
@@ -153,9 +153,10 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       let { text: words, outside } = opened
       let isDamaged = false
       if (file !== null) {
-        const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
+        const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId, { until: AbortSignal.timeout(files.limits.answerMs) }) : null
         if (!read) return null
-        const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
+        const waits = read.reading ? 'Legan is still reading this file. Open it again in a moment.' : 'Legan could not read this file right now. It will try again.'
+        const none = read.status === 'waiting' ? waits : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         isDamaged = !!read.damaged
@@ -163,7 +164,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       }
       const part = cut(words.slice(from), PART_CHARS)
       const next = from + part.length
-      return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
+      return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given, ...(opened.document && { opened: [opened.document] }) }
     },
 
     async named(tx, accountId, said) {

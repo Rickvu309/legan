@@ -1,4 +1,4 @@
-import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
+import type { AccountId, Queryable } from '../../platform/index.ts'
 import type { Doc, Issue } from '../../../../shared/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -15,7 +15,7 @@ type Deps = { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssue
 
 export const LINK_FIELDS = ['title', 'kind', 'issue', 'createdAt', 'updatedAt', 'source', 'outside', 'sample']
 
-export async function readableDocuments({ records, documents }: Deps, q: Queryable, accountId: AccountId, ids: readonly string[], { fields, tx }: { fields?: string[] | undefined; tx?: Tx | undefined } = {}): Promise<Readable[]> {
+export async function readableDocuments({ records, documents }: Deps, q: Queryable, accountId: AccountId, ids: readonly string[], { fields, tx }: { fields?: string[] | undefined; tx?: Queryable | undefined } = {}): Promise<Readable[]> {
   const inside = tx ? { tx } : {}
   const hidden = await hiddenAmong(records, accountId, ids, tx)
   const readable = ids.filter(id => !hidden.has(id))

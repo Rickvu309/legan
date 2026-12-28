@@ -43,8 +43,8 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
     const file = await api().documents.export(id, undefined, format && '?format=' + format)
     saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
   } catch (caught) {
-    const word = format && !deck ? () => downloadDocument(id, { onFill }) : undefined
-    const { message, ...button } = downloadRefusal(caught as Failure, deck ? 'deck' : 'document', () => downloadDocument(id, { onFill, format }), word)
+    const other = deck ? (doc.design && !format ? () => downloadDocument(id, { onFill, format: 'pdf' }) : undefined) : format && (() => downloadDocument(id, { onFill }))
+    const { message, ...button } = downloadRefusal(caught as Failure, deck ? 'deck' : 'document', () => downloadDocument(id, { onFill, format }), other)
     toast(message, { tone: 'error', ...button })
   }
 }

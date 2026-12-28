@@ -15,6 +15,7 @@ export type PromptInput = {
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
+  inFolder?: ReadonlySet<string>
   leftOut?: number
   attached: readonly string[]
   held: readonly string[]
@@ -143,7 +144,7 @@ function room(limit: number) {
   return { fit, keep, missing }
 }
 
-function contextParts({ issue, project, sources, leftOut = 0, attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
+function contextParts({ issue, project, sources, inFolder, leftOut = 0, attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
   const work = issue && item(issue)
@@ -165,7 +166,8 @@ function contextParts({ issue, project, sources, leftOut = 0, attached, held, re
       list('Project documents you may use. Their text is below; the files are not in this folder.', ofProject),
     ].filter(Boolean).join('\n'),
     sources: [
-      list('Documents to use. Their text is below; they are not in this folder.', toUse),
+      list('Documents to use. Their text is below, and each is also a file in this folder.', toUse.filter(({ id }) => inFolder?.has(id))),
+      list('Documents to use. Their text is below; they are not in this folder.', toUse.filter(({ id }) => !inFolder?.has(id))),
       list('Work items to use:', items),
       leftOut > 0 && `${leftOut === 1 ? 'One linked work item is private and was' : 'Some linked work items are private and were'} left out. Say so in your answer if that matters.`,
       missing(),
