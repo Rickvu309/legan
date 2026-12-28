@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockersOf, blockerWords, waitingWords } from './waiting.ts'
+import { stoppedCheck, blockersOf, blockerWords, waitingWords } from './waiting.ts'
 
 const blocker = { id: 'w', key: 'WO-4', name: 'Write the email' }
 
@@ -17,4 +17,15 @@ test('only a work order that is not over and not in line is blocked', () => {
   for (const stage of ['delivered', 'canceled'] as const) assert.deepEqual(blockersOf({ stage, order: {}, waitsFor }), [], stage)
   for (const stage of ['draft', 'ready', 'running', 'review', 'closed'] as const) assert.deepEqual(blockersOf({ stage, order: {}, waitsFor }), waitsFor, stage)
   assert.deepEqual(blockersOf({ stage: 'ready', order: { line: { press: 'p', at: '2027-01-11T03:00:00.000Z', why: { kind: 'not_merged', order: 'w' } } }, waitsFor }), [])
+})
+
+test('the merge check ends 14 days from delivery or when the computer is removed', () => {
+  const endedAt = '2026-12-10T04:00:00Z'
+  const until = Date.parse('2026-12-24T04:00:00Z')
+  const delivery = { endedAt, pullRequest: { state: 'open' as const } }
+  assert.equal(stoppedCheck(delivery, until - 1), null)
+  assert.equal(stoppedCheck(delivery, until), 'expired')
+  assert.equal(stoppedCheck({ ...delivery, unseen: { reason: 'machine_revoked' } }, until), 'removed')
+  assert.equal(stoppedCheck({ ...delivery, unseen: { reason: 'machine_offline' } }, until - 1), null)
+  assert.equal(stoppedCheck({ ...delivery, pullRequest: { state: 'merged' } }, until), null)
 })
