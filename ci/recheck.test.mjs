@@ -52,6 +52,23 @@ test('an edit repeats the failed check on the open pull request’s current tip'
   assert.deepEqual(await edit(), [7])
 })
 
+test('an edit that leaves the title failing does not rerun the halted jobs', async () => {
+  const all = []
+  const verdict = await recheck('abc', {
+    pr: 3,
+    current: () => ({ ...open, title: 'bad title for the halt measurement' }),
+    read: () => failed,
+    jobs: () => jobs(['title', 'server', 'ci']),
+    rerun: () => assert.fail('unexpected failed-job rerun'),
+    rerunAll: run => all.push(run.id),
+    wait: () => assert.fail('unexpected wait'),
+    out: () => {},
+  })
+  assert.equal(verdict.rerun, false)
+  assert.equal(verdict.line, 'Skipping ci run 7 because the title still fails.')
+  assert.deepEqual(all, [])
+})
+
 test('an edit after an early halt reruns the whole run, because the other jobs were cancelled', async () => {
   const cancelled = jobs(['pr-body', 'ci']).map(job => job.name === 'server' ? { ...job, conclusion: 'cancelled' } : job)
   const all = []
