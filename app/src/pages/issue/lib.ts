@@ -1,5 +1,5 @@
 import type { Issue } from '../../../../shared/index.ts'
-import { getState, update, patch, insert, uid } from '../../lib/store.ts'
+import { getState, update, patch, insert, uid, useStore } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { LABEL_COLORS, STATUSES, PRIORITIES, toast } from '../../design-system/index.ts'
@@ -20,6 +20,11 @@ export function personName(id: string | null | undefined): string {
   const s = getState()
   const person = s.people.find(p => p.id === id)
   return (s.settings.preferences.names === 'First name' && person?.first) || person?.name || ''
+}
+export function usePersonName(): typeof personName {
+  useStore(s => s.people)
+  useStore(s => s.settings.preferences.names)
+  return personName
 }
 const issueOf = (id: string): Issue | undefined => getState().issues.find(i => i.id === id)
 
