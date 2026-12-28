@@ -315,6 +315,7 @@ function sameHash(stored: string | null, token: string): boolean {
 }
 
 const FRESH_NOTE = 'Legan started fresh here, because this chat used something that is private now.'
+const LEFT_BEHIND = 'Something attached to this work was deleted or is private now, so Legan worked without it.'
 const FILES_NOTE = ' Attach your earlier files again if you need them.'
 
 export const folderWithout = (sessionId: string, without: readonly string[]): string => folderFor(without.length ? `${sessionId} without ${without.toSorted().join(' ')}` : sessionId)
@@ -2371,6 +2372,25 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { pick: pick && await follow(pick), machineId: previous ? machineId : (await follow({ machine: machineId })).machine }
   }
 
+  async function stillThere(tx: Tx, accountId: AccountId, files: readonly RunFile[]): Promise<RunFile[]> {
+    const there = await stored.present(tx, accountId, files.map(f => f.fileId))
+    const gone = new Set(files.flatMap(f => (there.has(f.fileId) ? [] : [f.path, `${f.path}.txt`])))
+    return files.filter(f => !gone.has(f.path))
+  }
+
+  async function handOver(tx: Tx, row: RunRow): Promise<RunFile[]> {
+    const moved = await movedFiles(tx, row)
+    const there = await stillThere(tx, row.account_id, moved)
+    if (there.length === moved.length) return moved
+    if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
+    const { rowCount: heard } = await tx.query("select 1 from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and state = 'done' and position($4 in note) > 0 limit 1", [row.account_id, row.session_id, row.id, LEFT_BEHIND])
+    if (!heard && !row.note?.includes(LEFT_BEHIND)) {
+      row.note = [row.note, LEFT_BEHIND].filter(Boolean).join('\n\n')
+      await tx.query('update runs_runs set note = $2 where id = $1', [row.id, row.note])
+    }
+    return there
+  }
+
   async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>): Promise<RunFile[]> {
     const before = await earlierFiles(db, { accountId, before: null, ...run })
     const paths = new Set(before.map(f => f.path))
@@ -2435,7 +2455,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const isFresh = without.length > 0 && !heard(earlier.slice(without.length)).some(text => text.startsWith(FRESH_NOTE))
     const hadFiles = isFresh && (await attachedBefore(accountId, input.sessionId, without))
     const omitted = !!rewrite && (rewrite.removed.length > 0 || rewrite.without.length > rewrite.row.without.length || rewrite.row.prompt.includes(OMITTED))
-    const leftBehind = omitted ? 'Something attached to this work was deleted or is private now, so Legan worked without it.' : null
+    const leftBehind = omitted ? LEFT_BEHIND : null
     const news = [told, added?.note, leftBehind].filter(text => text && !heard(earlier).includes(text))
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
     const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
@@ -2469,7 +2489,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes, run: rewrite?.row })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const shown = { documents: new Set<string>(), issues: new Set<string>() }
-      const before = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })
+      const used = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })
+      const before = await stillThere(tx, accountId, used)
       const inFolder = new Set([...inputs, ...before].map(f => f.path))
       const promptFor = async (session: string | null) => buildPrompt({
         shown,
@@ -2481,7 +2502,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         leftOut: gathered.leftOut,
         tooLong,
         unreadWithoutNames: !!unread,
-        omitted,
+        omitted: omitted || (!session && before.length < used.length),
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],
         earlier: session ? [] : said.earlier,
@@ -3382,7 +3403,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -3483,7 +3504,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
-          commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
