@@ -16,7 +16,7 @@ type Filled = { mark: string; text: Uint8Array[] | null }
 const PART = 'word/document.xml'
 const MARK = 'legan:rows'
 const MARKS = new RegExp(`<${MARK} n="(\\d+)"/>`)
-const LINK = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
+export const LINK = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink'
 const LONGEST_ANCHOR = 255
 const BATCH = 65_536
 const NONE = { style: BorderStyle.NONE, size: 0, color: 'auto' }
@@ -90,7 +90,7 @@ function rowsText(source: FormattedTable, widths: number[], colors: TableColors,
   return done
 }
 
-function targetOf(href: string): { target: string; anchor: string | null } {
+export function targetOf(href: string): { target: string; anchor: string | null } {
   const at = href.indexOf('#')
   const anchor = href.slice(at + 1)
   return at > 0 && anchor && anchor.length <= LONGEST_ANCHOR ? { target: href.slice(0, at), anchor } : { target: href, anchor: null }

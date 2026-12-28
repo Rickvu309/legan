@@ -133,9 +133,13 @@ for (const [what, router] of [['started', true], ['moved', true], ['started', fa
   assert.equal((await db.query("select 1 from runs_runs where machine_id = $1 or bound->>'only' = $1", [first.machineId])).rowCount, 0)
 })
 
-for (const what of ['start', 'move'] as const) test(`the computer of a chat reports to the end while the ${what} of that chat is still open`, async () => {
+for (const what of ['start', 'move', 'start with a question'] as const) test(what === 'start with a question' ? 'a computer with an open question reports, and a chat for it starts' : `the computer of a chat reports to the end while the ${what} of that chat is still open`, async () => {
   const s = await bench()
+  const earlier = what === 'start with a question' ? await s.computer('Desk') : null
+  if (earlier) s.platform.clock.advance(60 * 60_000)
   const desk = await s.computer('Desk')
+  const question = async () => (await s.records.get(s.person.accountId, 'computers', desk.machineId))?.data?.sameAs?.id
+  if (earlier) assert.equal(await question(), earlier.machineId)
   const laptop = await s.computer('Laptop')
   const waits = what === 'move' ? (await ask(s, laptop.machineId)).body.run.id : null
   const { db } = s.platform
@@ -164,6 +168,7 @@ for (const what of ['start', 'move'] as const) test(`the computer of a chat repo
     gate.resolve()
     await Promise.allSettled([sending, polling])
   }
+  if (earlier) assert.equal(await question(), earlier.machineId)
   assert.deepEqual([(await sending).status, (await sending).body.run.requestedMachineId], [200, desk.machineId])
 })
 

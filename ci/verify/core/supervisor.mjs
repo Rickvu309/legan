@@ -314,7 +314,7 @@ async function main() {
             } catch {}
           }
         }
-        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\n${model.address}\n\n${model.key}\n`)
+        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\nno\n${model.address}\n\n${model.key}\n`)
         return added.error ? added : on
       }
       if (action === 'hub-off') return run(['hub', 'off'])

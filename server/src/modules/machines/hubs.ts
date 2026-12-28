@@ -9,7 +9,7 @@ import { heldEntry } from './entries.ts'
 import { cleanName, holdsKey, strangerName, TEAMMATE } from './names.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
-import { REVOKED_CHANNEL, sameOwner } from './store.ts'
+import { computerOwner, REVOKED_CHANNEL, sameOwner } from './store.ts'
 
 export { heldEntry }
 
@@ -230,8 +230,8 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
   }
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: Shown | null) {
-    const target = { mutationId: `machines:hub:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId }
-    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:hub:${machineId}:${randomUUID()}`, collection: COLLECTION, id: machineId } as const
+    const [result] = await records.mutate(accountId, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, accountId, machineId), data: next } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') log.warn('machines.hub_mirror_refused', { machineId, status: result.status })
   }
 
@@ -446,7 +446,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
          where h.machine_id = $1 and c.account_id = $2 and coalesce(c.owner_id, c.account_id) = (select coalesce(owner_id, account_id) from machines_computers where id = $3)`,
         [before.machineId, after.accountId, after.machineId],
       )
-      if (!earlier) return
+      if (!earlier || (await tx.query('select 1 from machines_hubs where machine_id = $1', [after.machineId])).rowCount) return
       await tx.query('update machines_hubs set machine_id = $2, shown = null where machine_id = $1', [before.machineId, after.machineId])
       if (earlier.shown) await mirror(tx, after.accountId, before.machineId, null)
       await reconcile(tx, after.machineId)

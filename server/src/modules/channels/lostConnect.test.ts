@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createDb, type Tx } from '../../platform/index.ts'
+import { createDb } from '../../platform/index.ts'
+import { createBots } from './telegram/bots.ts'
 import { account, BOT_TOKEN, linkBot, OTHER_TOKEN, postTo, privateMessage, setup, startCodeOf, type TelegramUser } from './testing/support.ts'
 
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
@@ -23,7 +24,10 @@ async function scene(t: TestContext, bot: string, buttons = true) {
   const s = await setup(t, { buttons })
   const id = account()
   const token = bot === 'another bot' ? OTHER_TOKEN : BOT_TOKEN
-  if (bot !== 'the first bot') await linkBot(s, id, an)
+  if (bot !== 'the first bot') {
+    await linkBot(s, id, an)
+    await s.platform.db.query('update channels_telegram_bots set look_at = null')
+  }
   const { db } = s.platform
   const { tx } = db
   let message = 900
@@ -34,22 +38,28 @@ async function scene(t: TestContext, bot: string, buttons = true) {
   return {
     s, id, token, shown,
     loseAnswer(saved: boolean, nextRead: 'works' | 'fails' = 'works') {
-      let isNoted = false
-      db.tx = (async (fn: (inner: Tx) => Promise<unknown>) => {
-        if (!isNoted) {
-          isNoted = true
-          return tx(fn)
-        }
-        db.tx = nextRead === 'works' ? tx : (async () => {
-          db.tx = tx
-          throw new Error('The database is away.')
-        }) as typeof tx
-        await tx(async inner => {
-          await fn({ query: inner.query, afterCommit: () => {} })
-          if (!saved) throw new Error('The connection was lost.')
-        })
-        throw new Error('The answer was lost.')
-      }) as typeof tx
+      db.tx = async (fn, limits) => {
+        let writing = false
+        const result = await tx(async inner => {
+          const value = await fn({
+            ...inner,
+            query(sql, params) {
+              writing ||= /insert into channels_telegram_bots/i.test(sql)
+              return inner.query(sql, params)
+            },
+          })
+          if (writing) {
+            db.tx = nextRead === 'works' ? tx : async () => {
+              db.tx = tx
+              throw new Error('The database is away.')
+            }
+            if (!saved) throw new Error('The connection was lost.')
+          }
+          return value
+        }, limits)
+        if (writing) throw new Error('The answer was lost.')
+        return result
+      }
     },
     async shownToken() {
       const username = (await shown())?.username
@@ -115,14 +125,16 @@ test('a bot that another account connected in the meantime keeps its address', a
   loseAnswer(false)
   const losing = db.tx
   const other = account()
-  db.tx = (async (fn: (inner: Tx) => Promise<unknown>) => {
+  const second = createDb(s.platform.config.databaseUrl, s.platform.log)
+  t.after(() => second.close())
+  db.tx = async (fn, limits) => {
     try {
-      return await losing(fn)
+      return await losing(fn, limits)
     } catch (error) {
-      await s.handle.connectTelegram(other, token)
+      await createBots({ ...s.platform, db: second }).connect(other, token)
       throw error
     }
-  }) as typeof db.tx
+  }
   await assert.rejects(s.handle.connectTelegram(id, token), NOT_CONNECTED)
   const { telegram } = await s.handle.state(other)
   const start = 'bot' in telegram ? startCodeOf(telegram.bot?.startUrl) : ''
@@ -216,6 +228,7 @@ test('when the server stops after Telegram took the new address, the next server
 for (const where of ['https://other.example/api/channels/telegram/hook/abcdefghijklmnopqrstuvwxyz012345', 'https://legan.test/another/page', 'https://legan.test.other.example/api/channels/telegram/hook/abcdefghijklmnopqrstuvwxyz012345', '']) {
   test(`a bot that points to ${where || 'no address'} by now is left alone by that look`, async t => {
     const { s, id, token, loseAnswer } = await scene(t, 'the same bot again')
+    s.platform.clock.advance(DAY)
     loseAnswer(false, 'fails')
     await assert.rejects(s.handle.connectTelegram(id, token), NOT_CONNECTED)
     s.telegramAnswer.next = async call => (call.method === 'getWebhookInfo' ? { status: 200, body: { ok: true, result: { url: where } } } : null)
@@ -252,7 +265,7 @@ test('with the buttons off, the regular look asks Telegram about no other bot', 
   const { s, id, token, loseAnswer } = await scene(t, 'the same bot again', false)
   const other = account()
   await s.handle.connectTelegram(other, OTHER_TOKEN)
-  await s.platform.db.query('update channels_telegram_bots set updates = 0 where account_id = $1', [other])
+  await s.platform.db.query('update channels_telegram_bots set updates = 0, look_at = null where account_id = $1', [other])
   loseAnswer(false, 'fails')
   await assert.rejects(s.handle.connectTelegram(id, token), NOT_CONNECTED)
   s.telegramCalls.length = 0

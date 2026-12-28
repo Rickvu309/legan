@@ -1,4 +1,5 @@
-import type { ActivityItem, Issue, Review, ReviewGroupTarget, ReviewLogEntry, ReviewRecipient, ReviewRevision, ReviewStatus } from '../../../../shared/index.ts'
+import type { ActivityItem, Issue, NewInboxItem, Review, ReviewGroupTarget, ReviewLogEntry, ReviewRecipient, ReviewRevision, ReviewStatus } from '../../../../shared/index.ts'
+import { nowIso } from '../../lib/feed.ts'
 import type { AppState } from '../../lib/store.ts'
 import { canAssign } from '../assist/access.ts'
 import { sentences } from './revisions.ts'
@@ -127,9 +128,9 @@ function notify(r: Review, who: string, line: string, text: string, state: strin
   if (state === 'Sent' ? !prefs.emailSent : !prefs.agentInput) return
   const time = stamp()
   updateInbox((list: AppState['inbox']) => [{
-    id: uid('n'), issue: r.issue, who, kind: who === 'legan' ? 'agent' : 'mention', line, time: time.replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
+    id: uid('n'), issue: r.issue, who, kind: who === 'legan' ? 'agent' : 'mention', line, at: nowIso(), time: time.replace(/\s?[AP]M/, ''), read: false, archived: false, snoozed: null,
     body: { time, text, card: { icon: 'draftDoc', title: r.name ?? r.title, meta: ['Revision ' + r.rev, state], to: '/review/' + r.id }, actions: ['issue'], reply: `Reply to ${personName(who)}…` },
-  }, ...list])
+  } satisfies NewInboxItem, ...list])
 }
 const setIssue = (issue: string | null, changes: Partial<Issue>) => { if (issue && getState().issues.some(i => i.id === issue)) patch('issues', issue, changes) }
 

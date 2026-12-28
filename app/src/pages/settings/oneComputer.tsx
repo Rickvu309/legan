@@ -16,6 +16,7 @@ import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -353,6 +354,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   )
   return (
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
+      <SameComputer computer={computer} />
       <Use computer={computer} />
       {jobs?.(id, rows => <SettingsSection className="s-section" title="Running now"><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
       {computer.lastSeenAt && builds && ready?.(computer.id)}

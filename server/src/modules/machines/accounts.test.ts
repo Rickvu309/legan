@@ -525,7 +525,10 @@ test('a computer that is paired again keeps what the person disconnected', async
   assert.deepEqual([account.machine, account.state], [again.machineId, 'disconnected'])
   const fresh = await ctx.pair(ctx.browser.accountId)
   await ctx.poll([claude()], fresh.token)
-  assert.equal((await ctx.shown()).find(a => a.machine === fresh.machineId)?.state, 'ready')
+  const onFresh = async () => (await ctx.shown()).find(a => a.machine === fresh.machineId)?.state
+  assert.equal(await onFresh(), 'disconnected')
+  assert.equal((await ctx.ask('POST', `/machines/${fresh.machineId}/same`, { earlier: again.machineId, same: false })).status, 204)
+  assert.equal(await onFresh(), 'ready')
 })
 
 test('a computer that is paired again keeps its accounts: the same record, the same source, now on the new computer, and nothing ends', async t => {
