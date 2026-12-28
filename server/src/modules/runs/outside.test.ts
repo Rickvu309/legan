@@ -113,6 +113,20 @@ test('a channel’s file and a marked note in a project are left out of work wit
   assert.equal(await finish(await claimOne()), 'Xong.')
 })
 
+test('a start whose files keep their marks reads those marks once more, and does the rest once', async t => {
+  const { s, issue, file, project, run } = await begin()
+  const [own, second, mail] = [await file('own.txt'), await file('second.txt'), await file('mail.txt', 'channel')]
+  await project([own, second, mail].map(held => ({ file: held, name: held.path.replace('inputs/', '') })))
+  await issue('MKT-1', { project: 'p-1' })
+  const marks = t.mock.method(s.files, 'origins')
+  const texts = t.mock.method(s.files, 'readyUploads')
+  const { spec } = await run({ issueId: 'MKT-1' })
+  assert.deepEqual([spec.mode, spec.web, spec.inputs.map(i => i.path)], ['work', true, ['inputs/own.txt', 'inputs/second.txt']])
+  const all = [own, second, mail].map(held => held.fileId).toSorted()
+  assert.deepEqual(marks.mock.calls.map(call => call.arguments[1].toSorted()), [all, all])
+  assert.equal(texts.mock.callCount(), 1)
+})
+
 test('a marked note stays out of work with the web, also after a page sends it without its mark', async () => {
   const { issue, project, run } = await begin()
   await project([{ name: 'Typed note', excerpt: ['ours'] }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])

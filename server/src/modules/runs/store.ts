@@ -1671,9 +1671,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return [issue, document, project, ...documents, ...issues].filter((r): r is WorkspaceRecord => r !== null)
   }
 
-  async function originsOf(accountId: AccountId, inputs: readonly RunFile[]): Promise<Map<string, FileOrigin>> {
+  async function originsOf(accountId: AccountId, inputs: readonly RunFile[]): Promise<Map<FileId, FileOrigin>> {
     const ids = [...new Set(inputs.map(f => f.fileId))]
     return new Map((await stored.origins(accountId, ids)).map(origin => [origin.id, origin]))
+  }
+
+  async function sameMarks(accountId: AccountId, judged: ReadonlyMap<FileId, FileOrigin>): Promise<boolean> {
+    const now = await stored.origins(accountId, [...judged.keys()])
+    return now.length === judged.size && now.every(({ id, outside }) => judged.get(id)?.outside === outside)
   }
 
   async function withText(accountId: AccountId, inputs: RunFile[], limit: () => AbortSignal): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
@@ -1741,7 +1746,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return data && held ? { ...data, outside: !(await held.clean(id)) } : data
   }
 
-  async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string> }> {
+  async function markedOf(accountId: AccountId, { quoted = false, read, own, asked, before, projectFiles, held: heldText }: { quoted?: boolean; read: readonly WorkspaceRecord[]; own: readonly unknown[]; asked: readonly RunFile[]; before: Earlier; projectFiles: readonly RunFile[]; held?: HeldText | undefined }): Promise<{ outside: boolean; projectFiles: Set<string>; origins: ReadonlyMap<FileId, FileOrigin> }> {
     const held = before.flatMap(run => run.inputs ?? [])
     const documents = [...new Set([...asked, ...held].flatMap(f => f.document ?? []).concat(own.filter(id => typeof id === 'string')))]
     const [origins, given, older] = await Promise.all([
@@ -1753,7 +1758,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const outside = quoted || older || [...read.map(record => record.data), ...given].some(data => data && records.isOutside(data))
       || before.some(run => run.mode === 'outside')
       || [asked, held].some(files => files.some(file => isOutsideFile(file, files, origins, inProject)))
-    return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)) }
+    return { outside, projectFiles: new Set(projectFiles.filter(file => isOutsideFile(file, projectFiles, origins, inProject)).map(f => f.fileId)), origins }
   }
 
   async function wroteOutside(accountId: AccountId, runId: RunId, { afresh = false, held }: { afresh?: boolean; held?: HeldText } = {}): Promise<boolean> {
@@ -1943,6 +1948,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
+    if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
       await lockSession(tx, accountId, input.sessionId)
       const repeat = await byRequest(tx, accountId, input.requestId)
