@@ -59,14 +59,15 @@ function planName(plan: string | null | undefined): string | null {
 const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
-function addressLine({ address }: AgentAccount, where?: string): string | null {
+function addressLine({ address, method }: AgentAccount, where?: string): string | null {
   if (!address) return null
+  if (method === 'own_provider') return `${where ? `On ${where}, ` : ''}Codex sends its requests to an address that you or your company set. Whoever runs that address can read them.`
   if (where) return address.custom
-    ? `On ${where}, Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
-    : `On ${where}, this sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.`
+    ? `On ${where}, Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.`
+    : `On ${where}, this sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.`
   return address.custom
-    ? 'Legan sends this program’s requests to an address you set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
-    : 'This sign-in goes through an address you set. Whoever runs that address can read the requests and the sign-in’s token.'
+    ? 'Legan sends this program’s requests to an address that you or your company set. Whoever runs that address can read them. Legan can’t see a plan behind it.'
+    : 'This sign-in goes through an address that you or your company set. Whoever runs that address can read the requests and any key or token sent with them.'
 }
 
 const nameOf = (account: AgentAccount): string =>
