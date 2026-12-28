@@ -12,17 +12,33 @@ export function recordLocks(db: Db, order: readonly LockKind[]): () => LocksTake
   const tables = order.flatMap(({ rows }) => rows ?? [])
   db.tx = fn => real.call(db, async tx => {
     const locks: Lock[] = []
-    const held = new Set<string>()
+    let held = new Set<string>()
+    const marks: { name: string; locks: number; held: Set<string> }[] = []
     all.push(locks)
     const query = async (sql: string, params: readonly unknown[] = []) => {
-      const writes = tables.some(table => sql.trimStart().startsWith(`update ${table}`))
-      const result = await tx.query(writes && !/returning/.test(sql) ? `${sql} returning id` : sql, params)
+      const [, back, name] = /^\s*(rollback to |release )?savepoint (\w+)/.exec(sql) ?? []
+      if (name) {
+        const result = await tx.query(sql, params)
+        const at = marks.findLastIndex(mark => mark.name === name)
+        const mark = marks[at]
+        if (!back || !mark) marks.push({ name, locks: locks.length, held: new Set(held) })
+        else if (back.startsWith('release')) marks.splice(at)
+        else {
+          marks.splice(at + 1)
+          locks.splice(mark.locks)
+          held = new Set(mark.held)
+        }
+        return result
+      }
+      const [, changed = '', alias = changed] = /^\s*(?:update|insert into) (\w+)(?: (?!set\b)(\w+))?/.exec(sql) ?? []
+      const result = await tx.query(tables.includes(changed) && !/returning/.test(sql) ? `${sql} returning ${alias}.id` : sql, params)
       const found = /skip locked/.test(sql) ? undefined : order.find(one => one.sql.test(sql))
-      const ids = idsOf(result.rows)
-      const isHeld = ids.length > 0 ? ids.every(id => held.has(id)) : result.rowCount === 0 || held.has(String(params[0]))
+      const named = idsOf(result.rows)
+      const ids = named.length > 0 || !result.rowCount || !found?.rows ? named : [String(params[0])]
+      const isHeld = ids.length > 0 ? ids.every(id => held.has(id)) : !result.rowCount || held.has(String(params[0]))
       const key = JSON.stringify(params)
       if (found && (found.rows ? !isHeld : !locks.some(lock => lock.kind === found.kind && (lock.key === key || !found.each)))) locks.push({ kind: found.kind, key })
-      if (tables.some(table => sql.includes(table)) && /for update|^\s*(insert|update)/.test(sql)) for (const id of ids) held.add(id)
+      if (tables.some(table => sql.includes(table)) && /for (share|update)|^\s*(insert|update)/.test(sql)) for (const id of ids) held.add(id)
       return result
     }
     return fn({ ...tx, query: query as typeof tx.query })

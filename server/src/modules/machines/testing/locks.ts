@@ -1,8 +1,13 @@
+import type { Queryable } from '../../../platform/index.ts'
 import type { LockKind } from '../../../platform/testing/index.ts'
 
-export const computerLocks: LockKind = { kind: 'computers', sql: /from machines_computers[^]*for (share|update)|update machines_computers/ }
+export const computerLocks: LockKind = { kind: 'computers', sql: /from machines_computers[^]*for (share|update)|update machines_computers/, rows: 'machines_computers' }
 
 const changing = (table: string) => new RegExp(`from ${table}[^]*for (share|update)|(insert into|update|delete from) ${table}`)
 
 export const hubJoinLocks: LockKind = { kind: 'joins', sql: changing('machines_hub_joins') }
 export const hubUseLocks: LockKind = { kind: 'uses', sql: changing('machines_hub_uses') }
+
+const ROWS = { computer: 'machines_computers', join: 'machines_hub_joins' }
+
+export const isHeld = async (other: Queryable, what: keyof typeof ROWS, id: string): Promise<boolean> => (await other.query(`select id from ${ROWS[what]} where id = $1 for update skip locked`, [id])).rowCount === 0

@@ -123,7 +123,7 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   await s.finish(laptop, older.id, spec!.leaseToken)
   const stop = s.platform.recordLocks(LOCK_ORDER)
   const next = await s.platform.db.tx(async tx => {
-    await s.runs.holdSessions(tx, s.person.accountId, ['wo-1'])
+    await s.runs.holdBuilds(tx, s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: { source: hub, machine: laptop.machineId } }])
     const { target } = await s.machines.target(tx, s.person.accountId, { machine: laptop.machineId, account: hub, repository: REPO, model: null })
     assert.equal(target?.account, hub)
     return s.runs.start(s.person.accountId, build(2), { tx })
