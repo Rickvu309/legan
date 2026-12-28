@@ -158,6 +158,15 @@ export const CommandMenuIssueKey: Story = {
     await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveValue(title)
   },
 }
+export const CommandMenuIssueKeyStill: Story = {
+  ...page('/issues'),
+  name: 'Command menu with an exact issue key typed, still',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'ADV-1')
+  },
+}
 export const CommandMenuIssuePrefix: Story = {
   ...page('/issue/ADV-1056', { setup: () => {
     insert('issues', { id: 'ADV-1056', title: 'Meeting summary', team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] })

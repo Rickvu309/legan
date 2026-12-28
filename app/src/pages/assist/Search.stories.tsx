@@ -14,6 +14,7 @@ type Story = StoryObj
 
 export const Search: Story = page('/search')
 export const SearchResults: Story = { ...page('/search?q=tax'), name: 'Search results' }
+export const SearchIssueKey: Story = { ...page('/search?q=ADV-1'), name: 'Search for an exact issue key, still' }
 export const SearchReviews: Story = { ...page('/search?q=tax&type=reviews'), name: 'Search reviews' }
 export const SearchEmpty: Story = { ...page('/search', { fresh: true }), name: 'Search empty' }
 

@@ -139,7 +139,7 @@ export const LongSubmenu: Story = {
   render: ({ onSelect, ...args }) => {
     const children = Array.from({ length: 500 }, (_, i) => {
       const id = 'ADV-' + (i + 1)
-      return { id, label: id + ' Review the vendor contract', onSelect: () => onSelect(id) }
+      return { id, label: id + (i % 5 < 3 ? ' Review' : ' Sign') + ' the vendor contract', onSelect: () => onSelect(id) }
     })
     return <CommandMenu {...args} items={[{ label: 'Open issue…', children }]} />
   },
@@ -162,6 +162,16 @@ export const LongSubmenu: Story = {
     })
     await userEvent.keyboard('{ArrowDown}')
     await expect(canvas.getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '1')
+    await userEvent.keyboard('{ArrowUp}')
+    await waitFor(() => expect(canvas.getByRole('option', { selected: true })).toHaveAttribute('aria-posinset', '500'))
+    await userEvent.keyboard('review')
+    await waitFor(() => {
+      const first = canvas.getByRole('option', { selected: true })
+      expect(first).toHaveTextContent('ADV-1 Review')
+      expect(first).toHaveAttribute('aria-setsize', '300')
+      expect(first).toHaveAttribute('aria-posinset', '1')
+    })
+    await userEvent.clear(input)
     await userEvent.keyboard('ADV-417')
     await expect(canvas.getByRole('option')).toHaveTextContent('ADV-417')
     await expect(input).toHaveFocus()
