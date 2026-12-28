@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { within } from './clock.mjs'
 import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
+import { legan } from '../home.mjs'
 import { repo } from '../repos.mjs'
 import { plainly } from './builder.mjs'
 import { calls, fakeAgent, fakeOldClaude, saying } from './fake-agents.mjs'
@@ -413,7 +414,7 @@ test('stopping a run ends everything the agent started, so no process is left be
   await eventually(() => !alive(grandchild), 'the grandchild to end')
 })
 
-async function stoppedWhileSaving(t) {
+async function stoppedWhileSaving(t, { silent = false, prepare = () => {} } = {}) {
   const { backend, start, commands, dir, home } = await setup(t)
   const session = 'b5a0c2d4-0000-4000-8000-000000000002'
   commands.claude = fakeAgent(dir, 'saving', `
@@ -424,7 +425,7 @@ else process.stdin.resume().on('end', () => {
   const saving = process.cwd().endsWith('/saving') && !require('node:fs').existsSync('saved.md')
   if (saving) {
     require('node:fs').writeFileSync('saved.md', String(process.pid))
-    process.on('SIGINT', result)
+    process.on('SIGINT', ${silent} ? () => {} : result)
     process.on('SIGUSR2', () => process.exit(0))
     setInterval(() => {}, 1000)
   }
@@ -432,14 +433,15 @@ else process.stdin.resume().on('end', () => {
   if (!saving) result()
 })`)
   const { runner } = start({ killGraceMs: 5000 })
-  const run = backend.queueRun({ prompt: 'write', folder: 'saving' })
+  const run = backend.queueRun({ prompt: 'write', folder: 'saving', ...await prepare({ dir, home }) })
   await started(backend, run.id)
   const pid = pidIn(join(home.tasks, 'saving', 'saved.md'))
   backend.askStop(run.id)
+  if (silent) return { backend, home, runner, session, pid, run }
   await backend.settled(run.id)
   assert.ok(alive(pid))
   assert.equal(backend.events(run.id).at(-1).costUsd, 0.01)
-  return { backend, home, runner, session, pid, run }
+  return { backend, start, dir, home, runner, session, pid, run }
 }
 
 test('a queued resume leaves its folder untouched when the runner closes', UNIX, async t => {
@@ -467,6 +469,91 @@ test('a stop reports the cost at the result and holds the folder and session unt
   assert.deepEqual([same.status, resume.status], ['done', 'done'])
   assert.deepEqual(types(backend.events(run.id)), ['started', 'stopped'])
   assert.deepEqual(run.uploads, [])
+})
+
+test('a run that loses its lease after a stop holds its folder and the runner until its process exits', UNIX, async t => {
+  const { backend, runner, pid, run } = await stoppedWhileSaving(t, { silent: true })
+  await eventually(() => runner.runs.get(run.id)?.state === 'stopping', 'the stop')
+  backend.loseLease(run.id)
+  await eventually(() => !runner.runs.has(run.id), 'the lost lease')
+  assert.ok(alive(pid))
+  assert.ok(runner.busy().length)
+  const same = backend.queueRun({ prompt: 'next', folder: 'saving' })
+  await eventually(() => runner.runs.get(same.id)?.state === 'preparing', 'the queued run')
+  await sleep(500)
+  assert.deepEqual([alive(pid), backend.events(same.id)], [true, []])
+  process.kill(pid, 'SIGUSR2')
+  await backend.settled(same.id)
+  assert.equal(same.status, 'done')
+  await eventually(() => !runner.busy().length, 'nothing left to wait for')
+})
+
+test('a runner that closes has removed the copy that a stopped chat read', UNIX, async t => {
+  const { home, runner, pid, run } = await stoppedWhileSaving(t, {
+    async prepare({ dir, home }) {
+      const source = repository(dir)
+      assert.equal(await repo(home, ['add', source.folder], () => {}), 0)
+      return { closed: true, read: { repository: source.key } }
+    },
+  })
+  const copy = join(home.tasks, 'saving', 'repository')
+  assert.ok(existsSync(copy))
+  await runner.close()
+  assert.deepEqual([alive(pid), existsSync(copy), home.readState().folders[run.spec.folder].copy], [false, false, undefined])
+})
+
+test('a runner that starts again waits for a stopped Claude Code that is still saving before it takes work', UNIX, async t => {
+  const { backend, start, dir, home, pid, run } = await stoppedWhileSaving(t)
+  const again = join(dir, 'again')
+  cpSync(home.home, again, { recursive: true })
+  const next = legan(again)
+  const seen = []
+  start({ home: next, log: line => { if (/sending what the last runner left unsent/.test(line)) seen.push(alive(pid)) } })
+  await eventually(() => seen.length, 'the next start')
+  assert.deepEqual(seen, [false])
+  assert.deepEqual([run.status, types(backend.events(run.id))], ['stopped', ['started', 'stopped']])
+})
+
+test('a run whose files are still coming when the runner closes gets none of them, and the next start reports it', UNIX, async t => {
+  const { backend, home, start } = await setup(t)
+  const { runner } = start()
+  const inputs = ['one.md', 'two.md'].map(path => ({ fileId: backend.addFile(path, path), path }))
+  const release = backend.holdTransfers('input')
+  const run = backend.queueRun({ prompt: 'write', folder: 'coming', inputs })
+  await eventually(() => backend.transfers.input.now === 2, 'the downloads')
+  await runner.close()
+  release()
+  await sleep(300)
+  assert.deepEqual(readdirSync(join(home.tasks, 'coming')), [])
+  start()
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).reason, 'runner_restarted')
+})
+
+test('a stop lets a draft that is still going up arrive before it is reported', UNIX, async t => {
+  const { backend, start } = await setup(t)
+  start({ draftWaitMs: WIDE })
+  const release = backend.holdTransfers('artifact')
+  const run = backend.queueRun({ prompt: '[check] [cut-done]', folder: 'draft' })
+  await eventually(() => backend.transfers.artifact.now === 1, 'the draft')
+  backend.askStop(run.id)
+  await sleep(1000)
+  assert.equal(run.status, 'stopping')
+  release()
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, run.uploads.map(u => u.draft)], ['stopped', [true]])
+})
+
+test('a stop after the draft arrived is reported at the result', UNIX, async t => {
+  const { backend, start } = await setup(t)
+  const { runner } = start()
+  const run = backend.queueRun({ prompt: '[check] [cut-done]', folder: 'drafted' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'text' && e.text === 'Correcting.'), WIDE, 'the check')
+  let working
+  run.onEvent.push(event => { if (event.type === 'stopped') working = runner.busy().length })
+  backend.askStop(run.id)
+  await backend.settled(run.id)
+  assert.deepEqual([run.status, working], ['stopped', 1])
 })
 
 test('a stopped Claude Code reports what it spent, and a result it prints on its way out neither ends the run as done nor sends its files', { skip: process.platform === 'win32' }, async t => {

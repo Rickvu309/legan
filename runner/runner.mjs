@@ -177,11 +177,12 @@ export function createRunner({
       if (effect === 'kill') kill(run)
       else if (effect === 'abort') run.work.abort()
       else if (effect === 'drop') run.pending = []
-      else if (effect === 'start') void start(run)
+      else if (effect === 'start') run.starting = start(run)
       else if (effect === 'upload') void upload(run)
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
+    if (run.state === 'lost' && exited(run.child)) saving.add(run)
     if (run.copying && !saving.has(run) && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
@@ -609,15 +610,18 @@ export function createRunner({
     jobEnded(run, { ...error.extra, type: 'failed', error: error.message, ...(error.reason && { reason: error.reason }) })
   }
 
+  const preparing = run => run.state === 'preparing' && !lifetime.signal.aborted
+
   async function start(run) {
     if (run.job) return startJob(run)
     try {
       await run.after
-      if (run.state !== 'preparing' || lifetime.signal.aborted) return
+      if (!preparing(run)) return
       run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
+      if (!preparing(run)) return
       const targets = new Map()
       for (const input of run.inputs) {
         const target = inside(run.cwd, input?.path)
@@ -633,21 +637,21 @@ export function createRunner({
           return { name, size: expected.size, kept: true }
         }
         const saved = await retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), target, expected))
-        if (run.state !== 'preparing') return null
+        if (!preparing(run)) return null
         known(run.folder)[name] = saved.sha
         return { name, size: saved.size }
       }, run.work.signal)
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       for (const { name, size, kept } of got) log(`run ${run.id}: ${kept ? 'already has' : 'got'} ${name} (${size} bytes)`)
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
-      if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
+      if (preparing(run)) dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
       return
     }
     if (run.closed) await readRepository(run)
-    if (run.state !== 'preparing') return
+    if (!preparing(run)) return
     await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
-    if (run.state === 'preparing') await spawnAgent(run)
+    if (preparing(run)) await spawnAgent(run)
   }
 
   function markCopy(folder, copy) {
@@ -668,20 +672,20 @@ export function createRunner({
 
   async function readRepository(run) {
     await copies.get(run.folder)
-    if (run.state !== 'preparing') return
+    if (!preparing(run)) return
     const repo = run.read && home.readRepos().find(({ key }) => key === run.read)
     try {
       await dropCopy(run.cwd)
       if (!run.read) return
       if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       markCopy(run.folder, true)
       run.copying = copyRepository(repo, run.cwd, {
         signal: run.work.signal, log, fetched, onIndex: index => { run.fileIndex = index },
       })
       run.seen = { repository: run.read, ...await run.copying }
     } catch (error) {
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       log(`run ${run.id}: no copy of ${run.read ?? 'a repository'}: ${error.message}`)
       if (run.read) run.seen = { repository: run.read, reason: error.reason ?? 'failed' }
     }
@@ -694,10 +698,10 @@ export function createRunner({
     try {
       const problem = await run.checked
       if (lifetime.signal.aborted) return
-      if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
+      if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {
-      return run.state === 'preparing' && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
+      return preparing(run) && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
     }
     const { temp } = reach
     let source = null
@@ -705,21 +709,21 @@ export function createRunner({
       source?.close()
       return temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
     }
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, chat: run.chat, ...reach })
     if (refusal) {
       void drop()
       return dispatch(run, { type: 'fail', error: refusal })
     }
     await run.heard.promise
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     try {
       source = await sourceOf(run)
     } catch (error) {
       void drop()
-      return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
+      return preparing(run) && dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
@@ -752,7 +756,7 @@ export function createRunner({
           const { outcome } = ending
           if (event === outcome) {
             run.spent = spentAt(event)
-            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS) {
+            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
               saving.add(run)
               run.work.abort()
               dispatch(run, { type: 'closed' })
@@ -851,7 +855,8 @@ export function createRunner({
     run.checks ??= new Set()
     if (run.checks.has(marker)) return
     run.checks.add(marker)
-    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker))
+    run.checking = (run.checking ?? 0) + 1
+    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker)).finally(() => { run.checking-- })
   }
 
   async function showCheck(run, { id, tool }, marker) {
@@ -1306,9 +1311,10 @@ export function createRunner({
     },
     async close() {
       stop('closed')
-      for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
+      for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all(copies.values())
       if (saveTimer) saveAll()
       journals.closeAll()
     },
