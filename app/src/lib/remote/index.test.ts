@@ -1021,7 +1021,7 @@ test('text from before a reload that is still not saved is asked about, also whe
   }
 })
 
-test('the page signs out with its opening sign-in and goes directly to login', async () => {
+test('the page signs out with its opening sign-in and leaves with its login ended', async () => {
   fresh()
   const server = backend()
   const left: string[] = []
@@ -1034,7 +1034,7 @@ test('the page signs out with its opening sign-in and goes directly to login', a
   try {
     assert.equal(await signOut(), true)
     assert.deepEqual(names, ['opening'])
-    assert.deepEqual(left, ['/login?here'])
+    assert.deepEqual(left, ['/logout?ended'])
   } finally {
     clientOf(result).stop()
   }

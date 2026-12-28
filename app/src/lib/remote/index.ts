@@ -514,7 +514,7 @@ export async function startRemote({
         void copy?.clear().catch(() => {})
       }
       const mark = crypto.randomUUID()
-      logout = answer.signIn === undefined ? `${LOGOUT}?by=${mark}` : '/login?here'
+      logout = answer.signIn === undefined ? `${LOGOUT}?by=${mark}` : `${LOGOUT}?ended`
       const ended = await m.endSession({
         ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json', ...(answer.signIn === undefined ? { [LEAVING]: mark } : { 'x-legan-page-session': answer.signIn }) }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },

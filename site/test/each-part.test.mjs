@@ -66,6 +66,7 @@ async function release(t, server, site, value) {
       timeAt: origin => jar(origin).get('__Host-legan_signed_out'),
       holdsTime: (origin, time) => jar(origin).set('__Host-legan_signed_out', time),
       leadsTo: async address => (await send(address, { headers: NAVIGATES })).headers.get('location'),
+      asks: address => send(address, { headers: { ...NAVIGATES, referer: new URL(address).origin + '/' } }),
       async open(address, steps = 8) {
         const res = await send(address, { headers: NAVIGATES })
         if (res.status === 200) return address
@@ -161,6 +162,19 @@ test('with the real server, a logout ends the sign-in of its own page everywhere
   await signIn(first)
   await person.logOut(`${OFFICE}/logout`)
   assert.deepEqual(await signedIn(), [undefined, undefined])
+})
+
+test('with the real server, a page whose login has ended leads to the login page at the hub, and a newer login stays', async t => {
+  const { browser } = await release(t, NAMED[1], NAMED[1])
+  const person = browser()
+  await person.signIn('newer@example.com')
+  for (const [app, origin, path] of [['office', OFFICE, '/acme/inbox'], ['factory', FACTORY, '/acme/factory']]) await person.open(`${HUB}/login?open&app=${app}&next=${encodeURIComponent(path)}`)
+  for (const origin of [OFFICE, FACTORY, HUB]) for (const more of ['', '&next=https://elsewhere.example', '&by=0b8f1c52-6d1e-4a37-9a55-0f6f0a1f9c01', '&last']) {
+    const answer = await person.asks(`${origin}/logout?ended${more}`)
+    assert.deepEqual([answer.status, answer.headers.get('location'), answer.headers.getSetCookie()], [302, `${HUB}/login?here#`, []], origin + more)
+  }
+  assert.equal(await person.leadsTo(`${TASK}/logout?ended`), `${OFFICE}/logout?ended`)
+  for (const origin of [HUB, OFFICE, FACTORY]) assert.equal((await person.account(origin))?.email, 'newer@example.com', origin)
 })
 
 const MARK = '0b8f1c52-6d1e-4a37-9a55-0f6f0a1f9c01'
