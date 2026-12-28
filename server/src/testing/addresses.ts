@@ -46,7 +46,7 @@ export function assertSameAddresses(app: Hono<Env>): void {
 }
 
 export type Ask = { path: string; body?: unknown; headers?: Record<string, string> }
-export type Answer = { status: number; text: string; named: string | null }
+export type Answer = { status: number; text: string; named: string | null; headers: Readonly<Record<string, string>> }
 export type At = (name: string) => string
 export type Way = { route: string; ask: (at: At, own: At) => Ask; proof?: 'left out' | 'the same' }
 type Records = { records: Array<{ collection: string; id: string; rev: number; data: Record<string, unknown> | null }> }
@@ -56,7 +56,7 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 
 export const way = (route: string, ask: Way['ask'], proof?: Way['proof']): Way => ({ route, ask, ...(proof && { proof }) })
 
-export async function twoAccounts(options: TestPlatformOptions = {}) {
+export async function twoAccounts(options: TestPlatformOptions = {}, served: readonly Module[] = modules) {
   const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle } = {}
   const probe: Module = {
     name: 'probe',
@@ -66,7 +66,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([...modules, probe], {
+  const { app, platform } = await testApp([...served, probe], {
     start: START, router: true, hub: { mode: 'on' }, ownSourcesFor: { mode: 'on' }, bot: { thread: 'on' }, ...options,
   })
   after(() => platform.close())
@@ -81,7 +81,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
     const isWhole = body instanceof FormData || typeof body === 'string'
     const kept = body instanceof FormData ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'content-type')) : headers
     const res = await app.request(`/api${path}`, { method, headers: kept, ...(body !== undefined && { body: isWhole ? body : JSON.stringify(body) }) })
-    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition') }
+    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition'), headers: Object.fromEntries([...res.headers].filter(([name]) => name !== 'x-request-id')) }
   }
 
   const person = async (name: string) => {
@@ -112,7 +112,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
     return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
   }
 
-  return { app, platform, runs: work, bot: talk, channels: mail, fresh, send, first: await person('first'), second: await person('second') }
+  return { app, platform, runs: work, bot: talk, channels: mail, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>
@@ -123,6 +123,16 @@ function elsewhere(ids: Readonly<Record<string, string>>): Record<string, string
     const moved = id.replace(/_[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Z])/g, `_${String(n).padStart(26, '0')}`)
     return [name, moved === id ? id.replace(/[a-z0-9]+$/i, last => (/^\d+$/.test(last) ? '9' : 'z').repeat(last.length)) : moved]
   }))
+}
+
+export async function asForNobody(who: Person, id: string, ask: (id: string) => Ask, method = 'GET'): Promise<{ theirs: Answer; none: Answer }> {
+  const nowhere = elsewhere({ id })['id'] ?? ''
+  assert.notEqual(nowhere, id)
+  const hear = async (one: string): Promise<Answer> => {
+    const answer = await who.ask(method, ask(one))
+    return { ...answer, text: settled(answer.text.replaceAll(one, '<asked>')) }
+  }
+  return { theirs: await hear(id), none: await hear(nowhere) }
 }
 
 const wordsOf = ({ status, text, named }: Answer) => `${status} ${named ?? ''} ${text}`
