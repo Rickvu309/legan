@@ -500,6 +500,15 @@ test('a reply to a failure starts work that knows the proposal, a second one get
   assert.doesNotMatch(last?.prompt ?? '', /What Legan proposed/)
 })
 
+test('Legan asks for the whole request when a person replies to a failure and the proposal is gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const proposal = (await c.entries()).find(entry => entry.kind === 'question')
+  assert.ok((await c.app.request(`/api/bot/entries/${proposal?.id}`, { method: 'DELETE', headers: c.headers })).ok)
+  assert.deepEqual(await replied(c, 'try again'), [])
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+})
+
 const NEXT = 'I would add:\n1. A summary'
 
 async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) {
@@ -511,6 +520,17 @@ async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) 
   await c.settle()
 }
 
+async function removeEntry(c: Awaited<ReturnType<typeof talking>>, words: string) {
+  const entry = (await c.entries()).findLast(one => one.text?.includes(words))
+  assert.ok(entry, words)
+  assert.ok((await c.app.request(`/api/bot/entries/${entry.id}`, { method: 'DELETE', headers: c.headers })).ok)
+}
+
+async function isUnsure(c: Awaited<ReturnType<typeof talking>>) {
+  assert.deepEqual(await c.work(), [], 'nothing goes to a computer')
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+}
+
 test('a yes to the next proposal starts only that one', async t => {
   const c = await talking(t)
   await agreedAndFailed(c)
@@ -518,6 +538,39 @@ test('a yes to the next proposal starts only that one', async t => {
   const [run] = await c.work()
   assert.match(run?.prompt ?? '', /1\. A summary/)
   assert.equal(run?.prompt.split('What Legan proposed just before').length, 2)
+})
+
+test('Legan asks for the whole request once the proposal a yes answered is gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  await removeEntry(c, '1. A summary')
+  await isUnsure(c)
+})
+
+test('Legan asks for the whole request once the proposal and the yes to it are gone', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  await removeEntry(c, '1. A summary')
+  await removeEntry(c, 'Yes, do that too')
+  await isUnsure(c)
+})
+
+for (const two of [false, true]) test(`Legan asks for the whole request when ${two ? 'two yeses wait for earlier work and one of their proposals' : 'a yes waits for earlier work and its proposal'} is gone`, async t => {
+  const c = await talking(t)
+  await propose(c)
+  const { turn } = await agree(c)
+  await turn.done('All right.')
+  await c.settle()
+  const [first] = await c.work()
+  await agreeToNext(c)
+  if (two) await agreeToNext(c, 'I would also add:\n1. A table')
+  await removeEntry(c, '1. A summary')
+  const [again] = await c.work()
+  assert.equal(again?.id, first?.id)
+  await runFails(c, again)
+  await isUnsure(c)
 })
 
 test('a mail to the issue after a failure gets the question, not the proposal', async t => {

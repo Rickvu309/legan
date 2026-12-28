@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { saying } from './fake-agents.mjs'
 import { within } from './clock.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup as bench, WIDE } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { repo, savedRepos } from '../repos.mjs'
 import { askOn, reportSources, sourceCommand } from '../own-sources.mjs'
 
@@ -153,7 +155,7 @@ test('company settings are reported with the source, and said when it is added',
 
 test('the real command reads the key from its input and prints it nowhere', UNIX, async t => {
   const ctx = await bench(t, { backend: { me: { sources: true } } })
-  const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
+  const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, NODE_OPTIONS: nodeOptions(), LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
   t.after(() => run.kill('SIGKILL'))
   let said = ''
   for (const stream of [run.stdout, run.stderr]) stream.on('data', chunk => { said += chunk })
@@ -202,6 +204,91 @@ test('the runner tells Legan about a saved address only while Legan says that th
     me.sources = true
     await eventually(() => machine().sources?.length, 'the address to be told again')
   }
+})
+
+const SAVED = { agent: 'claude', name: 'My gateway', address: ADDRESS, key: KEY, model: null, rev: 1 }
+const LOOK_MS = 50
+
+async function waitingRunner(t) {
+  const ctx = await bench(t, { backend: { me: { sources: true }, holdMs: 50 } })
+  const write = over => ctx.home.writeSources({ 'src-0123456789abcdef': { ...SAVED, ...over } })
+  write({})
+  const { lines } = ctx.start({ managed, wakeCheckMs: LOOK_MS })
+  const machine = () => ctx.backend.machines.get(ctx.config.machineId)
+  const told = () => machine().sources?.map(({ rev }) => rev)
+  await eventually(() => told()?.[0] === 1, 'the address to be told')
+  ctx.backend.behave({ holdMs: 3 * WIDE })
+  let polls
+  const rests = async () => {
+    polls = machine().polls
+    await sleep(10 * LOOK_MS)
+    return machine().polls === polls
+  }
+  await eventually(rests, 'a request that stays open')
+  return { ...ctx, write, lines, machine, told, polls }
+}
+
+test('a waiting request ends when an address is changed, removed or added, and the next one tells it', UNIX, async t => {
+  const { home, write, lines, told } = await waitingRunner(t)
+  write({ key: `${KEY}-two`, rev: 2 })
+  await eventually(() => told()?.[0] === 2, 'the changed key to be told')
+  rmSync(home.sourceList)
+  await eventually(() => told()?.length === 0, 'the removal to be told')
+  write({ rev: 3 })
+  await eventually(() => told()?.[0] === 3, 'the added address to be told')
+  assert.deepEqual(lines.filter(line => /Couldn't poll|Polling .*again\./.test(line)), [])
+})
+
+test('a waiting request stays open when the list of addresses is saved again with nothing changed in it', UNIX, async t => {
+  const { home, machine, polls } = await waitingRunner(t)
+  const { mtimeMs } = statSync(home.sourceList)
+  utimesSync(home.sourceList, new Date(), new Date(mtimeMs + 60_000))
+  await sleep(10 * LOOK_MS)
+  assert.equal(machine().polls, polls)
+})
+
+test('a runner goes on while the folder of its addresses can’t be read, and tells them again when it can', { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every folder') }, async t => {
+  const { home, machine, told, polls } = await waitingRunner(t)
+  chmodSync(home.sources, 0)
+  try {
+    await eventually(() => machine().polls > polls, 'the next request')
+    await eventually(() => told() === undefined, 'a report without addresses')
+  } finally {
+    chmodSync(home.sources, 0o700)
+  }
+  await eventually(() => told()?.[0] === 1, 'the address to be told again')
+})
+
+const LISTS = {
+  'the list of its addresses': { file: 'sourceList', write: home => home.writeSources({ 'src-0123456789abcdef': SAVED }), told: machine => machine.sources?.length, broke: undefined },
+  'the list of its repositories': { file: 'repos', write: async (home, dir) => assert.equal(await repo(home, ['add', repository(dir).folder], () => {}), 0), told: machine => machine.repos?.length, broke: 1 },
+}
+const BROKEN = {
+  'isn’t there': () => {},
+  'can’t be read': file => { writeFileSync(file, '{}'); chmodSync(file, 0) },
+  'is a folder': file => mkdirSync(file),
+  'is a link that leads to itself': file => symlinkSync(file, file),
+}
+const IN_A_FILE = { 'is in a file where a folder is expected': (file, home) => { rmSync(home.sources, { recursive: true }); writeFileSync(home.sources, 'made up') } }
+
+for (const [what, { file, write, told, broke }] of Object.entries(LISTS)) for (const [how, broken] of Object.entries({ ...BROKEN, ...(file === 'sourceList' && IN_A_FILE) })) test(`the runner starts, connects and goes on when ${what} ${how}`, { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every file') }, async t => {
+  const { dir, home, backend, config, start } = await bench(t, { backend: { me: { sources: true }, holdMs: LOOK_MS } })
+  const machine = () => backend.machines.get(config.machineId)
+  const looks = async why => { const { polls } = machine(); await sleep(5 * LOOK_MS); await eventually(() => machine().polls > polls + 1, why) }
+  const clear = () => { rmSync(home.sources, { recursive: true, force: true }); mkdirSync(home.sources); rmSync(home[file], { recursive: true, force: true }) }
+  const missing = broken === BROKEN['isn’t there']
+  clear()
+  broken(home[file], home)
+  start({ managed, wakeCheckMs: LOOK_MS })
+  await looks('requests after the start')
+  assert.equal(told(machine()), missing ? 0 : undefined, 'an empty list only when there is none')
+  clear()
+  await write(home, dir)
+  await eventually(() => told(machine()) === 1, 'the list to be told')
+  clear()
+  broken(home[file], home)
+  await looks('requests after the list broke')
+  assert.equal(told(machine()), missing ? 0 : broke, 'no empty list for one that can’t be read')
 })
 
 test('a key that was typed can’t be brought back at the next question', UNIX, async () => {

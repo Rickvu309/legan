@@ -204,6 +204,27 @@ export const SettingsMemberChangedMeanwhile: Story = {
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
 export const SettingsBilling: Story = { ...page('/settings/billing'), name: 'Billing' }
 export const SettingsTemplatesEmpty: Story = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
+export const SettingsAuditSearch: Story = {
+  ...page('/settings/audit'),
+  name: 'Search the audit log by issue title',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search the audit log' })
+    await userEvent.type(search, '1042')
+    await c.findByText('Prepared the invoice reminder')
+    await expect(c.queryByText('Linked the kickoff notes')).not.toBeInTheDocument()
+    update(s => ({ issues: s.issues.map(i => i.id === 'FIN-32' ? { ...i, title: 'Revised invoice' } : i) }))
+    await c.findByText('No events match')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'revised invoice')
+    await c.findByText('Prepared the invoice reminder')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'Nora')
+    await c.findByText('No events match')
+    update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Nora' } : p) }))
+    await c.findByText('Approved invoice reminder and sent')
+  },
+}
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
 
 export const SettingsThisComputer: Story = { ...page('/router'), name: 'This computer' }

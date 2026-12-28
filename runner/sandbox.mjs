@@ -1,9 +1,9 @@
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
-import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, toolHomes } from './reach.mjs'
+import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, settingOf, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
@@ -74,13 +74,19 @@ async function codexState() {
 async function linuxState() {
   const [bubblewrap, socat] = await Promise.all([quiet('bwrap', ['--version']), quiet('socat', ['-V'])])
   const missing = bubblewrap.failed || socat.failed
-  if (!missing && !(await quiet('bwrap', PROBE)).failed) return null
+  if (!missing && !(await quiet('bwrap', PROBE)).failed) return arrangedState()
   const restricted = restrictsMe()
   const strict = existsSync(STRICT_PROFILE)
   const problem = missing ? 'The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both.'
     : restricted ? `Ubuntu${strict ? '’s own profile for bubblewrap' : ''} stops the safety sandbox from starting.`
       : 'This computer stops the safety sandbox from starting.'
   return { problem, fix: linuxFix({ missing, restricted, strict, apt: existsSync('/usr/bin/apt-get') }) }
+}
+
+export function arrangedState() {
+  if (!real(homedir())) return null
+  const { problem } = aroundMissing(closedWithin(), MOST_ARGS)
+  return problem ? { problem, fix: [] } : null
 }
 
 export async function sandboxState() {
@@ -104,8 +110,10 @@ export async function codexLines({ builds = false } = {}) {
 
 export async function sandboxLines() {
   const state = await sandboxState()
-  if (!state?.fix.length) return []
-  return [`Legan can edit code on this computer but can't run commands or your checks. ${state.problem} To fix that, run:`, ...state.fix.map(line => `  ${line}`)]
+  if (!state) return []
+  const said = `Legan can edit code on this computer but can't run commands or your checks. ${state.problem}`
+  if (!state.fix.length) return [said]
+  return [`${said} To fix that, run:`, ...state.fix.map(line => `  ${line}`)]
 }
 
 const quoted = path => JSON.stringify(path)
@@ -115,13 +123,49 @@ const systemFolders = () => SYSTEM.filter(path => existsSync(path)).flatMap(path
 
 const cover = path => lstatSync(path).isDirectory() ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]
 
+const link = path => { try { return readlinkSync(path) } catch { return null } }
+const namesIn = folder => { try { return readdirSync(folder).toSorted() } catch { return null } }
+const MOST_ARGS = 8000
+
+export class NotArranged extends Error {}
+
+function notArranged(path) {
+  const name = settingOf(path)
+  const [place, other] = name ? [`${name} on this computer names a folder that`, `, or set ${name} to another folder`] : ['A folder for sign-ins', '']
+  return `${place} can’t be found, and the system folder around it can’t be read or has too many files. Legan can’t start commands safely like this. Make that folder and let your user read it${other}, then restart Legan on this computer.`
+}
+
+function aroundMissing(hidden, room) {
+  const home = realpathSync(homedir())
+  const [there, missing] = [true, false].map(is => hidden.filter(path => existsSync(path) === is))
+  const around = new Map()
+  for (const path of missing) {
+    let [name, folder] = [path, dirname(path)]
+    while (!existsSync(folder)) [name, folder] = [folder, dirname(folder)]
+    const shown = real(folder) === folder && SYSTEM.some(place => real(place) === place && holds(place, folder)) && lstatSync(folder).isDirectory()
+    if (shown && ![home, ...there].some(place => holds(place, folder))) around.set(folder, [...around.get(folder) ?? [], [basename(name), path]])
+  }
+  const args = []
+  for (const [folder, places] of [...around].toSorted(([one], [other]) => one.length - other.length)) {
+    const names = places.map(([name]) => name)
+    const entries = namesIn(folder)?.filter(name => !names.includes(name)).map(name => join(folder, name))
+    const again = entries && ['--tmpfs', folder, ...entries.flatMap(path => link(path) ? ['--symlink', link(path), path] : ['--ro-bind-try', path, path]), '--remount-ro', folder]
+    if (!again || args.length + again.length > room) return { problem: notArranged(places[0][1]) }
+    args.push(...again)
+  }
+  return { args }
+}
+
 function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
-  return [
-    '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL',
-    ...systemFolders(), ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
+  const system = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL', ...systemFolders()]
+  const rest = [
+    ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
     '--bind', temp, '/tmp', '--bind', temp, '/var/tmp', '--bind', ownHome, realpathSync(homedir()),
     ...reads.flatMap(path => ['--ro-bind', real(path), path]), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
   ]
+  const { problem, args } = aroundMissing(hidden, MOST_ARGS - system.length - rest.length)
+  if (problem) throw new NotArranged(problem)
+  return [...system, ...args, ...rest]
 }
 
 const SERVICES = [

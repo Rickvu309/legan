@@ -51,7 +51,7 @@ export function UploadLine({ upload }: { upload: Upload }) {
     <div className="fac-doc-upload" role={error ? 'alert' : 'status'}>
       {error ? <Icon name="alertCircle" /> : <ProgressRing size="sm" value={Math.round(progress * 100)} label={`Uploading ${name}`} />}
       <span className="fac-doc-upload-name">{name}</span>
-      <span className={error ? 'fac-doc-upload-note is-error' : 'fac-doc-upload-note'}>{error ?? (progress >= 1 ? 'Reading the text…' : 'Uploading…')}</span>
+      <span className={error ? 'fac-doc-upload-note is-error' : 'fac-doc-upload-note'}>{error ?? (progress >= 1 ? 'Saving…' : 'Uploading…')}</span>
       <IconButton icon="close" size="sm" label={error ? `Dismiss ${name}` : `Cancel upload of ${name}`} onClick={() => actions.projectFiles?.dismiss(id)} />
     </div>
   )

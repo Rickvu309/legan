@@ -146,6 +146,11 @@ for (const order of ORDERS) {
     const result = await both(makeServer(collection, { id: 'x', [field]: [{ id: 'a', [word]: 'Old' }, { id: 'b', [word]: 'Other' }] }), order, [without(field, 'a'), edited(field, 'a', { [word]: 'New' })])
     assert.deepEqual(listOf(result, field).toSorted((x, y) => x.id.localeCompare(y.id)), [{ id: 'a', [word]: 'New' }, { id: 'b', [word]: 'Other' }])
   })
+  for (const [collection, key] of [['projects', 'id'], ['issues', 'fileId']] as const) test(`${collection}, files: a file one page removes while the other hears that its text was read is removed${saved}`, async () => {
+    const read: Change = row => ({ files: listOf(row, 'files').map(item => (item[key] === 'f' ? { ...item, text: 'ok', lineCount: 2 } : item)) })
+    const { files } = await both(makeServer(collection, { id: 'x', files: [{ [key]: 'f', name: 'Plan', text: 'waiting' }, { [key]: 'g', name: 'Other', text: 'ok' }] }), order, [without('files', 'f'), read])
+    assert.deepEqual(files, [{ [key]: 'g', name: 'Other', text: 'ok' }])
+  })
   test(`everything a file has stays when two pages change the list${saved}`, async () => {
     const file = { id: 'f', name: 'Plan', kind: 'pdf', later: { from: 'a newer version' } }
     const { files } = await both(makeServer('projects', { id: 'x', files: [file] }), order, [edited('files', 'f', { usedByLegan: true }), first('files', { id: 'g', name: 'New' })])
