@@ -43,7 +43,10 @@ test('A1 the database keeps one member for each workspace, and only a test’s o
 test('A2 a role is the one the membership has now, and a request cannot name another', async t => {
   const { app, db, handle, owner, person, join, allowMore } = await workspaceOfOne(t)
   const reader = { workspace: owner.accountId, person: person.accountId }
-  const now = () => db.tx(tx => handle.membershipIn(tx, reader))
+  const now = async () => {
+    const member = await db.tx(tx => handle.membershipIn(tx, reader))
+    return member && { role: member.role, sole: member.sole }
+  }
   assert.equal(await now(), null)
   await allowMore()
   await join()
