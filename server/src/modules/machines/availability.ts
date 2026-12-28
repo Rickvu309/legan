@@ -16,7 +16,7 @@ const onComputer = (reason: WorkFailure, text: string, detail?: string): WorkBlo
 const onAccount = (reason: WorkFailure, text: string): WorkBlock => ({ reason, about: 'account', text })
 const blocked = (block: WorkBlock): WorkAvailability => ({ block, warning: null })
 
-const REMOVED = onComputer('machine_revoked', 'The computer chosen for this work was removed from Legan. Choose another one.')
+export const REMOVED = onComputer('machine_revoked', 'The computer chosen for this work was removed from Legan. Choose another one.')
 const NO_ACCOUNT = onAccount('account_disconnected', 'The account chosen for this work is no longer in Legan. Choose another account.')
 
 export function computerBlock(computer: Computer, about: WorkBlock['about']): WorkBlock | null {

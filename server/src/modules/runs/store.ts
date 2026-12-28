@@ -1154,7 +1154,7 @@ export type HeldBuilds = {
 }
 export type Resolve = {
   (accountId: AccountId, ask: ResolveAsk): Promise<SourceAnswer>
-  (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx }): Promise<SourceAnswer>
+  (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId }): Promise<SourceAnswer>
 }
 
 type Machine = { machineId: MachineId; accountId: AccountId }
@@ -1177,7 +1177,7 @@ export type Store = {
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
-  holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
+  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
   move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1564,7 +1564,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
-  function looksIn(tx: Tx, accountId: AccountId): Looks {
+  function looksIn(tx: Tx, accountId: AccountId, person: AccountId): Looks {
     const computers = readOnce(() => machines.list(accountId, tx))
     const signIns = readOnce(() => machines.signIns(tx, accountId))
     return {
@@ -1574,11 +1574,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       mayClaim: readOnce(machineId => machines.mayClaim(tx, machineId)),
       shown: readOnce(machineId => records.get(accountId, 'computers', machineId, { tx })),
       refusal: readOnce(gated => refusal(tx, accountId, gated)),
-      target: readOnce(ask => machines.target(tx, accountId, ask)),
+      target: readOnce(ask => machines.target(tx, accountId, person, ask)),
     }
   }
 
-  async function resolve(accountId: AccountId, { sessionId, kind, pick, repository, machine, ...about }: ResolveAsk, { tx }: { tx?: Tx } = {}): Promise<SourceAnswer> {
+  async function resolve(accountId: AccountId, { sessionId, kind, pick, repository, machine, ...about }: ResolveAsk, { tx, person = accountId }: { tx?: Tx; person?: AccountId } = {}): Promise<SourceAnswer> {
     if (!platform.config.router) return NO_CHOICE
     const builds = kind === 'build' || kind === 'test'
     const computers = await machines.list(accountId, tx)
@@ -1587,7 +1587,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { kind, latest, ...about })])
     if (judged?.refused) return { chosen: null, waiting: null, refused: { ...judged.refused, machine: null, account: null } }
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
-    const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: accountId, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
+    const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
     const agent = answer.chosen?.agent
     return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : answer
   }
@@ -2204,19 +2204,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId) }: { answers?: RunId | null; looks?: Looks } = {}): Promise<RunView> {
+  async function queueWork(tx: Tx, accountId: AccountId, input: WorkInput, { answers = null, looks = looksIn(tx, accountId, input.startedBy) }: { answers?: RunId | null; looks?: Looks } = {}): Promise<RunView> {
     const open = await looks.mayClaim(input.machineId)
     await lockSession(tx, accountId, input.sessionId)
     const repeat = await byRequest(tx, accountId, input.requestId)
     if (repeat) return view(repeat)
+    const computers = await looks.computers()
+    if (!computers.some(c => c.id === input.machineId && mayUse(c, input.startedBy))) throw new HttpError(409, machines.removed.reason, machines.removed.text)
     await allowQuiet(tx, accountId, input.work, input.machineId)
     const off = await looks.refusal(isGated(input.work))
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await looks.shown(input.machineId)
     const computer = shown && !shown.deleted ? shown.data : null
-    if (answers && !computer) throw new HttpError(409, 'machine_revoked', 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.')
-    if (!open || !computer) {
-      const { reason, error } = endedBy(computer ? `“${computer.name}”` : 'The computer chosen for this work', computer ? 'paused' : 'revoked')
+    if (!computer) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    if (!open) {
+      const { reason, error } = endedBy(`“${computer.name}”`, 'paused')
       throw new HttpError(409, reason, error)
     }
     const latest = await latestOf(tx, accountId, input.sessionId, true)
@@ -2230,7 +2232,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const kind = KIND_OF[input.work.action]
     const answered = answers && latest ? latest : null
     const before = answered ?? (kind === 'build' && !input.pick ? await latestBuildOf(tx, accountId, input.sessionId) : null)
-    const computers = await looks.computers()
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     const pick = input.pick ?? (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
@@ -2239,7 +2240,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       known,
     )
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
-    if (!chosen && hasAgent(input.work) && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
@@ -2351,7 +2351,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function computersFor(tx: Tx, accountId: AccountId, builds: readonly BuildAsk[], looks: Looks): Promise<string[]> {
+  async function computersFor(tx: Tx, accountId: AccountId, person: AccountId, builds: readonly BuildAsk[], looks: Looks): Promise<string[]> {
     const signIns = await looks.signIns()
     const known = platform.config.router ? await looks.known() : null
     const sessionIds = builds.map(({ sessionId }) => sessionId)
@@ -2362,7 +2362,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       [accountId, sessionIds],
     )
     const used = builds.flatMap(build => {
-      const { chosen, refused } = known ? choiceFor(accountId, build, rows.find(row => row.session_id === build.sessionId), known) : NO_CHOICE
+      const { chosen, refused } = known ? choiceFor(person, build, rows.find(row => row.session_id === build.sessionId), known) : NO_CHOICE
       const at = chosen ?? refused
       const account = at?.account ?? build.pick?.source
       return [at?.machine, build.pick?.machine, account && machines.behind(account, signIns)]
@@ -2370,19 +2370,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return [...new Set([...lost.rows.map(({ machine }) => machine), ...used])].filter(id => typeof id === 'string')
   }
 
-  async function holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds> {
+  async function holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds> {
     await tx.query('savepoint runs_builds')
-    let ids = await computersFor(tx, accountId, await builds(), looksIn(tx, accountId))
+    let ids = await computersFor(tx, accountId, person, await builds(), looksIn(tx, accountId, person))
     for (let round = 1; ; round++) {
       const isLast = round > MOST_LOOKS
       await holdAt(tx, accountId, isLast ? null : ids, sessionIds)
-      const looks = looksIn(tx, accountId)
-      const now = isLast ? [] : await computersFor(tx, accountId, await builds(), looks)
+      const looks = looksIn(tx, accountId, person)
+      const now = isLast ? [] : await computersFor(tx, accountId, person, await builds(), looks)
       if (now.every(id => ids.includes(id))) {
         await tx.query('release savepoint runs_builds')
         if (round > 1) platform.log.info('runs.builds_held_again', { accountId, rounds: round })
         return {
-          resolve: async ask => (platform.config.router ? choiceFor(accountId, ask, await latestBuildOf(tx, accountId, ask.sessionId), await looks.known()) : NO_CHOICE),
+          resolve: async ask => (platform.config.router ? choiceFor(person, ask, await latestBuildOf(tx, accountId, ask.sessionId), await looks.known()) : NO_CHOICE),
           target: looks.target,
           queue: input => queueWork(tx, accountId, input, { looks }),
         }

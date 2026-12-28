@@ -309,3 +309,17 @@ test('an order in line whose computer became somebody else’s stays there and s
   assert.equal(gone.why?.kind === 'refused' && gone.why.reason, 'machine_revoked')
   assert.deepEqual(await said(s => giveDeskTo(s, somebodyElse(), s.laptop.machineId)), gone)
 })
+
+test('target and checks give the same answer for another person’s computer and a removed one', async () => {
+  const s = await setupBuilds()
+  const { accountId } = s.person
+  const machine = s.desk.machineId
+  const ask = () => s.platform.db.tx(async tx => [
+    await s.machines.target(tx, accountId, accountId, { machine, account: s.desk.account, repository: REPO, model: null }),
+    await s.machines.checksBlock(tx, accountId, accountId, { machine, repository: REPO }),
+  ])
+  await giveDeskTo(s, somebodyElse())
+  const theirs = await ask()
+  await s.settle(s.machines.revoke(accountId, machine))
+  assert.deepEqual(theirs, await ask())
+})

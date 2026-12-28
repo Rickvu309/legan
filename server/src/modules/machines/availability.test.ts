@@ -189,7 +189,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   await connect(stranger.accountId, 'Theirs')
   await save(owner.accountId, machine, 'ready')
   const aim = (accountId: AccountId): Promise<TargetAnswer> =>
-    platform.db.tx(tx => computers.target(tx, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
+    platform.db.tx(tx => computers.target(tx, accountId, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
   const why = async (accountId: AccountId) => {
     const answer = await aim(accountId)
     return answer.target ? null : answer.block.reason
@@ -225,7 +225,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
 
   const other = await connect(owner.accountId, 'Desk')
   await platform.db.tx(async tx => {
-    await computers.target(tx, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
+    await computers.target(tx, owner.accountId, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
     const paused = computers.setPaused(owner.accountId, other, true)
     assert.equal(await Promise.race([paused.then(() => 'paused'), new Promise(resolve => setTimeout(() => resolve('waiting'), 100))]), 'waiting')
   })

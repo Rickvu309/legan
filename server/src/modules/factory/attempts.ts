@@ -73,9 +73,9 @@ export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 
 export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>>
 
-export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId): HeldBuilds => ({
-  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx }),
-  target: ask => machines.target(tx, accountId, ask),
+export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
+  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
+  target: ask => machines.target(tx, accountId, person, ask),
   start: input => runs.start(accountId, input, { tx }),
 })
 
@@ -83,7 +83,7 @@ export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -158,7 +158,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const start: Starts['start'] = async (tx, accountId, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId), press } = {}) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -171,6 +171,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
     const account = at.account ?? pick?.source?.split('/')[0]
+    if (machine && !account && !await machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
     const answer = machine && account ? await builds.target({ machine, account, repository, model }) : null
     if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
@@ -189,6 +190,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
       written.texts,
     )
     const run = await builds.start({
+      startedBy: person,
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
       pick, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
@@ -237,7 +239,7 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
         const key = `attempt:${id}:${input.requestId}`
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, id, input, prepared))
+          return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
         }
         return c.json({
           attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {

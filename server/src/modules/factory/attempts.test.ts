@@ -398,7 +398,7 @@ test('an answer that could not be sent goes with the next build beside its quest
   const lab = await s.computer(s.person, 'Lab')
   await s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
   const refused = await s.call<{ error: { code: string; message: string } }>(s.person, 'POST', `/runs/${first.id}/answer`, { requestId: 'a1', text: 'Giờ Việt Nam' })
-  assert.deepEqual([refused.status, refused.body.error], [409, { code: 'machine_revoked', message: 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' }])
+  assert.deepEqual([refused.status, refused.body.error], [409, { code: 'machine_revoked', message: 'The computer chosen for this work was removed from Legan. Choose another one.' }])
   assert.equal((await s.attempt(1)).state, 'waiting_input')
   await s.settle(s.runs.stop(s.person.accountId, first.id as Parameters<typeof s.runs.stop>[1]))
   const there = { machine: lab.machineId, account: lab.account }

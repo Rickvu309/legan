@@ -64,12 +64,12 @@ export type Store = {
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  hold(tx: Tx, accountId: AccountId, ids?: readonly string[] | null): Promise<Computer[]>
+  hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub?: MachineId | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
-export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null> {
-  const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3', [accountId, person, parseId('mach', asked)])
+export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string, linked = false): Promise<MachineId | null> {
+  const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and (not $4 or revoked_at is null)', [accountId, person, parseId('mach', asked), linked])
   return rows[0]?.id ?? null
 }
 
@@ -262,10 +262,13 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return rowCount === 1
     },
 
-    async hold(tx: Tx, accountId: AccountId, ids: readonly string[] | null = null): Promise<Computer[]> {
+    async hold(tx: Tx, accountId: AccountId, person: AccountId | 'account', ids: readonly string[] | null, hub: MachineId | null = null): Promise<Computer[]> {
       const { rows } = await tx.query<ListedRow>(
-        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null order by id for share`,
-        [accountId, ids],
+        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null
+         and ($3::text is null or coalesce(owner_id, account_id) = $3)
+         and ($4::text is null or exists (select 1 from machines_computers h where h.id = $4 and h.account_id = $1 and h.revoked_at is null and ${sameOwner('machines_computers', 'h')}))
+         order by id for share`,
+        [accountId, ids, person === 'account' ? null : person, hub],
       )
       return rows.map(toComputer)
     },
