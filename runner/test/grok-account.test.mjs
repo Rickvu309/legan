@@ -1,5 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +11,8 @@ import { probeAgents, withModels } from '../agents.mjs'
 import { grokReason, grokSaid, grokSignIn, grokState } from '../grok-account.mjs'
 import { legan } from '../home.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
-import { eventually, withEnv } from './harness.mjs'
+import { alive, eventually, hasPid, pidIn, withEnv } from './harness.mjs'
+import { fakeAgent } from './fake-agents.mjs'
 import { IN, OUT, fakeGrok, listed } from './fake-grok.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
@@ -81,6 +84,47 @@ test('a stop lets go of the check at once, and the program still ends by itself'
   const late = place(t, { waitMs: 600 })
   assert.equal((await late.state({ answerMs: 50 })).state, 'unknown')
   await eventually(() => late.calls().some(({ ended }) => ended), 'the program to end by itself')
+})
+
+test('a program that is installed later is found by the next check', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-grok-later-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const probe = () => probeAgents({ grok: join(dir, 'grok') }, join(dir, 'scratch'))
+  assert.deepEqual(await probe(), [])
+  fakeGrok(dir)
+  assert.equal((await probe())[0]?.version, '1.0.121')
+})
+
+for (const [name, apart] of [['of the same group', false], ['that left the group', true]]) test(`a check that hangs behind a process ${name} is given up at its limit, and the next one asks anew`, UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-grok-hangs-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'pid')
+  const command = fakeAgent(dir, 'grok', `const fs = require('node:fs')
+if (fs.existsSync(${JSON.stringify(file)})) console.log(${JSON.stringify(listed(IN))})
+else {
+  const held = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 'inherit', 'ignore'], detached: ${apart} })
+  fs.writeFileSync(${JSON.stringify(file)}, String(held.pid))
+}
+`)
+  t.after(() => { if (hasPid(file)) try { process.kill(pidIn(file), 'SIGKILL') } catch {} })
+  const state = more => grokState({ command, scratch: join(dir, 'scratch'), answerMs: 20_000, ...more })
+  const began = performance.now()
+  assert.equal((await state({ lastMs: 1500 })).state, 'unknown')
+  assert.ok(performance.now() - began < 10_000, 'the limit gives the answer, not the wait of the caller')
+  if (!apart) await eventually(() => !alive(pidIn(file)), 'the process behind the program to end')
+  assert.equal((await state()).state, 'signed_in')
+})
+
+test('a command that gave the check up ends at once, and the program still ends by itself', UNIX, async t => {
+  const g = place(t, { waitMs: 6000 })
+  const code = `import { grokState } from ${JSON.stringify(new URL('../grok-account.mjs', import.meta.url).href)}
+console.log((await grokState({ command: ${JSON.stringify(g.command)}, scratch: ${JSON.stringify(g.scratch)}, answerMs: 1500 })).state)`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  child.stdout.on('data', part => { said += part })
+  assert.deepEqual([(await once(child, 'close'))[0], said.trim()], [0, 'unknown'])
+  assert.deepEqual(g.calls().map(({ ended }) => !!ended), [false], 'the program is still at work')
+  await eventually(() => g.calls().some(({ ended }) => ended), 'the program to end by itself')
 })
 
 test('the check starts from an empty environment, and names the sign-in without opening it', UNIX, async t => {
