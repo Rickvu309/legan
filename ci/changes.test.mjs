@@ -30,7 +30,7 @@ const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane ==
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
 const SERVER = JSON.stringify(['static', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
-const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","home","read","rest","app","stack"]`
+const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","home","read","rest","sign","skew","parts","move","stack"]`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }

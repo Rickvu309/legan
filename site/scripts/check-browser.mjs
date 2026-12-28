@@ -17,7 +17,7 @@ import { PUBLISHED } from './published.mjs'
 import { pageWithTasks } from './show-product-pages.mjs'
 import { unusedFiles } from './unused.mjs'
 
-const GROUPS = ['home', 'read', 'rest', 'app']
+const GROUPS = ['home', 'read', 'rest', 'sign', 'skew', 'parts', 'move']
 const group = process.argv[2]
 if (process.argv.length > 3 || (group !== undefined && !GROUPS.includes(group))) {
   console.error(`Usage: node scripts/check-browser.mjs [${GROUPS.join('|')}]`)
@@ -187,8 +187,11 @@ try {
   const restChecks = [...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
     ['held-pages', checkHeld]]
-  const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
-  const checks = { home: homeChecks, read: readChecks, rest: restChecks, app: appChecks }
+  const signChecks = [['sign-in', checkSignIn], ['api', checkApi]]
+  const skewChecks = [['deploy-skew', checkDeploySkew]]
+  const partsChecks = [['page-parts', checkPageParts]]
+  const moveChecks = [['move', checkMove]]
+  const checks = { home: homeChecks, read: readChecks, rest: restChecks, sign: signChecks, skew: skewChecks, parts: partsChecks, move: moveChecks }
   const publicSet = new Set([...homeChecks, ...readChecks, ...restChecks])
   const parallel = []
   const sequential = []
