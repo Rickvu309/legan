@@ -546,6 +546,41 @@ export const DeckAutosavedNarrow: Story = {
   },
 }
 
+export const SaveWordsKeepFolding: Story = {
+  name: 'A save leaves the bar’s folding alone while the save words take no room',
+  render: () => <Start setup={addAutosavedDeck}><Surface id="market-entry-deck" width={360} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Save version' })
+    await document.fonts.ready
+    await settle()
+    const words = canvasElement.querySelector('.dk-save-state')!
+    const bar = canvasElement.querySelector<HTMLElement>('.ds-tools')!
+    await expect(words).toHaveTextContent('Saved')
+    await expect(bar.dataset['fit'], 'the narrow bar is folded by more than its save words').toContain(' ')
+    const slides = getState().documents.find(d => d.id === 'market-entry-deck')!.slides!
+    const keep = (next: Slide[]) => update(s => ({ documents: s.documents.map(d => (d.id === 'market-entry-deck' ? { ...d, slides: next } : d)) }))
+    let fitted = 0
+    const watch = new MutationObserver(() => { fitted += 1 })
+    watch.observe(bar, { attributes: true, attributeFilter: ['data-fit'] })
+    try {
+      keep(slides.map((slide, i) => (i === 1 ? { ...slide, notes: 'Open with the pharmacy count.' } : slide)))
+      await waitFor(() => expect(words).toBeEmptyDOMElement())
+      await settle()
+      keep(slides)
+      await waitFor(() => expect(words).toHaveTextContent('Saved'))
+      await settle()
+      await expect(fitted, 'the bar is not folded again').toBe(0)
+      bar.append(document.createElement('i'))
+      await settle()
+      await expect(fitted, 'another change in the bar folds it again').toBeGreaterThan(0)
+    } finally {
+      watch.disconnect()
+      bar.querySelector(':scope > i:last-child')?.remove()
+    }
+  },
+}
+
 export const Deck: Story = {
   render: () => <Start setup={addDeck}><Surface id="market-entry-deck" /></Start>,
   play: async ({ canvasElement }) => {

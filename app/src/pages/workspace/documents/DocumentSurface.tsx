@@ -244,6 +244,13 @@ function oneRow(bar: HTMLElement) {
   return rects.every(rect => rect.top < top)
 }
 
+function takesNoRoom(bar: HTMLElement, { target }: MutationRecord) {
+  const words = (target instanceof Element ? target : target.parentElement)?.closest('.dk-save-state')
+  if (!words) return false
+  if ((bar.dataset['fit'] ?? '').includes(' ')) return true
+  return bar.classList.contains('ws-doc-onebar') && !!words.parentElement?.querySelector('button')
+}
+
 function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: string[]) {
   const [fitted, setFitted] = useState('')
   useLayoutEffect(() => {
@@ -266,7 +273,7 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
     fit()
     const resize = new ResizeObserver(later)
     resize.observe(bar)
-    const change = new MutationObserver(later)
+    const change = new MutationObserver(records => { if (!records.every(record => takesNoRoom(bar, record))) later() })
     change.observe(bar, { childList: true, subtree: true, characterData: true })
     return () => {
       cancelAnimationFrame(frame)
