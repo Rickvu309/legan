@@ -4,6 +4,8 @@ import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '.
 import type { RunId, Tx } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
+import { LATE_OPEN } from './late.ts'
+import { LOCK_ORDER } from './testing/locks.ts'
 import { HUB_MOVED_TOPIC, WAITING_TOPICS, type HubMoved, type RunWaiting } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -1459,4 +1461,39 @@ for (const during of ['start', 'sweep', 'another person’s chat']) test(`a hub 
     if (other) assert.equal(run.queuedReason, null)
   }
   assert.ok(paired)
+})
+
+test('yes holds the account’s pairing, computers, hub join and use, live and late jobs, then the workspace', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  const { accountId, headers } = s.person
+  const machine = s.laptop.machineId
+  await s.join()
+  const pick = { machine, source: SHARED }
+  const first = await s.start({ pick })
+  const uses = { mark: 'guest_studio', name: 'Studio', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+  const commands = await s.poll(s.laptop, SIGNED_IN.accounts, [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })
+  const [spec] = commands.flatMap(command => command.type === 'run' ? [command.run] : [])
+  assert.equal(spec?.id, first.id)
+  assert.equal((await s.report(s.laptop.token, first.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }])).status, 200)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.run(first.id)).state, 'lost')
+  const next = await s.runs.rerun(accountId, first.id, { requestId: 'again', pick })
+  const now = await s.pair(accountId, 'Laptop')
+  assert.equal((await s.records.get(accountId, 'hubUses', machine))?.data?.mark, uses.mark)
+  assert.equal((await s.records.get(accountId, 'computers', now.machineId))?.data?.sameAs?.hub, true)
+  assert.equal((await s.platform.db.query(`select id from runs_runs where id = $1 and ${LATE_OPEN}`, [first.id])).rowCount, 1)
+  assert.deepEqual([next.state, next.requestedMachineId], ['queued', machine])
+  const stop = s.platform.recordLocks(LOCK_ORDER)
+  const answer = await s.request('POST', `/api/machines/${now.machineId}/same`, { headers, body: { earlier: machine, same: true } })
+  const all = stop()
+  assert.equal(answer.status, 204)
+  const joined = all.find(one => one.kinds.includes('computers'))
+  assert.ok(joined)
+  assert.deepEqual(joined.locks, joined.sorted)
+  assert.deepEqual(joined.kinds, ['pairing', 'computers', 'joins', 'uses', 'runs', 'workspace'])
+  assert.deepEqual(joined.locks.filter(lock => lock.kind === 'runs').map(lock => JSON.parse(lock.key)), [
+    [accountId, [machine, now.machineId], machine],
+    [accountId, [machine, now.machineId]],
+  ])
 })
