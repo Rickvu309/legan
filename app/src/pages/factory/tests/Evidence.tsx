@@ -64,7 +64,7 @@ function Video({ file }: { file: TestFile }) {
     // oxlint-disable-next-line outtrue/no-rebuilt-primitives
     <button type="button" className="tst-picture tst-still" aria-label={`Play ${file.name}`} aria-busy={state === 'loading' || undefined} onClick={() => void play()}>
       <span className="tst-play">{state === 'loading' ? <Spinner size="sm" /> : <Icon name="tstPlay" />}</span>
-      <span className="tst-still-name">{file.name}<span>{formatSize(file.size)}</span></span>
+      <span className="tst-still-name"><span className="tst-other-name">{file.name}</span><span>{formatSize(file.size)}</span></span>
     </button>
   )
 }
