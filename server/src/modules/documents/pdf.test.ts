@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { test } from 'node:test'
 import JSZip from 'jszip'
 import type { Block, BlockType } from '../../../../shared/index.ts'
 import { ConvertError, exportFile } from './convert.ts'
 import type { ExportableDocument } from './docx.ts'
+import { LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
+import { png } from './pictures.testkit.ts'
 import { exportDocx } from './docx.ts'
 import { exportPdf, wordToPdf } from './pdf.ts'
 import { ALPHABET, flat, LETTER, MEMO, para as p, readPdf, REPORT, ROWS, template, type ReadPdf } from './fixtures.testkit.ts'
@@ -49,7 +53,9 @@ test('a row taller than a page goes on over the next pages and keeps every line'
   assert.ok(pages.at(-1)?.includes('Hai Hết'))
 })
 
+const PICTURE: DrawnPicture = { type: 'picture', id: 'picture', file: 'f', alt: 'Bản vẽ kho', width: 40, height: 30, image: { type: 'png', bytes: png(40, 30) } }
 const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
+  picture: PICTURE,
   p: { type: 'p', id: 'p', text: 'Đoạn văn' },
   h: { type: 'h', id: 'h', level: 3, text: 'Đầu đề' },
   li: { type: 'li', id: 'li', text: 'Gạch đầu dòng' },
@@ -63,7 +69,7 @@ const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
   doc: { type: 'doc', id: 'doc', ref: 'doc-2' },
 }
 
-const wordsOf = (block: Block) => (block.type === 'table' ? block.rows.flat() : 'ref' in block ? [block.ref] : [block.text])
+const wordsOf = (block: Block) => (block.type === 'table' ? block.rows.flat() : 'ref' in block ? [block.ref] : block.type === 'picture' ? [block.alt] : [block.text])
 
 test('every kind of block a document can hold is in the PDF', async () => {
   for (const block of Object.values(KINDS)) {
@@ -170,15 +176,45 @@ test('a table head taller than half a page is not repeated, and every row is the
   assert.deepEqual([...text.matchAll(/Hàng (\d+)\./g)].map(m => Number(m[1])), rows.map((_, i) => i + 1))
 })
 
-const refused = async (body: DocumentBody) => {
-  const started = performance.now()
-  await assert.rejects(exportFile({ op: 'pdf', title: 'Lớn', body, template: null, at: AT.toISOString() }), (error: unknown) => error instanceof ConvertError && error.reason === 'over_limit' && error.detail === 'too_large')
-  assert.ok(performance.now() - started < 15_000)
-}
+const fullTable = (): Block => ({ type: 'table', id: 't', rows: Array.from({ length: 400 }, () => Array.from({ length: 50 }, () => '1')) })
+const overCells = (): DocumentBody => [fullTable(), { type: 'table', id: 'extra', rows: [['last']] }]
+const file = { title: 'Lớn', template: null, at: AT.toISOString() }
+const tooLarge = (error: unknown) => error instanceof ConvertError && error.reason === 'over_limit' && error.detail === 'too_large'
 
-test('a document too large for a PDF is refused early', async () => {
-  await refused([{ type: 'table', id: 't', rows: Array.from({ length: 2_000 }, () => Array.from({ length: 50 }, () => '1')) }])
-  await refused(Array.from({ length: 60 }, (_, i) => p(String(i), 'Bên cho thuê giao kho đúng hạn. '.repeat(3_000))))
+test('a PDF with too many table cells is refused before a converter starts', async t => {
+  let started = 0
+  const count = () => { started++ }
+  subscribe('child_process', count)
+  t.after(() => { unsubscribe('child_process', count) })
+  let used = false
+  await assert.rejects(exportFile({ ...file, op: 'pdf', body: overCells() }, () => { used = true }), tooLarge)
+  assert.equal(started, 0)
+  assert.equal(used, false)
+})
+
+test('a PDF holds exactly 20,000 table cells', async () => {
+  const pdf = await exportFile({ ...file, op: 'pdf', body: [fullTable()] })
+  assert.equal(Buffer.from(pdf.bytes.subarray(0, 5)).toString(), '%PDF-')
+})
+
+test('the PDF renderer also refuses more than 20,000 table cells', async () => {
+  await assert.rejects(exportPdf({ ...file, body: overCells() }, { at: AT }), { reason: 'over_limit', message: 'too_large' })
+})
+
+test('a document with too many cells for a PDF still gives a Word file', async () => {
+  const word = await exportFile({ ...file, op: 'docx', body: overCells() })
+  const zip = await JSZip.loadAsync(word.bytes)
+  assert.match(await zip.file('word/document.xml')?.async('string') ?? '', />last</)
+})
+
+test('the converter refuses a document with too many pages for a PDF', async () => {
+  const text = 'x\u2028'.repeat(21_999) + 'x'
+  const body = [p('1', text)]
+  assert.ok(text.length <= LIMITS.text)
+  assert.ok(Buffer.byteLength(JSON.stringify({ title: file.title, body })) < 1_000_000)
+  let converted = false
+  await assert.rejects(exportFile({ ...file, op: 'pdf', body }, () => { converted = true }), tooLarge)
+  assert.equal(converted, true)
 })
 
 test('line and paragraph separators from pasted text end a line and stop no PDF', async () => {

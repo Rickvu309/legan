@@ -182,7 +182,7 @@ test('a day that was refused is tried again after a while and after a new start,
 test('names are cleaned before they are kept', async t => {
   const ctx = setup(t)
   const long = 'x'.repeat(24)
-  const odd = [`mini_sk-${long}`, `minisk-${long}`, `ghp_${long}`, `AIza${long.repeat(2)}`, `https://me:${long}@mini.example`, `https://me:${'x'.repeat(110)}@mini.example`, 'Mini \uD800', `${'n'.repeat(99)}\u{1F5A5}`]
+  const odd = [`mini_sk-${long}`, `minisk-${long}`, `ghp_${long}`, `AIza${long.repeat(2)}`, `https://me:${long}@mini.example`, `https://me:${'x'.repeat(110)}@mini.example`, 'Mini \uD800']
   ctx.store.saveCallers([...odd, 'Mini \u{1F5A5}'].map((name, i) => ({ id: `c${i}`, name, hash: 'a'.repeat(64), device: { id: `n${i}`, user: '7' } })))
   const day = [...odd, ''].map((_, i) => total({ caller: `c${i}` }))
   ctx.totals.days = { [daysAgo(0)]: day }
@@ -237,4 +237,14 @@ test('a name that holds a stored value does not go out', async t => {
   ctx.store.saveCallers([...callers, { id: 'c1', name: 'Mini', hash: 'a'.repeat(64), device: { id: 'n1', user: '7' } }])
   ctx.totals.days = { [daysAgo(0)]: [total(), ...callers.map(({ id }) => total({ caller: id }))] }
   assert.deepEqual((await ctx.once()).map(({ names }) => names), [{ c1: 'Mini', a1: 'Work key' }])
+})
+
+test('a long name goes out and ends with a whole character', async t => {
+  const ctx = setup(t)
+  const signs = [['👋', 1], ['👍🏽', 3], ['Ễ'.normalize('NFD'), 2]]
+  const callers = signs.map(([sign, room], at) => ({ id: `s${at}`, name: `${'x'.repeat(100 - room)}${sign} and more`, hash: 'e'.repeat(64), device: { id: 'n5', user: '7' } }))
+  ctx.store.saveCallers(callers)
+  ctx.totals.days = { [daysAgo(0)]: callers.map(({ id }) => total({ caller: id })) }
+  const [{ names }] = await ctx.once()
+  assert.deepEqual(callers.map(({ id }) => names[id]), signs.map(([, room]) => 'x'.repeat(100 - room)))
 })

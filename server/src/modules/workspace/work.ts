@@ -63,6 +63,9 @@ export const activityAdded = (write: Write<{ entry: ActivityEntry; replaces?: bo
 export const activityLinked = (write: Write<{ session: string; run: string }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'patch', data: { session: write.session, run: write.run, unsent: null } })
 
+export const activityWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRev: number; words: Pick<ActivityEntry, 'text' | 'attach' | 'outside'> }>): Mutation<'activity'> =>
+  ({ mutationId, collection: ACTIVITY_COLLECTION, id, op: 'patch', baseRev, data: words })
+
 export const activityRemoved = (write: Write<{ baseRev: number }>): Mutation<'activity'> =>
   ({ mutationId: write.mutationId, collection: ACTIVITY_COLLECTION, id: write.id, op: 'delete', baseRev: write.baseRev })
 
@@ -93,7 +96,7 @@ export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean 
 
 export type { RunOutcome }
 
-export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null }
+export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null; quiet?: boolean }
 
 type NoticeRule = { line: (notice: RunNotice) => string; adds?: string; rewrites?: 'read' | 'unread' }
 
@@ -116,7 +119,7 @@ export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].add
 
 export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation<'inbox'> => {
   const rule = NOTICES[write.notice.outcome]
-  const unread = rule.rewrites === 'unread'
+  const unread = rule.rewrites === 'unread' && !write.notice.quiet
   return {
     mutationId: write.mutationId,
     collection: INBOX_COLLECTION,

@@ -3,7 +3,7 @@ import type { AccountId, FileId, Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
 import { fileRoutes } from './routes.ts'
-import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, isGone, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
@@ -17,6 +17,8 @@ export type FilesHandle = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  readLimitMs(): number
+  isGone(error: unknown): boolean
   text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
 }
@@ -40,6 +42,8 @@ export const files: Module<FilesHandle> = {
       present: store.present,
       origins: store.origins,
       open: store.open,
+      readLimitMs: () => STORE_LIMITS.ms,
+      isGone,
       text: store.text,
       remove: store.remove,
       routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),

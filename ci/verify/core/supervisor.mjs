@@ -209,8 +209,9 @@ async function main() {
       if (!(await write('insert into identity_accounts (id, email, created_at) values ($1, $2, now()) on conflict do nothing', [account, email]))) return { error: `${email} has an account already; only a new one can be put on the list` }
       return { account }
     },
-    'POST /move': async ({ to, next }) => {
+    'POST /move': async ({ to, next, app, state }) => {
       if (!site.move) return { error: 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses' }
+      if (app) return { state: site.show(app, state) }
       return next ? { next: site.moveNext(next) } : { move: site.move(to) }
     },
     'POST /runner': async ({ code, name }) => {
@@ -313,7 +314,7 @@ async function main() {
             } catch {}
           }
         }
-        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\n${model.address}\n\n${model.key}\n`)
+        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\nno\n${model.address}\n\n${model.key}\n`)
         return added.error ? added : on
       }
       if (action === 'hub-off') return run(['hub', 'off'])

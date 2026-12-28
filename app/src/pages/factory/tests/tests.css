@@ -61,7 +61,7 @@
 .tst-side { border-bottom: 0; border-radius: var(--r-card) var(--r-card) 0 0; }
 .tst-past { align-self: start; border-radius: 0 0 var(--r-card) var(--r-card); }
 .tst-past .tst-history { max-height: 336px; overflow: auto; }
-.tst-past .tst-line-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.tst-past .tst-line-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .tst-past .tst-line { align-items: flex-start; }
 .tst-next { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
 .tst-prop { display: grid; grid-template-columns: 68px minmax(0, 1fr); align-items: center; gap: var(--space-1); min-width: 0; }

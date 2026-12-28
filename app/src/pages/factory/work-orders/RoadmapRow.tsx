@@ -34,7 +34,7 @@ type RowProps = {
   onFind: (group: OrderGroup) => void
 }
 
-const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Late', row.why, !row.why && blockersOf(row).length > 0 && `Blocked by ${blockedWords(row)}`].filter(Boolean).join('. ')
+const about = (row: OrderRow, late: boolean): string => [!row.why?.startsWith(`${row.words}.`) && row.words, late && 'Late', row.why, !row.why && blockersOf(row).length > 0 && `Blocked by ${blockedWords(row)}`].filter(Boolean).join('. ')
 
 export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, span, side, split, late, open, held, menu, onOpen, onFind }: RowProps) {
   const name = row.name || 'Untitled'

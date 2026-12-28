@@ -39,6 +39,7 @@ import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, Proje
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
+import { showsActivity } from './feed.ts'
 import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
@@ -597,7 +598,7 @@ const pickNames = (e: ChangeEvent<HTMLInputElement>, set: Dispatch<SetStateActio
 }
 
 const withCreated = (issue: Issue, feed: FeedItem[]): FeedItem[] => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text ?? '')) ? feed
-  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', at: issue.createdAt, time: issue.created }, ...feed]
 
 function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
   const known = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
@@ -684,7 +685,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
           footerRight={files.button} />
         {files.input}
       </>}>
-      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
+      {feed.filter(a => showsActivity(a, sessions, threads.started)).map(a => a.kind === 'comment'
         ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} day={day} />)}

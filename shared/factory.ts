@@ -359,6 +359,8 @@ export type WorkFailure =
   | 'not_github'
   | 'github_unreachable'
 
+export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsAt: string | null }
+
 export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary' }
 
 export type WorkAttempt = {
@@ -386,6 +388,7 @@ export type WorkAttempt = {
   error: string | null
   reason: WorkFailure | string | null
   limit?: PlanLimit | null
+  hold?: WorkHold
   review: string | null
   press?: CheckPress
   startedAt: string

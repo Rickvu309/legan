@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -182,7 +183,12 @@ test('the workflow runs only on a manual dispatch, and only the main site job se
   assert.match(site, /environment: live-check/)
   assert.match(site, /if: inputs\.target == 'site' && github\.ref == 'refs\/heads\/main' && github\.repository == 'Rickvu309\/legan'/)
   assert.ok(!/secrets|environment/.test(stack))
-  assert.equal(WORKFLOW.match(/persist-credentials: false/g).length, 2)
+  const { jobs } = createRequire(new URL('../../app/package.json', import.meta.url))('yaml').parse(WORKFLOW)
+  assert.deepEqual(Object.keys(jobs), ['site', 'stack'])
+  for (const { steps } of Object.values(jobs)) {
+    const checkouts = steps.filter(step => step.uses?.startsWith('actions/checkout@'))
+    assert.deepEqual(checkouts.map(step => step.with), [{ 'persist-credentials': false }, { 'persist-credentials': false }])
+  }
   for (const job of [site, stack]) {
     const paths = job.slice(job.indexOf('path: |')).split('\n').slice(1).map(line => line.trim()).filter(line => line.startsWith('live-out'))
     assert.deepEqual(paths, ['live-out/summary.json', 'live-out/evidence'])

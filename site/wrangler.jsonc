@@ -9,7 +9,9 @@
     { "pattern": "www.legan.app", "custom_domain": true },
     { "pattern": "task.legan.app", "custom_domain": true },
     { "pattern": "office.legan.app", "custom_domain": true },
-    { "pattern": "factory.legan.app", "custom_domain": true }
+    { "pattern": "factory.legan.app", "custom_domain": true },
+    { "pattern": "router.legan.app", "custom_domain": true },
+    { "pattern": "bot.legan.app", "custom_domain": true }
   ],
   "assets": {
     "directory": "./dist",

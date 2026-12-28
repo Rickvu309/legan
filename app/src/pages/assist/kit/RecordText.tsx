@@ -24,13 +24,13 @@ export function RecordText({ text }: { text: string }) {
 
 const STEP_ICON: Partial<Record<string, string>> = { mcp__legan__find_records: 'search', mcp__legan__suggest_text: 'pencil', mcp__legan__suggest_record: 'pencil', mcp__legan__take_back: 'undo' }
 
-export function QuietSteps({ steps, className }: { steps: readonly { id?: string | undefined; tool?: string | null; title: string; status: string }[]; className: string }) {
+export function QuietSteps({ steps, className }: { steps: readonly { id?: string | undefined; tool?: string | null; title: string; status: string; unsaved?: boolean }[]; className: string }) {
   return (
     <ul className={'as-quiet ' + className} aria-label="Steps">
       {steps.map((step, i) => (
         <li key={step.id ?? i} className={step.status === 'error' ? 'is-failed' : undefined}>
           <Icon name={step.status === 'error' ? 'alertCircle' : STEP_ICON[step.tool ?? ''] ?? 'docRow'} size={14} />
-          <span><RecordText text={step.title} />{step.status === 'error' && ' didn’t work'}{step.status === 'tried' && ', tried'}</span>
+          <span className={step.unsaved ? 'as-unsaved' : undefined}><RecordText text={step.title} />{step.status === 'error' && !step.unsaved && ' didn’t work'}{step.status === 'tried' && ', tried'}</span>
         </li>
       ))}
     </ul>

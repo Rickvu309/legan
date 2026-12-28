@@ -15,16 +15,27 @@ jobs:
     permissions:
       contents: read
       actions: write
+      pull-requests: read
     concurrency:
       group: description-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &checkout-options
           sparse-checkout: |
             ci/recheck.mjs
             .node-version
           sparse-checkout-cone-mode: false
+      - if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *checkout-options
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -32,4 +43,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}

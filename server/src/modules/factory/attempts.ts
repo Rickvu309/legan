@@ -71,11 +71,23 @@ export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>;
 
 export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 
+export type HeldBuilds = Awaited<ReturnType<Factory['runs']['holdBuilds']>>
+
+export const oneBuild = ({ runs, machines }: Pick<Factory, 'runs' | 'machines'>, tx: Tx, accountId: AccountId, person: AccountId): HeldBuilds => ({
+  resolve: ask => runs.resolve(accountId, { kind: 'build', ...ask }, { tx, person }),
+  owns: async asked => {
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
+    return !!await machines.ownComputer(tx, accountId, person, machine)
+  },
+  target: ask => machines.target(tx, accountId, person, ask),
+  start: input => runs.start(accountId, input, { tx }),
+})
+
 export type Starts = {
   read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
   write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
-  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined): Promise<WorkAttempt>
+  start(tx: Tx, accountId: AccountId, person: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined, options?: { builds?: HeldBuilds; press?: string }): Promise<WorkAttempt>
 }
 
 const CHANGED = 'work_order_changed'
@@ -86,7 +98,7 @@ const refusalOf = (error: unknown): HttpError => {
   throw error
 }
 
-export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts'>): Starts {
+export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts' | 'holds'>): Starts {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -110,7 +122,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   }
 
   const answersFor = async (tx: Tx, accountId: AccountId, order: string, last: number, unsent: string | undefined) => {
-    const before = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last))
+    const before = last > 0 ? await factIn(records, tx, accountId, 'workAttempts', attemptId(order, last)) : null
     const sent = await runs.answersOf(tx, accountId, order)
     const arrived = sent.some(({ attempt, answer }) => attempt === last && answer.trim() === unsent)
     if (!before || !unsent || arrived) return allAnswers(sent, before?.answers ?? [], null)
@@ -150,7 +162,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return write(accountId, found ?? { last: null, inputs: null })
   }
 
-  const start: Starts['start'] = async (tx, accountId, id, asked, prepared) => {
+  const start: Starts['start'] = async (tx, accountId, person, id, asked, prepared, { builds = oneBuild({ runs, machines }, tx, accountId, person), press } = {}) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -158,18 +170,19 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
     const session = sessionOfOrder(id)
-    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick, sessionId: session }, { tx })
+    const { chosen, refused } = await builds.resolve({ sessionId: session, repository, pick })
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
     const account = at.account ?? pick?.source?.split('/')[0]
-    const answer = machine && account ? await machines.target(tx, accountId, { machine, account, repository, model }) : null
+    if (machine && !account && !await builds.owns(machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    const answer = machine && account ? await builds.target({ machine, account, repository, model }) : null
     if (answer && !answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
     if (refused || !answer) throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
     const { target } = answer
     const computer = await records.get(accountId, 'computers', target.machine, { tx })
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
-    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
+    const { asked: feedback, open } = await feedbackFor(records, tx, accountId, order)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
     const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null
@@ -180,18 +193,19 @@ export function createStarts({ platform, records, files, documents, machines, ru
       { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
       written.texts,
     )
-    const run = await runs.start(accountId, {
+    const run = await builds.start({
+      startedBy: person,
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
       pick, model, machineId: target.machine as MachineId,
       work: { action: 'build', order: id, key: order.key, attempt: n, title: publicTitle(title), repository, branch: branchFor(order.key, n, id), from, ...(from && earlier?.accepted && { acceptUnchanged: true }), account: target.account, proxy: null },
-    }, { tx })
+    })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
       ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
-    await tx.query('insert into factory_attempts (account_id, id, body) values ($1, $2, $3)', [accountId, attempt.id, JSON.stringify(body)])
+    await tx.query('insert into factory_attempts (account_id, id, body, press) values ($1, $2, $3, $4)', [accountId, attempt.id, JSON.stringify(body), press ?? null])
     await orders.record(tx, accountId, { attempt })
     return attempt
   }
@@ -207,8 +221,8 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
     const run = await runs.buildOf(tx, accountId, { order, attempt: n })
     if (!attempt || !run) return null
-    const { said: _earlier, ...facts } = attempt
-    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }) } })
+    const { said: _earlier, hold, ...facts } = attempt
+    await orders.record(tx, accountId, { attempt: { ...facts, ...outcomeOf(run, saidOf(run, attempt.criteria)), ...(attempt.evidence?.again && { evidence: attempt.evidence }), ...(hold && run.state === 'queued' && { hold }) } })
     return canceledAt && (run.state === 'running' || run.state === 'queued') ? run : null
   }
 
@@ -229,7 +243,7 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
         const key = `attempt:${id}:${input.requestId}`
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, id, input, prepared))
+          return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
         }
         return c.json({
           attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {

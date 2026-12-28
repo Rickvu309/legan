@@ -77,6 +77,33 @@ test('a channel sends to the team it names, else the first team you belong to', 
   assert.equal(triageTeam({ team: 'gone' }, [{ id: 'old', archived: true }, ...teams])!.id, 'cl')
 })
 
+const newer = { id: 'amber', key: 'AMB', created: '2026-03-01T00:00:00.000Z' }
+const older = { id: 'zinc', key: 'ZIN', created: '2026-02-01T00:00:00.000Z' }
+
+test('Triage uses the oldest joined team unless the channel names an open joined team', () => {
+  assert.equal(triageTeam(null, [newer, older]), older)
+  assert.equal(triageTeam({ team: newer.id }, [older, newer]), newer)
+})
+
+test('Triage skips archived teams and teams the person has not joined', () => {
+  const archived = { ...older, archived: true }
+  const unjoined = { ...older, id: 'blue', key: 'BLU', joined: false }
+  assert.equal(triageTeam(null, [archived, unjoined, newer]), newer)
+  assert.equal(triageTeam({ team: archived.id }, [archived, unjoined, newer]), newer)
+})
+
+test('Triage treats labels and missing creation times as older than ISO times', () => {
+  const undated = { id: older.id, key: older.key }
+  for (const team of [undated, { ...older, created: 'Today' }, { ...older, created: 'Oct 2026' }]) {
+    assert.equal(triageTeam(null, [newer, team]), team)
+  }
+})
+
+test('Triage breaks equal creation times by plain id order', () => {
+  const first = { ...older, id: 'Zinc', created: newer.created }
+  assert.equal(triageTeam(null, [newer, first]), first)
+})
+
 test('the issue keeps the source and waits in Triage, unassigned', () => {
   const issue = issueFromMessage(email, { id: 'CL-8', team: 'cl', creator: 'mv' })
   assert.equal(issue.status, 'triage')
@@ -186,4 +213,11 @@ test('when the previewed issue leaves Triage, the next one takes its place', () 
   assert.equal(nextPick(before, [], 'CL-1'), null)
   assert.equal(nextPick(before, before, 'CL-3'), 'CL-3')
   assert.equal(nextPick(before, before, null), null)
+})
+
+test('a long message gives a title that ends with a whole character', () => {
+  for (const [sign, room] of [['👋', 1], ['👨‍👩‍👧', 4], ['Ễ'.normalize('NFD'), 2]] as const) {
+    const before = 'x'.repeat(79 - room)
+    assert.equal(made({ channel: 'telegram', text: `${before}${sign} and more` }).title, `${before}…`)
+  }
 })

@@ -126,7 +126,7 @@ const HIDDEN_ROWS = new Set([
   ...available('reviews') ? [] : ['Send email', 'Show sources beside drafts'],
   ...available('billing') ? [] : ['Welcome message', 'Announcements'],
   ...available('integrations') ? [] : ['Google Sheets'],
-  ...available('localSettings') ? [] : ['First month of the fiscal year', 'Time zone', 'Region', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest', 'Keep finished chats', 'Initiative updates'],
+  ...available('localSettings') ? [] : ['First month of the fiscal year', 'Region', 'Connection lost', 'Email sent', 'Assigned to me', 'Mentions', 'Digest', 'Keep finished chats', 'Initiative updates'],
   ...available('localWorkspace') ? [] : ['Delete workspace', 'Another workspace'],
 ])
 const FACTORY_ROWS = new Set(['Repositories', 'Run commands for work orders', 'Change your own working folder', 'Use its accounts from your other computers'])

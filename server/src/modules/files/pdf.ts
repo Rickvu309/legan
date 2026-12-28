@@ -12,19 +12,34 @@ function* onPage(text: string, page: number): Generator<ReadLine> {
 
 type Doc = Awaited<ReturnType<typeof getDocumentProxy>>
 
+export function joinPdfItems(items: readonly Item[]): string {
+  const parts: string[] = []
+  let endedNewline = false
+  let lastY: number | null = null
+  for (const item of items) {
+    if (typeof item.str !== 'string') continue
+    const y = item.transform?.[5] ?? null
+    if (lastY !== null && y !== null && item.str && Math.abs(y - lastY) > 2 && !endedNewline) {
+      parts.push('\n')
+      endedNewline = true
+    }
+    if (item.str) {
+      parts.push(item.str)
+      endedNewline = item.str.endsWith('\n')
+      lastY = y
+    }
+    if (item.hasEOL) {
+      parts.push('\n')
+      endedNewline = true
+    }
+  }
+  return parts.join('')
+}
+
 async function textOn(doc: Doc, number: number): Promise<string> {
   const page = await doc.getPage(number)
   const content = await page.getTextContent()
-  let text = ''
-  let lastY: number | null = null
-  for (const item of content.items as Item[]) {
-    if (typeof item.str !== 'string') continue
-    const y = item.transform?.[5] ?? null
-    if (lastY !== null && y !== null && item.str && Math.abs(y - lastY) > 2 && !text.endsWith('\n')) text += '\n'
-    text += item.str
-    if (item.hasEOL) text += '\n'
-    if (item.str) lastY = y
-  }
+  const text = joinPdfItems(content.items as Item[])
   page.cleanup()
   return text
 }

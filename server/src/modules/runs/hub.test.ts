@@ -4,7 +4,9 @@ import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '.
 import type { RunId, Tx } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
-import { HUB_MOVED_TOPIC, type HubMoved } from './store.ts'
+import { LATE_OPEN } from './late.ts'
+import { LOCK_ORDER } from './testing/locks.ts'
+import { HUB_MOVED_TOPIC, WAITING_TOPICS, type HubMoved, type RunWaiting } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
@@ -107,7 +109,7 @@ test('a hub makes up for a program that is signed out, and for nothing else that
   const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
   const blocked = async (version: string, repository = REPO) => {
     await s.poll(s.laptop, SIGNED_OUT.accounts, [], SIGNED_OUT.agents, { version, repos, hub: { rev: null, state: null } })
-    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
     return answer.target === null ? answer.block : null
   }
   assert.equal(await blocked(CHECKS_BUILDS_FROM), null)
@@ -193,7 +195,7 @@ for (const router of [true, false]) {
       const { chosen } = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
       assert.deepEqual([chosen?.machine, chosen?.account], [ask.machine, s.HUB])
     }
-    const { target } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, ask))
+    const { target } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, ask))
     assert.equal(target?.account, s.HUB)
     const build = (n: number) => s.start({
       sessionId: `wo-${n}`, prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
@@ -284,10 +286,10 @@ test('a setting or a pick that names a hub for Codex waits or is refused with a 
   const run = await s.start(DOCUMENT)
   assert.deepEqual(await s.beat(s.laptop), [])
   assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', CODEX_LATER])
-  const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
+  const { target, ...rest } = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: codex, repository: REPO, model: null }))
   assert.deepEqual([target, 'block' in rest && rest.block.reason], [null, 'hub_no_account'])
   await s.leave()
-  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  const left = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
   assert.equal('block' in left && left.block.reason, 'hub_left')
 })
 
@@ -391,19 +393,21 @@ for (const router of [true, false]) {
     assert.deepEqual(await s.why(run.id), before)
   })
 
-  test(`${name}: when both joined, each one’s work goes through the hub on their own computer, and waits for it while it is off`, async () => {
+  test(`${name}: a person’s work goes through the hub on their own computer, and waits for it while it is off`, async () => {
     const s = await withColleague()
-    const [own, other] = [await s.join(), await s.join(s.theirs)]
+    const own = await s.join()
+    await s.join(s.theirs)
     const run = await s.start(DOCUMENT)
     assert.deepEqual(await s.beat(s.theirs), [])
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.join]), [[run.id, own]])
     const colleagues = await s.start({ documentId: 'doc-2', startedBy: s.colleague })
     assert.deepEqual(await s.beat(s.laptop, { running: [run.id] }), [])
-    assert.deepEqual((await s.beat(s.theirs)).map(spec => [spec.id, spec.hub?.join]), [[colleagues.id, other]])
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.equal((await s.why(colleagues.id))[0], 'queued')
     s.platform.clock.advance(10 * 60_000)
     await s.beat(s.desktop)
     const waits = await s.start({ documentId: 'doc-3' })
-    assert.deepEqual(await s.beat(s.theirs, { running: [colleagues.id] }), [])
+    assert.deepEqual(await s.beat(s.theirs), [])
     const [state, , text] = await s.why(waits.id)
     assert.equal(state, 'queued')
     assert.doesNotMatch(String(text), /Theirs/)
@@ -459,7 +463,7 @@ for (const router of [true, false]) {
     const s = await withColleague()
     await s.join()
     await s.join(s.theirs)
-    await assert.rejects(s.start(buildThrough(s.HUB, s.theirs, router)), { status: 403, code: 'not_your_source' })
+    await assert.rejects(s.start(buildThrough(s.HUB, s.theirs, router)), { status: 409, code: 'machine_revoked' })
   })
 }
 
@@ -493,7 +497,7 @@ for (const router of [true, false]) {
         if (says) assert.match(String((await s.why(run.id))[2]), says)
         const build = await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })
         if (router) assert.deepEqual([build.chosen?.source ?? null, build.refused?.reason ?? null], waits ? [null, 'cannot_start'] : [s.HUB, null])
-        const targetOf = (plan: string) => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: on.machineId, account: plan, repository: REPO, model: null }))
+        const targetOf = (plan: string) => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: on.machineId, account: plan, repository: REPO, model: null }))
         if (waits) assert.equal(((await targetOf(signIn ?? '')) as { block?: { reason: string } }).block?.reason, waits)
         const picked = await s.start({ documentId: 'doc-2', pick: { source: s.HUB } })
         if (router) assert.deepEqual((await s.beat(s.laptop, { running: given.map(spec => spec.id) })).map(spec => [spec.id, spec.hub?.name]), [[picked.id, 'Desktop']])
@@ -593,7 +597,7 @@ test('a job through the hub goes on when the computer’s own account signs out 
 test('a signed-out computer whose Claude Code is too old for a build still gets a chat through the hub', async () => {
   const s = await hubBench({ laptop: { ...SIGNED_OUT, agents: SIGNED_OUT.agents.map(agent => ({ ...agent, version: '2.1.340' })) } })
   await s.join()
-  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
   assert.equal('block' in answer && answer.block.reason, 'agent_outdated')
   const chat = await s.start({ pick: { source: s.HUB } })
   assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[chat.id, 'Desktop']])
@@ -1139,6 +1143,45 @@ const ENDINGS: [string, object | null][] = [['its owner ended the access', { sta
 const LEFT_MIRA = 'Your computer no longer uses Mira’s hub. Ask its owner for a new code, or choose where this work runs, then send it again.'
 const GONE_FOR: Record<string, string> = { 'its owner ended the access': LEFT_MIRA, 'the computer left': GONE, 'a new code brought another mark': GONE }
 
+for (const who of ['the account owner', 'a colleague']) {
+  test(`a chat started by ${who} uses the starter’s hub setting and preview`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    const accountId = s.person.accountId
+    const colleague = newAccount()
+    const [starter, other] = who === 'a colleague' ? [colleague, accountId] : [accountId, colleague]
+    await ownedBy(s.platform.db, s.laptop.machineId, other)
+    const own = await s.computer('Desk', SIGNED_IN.accounts, undefined, starter)
+    await s.set({ routes: { chat: { agent: 'claude', source: MIRAS, model: 'their-model' } } })
+    await s.beat()
+    const run = await s.start({ startedBy: starter })
+    assert.deepEqual([run.choice?.source, run.requestedModel, run.queuedReason], [SHARED, null, null])
+    assert.equal((await s.claim(own))[0]?.id, run.id)
+    if (starter === accountId) assert.equal((await s.runs.resolve(accountId, { kind: 'chat' })).chosen?.source, SHARED)
+  })
+
+  for (const state of ['answers', 'refused']) test(`a chat waiting for ${who} goes by that person’s own hub (${state})`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    const accountId = s.person.accountId
+    const colleague = newAccount()
+    const [starter, other] = who === 'a colleague' ? [colleague, accountId] : [accountId, colleague]
+    await ownedBy(s.platform.db, s.laptop.machineId, starter)
+    const desk = await s.computer('Desk', SIGNED_IN.accounts, undefined, other)
+    const uses = { mark: 'guest_anna', name: 'Nina', state, forms: [{ form: 'anthropic', kind: 'key' }] }
+    await s.poll(desk, SIGNED_IN.accounts, [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })
+    await s.beat({ state: 'silent' })
+    const run = await s.start({ startedBy: starter, pick: { source: MIRAS } })
+    assert.equal(run.queuedCause, 'hub_off')
+    await s.beat(null)
+    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+    const messages = await s.platform.outbox.waiting<RunWaiting>(WAITING_TOPICS)
+    assert.ok(messages.some(one => one.runId === run.id && one.gone))
+    if (starter === accountId) assert.equal((await s.runs.resolve(accountId, { kind: 'chat', sessionId: run.sessionId })).waiting?.text, GONE)
+    await s.runs.stop(accountId, run.id)
+    const next = await s.start({ startedBy: starter, sessionId: run.sessionId })
+    assert.deepEqual([next.queuedCause, next.queuedReason], ['source_gone', GONE])
+  })
+}
+
 for (const [why, over] of ENDINGS) {
   test(`a setting that names another person’s hub counts as not set after ${why}, and its model goes too`, async () => {
     const s = await guestBench(true, SIGNED_IN)
@@ -1155,19 +1198,33 @@ for (const [why, over] of ENDINGS) {
     for (const kind of ['chat', 'document', 'message', 'build'] as const) assert.deepEqual(await chosen(kind), [SHARED, 'opus'], kind)
   })
 
-  test(`a conversation that went through another person’s hub stays with it and says why after ${why}`, async () => {
+  test(`a conversation that went through another person’s hub stays with it and says why after ${why}, and goes on there once the same access answers`, async () => {
     const s = await guestBench(true, SIGNED_IN)
+    await s.set({ models: { claude: 'opus' }, routes: { chat: { agent: 'claude', source: 'claude/hub/guest_bo', model: null } } })
     await s.beat()
     const run = await s.start({ pick: { source: MIRAS, model: 'their-model' } })
     const [given] = await s.beat()
     await s.finish(s.laptop, given!.id, given!.leaseToken)
-    const same = await s.runs.resolve(s.person.accountId, { kind: 'chat', sessionId: run.sessionId })
-    assert.equal(same.chosen?.source, MIRAS)
-    await s.set({ routes: { chat: { agent: 'claude', source: 'claude/hub/guest_bo', model: null } } })
     await s.beat(over)
+    const { chosen, waiting } = await s.runs.resolve(s.person.accountId, { kind: 'chat', sessionId: run.sessionId })
+    assert.deepEqual([chosen?.source, chosen?.model, waiting?.text], [MIRAS, 'their-model', GONE_FOR[why]])
     const next = await s.start({ sessionId: run.sessionId })
     assert.deepEqual([next.choice?.source, next.requestedModel, next.queuedCause, next.queuedReason], [MIRAS, 'their-model', 'source_gone', GONE_FOR[why]])
-    assert.deepEqual(await s.beat(over), [])
+    for (let n = 0; n < 2; n++) assert.deepEqual(await s.beat(over), [])
+    assert.deepEqual((await s.beat()).map(spec => [spec.id, spec.hub?.join, spec.model]), [[next.id, 'guest_anna', 'their-model']])
+  })
+
+  test(`a mail reply without a conversation goes by the setting after ${why}, and one in a conversation that went through another person’s hub stays with it`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    await s.set({ models: { claude: 'opus' }, routes: { message: { agent: 'claude', source: MIRAS, model: 'their-model' } } })
+    await s.beat()
+    const run = await s.start({ pick: { source: MIRAS } })
+    const [given] = await s.beat()
+    await s.finish(s.laptop, given!.id, given!.leaseToken)
+    await s.beat(over)
+    const [alone, reply] = [await s.start({ kind: 'message' }), await s.start({ kind: 'message', sessionId: run.sessionId })]
+    assert.deepEqual([alone.choice?.source, reply.choice?.source, reply.queuedCause, reply.queuedReason], [SHARED, MIRAS, 'source_gone', GONE_FOR[why]])
+    assert.deepEqual((await s.beat(over)).map(spec => [spec.id, spec.hub, spec.model]), [[alone.id, undefined, 'opus']])
   })
 
   test(`the target of a work order that was built through another person’s hub is the person’s own again after ${why}`, async () => {
@@ -1185,16 +1242,49 @@ for (const [why, over] of ENDINGS) {
     assert.deepEqual([asked.chosen, asked.refused?.reason], [null, 'source_unknown'])
   })
 
-  test(`waiting work that was sent to another person’s hub stays with it and says why after ${why}`, async () => {
+  for (const kind of ['chat', 'document', 'message'] as const) test(`a ${kind} that waits for another person’s hub stays with it and says why after ${why}, and starts once the same access answers`, async () => {
     const s = await guestBench(true, SIGNED_IN)
     await s.beat()
     await s.beat({ state: 'silent' })
-    const run = await s.start({ ...DOCUMENT, pick: { source: MIRAS, model: 'their-model', machine: s.laptop.machineId } })
+    const run = await s.start({ kind, ...(kind === 'document' && DOCUMENT), pick: { source: MIRAS, model: 'their-model', machine: s.laptop.machineId } })
     assert.deepEqual(await s.why(run.id), ['queued', 'hub_off', GUEST_OFF])
-    assert.deepEqual(await s.beat(over), [])
+    for (let n = 0; n < 2; n++) assert.deepEqual(await s.beat(over), [])
     assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE_FOR[why]])
     const { choice, requestedModel } = await s.run(run.id)
     assert.deepEqual([choice?.source, choice?.label, choice?.reason, requestedModel], [MIRAS, 'Mira’s hub', 'picked', 'their-model'])
+    assert.deepEqual((await s.beat()).map(spec => [spec.id, spec.hub?.join, spec.model]), [[run.id, 'guest_anna', 'their-model']])
+  })
+
+  for (const what of ['a waiting document', 'a waiting chat message', 'the next message of a conversation', 'a mail reply in a conversation'] as const) test(`${what} that is left at another person’s hub goes to the account its person sends it to after ${why}`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    await s.set({ models: { claude: 'opus' } })
+    await s.beat()
+    const about = what === 'a waiting document' ? DOCUMENT : {}
+    const first = (what === 'the next message of a conversation' || what === 'a mail reply in a conversation') && await s.start({ pick: { source: MIRAS, model: 'their-model' } })
+    if (first) {
+      const [given] = await s.beat()
+      await s.finish(s.laptop, given!.id, given!.leaseToken)
+    } else await s.beat({ state: 'silent' })
+    if (first) await s.beat(over)
+    const { id } = await s.start(first ? { sessionId: first.sessionId, ...(what === 'a mail reply in a conversation' && { kind: 'message' }) } : { ...about, pick: { source: MIRAS, model: 'their-model' } })
+    assert.deepEqual(await s.beat(over), [])
+    assert.deepEqual(await s.why(id), ['queued', 'source_gone', GONE_FOR[why]])
+    const { status, body } = await s.post(`/api/runs/${id}/rerun`, { pick: { source: SHARED } })
+    assert.deepEqual([status, body.run.id, body.run.choice?.source, body.run.choice?.reason], [200, id, SHARED, 'sent_by_hand'])
+    assert.deepEqual((await s.beat(over)).map(spec => [spec.id, spec.hub, spec.model, spec.signIn?.mark]), [[id, undefined, 'opus', MARK]])
+  })
+
+  test(`work through another person’s hub that ended stays with it when it is tried again after ${why}, and says why`, async () => {
+    const s = await guestBench(true, SIGNED_IN)
+    await s.beat()
+    const run = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
+    const [given] = await s.beat()
+    await s.finish(s.laptop, run.id, given!.leaseToken, { type: 'failed', error: 'It ended.', reason: 'hub_refused' })
+    await s.beat(over)
+    const { status, body } = await s.post(`/api/runs/${run.id}/rerun`, {})
+    assert.deepEqual([status, body.run.choice?.source], [200, MIRAS])
+    assert.deepEqual(await s.beat(over), [])
+    assert.deepEqual(await s.why(body.run.id), ['queued', 'source_gone', GONE_FOR[why]])
   })
 }
 
@@ -1226,7 +1316,7 @@ test('a build can go to another person’s hub from the computer that uses it, a
   const s = await guestBench(true)
   await s.beat()
   const ask = { machine: s.laptop.machineId, account: 'claude/hub/guest_anna', repository: REPO, model: null }
-  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, ask))
+  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, ask))
   assert.deepEqual([(await target()).target?.account, (await target()).target?.accountLabel], [ask.account, 'Mira’s hub'])
   await s.beat({ state: 'silent' })
   const off = await target()
@@ -1312,4 +1402,98 @@ for (const drained of [true, false]) test(`work waits for a teammate’s hub whi
   await waits([picked.id, routed.id, next.id])
   assert.deepEqual(await beatStudio(), [])
   assert.ok((await s.beat()).every(spec => spec.hub?.join === 'guest_anna'))
+})
+
+test('a build requires both the hub and its caller to belong to the starter', async () => {
+  const s = await hubBench()
+  await s.join()
+  const target = () => s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.ok((await target()).target)
+  for (const side of [s.desktop, s.laptop]) {
+    const owner = await ownedBy(s.platform.db, side.machineId, newAccount())
+    const answer = await target()
+    assert.equal(answer.target ?? answer.block.reason, 'machine_revoked')
+    await ownedBy(s.platform.db, side.machineId, owner)
+  }
+})
+
+test('work started from a page that was opened before a hub’s computer was connected again goes through that hub', async () => {
+  const s = await hubBench()
+  await s.join()
+  const { desktop, HUB } = await s.reconnect()
+  await s.beat(desktop)
+  await s.join()
+  await s.beat(desktop)
+  const run = await s.start({ pick: { source: s.HUB, machine: s.laptop.machineId } })
+  assert.equal((await s.stored(run.id))?.source, HUB)
+})
+
+for (const during of ['start', 'sweep', 'another person’s chat']) test(`a hub choice goes by the computer’s owner, also when it is paired again (${during})`, async () => {
+  const s = await guestBench(true, SIGNED_IN)
+  const { accountId } = s.person
+  const other = during === 'another person’s chat'
+  const owner = other ? newAccount() : accountId
+  await ownedBy(s.platform.db, s.laptop.machineId, owner)
+  await s.computer('Desk', SIGNED_IN.accounts)
+  await s.beat({ state: 'silent' })
+  await s.set({ routes: { chat: { agent: 'claude', source: MIRAS, model: null } } })
+  const waiting = during === 'sweep' && await s.start()
+  if (waiting) assert.equal(waiting.queuedCause, 'hub_off')
+  const { code } = await s.machines.createPairingCode(accountId, owner)
+  const list = s.machines.list
+  let paired = false
+  s.machines.list = async (...args) => {
+    const computers = await list(...args)
+    s.machines.list = list
+    const res = await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: s.laptop.token } })
+    assert.ok(res.ok)
+    paired = true
+    return computers
+  }
+  if (waiting) {
+    await s.runs.sweep()
+    const messages = await s.platform.outbox.waiting<RunWaiting>(WAITING_TOPICS)
+    assert.equal(messages.some(one => one.runId === waiting.id && one.gone), false)
+    assert.notEqual((await s.run(waiting.id)).queuedCause, 'source_gone')
+  } else {
+    const run = await s.start()
+    assert.equal(run.choice?.source, other ? SHARED : MIRAS)
+    if (other) assert.equal(run.queuedReason, null)
+  }
+  assert.ok(paired)
+})
+
+test('yes holds the account’s pairing, computers, hub join and use, live and late jobs, then the workspace', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  const { accountId, headers } = s.person
+  const machine = s.laptop.machineId
+  await s.join()
+  const pick = { machine, source: SHARED }
+  const first = await s.start({ pick })
+  const uses = { mark: 'guest_studio', name: 'Studio', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+  const commands = await s.poll(s.laptop, SIGNED_IN.accounts, [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })
+  const [spec] = commands.flatMap(command => command.type === 'run' ? [command.run] : [])
+  assert.equal(spec?.id, first.id)
+  assert.equal((await s.report(s.laptop.token, first.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }])).status, 200)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.run(first.id)).state, 'lost')
+  const next = await s.runs.rerun(accountId, first.id, { requestId: 'again', pick })
+  const now = await s.pair(accountId, 'Laptop')
+  assert.equal((await s.records.get(accountId, 'hubUses', machine))?.data?.mark, uses.mark)
+  assert.equal((await s.records.get(accountId, 'computers', now.machineId))?.data?.sameAs?.hub, true)
+  assert.equal((await s.platform.db.query(`select id from runs_runs where id = $1 and ${LATE_OPEN}`, [first.id])).rowCount, 1)
+  assert.deepEqual([next.state, next.requestedMachineId], ['queued', machine])
+  const stop = s.platform.recordLocks(LOCK_ORDER)
+  const answer = await s.request('POST', `/api/machines/${now.machineId}/same`, { headers, body: { earlier: machine, same: true } })
+  const all = stop()
+  assert.equal(answer.status, 204)
+  const joined = all.find(one => one.kinds.includes('computers'))
+  assert.ok(joined)
+  assert.deepEqual(joined.locks, joined.sorted)
+  assert.deepEqual(joined.kinds, ['pairing', 'computers', 'joins', 'uses', 'runs', 'workspace'])
+  assert.deepEqual(joined.locks.filter(lock => lock.kind === 'runs').map(lock => JSON.parse(lock.key)), [
+    [accountId, [machine, now.machineId], machine],
+    [accountId, [machine, now.machineId]],
+  ])
 })

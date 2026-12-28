@@ -14,6 +14,7 @@ import type { Factory, Lane } from './context.ts'
 import { createCompares } from './compares.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
+import { createHolds } from './holds.ts'
 import { lineOfText } from './line.ts'
 import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
@@ -41,24 +42,24 @@ export const factory: Module<FactoryHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const records = use(workspace)
-    records.policy('requirements', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
     records.policy('workOrders', {
-      owner: 'factory',
+      owner: 'factory', reads: 'sources',
       serverCreated: true,
       openWhile: factoryOn,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
       serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
     })
-    for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
-    for (const collection of EDITED) records.policy(collection, { owner: 'factory', openWhile: factoryOn })
-    records.policy('testRuns', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
-    for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
+    for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
+    for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'sources', openWhile: factoryOn })
+    records.policy('testRuns', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
+    for (const collection of FACTS) records.policy(collection, { owner: 'factory', reads: 'sources', serverOwned: true })
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
     const results = createResults({ platform, records, store })
-    records.policy('testResults', { owner: 'factory', openWhile: factoryOn, takes: results.take })
-    const parts: Omit<Factory, 'starts'> = {
+    records.policy('testResults', { owner: 'factory', reads: 'sources', openWhile: factoryOn, takes: results.take })
+    const parts: Omit<Factory, 'starts' | 'holds'> = {
       platform,
       requireAccount: use(identity).requireAccount,
       records,
@@ -73,12 +74,13 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
-    const context: Factory = { ...parts, starts: createStarts(parts) }
+    const context: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
     context.runs.buildGate(context.buildGate)
     const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createCompares, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
+    lanes.push(context.holds.lane)
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

@@ -16,6 +16,8 @@ import { ConvertError, messageDeadline, readReport, writeReports } from './conve
 import { BUSY, LOST } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createPictures } from './pictures.ts'
+import { heldPictures, holdPictures, saidPictures } from './pictureWords.ts'
 import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
@@ -31,6 +33,7 @@ export type { ExportedFile }
 
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number, format?: 'pdf'): Promise<(ExportedFile & { outside: boolean }) | null>
+  ownDocument(accountId: AccountId, runId: string): Promise<{ document: string; outside: boolean } | null>
   messageDeadline(): number
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   resultTries(accountId: AccountId, runId: string): ReturnType<Outbox['tries']>
@@ -84,11 +87,14 @@ function versionParam(c: Context<Env>): number {
 }
 
 const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, until) => {
+  const { held, back } = holdPictures(previous as DocumentBody)
+  const asked = heldPictures(markdown, held)
+  if (asked.problems.length) return { ok: false, problems: asked.problems }
   try {
-    const read = await readReport(markdown, previous as DocumentBody, null, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
+    const read = await readReport(asked.markdown, held, null, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
     if (!read.ok) return { ok: false, problems: read.problems.map(item => item.message) }
     const known = new Map(previous.map(block => [block.id, block]))
-    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (block as Block)) }
+    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (back(block) as Block)) }
   } catch (error) {
     if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) return { ok: false, problems: ['Legan could not read the text just now. Try again.'] }
     if (error instanceof ConvertError) return { ok: false, problems: ['The text is too long or too complex to read. Make it shorter or simpler.'] }
@@ -96,8 +102,8 @@ const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, 
   }
 }
 
-const markdown: DocumentsHandle['markdown'] = (accountId, bodies) =>
-  writeReports(bodies as DocumentBody[], { line: 'starts', account: accountId }).catch((error: unknown) => { throw notOpened(error) })
+const markdown: DocumentsHandle['markdown'] = async (accountId, bodies) =>
+  (await writeReports(bodies.map(body => holdPictures(body as DocumentBody).held), { line: 'starts', account: accountId }).catch((error: unknown) => { throw notOpened(error) })).map(saidPictures)
 
 export const documents: Module<DocumentsHandle> = {
   name: 'documents',
@@ -108,12 +114,13 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
-    records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
-    const store = createStore(platform, records, wroteOutside, behind)
+    const pictures = createPictures(stored)
+    const store = createStore(platform, records, wroteOutside, behind, pictures)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -128,7 +135,12 @@ export const documents: Module<DocumentsHandle> = {
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
-    const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
+    const exportFor = createExporter(store, pictures, records, engine, platform.clock, platform.db, platform.log)
+    const ownDocument: DocumentsHandle['ownDocument'] = async (accountId, runId) => {
+      const { rows } = await platform.db.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])
+      const doc = rows[0] ? await store.read(accountId, rows[0].id) : null
+      return doc && !(await records.closedDocuments(accountId, [doc.id])).has(doc.id) ? { document: doc.id, outside: doc.outside } : null
+    }
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
     agentRuns.promptRules(work.promptRules)
@@ -141,7 +153,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,

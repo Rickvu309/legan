@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cut, HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { takeOver, type ZoneShown } from './controls.ts'
 import { edgesOf } from './day.ts'
 import { APP, card, withReplies } from './entries.ts'
@@ -89,12 +89,13 @@ const seenIn = ({ entries, facts, closedFacts }: Going): string => createHash('s
 
 const formerWords = (text: string): string => {
   const line = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
-  return line.length > 80 ? `${cut(line, 79).trimEnd()}…` : line
+  return line.length > 80 ? `${line.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : line
 }
 
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and text <> ''", [accountId, ids])
-  const quotes = rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(words => [words, safeTitle(words)]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
+  const words = new Set(rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(said => [said, safeTitle(said)]))
+  const quotes = [...words].flatMap(said => [`“${said}”`, `“${said} `, ` ${said}”`])
   const { rows: said } = await tx.query<{ id: string }>(
     `select id from bot_entries where account_id = $1 and author = 'legan' and (key like 'command:%' or key like 'step:%:refused' or key like 'turn:%:steps') and not content ? 'quotes'
        and exists (select 1 from unnest($2::text[]) as quote where strpos(text, quote) > 0)`,

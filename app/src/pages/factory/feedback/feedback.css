@@ -65,8 +65,8 @@
 .fb-quote-row .fb-quote-who { padding-right: var(--space-8); }
 .fb-quote-who { color: var(--caption); font: var(--type-caption); }
 .fb-quote-who > :not(.fb-quote-name) { flex: none; }
-.fb-quote-text { display: -webkit-box; margin: 0; font-weight: var(--weight-regular); overflow: hidden; color: var(--body); white-space: pre-line; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.fb-quotes[data-small] .fb-quote-text { padding-left: var(--space-3); box-shadow: inset 2px 0 0 var(--rule); font-size: var(--text-sm); color: var(--muted); -webkit-line-clamp: 2; }
+.fb-quote-text { display: -webkit-box; margin: calc(-1 * var(--first-line)) 0 0; padding-top: var(--first-line); font-weight: var(--weight-regular); overflow: hidden; color: var(--body); white-space: pre-line; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.fb-quotes[data-small] .fb-quote-text { padding-left: var(--space-3); background: linear-gradient(var(--rule), var(--rule)) left bottom / 2px calc(100% - var(--first-line)) no-repeat; font-size: var(--text-sm); color: var(--muted); -webkit-line-clamp: 2; }
 
 .fb-voice { display: grid; gap: var(--space-4); }
 .fb-voice-one { display: grid; gap: var(--space-2); }

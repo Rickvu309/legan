@@ -16,7 +16,13 @@ export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by em
 
 export type EmailAddress = { to: string | null; subject: string | null; lastMessageId: string | null; references: string[] }
 
-type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true }
+type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true; titled?: readonly string[]; reviseUntil?: number }
+
+const REVISION_MS = 12 * 60 * 60_000
+
+function writeAgain(): never {
+  throw Object.assign(new Error('The documents named in this mail have changed. The mail is written again.'), { notDueMs: 1000 })
+}
 
 export const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
 const MAX_REFERENCES = 20
@@ -43,7 +49,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
   descriptor: EMAIL,
   adapter({ id, platform, lookup, kit, stored, conversation }: ChannelDeps) {
     const c = platform.config.channels
-    const { db, log } = platform
+    const { db, log, clock } = platform
 
     async function answersLegan(claim: Claim<EmailPayload>): Promise<boolean> {
       if (claim.kind !== 'reply' || !claim.payload.parsed) return false
@@ -180,6 +186,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
         const first: EmailOut = {
           to,
+          titled: outgoing.titled ?? [],
           subject: notice?.subject ?? replySubject(thread.address.subject),
           text: kit.textWith(outgoing, fit) + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
@@ -191,7 +198,20 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
         }
         const begun = await kit.intent(key, key, thread, first)
-        const { status, payload } = begun.status === 'sending' ? await kit.again(thread.accountId, key, first) : begun
+        const checked = begun.payload.titled
+        const readable = begun.status === 'sending' && !first.closed && checked && await conversation.areReadable(thread.accountId, checked)
+        const revise = (before: EmailOut, createdAt: Date, refused: boolean): EmailOut | null => {
+          if (JSON.stringify(before.titled) !== JSON.stringify(checked)) writeAgain()
+          if (readable) return before
+          const originalUrl = before.headers?.['List-Unsubscribe']?.slice(1, -1)
+          const text = notice && originalUrl ? first.text.slice(0, -notice.stop.url.length) + originalUrl : first.text
+          const subject = notice ? first.subject : before.subject
+          const revised = { ...before, text, subject, titled: first.titled }
+          if (refused || (text === before.text && subject === before.subject)) return revised
+          const reviseUntil = createdAt.getTime() + REVISION_MS
+          return clock.now().getTime() < reviseUntil ? { ...revised, reviseUntil } : null
+        }
+        const { status, payload } = begun.status === 'sending' ? await kit.again(thread.accountId, key, first, revise) : begun
         if (status === 'sent' || status === 'deleted' || status === 'unknown') return status
         if (notice && !(await isConnected(thread.accountId, payload.to))) {
           log.info('channels.email_notice_address_gone', { workItemId: thread.workItemId })
@@ -206,6 +226,11 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           await kit.refused(key)
           return 'cut'
         }
+        if (!payload.closed && !(await conversation.areReadable(thread.accountId, payload.titled ?? []))) {
+          await kit.refused(key)
+          writeAgain()
+        }
+        if (payload.reviseUntil !== undefined && clock.now().getTime() >= payload.reviseUntil) return 'unknown'
         const refused = await deliverMail(platform, {
           to: payload.to,
           from: c.taskEmailFrom,
@@ -224,14 +249,18 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           if (error instanceof MailError && error.definite) await kit.refused(key)
           throw error
         })
-        if (refused) return refused.definite && (await kit.refused(key)) ? 'refused' : 'unknown'
+        if (refused) {
+          if (refused.definite) return (await kit.refused(key)) ? 'refused' : 'unknown'
+          const sent = await db.query("select 1 from channels_sends where key = $1 and status = 'sent'", [key]).catch(() => null)
+          return sent?.rowCount ? 'sent' : 'unknown'
+        }
         await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(
           `update channels_threads set email_references = case when email_references @> $3::jsonb then email_references else email_references || $3::jsonb end
            where account_id = $1 and work_item_id = $2`,
           [thread.accountId, thread.workItemId, JSON.stringify([payload.messageId])],
         )
-        await kit.sent(key)
+        await kit.sent(key, payload)
         log.info('channels.email_sent', { workItemId: thread.workItemId, files: payload.files.length })
         return 'sent'
       },

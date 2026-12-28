@@ -10,10 +10,9 @@ import { arrived } from '../api.ts'
 import type { DraftKey, Fields } from './edits.ts'
 import { KINDS, recordPath, type RecordKind } from './kinds.ts'
 import { tooLong } from './limits.ts'
+import { draftText, type Draft } from './recordDraft.ts'
 import { editRecord } from './useEdits.ts'
 import './kit.css'
-
-type Draft<E> = { title: string; text: string; project: string | null; requestId: string; extra: E }
 
 type Input = { requestId: string; project: string; title: string; body: Block[] }
 
@@ -34,9 +33,6 @@ function draftAt<E>(key: string): Draft<E> | null {
     return null
   }
 }
-
-const isBlank = (extra: Fields, given: Fields): boolean =>
-  Object.entries(extra).every(([field, value]) => value == null || value === '' || (Array.isArray(value) && !value.length) || same(value, given[field]))
 
 export type NewRecordOptions<E extends Fields> = {
   kind: RecordKind
@@ -73,8 +69,7 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
   const made = useRef(false)
   useEffect(() => {
     if (made.current) return
-    const empty = (!draft.title.trim() || draft.title === carried) && (!draft.text.trim() || draft.text === carriedText) && isBlank(draft.extra, given)
-    saveDraft(key, empty ? '' : JSON.stringify(draft))
+    saveDraft(key, draftText(draft, { title: carried, text: carriedText, extra: given }))
   }, [key, draft, given, carried, carriedText])
 
   const set = (fields: Partial<Omit<Draft<E>, 'requestId' | 'extra'>>) => {

@@ -64,7 +64,7 @@ const ROWS = [
   },
   { name: 'server tests', match: p => p.startsWith('server/src/') && p.endsWith('.test.ts'), selects: { lanes: ['server', 'runner'], stories: null } },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
-  { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'build permissions and hub counts, whose times the Privacy page states', match: p => /^server\/src\/modules\/machines\/(grants|hub-usage)\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
     match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
@@ -116,6 +116,7 @@ const ROWS = [
   { name: 'ci tests', match: p => p.startsWith('ci/') && p.endsWith('.test.mjs'), selects: { lanes: ['static'], stories: null } },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
   { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: appEverything },
+  { name: 'workflow docs', match: p => /^\.github\/(actions|workflows)\/.*\.md$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
   { name: 'agent skills', match: p => p.startsWith('.agents/') || p.startsWith('.claude/'), selects: { lanes: ['static'], stories: null } },
   { name: 'lint config', match: p => p === 'app/oxlint.config.ts' || p === 'app/lint/outtrue-baseline.json', selects: { lanes: ['static'], stories: null } },

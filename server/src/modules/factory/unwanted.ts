@@ -1,7 +1,7 @@
 import { parseId, type AccountId } from '../../platform/index.ts'
 import type { WorkAttempt } from '../../../../shared/index.ts'
 import type { Factory } from './context.ts'
-import { listed } from './feedback.ts'
+import { attemptsOf } from './feedback.ts'
 
 type Stops = Pick<Factory, 'platform' | 'records' | 'runs' | 'orders'>
 
@@ -26,14 +26,14 @@ export const stopDelivery = async (factory: Stops, accountId: AccountId, orderId
 
 export const stopPresses = async (factory: Stops, accountId: AccountId, orderId: string): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
   const order = await factory.orders.lock(tx, accountId, orderId)
-  const all = await listed(factory.records, tx, accountId, 'workAttempts')
+  const all = await attemptsOf(factory.records, tx, accountId, order, ['order', 'press', 'review'])
   return all.flatMap(one => (one.order === orderId && one.press?.state === 'running' && (one.review || order.canceledAt) ? [one.press.run] : []))
 }))
 
 export const stopLater = async (factory: Stops, accountId: AccountId, attempt: Pick<WorkAttempt, 'id' | 'order'>): Promise<void> => stopRuns(factory, accountId, await factory.platform.db.tx(async tx => {
   const order = await factory.orders.lock(tx, accountId, attempt.order)
   if (order.acceptedAttempt !== attempt.id) return []
-  const all = await listed(factory.records, tx, accountId, 'workAttempts')
+  const all = await attemptsOf(factory.records, tx, accountId, order, ['order', 'n', 'state', 'run'])
   const accepted = all.find(one => one.id === attempt.id)
   return accepted ? laterThan(accepted, all).filter(one => MAY_RETURN.has(one.state)).map(one => one.run) : []
 }))

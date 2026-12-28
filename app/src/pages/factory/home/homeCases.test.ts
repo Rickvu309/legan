@@ -18,7 +18,7 @@ const factsOf = (project: string): HomeFacts => ({
   project, requirements: live(project, records.requirements), blueprints: live(project, records.blueprints), orders: live(project, records.workOrders), testCases: live(project, records.testCases), testRuns: live(project, records.testRuns),
   feedback: live(project, records.feedback), themes: live(project, records.feedbackThemes), attempts: here(project, records.workAttempts), deliveries: records.workDeliveries, revisions: here(project, records.factoryRevisions),
   proposals: here(project, records.specProposals), suggestions: here(project, records.factorySuggestions), testResults: here(project, records.testResults), sessions: here(project, records.agentSessions), lessons: here(project, records.guidanceNotes),
-  chats: [], documents: [], every: { requirements: here(project, records.requirements), orders: here(project, records.workOrders), testRuns: here(project, records.testRuns) },
+  runs: [], chats: [], documents: [], every: { requirements: here(project, records.requirements), orders: here(project, records.workOrders), testRuns: here(project, records.testRuns) },
 })
 
 const sorted = (rows: readonly Row[]): Row[] => rows.toSorted((a, b) => a.path.localeCompare(b.path) || a.step.localeCompare(b.step))

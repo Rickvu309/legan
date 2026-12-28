@@ -63,9 +63,11 @@ export const cleaned = (text: string): string => withoutMarks(text).replace(MODE
 
 export const newMark = (): string => randomBytes(8).toString('hex')
 
+const start = (text: string, max: number): string => `${cut(text, max).replace(/^[\uD800-\uDBFF]$/, '')} […]`
+
 export function outsideBlock(text: string, max: number = Infinity, id: string = newMark()): string {
   const safe = cleaned(text)
-  return [`<<<${MARK} id="${id}">>>`, safe.length > max ? `${cut(safe, max)} […]` : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
+  return [`<<<${MARK} id="${id}">>>`, safe.length > max ? start(safe, max) : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
 }
 
 export type Span = [from: number, to: number]
@@ -117,7 +119,7 @@ export function withBlocks(text: string, spans: readonly Span[], max: number = I
   const add = (part: string, outside: boolean) => {
     const trimmed = part.trim()
     if (!trimmed || left <= 0) return
-    parts.push(outside ? outsideBlock(trimmed, left) : trimmed.length > left ? `${cut(trimmed, left)} […]` : trimmed)
+    parts.push(outside ? outsideBlock(trimmed, left) : trimmed.length > left ? start(trimmed, left) : trimmed)
     left -= trimmed.length
   }
   let at = 0

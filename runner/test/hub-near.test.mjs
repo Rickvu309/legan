@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { connect, createServer as tcp } from 'node:net'
@@ -10,7 +9,8 @@ import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
-import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { within } from './clock.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider, waitEvent } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const test = (name, body) => run(name, { timeout: 30_000 }, body)
@@ -65,7 +65,7 @@ for (const [form, path] of [['Anthropic', '/v1/messages?beta=true'], ['Responses
     const { provider, port, headers } = await chain(t, {
       answer: async (_, res) => {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
-        for (const piece of pieces) { res.write(piece); await new Promise(ok => { next = ok }) }
+        for (const piece of pieces) { res.write(piece); await within(20_000, new Promise(ok => { next = ok }), 'the caller to read the streamed piece') }
         res.end()
       },
     })
@@ -74,10 +74,10 @@ for (const [form, path] of [['Anthropic', '/v1/messages?beta=true'], ['Responses
     req.end(body)
     const reader = (await answered)[Symbol.asyncIterator]()
     for (const piece of pieces) {
-      assert.equal(String((await reader.next()).value), piece)
+      assert.equal(String((await within(15_000, reader.next(), 'the next streamed answer piece')).value), piece)
       next()
     }
-    assert.equal((await reader.next()).done, true)
+    assert.equal((await within(15_000, reader.next(), 'the end of the streamed answer')).done, true)
     assert.equal(provider.requests[0].path, path)
     assert.equal(String(provider.requests[0].body), body)
   })
@@ -141,11 +141,11 @@ test('the request at the provider ends when the program leaves, and when the job
     req.end('{}')
     const res = await answered
     res.on('error', () => {})
-    await once(res, 'data')
+    await waitEvent(res, 'data', 'the provider to begin answering before the job ends')
     leave(req)
     await eventually(() => provider.requests.at(-1).left)
   }
-  assert.equal(await door.ended, null)
+  assert.equal(await within(20_000, door.ended, 'the job door to close'), null)
   assert.equal(facts.length, 1)
   await assert.rejects(ask(port, { headers, body: '{}' }))
 })
@@ -313,10 +313,12 @@ test('after an answer that broke off, the door doesn’t look for the hub at ano
 })
 
 test('a prompt that went out is never sent again', async t => {
-  let connections = 0
+  let prompts = 0
   const server = tcp(socket => {
-    connections++
-    socket.on('error', () => {}).once('data', () => socket.destroy())
+    socket.on('error', () => {}).once('data', piece => {
+      if (String(piece).includes(HUB_KEY)) prompts++
+      socket.destroy()
+    })
   })
   const { port, headers, door } = await near(t, await listen(server))
   t.after(() => server.close())
@@ -325,7 +327,7 @@ test('a prompt that went out is never sent again', async t => {
   assert.ok(Date.now() - asked < 400)
   assert.equal((await door.ended).reason, 'hub_off')
   await sleep(700)
-  assert.equal(connections, 1)
+  assert.equal(prompts, 1)
 })
 
 test('the waiting ends when the program leaves, when the job ends, and when the join is gone', async t => {
@@ -389,6 +391,22 @@ test('an account that its provider refused is told apart from no account', async
   assert.equal(refused.status, 402, 'Claude Code asks again after a 403 when its key comes from a helper')
   await door.close()
   assert.equal((await door.ended).reason, 'hub_account_refused')
+})
+
+test('when the hub waits to hear from Legan, the job ends as with a silent hub, and only the hub can say so', async t => {
+  const waits = { 'x-legan-hub': 'not_heard' }
+  let told = 0
+  const hub = await standInHub(t, (_, res) => res.writeHead(503, waits).end('{}'), { onLimit: () => { told++ } })
+  const refused = await ask(hub.port, { headers: hub.headers, body: '{}' })
+  assert.deepEqual([refused.status, refused.headers['x-should-retry'], (await within(5000, hub.door.ended, 'the end of the job')).reason, told], [402, 'false', 'hub_off', 1])
+
+  const session = await standInHub(t, (_, res) => res.writeHead(503, waits).end('{}'), { session: true })
+  assert.equal((await ask(session.port, { headers: session.headers, body: '{}' })).status, 503)
+  assert.deepEqual(session.facts, [])
+
+  const forged = await chain(t, { answer: (_, res) => res.writeHead(503, waits).end('{"error":"busy"}') })
+  const passed = await ask(forged.port, { headers: forged.headers, body: '{}' })
+  assert.deepEqual([passed.status, passed.headers['x-legan-hub'], forged.facts], [503, undefined, []])
 })
 
 test('when every account rests, the job ends with the time, and only the hub can say so', async t => {

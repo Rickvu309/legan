@@ -7,9 +7,9 @@ import { HttpError, newId, parseId, type AccountId, type Env, type Id, type Mach
 import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
-import type { Part, PartContext } from './parts.ts'
+import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
 import { computerState } from './sources.ts'
-import type { Computer } from './store.ts'
+import { computerOwner, ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
 const MOST = 20
@@ -31,6 +31,7 @@ export type OwnSource = {
   version: number
   problem: 'company_settings' | null
   is_on: boolean
+  held: boolean
   gone_at: Date | null
   shown: Omit<AiSource, 'id'> | null
 }
@@ -156,8 +157,8 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     const { machine_id: machine, agent, name, kind, host, model } = row
     const next = gone || !inUse(row.account_id) ? null : { machine, agent, name, kind, host, model, source: keyOf(row), state: stateOf(row) }
     if (isDeepStrictEqual(next, row.shown)) return
-    const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id }
-    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', data: next } : { ...target, op: 'delete' }], { tx })
+    const target = { mutationId: `machines:source:${row.id}:${randomUUID()}`, collection: COLLECTION, id: row.id } as const
+    const [result] = await records.mutate(row.account_id, 'server:machines', [next ? { ...target, op: 'put', person: await computerOwner(tx, row.account_id, machine), data: next } : { ...target, op: 'delete' }], { tx })
     if (result && result.status !== 'applied' && result.status !== 'duplicate') platform.log.warn('machines.source_mirror_refused', { machineId: machine, status: result.status })
     if (row.shown || next) await tx.query('update machines_sources set shown = $2 where id = $1', [row.id, next && JSON.stringify(next)])
   }
@@ -172,10 +173,13 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
         const row = known.find(r => r.local_id === local)
         if (row && !row.gone_at && row.name === name && row.agent === agent && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
         const { rows } = await tx.query<OwnSource>(
-          `insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          `${EARLIER_ENTRIES} insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem, is_on, held)
+           select $2, $3, $1, $4, $5, $6, $7, $8, $9, $10, $11, not off, off
+           from (select coalesce((select not s.is_on from earlier join machines_sources s on s.machine_id = earlier.id and s.local_id = $4 order by earlier.step limit 1), false) as off) nearest
            on conflict (machine_id, local_id) do update set agent = excluded.agent, name = excluded.name, kind = excluded.kind, host = excluded.host, model = excluded.model, rev = excluded.rev, problem = excluded.problem, gone_at = null,
+             refused_rev = case when excluded.rev >= machines_sources.rev then machines_sources.refused_rev end,
              version = machines_sources.version + case when machines_sources.host <> excluded.host or machines_sources.kind <> excluded.kind or machines_sources.agent <> excluded.agent then 1 else 0 end returning *`,
-          [newId('asrc', now.getTime()), accountId, machineId, local, agent, name, kind, host, model, rev, problem],
+          [machineId, newId('asrc', now.getTime()), accountId, local, agent, name, kind, host, model, rev, problem],
         )
         if (rows[0]) await mirror(tx, rows[0])
       }
@@ -185,8 +189,24 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       }
     },
     async replaced(tx, before, after) {
-      const { rows } = await tx.query<OwnSource>('update machines_sources set machine_id = $2 where machine_id = $1 returning *', [before.machineId, after.machineId])
-      for (const row of rows) await mirror(tx, row)
+      const own = await rowsOf(tx, after.machineId)
+      for (const row of await rowsOf(tx, before.machineId)) {
+        const newer = own.find(one => one.local_id === row.local_id)
+        if (newer) {
+          await mirror(tx, newer, true)
+          await tx.query('delete from machines_sources where id = $1', [newer.id])
+        }
+        const { agent, name, kind, host, model, rev, refused_rev, problem, gone_at } = newer ?? row
+        const version = row.version + (row.host !== host || row.kind !== kind || row.agent !== agent ? 1 : 0)
+        const [is_on, held] = !newer || newer.held ? [row.is_on, row.held] : [newer.is_on, false]
+        const { rows } = await tx.query<OwnSource>(
+          `update machines_sources set machine_id = $2, agent = $3, name = $4, kind = $5, host = $6, model = $7, rev = $8, refused_rev = $9, problem = $10, gone_at = $11, version = $12, is_on = $13, held = $14
+           where id = $1 returning *`,
+          [row.id, after.machineId, agent, name, kind, host, model, rev, refused_rev, problem, gone_at, version, is_on, held],
+        )
+        if (rows[0]) await mirror(tx, rows[0])
+        if (newer) await sourceMoved(platform, tx, before.accountId, newer, { id: row.id, version })
+      }
     },
     async changed(tx, { machineId }, change) {
       if (change !== 'revoked') return
@@ -194,16 +214,30 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
       for (const row of rows) await mirror(tx, row, true)
       await tx.query('delete from machines_sources where machine_id = $1', [machineId])
     },
+    async settled(tx, { machineId }, turnOn) {
+      const { rows } = await tx.query<OwnSource>(
+        `${EARLIER_ENTRIES} update machines_sources own set held = false, is_on = own.is_on or $2 where own.machine_id = $1 and own.held
+           and not coalesce((select not s.is_on from earlier join machines_sources s on s.machine_id = earlier.id and s.local_id = own.local_id order by earlier.step limit 1), false) returning own.*`,
+        [machineId, turnOn],
+      )
+      for (const row of rows) await mirror(tx, row)
+    },
     routes(app) {
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
         const accountId = await requireAccount(c)
         const { on } = onBody.parse(await c.req.json())
-        const [machineId, sourceId] = [parseId('mach', c.req.param('id')), parseId('asrc', c.req.param('sourceId'))]
+        const sourceId = parseId('asrc', c.req.param('sourceId'))
+        const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id') ?? '')
         if (!inUse(accountId) || !machineId || !sourceId) throw missing()
         await platform.db.tx(async tx => {
-          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4 where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [sourceId, machineId, accountId, on])
+          await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 for no key update', [machineId, accountId])
+          const later = on ? [] : await holdLater(tx, machineId)
+          const { rows } = await tx.query<OwnSource>('update machines_sources set is_on = $4, held = false where id = $1 and machine_id = $2 and account_id = $3 and gone_at is null returning *', [sourceId, machineId, accountId, on])
           if (!rows[0]) throw missing()
           await mirror(tx, rows[0])
+          if (!later.length) return
+          const { rows: followed } = await tx.query<OwnSource>('update machines_sources set is_on = false, held = true where machine_id = any($1) and local_id = $2 and is_on returning *', [later, rows[0].local_id])
+          for (const row of followed) await mirror(tx, row)
         })
         return c.body(null, 204)
       })

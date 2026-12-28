@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
-import type { AccountId, HttpError } from '../../platform/index.ts'
+import type { AccountId, HttpError, Tx } from '../../platform/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
@@ -91,10 +91,12 @@ for (const router of [true, false]) {
     }
   })
 
-  test(`${named}: a delivery uses no AI account and goes to the computer that built it, whoever started it`, async () => {
+  test(`${named}: a delivery goes to the computer that built it when it belongs to the starter`, async () => {
     const s = await bench({ router })
     const desk = await s.computer('Desk')
-    const run = await s.start({ sessionId: 'wo', machineId: desk.machineId, work: delivery, startedBy: newAccount() })
+    const work = { sessionId: 'wo', machineId: desk.machineId, work: delivery }
+    await assert.rejects(s.start({ ...work, startedBy: newAccount() }), { code: 'machine_revoked' })
+    const run = await s.start({ ...work, startedBy: s.person.accountId })
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
 
@@ -198,4 +200,28 @@ test('a build that finds its repository only on somebody else’s computer never
   const second = await s.pair(s.person.accountId, 'Second')
   await s.poll(second, [], [], [])
   assert.equal((await looked())?.machine, second.machineId)
+})
+
+test('a hand-out reads build starters once for all jobs without a starter and never for jobs with one', async () => {
+  for (const old of [false, true]) {
+    const s = await bench()
+    const desk = await s.computer('Desk')
+    for (const n of [1, 2]) {
+      const run = await s.start({ sessionId: 'wo-' + n, machineId: desk.machineId, work: { ...delivery, attempt: n } as WorkSpec, startedBy: s.person.accountId })
+      if (old) await startedBy(s, run.id, null)
+    }
+    const { db } = s.platform
+    const real = db.tx
+    let reads = 0
+    db.tx = (fn => real.call(db, tx => fn({ ...tx, query: ((...args: Parameters<Tx['query']>) => {
+      if (args[0].includes('as build_starter')) reads++
+      return tx.query(...args)
+    }) as Tx['query'] }))) as typeof db.tx
+    try {
+      assert.equal((await s.claim(desk)).length, 2)
+      assert.equal(reads, old ? 1 : 0)
+    } finally {
+      db.tx = real
+    }
+  }
 })

@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -19,16 +19,27 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       actions: read
       contents: read
     outputs:
       lanes: ${{ steps.map.outputs.lanes }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &changes-options
           fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *changes-options
       - &tested-main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
@@ -66,7 +77,16 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.lanes).static }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout-default
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+      - *clean-checkout
+      - &retry-default
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
@@ -90,7 +110,9 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -118,7 +140,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
       - id: storybook-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -157,7 +181,11 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.lanes).shards.stories }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout-stories
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
         with: &story-checkout
           sparse-checkout: |
             .github
@@ -182,6 +210,12 @@ jobs:
             shared
             site
           sparse-checkout-cone-mode: false
+      - *clean-checkout
+      - &retry-stories
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *story-checkout
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -221,8 +255,9 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.lanes).shards.parity }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with: *story-checkout
+      - *checkout-stories
+      - *clean-checkout
+      - *retry-stories
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -253,7 +288,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs cli-unit
         env:
@@ -272,7 +309,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -296,7 +335,9 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.lanes).server }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -344,7 +385,9 @@ jobs:
       matrix:
         part: [1, 2, 3]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
@@ -388,9 +431,19 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - &checkout-history
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &history-options
           fetch-depth: 0
+      - *clean-checkout
+      - &retry-history
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *history-options
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -421,7 +474,9 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -456,7 +511,9 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.changes.outputs.lanes).journeys }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -486,7 +543,9 @@ jobs:
       matrix:
         group: ${{ fromJSON(needs.changes.outputs.lanes).factory }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
@@ -500,7 +559,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -551,7 +612,9 @@ jobs:
           - os: macos-latest
             part: tests-rest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -598,7 +661,9 @@ jobs:
       matrix:
         part: [1, 2]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -610,11 +675,11 @@ jobs:
 
   comments:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
+      - *checkout-history
+      - *clean-checkout
+      - *retry-history
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
@@ -622,16 +687,24 @@ jobs:
   title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &title-options
           sparse-checkout: |
             ci/title.mjs
           sparse-checkout-cone-mode: false
+      - *clean-checkout
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *title-options
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
@@ -643,19 +716,27 @@ jobs:
   pr-body:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &body-options
           fetch-depth: ${{ github.base_ref == 'main' && 2 || 0 }}
           sparse-checkout: |
             ci/pr-body.mjs
             ci/diff.mjs
             .github/pull_request_template.md
           sparse-checkout-cone-mode: false
+      - *clean-checkout
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *body-options
       - *tested-main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -669,14 +750,16 @@ jobs:
     if: always()
     needs: [changes, comments, title, pr-body, static, ui, storybook, stories, parity, cli-unit, cli, server, runner, site, docs, image, journeys, factory, install, windows]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       pull-requests: read
       actions: read
       issues: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'

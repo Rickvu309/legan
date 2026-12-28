@@ -7,6 +7,7 @@ import { createTurns } from '../../platform/turns/turns.ts'
 import { createPainters, isForPainter } from './painter.ts'
 import { isFromEngine } from './messages.ts'
 import { memoryMb as memoryNow, startConfined } from './sandbox.ts'
+import { MOST_PAINTED, MOST_TEXT } from './wire.ts'
 
 export type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit }
 
@@ -29,10 +30,17 @@ export type EngineReply =
   | { op: 'unopened' }
   | { op: 'failed'; reason: string }
 
-const REASONS: ReadonlySet<string> = new Set(['asleep', 'behind', 'broken_message', 'closed', 'gone', 'idle', 'left', 'limit', 'memory', 'memory_shared', 'no_deck', 'no_slot', 'not_ended', 'painter_name', 'room', 'stopped', 'timeout', 'too_large', 'unexpected', 'unexpected_reply', 'unread'])
+const REASONS: ReadonlySet<string> = new Set(['asleep', 'behind', 'broken_message', 'closed', 'gone', 'idle', 'left', 'limit', 'memory', 'memory_shared', 'no_deck', 'no_slot', 'not_ended', 'painter_name', 'room', 'stopped', 'timeout', 'too_fast', 'unexpected', 'unexpected_reply'])
+const WARNED: ReadonlySet<string> = new Set(['gone', 'memory', 'painter_name', 'limit', 'broken_message', 'too_fast', 'unexpected'])
+const OVER = /^(over_(?:message|text|waiting|idle|to_painter|from_painter))_(\d{1,10})$/
 
-type Kind = { reason: string; length?: number }
-const kindOf = (said: string): Kind => (REASONS.has(said) || /^(exit_(null|\d{1,3})|system_E[A-Z0-9]{2,20})$/.test(said) ? { reason: said } : { reason: 'engine_error', length: said.length })
+type Kind = { reason: string; length?: number; size?: number }
+
+function kindOf(said: string): Kind {
+  const [, over, size] = OVER.exec(said) ?? []
+  if (over) return { reason: over, size: Number(size) }
+  return REASONS.has(said) || /^(exit_(null|\d{1,3})|system_E[A-Z0-9]{2,20})$/.test(said) ? { reason: said } : { reason: 'engine_error', length: said.length }
+}
 
 export class DeckEngineError extends Error {
   readonly kind: Kind
@@ -69,6 +77,9 @@ const SLOT_WAIT_MS = 90_000
 const LONG_WAIT_MS = 2_000
 const MEMORY_CHECK_MS = 500
 const EXIT_WAIT_MS = 5_000
+const GONE_WAIT_MS = 500
+const MOST_HELD_IDLE = 1_000_000
+const CHECKS_HELD_IDLE = 2
 const MEMORY = 'memory'
 const MEMORY_SHARED = 'memory_shared'
 const MEMORY_USED = 'memory_used'
@@ -99,20 +110,27 @@ export type Engine = {
 
 const ENGINE = fileURLToPath(new URL('./engine-worker.ts', import.meta.url))
 
-type Limits = { heapMb: number; memoryMb: number; painters: number; jobMs: number; idleMs: number; memoryOf: (jobs: { now: number; ever: number }) => string }
+type Told = (reason: string, jobs: { now: number; ever: number }) => string
+type Limits = { heapMb: number; memoryMb: number; painters: number; jobMs: number; idleMs: number; told: Told }
 type Lane = { rev: number | null; ask(job: EngineJob): Promise<EngineReply>; mb(): number; end(reason: string): Promise<void> }
-type Waiting = { resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
+type Waiting = { op: EngineJob['op']; resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
 
-function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryOf }: Limits, on: { rest: () => void; measured: () => void; gone: (reason: string, peakMb: number) => void; exited: () => void }): Lane {
+function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, told }: Limits, on: { rest: () => void; measured: () => void; gone: (reason: string, peakMb: number) => void; painterBroke: (reason: string) => void; exited: () => void }): Lane {
   const waiting = new Map<number, Waiting>()
-  const worker = startConfined(ENGINE, [], { heapMb, threads: true }, isFromEngine)
-  const painters = createPainters(worker, perJob, reason => end(reason))
+  const isPainting = () => [...waiting.values()].some(({ op }) => op === 'paint')
+  const answersPaint = (message: unknown) => {
+    const { n, reply } = message as { n?: number; reply?: EngineReply }
+    return n !== undefined && reply?.op === 'painted' && waiting.get(n)?.op === 'paint'
+  }
+  const worker = startConfined(ENGINE, [], { heapMb, threads: true, mostText: () => (isPainting() ? MOST_PAINTED : MOST_TEXT) }, (message, text) => isFromEngine(message) && (text <= MOST_TEXT || answersPaint(message)))
+  const painters = createPainters(worker, perJob, reason => end(reason), on.painterBroke)
   if (worker.pid) writeFile(`/proc/${worker.pid}/oom_score_adj`, '1000').catch(() => null)
   let count = 0
   let exit: Promise<void> | null = null
   let idle: NodeJS.Timeout | undefined
   let peakMb = 0
   let restingMb: number | null = null
+  let heldChecks = 0
 
   const checkMemory = async () => {
     const restingAt = waiting.size ? null : count
@@ -125,7 +143,15 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryO
     restingMb = each.every(Boolean) ? mb : null
     on.measured()
   }
-  const watch = setInterval(() => void checkMemory(), MEMORY_CHECK_MS)
+  const checkHeld = () => {
+    const held = waiting.size ? 0 : worker.held() + painters.held()
+    heldChecks = held > MOST_HELD_IDLE ? heldChecks + 1 : 0
+    if (heldChecks >= CHECKS_HELD_IDLE) void end(`over_idle_${held}`)
+  }
+  const watch = setInterval(() => {
+    checkHeld()
+    void checkMemory()
+  }, MEMORY_CHECK_MS)
   watch.unref()
 
   const settle = (n: number, reply: EngineReply) => {
@@ -148,8 +174,8 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryO
     clearTimeout(idle)
     clearInterval(watch)
     on.gone(reason, peakMb)
-    const told = reason === MEMORY ? memoryOf({ now: waiting.size, ever: count }) : reason
-    for (const n of waiting.keys()) settle(n, { op: 'failed', reason: told })
+    const why = told(reason, { now: waiting.size, ever: count })
+    for (const n of waiting.keys()) settle(n, { op: 'failed', reason: why })
     return exit
   }
 
@@ -171,9 +197,11 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryO
       worker.ref()
       const n = ++count
       return new Promise(resolve => {
-        waiting.set(n, { resolve, timer: setTimeout(() => end('timeout'), jobMs) })
+        waiting.set(n, { op: job.op, resolve, timer: setTimeout(() => end('timeout'), jobMs) })
         worker.send({ n, job }, error => {
-          if (error) end('gone')
+          if (!error) return
+          if (OVER.test(error.message)) settle(n, { op: 'failed', reason: error.message })
+          else setTimeout(() => void end('gone'), GONE_WAIT_MS).unref()
         })
       })
     },
@@ -184,7 +212,11 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryO
 
 const SHARED = 'shared'
 
-const ofShared: Limits['memoryOf'] = ({ now, ever }) => (now > 1 ? MEMORY_SHARED : ever > 1 ? MEMORY_USED : MEMORY)
+const inOwn: Told = reason => reason
+const inShared: Told = (reason, { now, ever }) => {
+  if (reason === MEMORY) return now > 1 ? MEMORY_SHARED : ever > 1 ? MEMORY_USED : MEMORY
+  return now > 1 && OVER.test(reason) ? 'gone' : reason
+}
 
 const wasUsed = (reply: EngineReply) => reply.op === 'failed' && reply.reason === MEMORY_USED
 
@@ -240,7 +272,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
       lanes.set(key, held)
       return held
     }
-    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS, memoryOf: ofShared } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS, memoryOf: () => MEMORY }
+    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS, told: inShared } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS, told: inOwn }
     const made: Lane = createLane(limits, {
       rest() {
         if (lanes.get(key) !== made) return
@@ -252,9 +284,12 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
         turns.lookAgain()
       },
       gone(reason, peakMb) {
-        log[[MEMORY, 'unread', 'painter_name', 'limit', 'broken_message', 'unexpected'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, ...kindOf(reason), peakMb, processes: lanes.size - 1 })
+        log[WARNED.has(reason) || /^(exit|over)_/.test(reason) ? 'warn' : 'info']('decks.process_ended', { runId: key, ...kindOf(reason), peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
         leaving.set(key, made)
+      },
+      painterBroke(reason) {
+        log.warn('decks.painter_ended', { runId: key, ...kindOf(reason) })
       },
       exited() {
         leaving.delete(key)
@@ -321,14 +356,16 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
     }
   }
 
-  const askFile: typeof ask = async (call, job) => {
-    const reply = await ask(call, job)
-    return wasUsed(reply) ? ask(call, job) : reply
-  }
-
   const expect = async <O extends EngineReply['op']>(account: string, op: O, job: EngineJob, key = SHARED): Promise<Extract<EngineReply, { op: O }>> => {
-    const reply = await inSlot(account, key, call => (op === 'file' ? askFile : ask)(call, job))
-    if (reply.op === 'failed') throw new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
+    const reply = await inSlot(account, key, async call => {
+      const first = await ask(call, job)
+      return key === SHARED && wasUsed(first) ? ask(call, job) : first
+    })
+    if (reply.op === 'failed') {
+      const error = new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
+      if (OVER.test(reply.reason)) log.warn('decks.job_failed', { job: job.op, ...error.kind })
+      throw error
+    }
     if (reply.op !== op) throw new DeckEngineError('unexpected_reply')
     return reply as Extract<EngineReply, { op: O }>
   }
@@ -353,7 +390,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
         const first = await send(held === rev ? null : await deck(start))
         const reply = first.op === 'unopened' ? await send(await deck(start)) : first
         if (reply.op === 'failed') {
-          if (reply.reason === 'too_large') void lanes.get(runId)?.end('behind')
+          if (OVER.test(reply.reason)) void lanes.get(runId)?.end('behind')
           throw new DeckEngineError(reply.reason)
         }
         if (reply.op !== 'response') throw new DeckEngineError('unexpected_reply')

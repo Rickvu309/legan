@@ -20,6 +20,7 @@ import type { LocationChange } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
 import { workOf } from './documentMadeBy.ts'
+import { pictureWords } from './pictures.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 
@@ -147,6 +148,7 @@ const markdownLine = (b: Block) => {
   if (b.type === 'ol') return '1. ' + b.text
   if (b.type === 'check') return `- [${b.done ? 'x' : ' '}] ` + b.text
   if (b.type === 'table') return b.rows.map(r => '| ' + r.join(' | ') + ' |').join('\n')
+  if (b.type === 'picture') return pictureWords(b.alt)
   if (b.type === 'issue' || b.type === 'doc') return docUrl(b.ref)
   return b.text || ''
 }

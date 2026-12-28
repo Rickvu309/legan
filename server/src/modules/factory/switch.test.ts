@@ -62,6 +62,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
   'POST /factory/attempts/:id/checks': t => ({ path: `/factory/attempts/${t.attemptId}/checks`, body: request }),
   'POST /factory/checks': t => ({ body: { ...request, machine: t.desk.machineId, repository: REPO } }),
+  'POST /factory/holds/:id/go-on': () => ({ path: '/factory/holds/hld_1/go-on', body: request }),
   'POST /factory/deliveries/:id/refresh': () => ({ path: '/factory/deliveries/dlv_1/refresh', body: request }),
   'POST /factory/proposals/:id/accept': () => ({ path: '/factory/proposals/prp_1/accept', body: { ...request, mark: 'm' } }),
   'POST /factory/proposals/:id/dismiss': () => ({ path: '/factory/proposals/prp_1/dismiss', body: request }),
@@ -79,7 +80,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
 const IN_A_CHAT = / in a (new )?Factory chat/
 
 const ALLOWED = [
-  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/connections/:holderId/check', 'POST /machines/:id/look', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'DELETE /machines/:id/hub/guests/:guest', 'PUT /machines/:id/hub/guests/:guest/limit', 'PUT /machines/:id/hub',
+  'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/connections/:holderId/check', 'POST /machines/:id/look', 'POST /machines/:id/same', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'DELETE /machines/:id/hub/guests/:guest', 'DELETE /machines/:id/hub/former/:guest/name', 'PUT /machines/:id/hub/guests/:guest/limit', 'PUT /machines/:id/hub',
   'POST /runs', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
   'POST /factory/projects/:id/stop-all', 'POST /factory/work-orders/:id/leave-line',
 ]
@@ -154,7 +155,7 @@ test('nothing that starts or answers a work run gets around the switch from insi
   await s.turn(s.person, false)
   const { accountId } = s.person
   await assert.rejects(s.runs.answer(accountId, run.id, { text: 'UTC' }), { code: 'factory_off' })
-  await assert.rejects(s.runs.start(accountId, { sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), { code: 'factory_off' })
+  await assert.rejects(s.runs.start(accountId, { startedBy: accountId, sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), { code: 'factory_off' })
   assert.equal((await s.attempt(1)).state, 'waiting_input')
   await s.settle(s.runs.stop(accountId, run.id))
   assert.equal((await s.attempt(1)).state, 'stopped')

@@ -92,3 +92,10 @@ test('with its quotes taken out, a text keeps every other part from someone else
   assert.deepEqual(withoutQuotes(quote, [[0, quote.length]]), { text: '', quoted: [] })
   assert.deepEqual(withoutQuotes('Mine and theirs', [[9, 15]]), { text: 'Mine and theirs', quoted: [[9, 15]] })
 })
+
+test('with room left for one unit before a sign of two, the text ends without a part of the sign', () => {
+  for (const spans of [[], [[9, 20]], [[0, 9]]] as [number, number][][]) {
+    const said = withBlocks('123456789😀 and more', spans, 10)
+    assert.ok(said.isWellFormed() && !said.includes('\ufffd') && said.includes('[…]'), JSON.stringify(said))
+  }
+})

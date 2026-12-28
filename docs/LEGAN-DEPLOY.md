@@ -9,7 +9,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app) and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app), `factory.legan.app`, `router.legan.app` and `bot.legan.app` (see Open the address of a product): one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 | Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 | Design Worker | `legan-storybook` on `design.legan.app` (custom domain), static assets from `app/storybook-static` and no Worker code, configured in `app/wrangler.jsonc` |
@@ -27,6 +27,7 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `TASK_ORIGIN` | Set by `railway config apply` to `https://task.legan.app`; apply it only after that domain is live. At `legan.app` the server takes every address from `server/src/platform/products.json`; this value changes nothing there while the list has the same address. An address that the list lacks would be accepted too. A backend older than that list reads it, so it stays set for a rollback. Elsewhere it is the address that links in emails and Telegram messages open, and equals `SITE_ORIGIN` when it is not set | no |
 | `FACTORY_ORIGIN` | Set by `railway config apply` to `https://factory.legan.app`; apply it only after that domain is live. Kept for a rollback, like `TASK_ORIGIN`. Elsewhere nobody can save at the Factory's address when it is not set | no |
 | `FACTORY_BUILDERS` | Set by hand on `api`: the ids of the workspaces that may build in the software factory, with commas between them. Not set or empty, nobody may build. A value that is not an id stops the server from starting. The server reads it when it starts, and a build that still waits for a workspace taken off the list is stopped. Never write the value in this repository | no |
+| `FACTORY_LIMIT_HOLD` | Set by hand on `api`: the ids of the workspaces whose waiting builds are held when a build of the same press on the same AI account stops at a plan limit, with commas between them. Not set or empty, every build starts and stops by itself. A value that is not an id stops the server from starting. The server reads it when it starts, and ends the holds of a workspace taken off the list. The way back is to empty the value. Go back to an older server version only when no run waits with the cause `plan_limit` any more. Never write the value in this repository | no |
 | `WINDOWS_TRIES` | Set by hand on `api`, only for a try by hand: the ids of the workspaces whose Windows computers get documents and chats, with commas between them. Not set or empty, no Windows computer gets them, and the work waits and says why. A value that is not an id stops the server from starting. The server reads it when it starts. The app goes on saying that no work starts on Windows. Never write the value in this repository | no |
 | `HOST` | Set by `railway config apply` to `0.0.0.0` | no |
 | `FILES_DIR` | Set by `railway config apply` to `/data/files` | no |
@@ -196,6 +197,27 @@ When the pages say nobody is sent to `office.legan.app`, `rollback` also asks Cl
 Nothing refuses a rollback in Railway's own page, or `NEXT_ADDRESS` written by hand. Use only `node ci/ops.mjs rollback` and `node ci/ops.mjs move next`. What it does and how to get out is in the list above.
 
 `task.legan.app` stays a domain of the Worker after the switch. Unsent text, sign-ins and old links are there.
+
+### Open the address of a product
+
+A product that isn't the main app gets its own address in two releases, so that the server and the Worker know it before anyone is sent there. The product list says which one it is:
+
+| | The address | Its pages, such as `/router` |
+| --- | --- | --- |
+| `"open": false` | No domain | In Office |
+| `"open": false, "ready": true` | Every page goes to the same page of Office | In Office |
+| `"open": true` | The product | At its address |
+
+A ready address answers `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` itself. No page links to it. Office and the Factory ask it for unsent text one second after they start. That is one more request to the Worker for each ready address, once an hour in each browser.
+
+A browser keeps its copy of `/kept` for an hour, under a name made from the page, its headers and the whole list of addresses. Every release or switch that changes one of them changes the name, so a page opened after it asks for the new copy. A page from before goes on with the old one. So an address that left the list can still be shown inside an older page of ours for up to an hour, plus the time that page stays open, whatever the switch says. Never give such an address or its domain to anyone else on the switch alone: keep it ours and on the Worker.
+
+1. Release the list with `"ready": true` and the domain in `site/wrangler.jsonc`: `node ci/ops.mjs deploy --dry-run`, then without `--dry-run`. The first deploy creates the domain and its certificate. It waits for the address like for the others, at most 10 minutes, then prints a note and goes on. So a green deploy doesn't prove that the address is up: step 2 does.
+2. Check with `node ci/ops.mjs status`. The line `Router, ready` must say that `router.legan.app` goes to `office.legan.app`, saves and never redirects `/api`. A computer that asked for the address too early can remember "not found" for 30 minutes.
+3. Release the change that says `"open": true`: again first with `--dry-run`. It can follow as soon as step 2 is right. `deploy` refuses while the address doesn't lead to Office yet or, when the site goes first, while the live server doesn't know it. A tab that was open before reads the addresses again when a person logs out there, so it reaches the new one too.
+4. Check with `node ci/ops.mjs status`: `router.legan.app` opens.
+
+To go back: `node ci/ops.mjs rollback --to <the commit of step 1 or a later one before step 3> --dry-run`, then without `--dry-run`. The address leads to Office again. Messages and comments typed there come to Office a second after it starts, a half-written issue or document at the start after that. Until then they are at `/app/unsent` of that address, and logging out names them. A rollback past step 1 is refused while the product is open and names the commit to go to first. After that it needs `--lose-new-address`, because people may still have unsent text there. After a rollback of only the backend past step 1, nobody can sign in at `/app/unsent` of that address, but Office still brings the text over.
 
 ## Deploy the docs
 

@@ -241,8 +241,8 @@ export function createAgentLane(factory: Factory): Lane {
   }
 
   const change = <T>(place: Place, make: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
-    if (!(await runs.holdRunning(tx, place.accountId, place.run as RunId))) throw closed()
     await store.lock(tx, place.accountId)
+    if (!(await runs.holdRunning(tx, place.accountId, place.run as RunId))) throw closed()
     await requireOn(off, tx, place.accountId)
     return make(tx)
   })

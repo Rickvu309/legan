@@ -30,16 +30,18 @@ export function createTries({ requireAccount, platform, records, machines, runs,
     return found?.data && !found.deleted ? { ...found.data, id } : null
   }
 
-  const start = async (tx: Tx, accountId: AccountId, { machine, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
+  const start = async (tx: Tx, accountId: AccountId, person: AccountId, { machine: asked, repository, requestId: request }: z.output<typeof askBody>): Promise<CheckTry> => {
     await requireOn(buildGate, tx, accountId)
+    const { machine } = await machines.followed(tx, accountId, person, { machine: asked })
     const id = tryId(machine, repository)
     const last = await saved(tx, accountId, id)
     if (last?.state === 'running') return last
-    const block = await machines.checksBlock(tx, accountId, { machine, repository })
+    const block = await machines.checksBlock(tx, accountId, person, { machine, repository })
     if (block) throw new HttpError(409, block.reason, block.text)
     const computer = await records.get(accountId, 'computers', machine, { tx })
     if (!computer?.data?.repos?.find(repo => repo.key === repository)?.checks.length) throw new HttpError(409, 'no_checks', `${repository} has no checks on this computer. Add one there with legan repo add . --check "<command>".`)
     const started = await runs.start(accountId, {
+      startedBy: person,
       sessionId: id, requestId: `try:${id}:${request}`, message: 'Try the checks', machineId: machine as MachineId,
       work: { action: 'checks', order: null, key: null, attempt: null, repository, commit: null, install: true, online: true },
     }, { tx })
@@ -64,7 +66,7 @@ export function createTries({ requireAccount, platform, records, machines, runs,
       app.post('/factory/checks', async c => {
         const accountId = await requireAccount(c)
         const asked = askBody.parse(await c.req.json())
-        return c.json({ tried: await store.once(accountId, `try:${asked.requestId}`, tx => start(tx, accountId, asked)) })
+        return c.json({ tried: await store.once(accountId, `try:${asked.requestId}`, tx => start(tx, accountId, accountId, asked)) })
       })
     },
   }

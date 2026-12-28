@@ -44,6 +44,29 @@ for (const [kind, name] of [['lgg', 'a permission to lend an account'], ['lgh', 
   })
 }
 
+test('a whole key of a hub is hidden wherever it stands in a text, whole or cut at every place', () => {
+  const kinds = ['lgg', 'lgh', 'lgj', 'lgi'].map(kind => `${kind}_${mixed(10)}-_a`)
+  const check = (text, whole) => {
+    assert.equal(redact(text), whole)
+    for (let cut = 0; cut <= text.length; cut++) {
+      const hider = hiding({})
+      assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), whole, `cut at ${cut}`)
+    }
+    const hider = hiding({})
+    let sent = ''
+    for (const letter of text) assert.ok(whole.startsWith(sent += hider.push(letter)))
+    assert.equal(sent + hider.end(), whole)
+  }
+  for (const [at, first] of kinds.entries()) for (let size = 1; size < first.length; size++) {
+    const key = kinds[(at + 1) % kinds.length]
+    const begun = first.slice(0, size)
+    const shown = `see ${size < 4 ? begun : ''}${MARK}`
+    const more = [begun, key].some(one => one.startsWith('lgi_')) ? '' : MARK
+    for (const [after, left] of [['', ''], [' now', ' now'], [key, more]]) check(`see ${begun}${key}${after}`, `${shown}${left}`)
+    if (size >= 4) check(`see ${begun}${key.slice(0, size)}${key} now`, `${shown} now`)
+  }
+})
+
 test('each key and code of a hub, alone or right after another one, comes out in two pieces as it does whole, wherever it is cut', () => {
   const kinds = ['lgg', 'lgh', 'lgj', 'lgi'].map(kind => `${kind}_${mixed(10)}-_a`)
   const [code] = kinds.slice(-1)
@@ -99,7 +122,7 @@ test('after Bearer and Basic a key is hidden, and words stay', () => {
 
 test('hiding keys in a long text takes a moment', () => {
   const fill = part => part.repeat(Math.ceil(LONG / part.length)).slice(0, LONG)
-  const parts = [`${HEAD}-`, `${HEAD}${mixed(2)}.`, 'a-', 'a.', '-----BEGIN ', `-----BEGIN ${'PRIVATE'} KEY-----\n+`, 'sk-', 'ghp_', 'Bearer ', 'authorization:Bearer ', 'a://', 'a://a:', ' ', '\n']
+  const parts = [`${HEAD}-`, `${HEAD}${mixed(2)}.`, 'a-', 'a.', '-----BEGIN ', `-----BEGIN ${'PRIVATE'} KEY-----\n+`, 'sk-', 'ghp_', 'lgg_', 'Bearer ', 'authorization:Bearer ', 'a://', 'a://a:', ' ', '\n']
   const texts = [...parts.map(fill), `${fill(`${HEAD}-`)}.${mixed(2)}.a`, `Bearer ${fill('A-')}1`, `Bearer ${fill('A/b.')}1`, `Bearer${fill(' ')}`, `${'a.'.repeat(30)}://${fill('x')}`]
   const code = `import { redact } from ${JSON.stringify(MODULE)}\nlet text = ''\nfor await (const part of process.stdin.setEncoding('utf8')) text += part\nredact(text)`
   const late = []
@@ -290,7 +313,7 @@ test('ordinary text goes on without a wait that a person sees', () => {
 
 test('a long text in small pieces takes a moment, and so does its end', () => {
   const fill = part => part.repeat(Math.ceil(LONG / part.length)).slice(0, LONG)
-  const texts = [`${HEAD}-`, 'a.', 'Bearer ', 'a://a:', `-----BEGIN ${'PRIVATE'} KEY-----\n+`, 'The plan is ready. '].map(fill).concat(`Bearer ${fill('A-')}1`, `sk-${fill('a')}`, `a://${fill('x')}`, `Bearer${fill(' ')}`)
+  const texts = [`${HEAD}-`, 'a.', 'lgg_', 'Bearer ', 'a://a:', `-----BEGIN ${'PRIVATE'} KEY-----\n+`, 'The plan is ready. '].map(fill).concat(`Bearer ${fill('A-')}1`, `sk-${fill('a')}`, `a://${fill('x')}`, `Bearer${fill(' ')}`)
   const code = `import { hiding, redact } from ${JSON.stringify(MODULE)}\nlet text = ''\nfor await (const part of process.stdin.setEncoding('utf8')) text += part\nconst hider = hiding({})\nlet sent = ''\nfor (let at = 0; at < text.length; at += 20) { sent += hider.push(text.slice(at, at + 20)); hiding(process).tail(text.slice(at, at + 20), 2000) }\nif (sent + hider.end() !== redact(text)) process.exit(1)`
   const late = []
   for (const [at, input] of texts.entries()) if (spawnSync(process.execPath, ['--input-type=module', '-e', code], { input, timeout: MOMENT_MS, killSignal: 'SIGKILL' }).status !== 0) late.push(at)

@@ -43,7 +43,7 @@ async function working() {
   const three = async (issueId: string) => ({ asking: await asks(issueId), running: await takes(issueId), waiting: await s.start({ issueId }) })
   const states = async (all: Awaited<ReturnType<typeof three>>) => Promise.all([all.running, all.waiting, all.asking].map(async ({ id }) => (await s.run(id)).state))
   const settles = () => s.platform.outbox.drain()
-  const inbox = async (sessionId: string) => (await s.records.list(accountId, 'inbox')).flatMap(({ data }) => (data?.['session'] === sessionId ? [data['outcome']] : []))
+  const inbox = async (sessionId: string) => (await s.records.list(accountId, 'inbox')).flatMap(({ data }) => (data?.['session'] === sessionId ? [{ outcome: data['outcome'], line: data['line'], read: data['read'] }] : []))
   return { ...s, accountId, laptop, change, takes, says, asks, three, states, settles, inbox }
 }
 
@@ -58,12 +58,15 @@ test('running, waiting and asking work ends once its private issue is deleted, a
   assert.deepEqual([running?.reason, running?.error, running?.stopRequested], ['issue_gone', ENDED, true])
   assert.deepEqual([waiting?.reason, waiting?.error], ['issue_gone', 'Its issue was deleted before the work started.'])
   assert.deepEqual([asking?.reason, asking?.error], ['issue_gone', ENDED])
-  assert.deepEqual(await s.inbox(all.asking.sessionId), ['stopped'], 'the inbox no longer asks')
+  assert.deepEqual([asking?.interrupted, asking?.stopRequested], [true, true])
+  assert.deepEqual(await s.inbox(all.asking.sessionId), [{ outcome: 'interrupted', line: 'Legan stopped before finishing', read: true }], 'the inbox no longer asks')
   await assert.rejects(s.runs.answer(s.accountId, all.asking.id, { text: '2025' }), { code: 'not_waiting' })
   assert.deepEqual((await s.poll(s.laptop, undefined, [all.running.id])).map(command => [command.type, command.type === 'stop' && command.runId]), [['stop', all.running.id]])
   assert.equal(await s.says(all.running, { type: 'stopped' }), 200)
   const ended = await s.run(all.running.id)
   assert.deepEqual([ended.state, ended.reason, ended.error], ['stopped', 'issue_gone', ENDED])
+  assert.deepEqual([ended.interrupted, ended.stopRequested], [true, true])
+  assert.deepEqual(await s.inbox(all.running.sessionId), [])
 })
 
 test('nothing ends when an open issue is deleted, or when an issue becomes private while it lives', async () => {
@@ -107,7 +110,23 @@ test('work that the person had already stopped keeps their Stop as its end', asy
   await s.settles()
   assert.equal(await s.says(spec, { type: 'stopped' }), 200)
   const run = await s.run(spec.id)
-  assert.deepEqual([run.state, run.reason, run.error], ['stopped', null, null])
+  assert.deepEqual([run.state, run.reason, run.error, run.interrupted, run.stopRequested], ['stopped', null, null, false, true])
+})
+
+test('the list of latest work says who ended it as the work itself does', async () => {
+  const s = await working()
+  await s.change(put('SHUT', SHARED), put('OPEN', OPEN))
+  const stopped = await s.takes('OPEN')
+  await s.runs.stop(s.accountId, stopped.id)
+  const all = await s.three('SHUT')
+  await s.change({ id: 'SHUT', op: 'patch', data: { project: null } }, remove('SHUT'))
+  await s.settles()
+  for (const spec of [all.running, stopped]) assert.equal(await s.says(spec, { type: 'stopped' }), 200)
+  const latest = await s.runs.latest(s.accountId)
+  for (const [{ id }, legan] of [[all.running, true], [all.asking, true], [all.waiting, true], [stopped, false]] as const) {
+    const [run, listed] = [await s.run(id), latest.find(one => one.id === id)]
+    assert.deepEqual([run.state, run.interrupted, listed?.state, listed?.interrupted], ['stopped', legan, 'stopped', legan])
+  }
 })
 
 test('a later message of the chat ends too, also when it names no issue', async () => {
@@ -154,6 +173,28 @@ test('an offline device that deletes and undoes in one batch ends nothing, and o
   assert.deepEqual((await s.platform.outbox.waiting<{ issues: string[] }>([ISSUES_GONE_TOPIC])).map(({ issues }) => issues), [['AGAIN']])
   await s.settles()
   assert.deepEqual([(await s.run(kept.id)).state, (await s.run(old.id)).state], ['running', 'stopping'])
+})
+
+test('each chat of a deleted issue ends on its own', async () => {
+  const s = await working()
+  await s.change(put('SHUT', SHARED))
+  const [first, second] = [await s.takes('SHUT', { sessionId: 'ses-a' }), await s.takes('SHUT', { sessionId: 'ses-b' })]
+  await s.change({ id: 'SHUT', op: 'patch', data: { project: null } }, remove('SHUT'))
+  const { db } = s.platform
+  const real = db.tx
+  db.tx = (fn => real.call(db, tx => fn({ ...tx, query: ((sql, params) => {
+    if (params?.includes('ses-a')) throw new Error('not now')
+    return tx.query(sql, params)
+  }) as Tx['query'] }))) as typeof db.tx
+  try {
+    await s.settles()
+  } finally {
+    db.tx = real
+  }
+  assert.deepEqual([(await s.run(first.id)).state, (await s.run(second.id)).state], ['running', 'stopping'])
+  s.platform.clock.advance(5000)
+  await s.settles()
+  assert.equal((await s.run(first.id)).state, 'stopping')
 })
 
 async function countQueries(s: Bench, act: () => Promise<unknown>): Promise<number> {

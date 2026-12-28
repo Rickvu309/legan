@@ -1,0 +1,79 @@
+sign-in bot
+note Router is ready: its address leads every page to Office
+move on
+move split
+move ready router
+address router
+open /
+url {site}/login?app=office
+mail-later
+sign-in-here
+url {office}/
+drawn
+address router
+go /router?from=old-link
+url {office}/
+url /router?from=old-link
+drawn
+note It opens, and a draft typed there is not sent
+move open router
+address office
+go /router
+url {router}/
+url /router
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+press Escape
+unsent router has Count the beans
+note The release goes back. The same link leads to Office, and the draft is there after the next page load
+move ready router
+address router
+go /router
+url {office}/
+drawn
+address office
+unsent router has Count the beans
+asks-first router
+reload
+drawn
+unsent router has no Count the beans
+unsent office has Count the beans
+go /issues
+drawn
+click button New issue
+find dialog New issue
+value textbox Issue title = Count the beans
+press Escape
+note Router opens again: no new sign-in, and the draft is still there once
+move open router
+address router
+go /router
+url {router}/
+url /router
+drawn
+unsent office has Count the beans
+unsent router has no Count the beans
+note A message to Legan is half written there, in the panel that Mod J opens. The address goes back once more, and logging out in Office asks about it and the started issue, and reaches the address that is only ready
+press Mod+j
+find complementary Agent
+in complementary Agent: fill textbox Message Legan = Ask Ann about the lids
+unsent router has Ask Ann about the lids
+move ready router
+address office
+go /issues
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 2 drafts aren’t finished yet
+see New issue “Count the beans”
+click button Log out and lose them
+url {site}/login
+signed-out office
+asks-for-sign-in router
+signed-out site
+unsent office has no Count the beans
+unsent router has no Count the beans
+unsent office has no Ask Ann about the lids
+unsent router has no Ask Ann about the lids

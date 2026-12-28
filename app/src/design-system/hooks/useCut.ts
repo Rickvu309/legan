@@ -2,6 +2,9 @@ import { useCallback, useRef, useState, type ReactNode } from 'react'
 
 const LAYOUT_UNIT = 1 / 64
 
+const UNSEEN = '.sr-only'
+const WORDLESS = `${UNSEEN}, .avatar, svg`
+
 type BoxSide = 'paddingLeft' | 'paddingRight' | 'borderLeftWidth' | 'borderRightWidth'
 
 function scaleOf(el: HTMLElement, style: CSSStyleDeclaration) {
@@ -23,6 +26,9 @@ function room(el: HTMLElement, style: CSSStyleDeclaration, scale: number) {
 function textWidth(el: HTMLElement, scale: number) {
   const range = document.createRange()
   range.selectNodeContents(el)
+  const { firstElementChild: first, lastElementChild: last } = el
+  if (first?.matches(UNSEEN) && first === el.firstChild) range.setStartAfter(first)
+  if (last?.matches(UNSEEN) && last === el.lastChild) range.setEndBefore(last)
   return range.getBoundingClientRect().width / scale
 }
 
@@ -88,7 +94,34 @@ export function useCut<T extends HTMLElement = HTMLElement>(): [(el: T | null) =
 
 export const isPlainText = (value: ReactNode) => typeof value === 'number' || typeof value === 'string' && value !== ''
 
+function shownText(el: Element): string {
+  let text = ''
+  for (const node of el.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) text += node.nodeValue
+    if (node.nodeType !== Node.ELEMENT_NODE) continue
+    const part = node as Element
+    const { display } = getComputedStyle(part)
+    if (display === 'none' || part.matches(WORDLESS)) continue
+    const inLine = part.tagName !== 'BR' && (display === 'inline' || display === 'contents')
+    text += inLine ? shownText(part) : ` ${shownText(part)} `
+  }
+  return text
+}
+
+export const wordsOf = (value: ReactNode, el: Element | null) => isPlainText(value) ? String(value) : el ? shownText(el).replace(/\s+/g, ' ').trim() : ''
+
+function isCutInside(el: HTMLElement) {
+  return isCut(el) || [...el.querySelectorAll<HTMLElement>('*')].some(part => {
+    const { textOverflow, webkitLineClamp } = getComputedStyle(part)
+    return (textOverflow === 'ellipsis' || webkitLineClamp !== 'none') && isCut(part)
+  })
+}
+
 export function useCutTip<T extends HTMLElement = HTMLElement>(text: ReactNode) {
   const ref = useRef<T>(null)
-  return [ref, () => isPlainText(text) && ref.current && isCut(ref.current) ? text : ''] as const
+  return [ref, () => {
+    const el = ref.current
+    if (!el || (isPlainText(text) ? !isCut(el) : el.querySelector('[title]:hover') || !isCutInside(el))) return ''
+    return wordsOf(text, el)
+  }] as const
 }

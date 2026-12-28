@@ -10,7 +10,7 @@ import { useDates } from './dates.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
-import { ComputersPlace, ON_WINDOWS, computerLine, computerMark } from './computerFacts.ts'
+import { ComputersPlace, ON_WINDOWS, SAME_COMPUTER, computerLine, computerMark } from './computerFacts.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
@@ -39,7 +39,7 @@ function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
   const d = useDates()
   const seen = computer.lastSeenAt ? `Last seen ${recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}.` : 'Not connected yet.'
   return (
-    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={`${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
+    <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={computer.sameAs ? SAME_COMPUTER : `${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
       <ComputerState computer={computer} /><Go />
     </SettingsRow>
   )

@@ -35,6 +35,8 @@ for (const [written, shown] of [
   ['- Hợp đồng (2026) (id: doc-5): 3 trang', '- Hợp đồng (2026): 3 trang'],
   ['Both of them (doc-1) (doc-3) stay', 'Both of them (Memo) (Rules) stay'],
   ['(document id doc-1) and the first (mã tài liệu doc-1-b)', 'Memo and the first (Memo B)'],
+  [`I would cut Rule 2 from ${RULES} ("Office rules").`, 'I would cut Rule 2 from Office rules.'],
+  [`Rule 2 of ${DECK} (**Board deck (Q4)**) and ${PRICES} (the old one)`, 'Rule 2 of Board deck (Q4) and Price list (the old one)'],
   ['doc-1, doc-1-b and ISS-1-doc-1', 'Memo, Memo B and ISS-1-doc-1'],
   [`Open https://legan.app/document/${RULES} to see it.`, `Open https://legan.app/document/${RULES} to see it.`],
   ['A doc-level rule in ISS-1 (ABC-2), - [ ] todo (or not)', 'A doc-level rule in ISS-1 (ABC-2), - [ ] todo (or not)'],
@@ -46,7 +48,7 @@ for (const [written, shown] of [
 test('ids of closed documents do not decide the language, and a very long line is read at once', () => {
   assert.equal(withoutDocumentIds(`Tôi sửa ${SHUT} và xóa ${SHUT}.`, TITLES), 'Tôi sửa một tài liệu và xóa một tài liệu.')
   const began = performance.now()
-  for (const part of ['a', 'a.', 'a+', ' ', '(doc-', 'doc-']) for (const text of [`${part.repeat(50_000)} doc-1`, `${part.repeat(50_000)})`, `(${part.repeat(50_000)}) doc-1`, `(${part.repeat(50_000)} doc-1)`]) beforeOpenId(withoutDocumentIds(text, TITLES))
+  for (const part of ['a', 'a.', 'a+', ' ', '(doc-', 'doc-', '(', '(id ', 'doc-1 ("Memo']) for (const text of [`${part.repeat(50_000)} doc-1`, `${part.repeat(50_000)})`, `(${part.repeat(50_000)}) doc-1`, `(${part.repeat(50_000)} doc-1)`]) beforeOpenId(withoutDocumentIds(text, TITLES))
   assert.ok(performance.now() - began < 2000)
 })
 
@@ -56,6 +58,11 @@ test('while an answer is written, an id is held back until it is whole, wherever
     const shown = withoutDocumentIds(beforeOpenId(written.slice(0, at)), TITLES)
     assert.doesNotMatch(shown, /doc-/, written.slice(0, at))
   }
+  for (const inside of [RULES, `id: ${RULES}`, `mã tài liệu ${RULES}`, `\`${DECK}\``, `/document/${RULES}`]) {
+    const line = `In Office rules (${inside}`
+    for (let at = line.indexOf('('); at <= line.length; at++) assert.equal(withoutDocumentIds(beforeOpenId(line.slice(0, at)), TITLES), at === line.indexOf('(') ? 'In Office rules ' : 'In Office rules', line.slice(0, at))
+  }
+  for (const plain of ['Rule 3 (the first', 'Rule 3 (both, ', 'Rule 3 (decided', 'Rule 3 (ISS-1', 'Rule 3 (old)', '- [x] d']) assert.equal(beforeOpenId(plain), plain)
   assert.equal(beforeOpenId('I would cut'), 'I would cut')
 })
 

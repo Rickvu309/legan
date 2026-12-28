@@ -354,6 +354,53 @@ test('a command that its sandbox can’t be arranged for is not run, and the res
   assert.match(JSON.stringify(failed), /install command could not start.*Make that folder readable for your user\./s)
 })
 
+const WHY = 'Make that folder readable for your user.'
+const refusing = when => {
+  let saved = false
+  return { ...plainly, contained: (command, place) => {
+    saved ||= command === 'git add -A'
+    if (saved && when(command)) throw new NotArranged(WHY)
+    return plainly.contained(command, place)
+  } }
+}
+const PREPARES = command => command.startsWith('git read-tree')
+const nth = (at, is) => { let seen = 0; return command => is(command) && ++seen === at }
+
+test('a check whose code can’t be put back safely is not run and says why, and the checks around it keep their results', UNIX, async t => {
+  const b = await builder(t, { checks: ['true', 'echo second', 'echo third'], sandbox: refusing(nth(2, PREPARES)) })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(done.evidence.checks.map(({ status, reason }) => [status, reason]), [['passed', undefined], ['not_run', WHY], ['passed', undefined]])
+})
+
+test('when the code for the checks can’t be prepared safely, the build keeps its changes and each check says why', UNIX, async t => {
+  const b = await builder(t, { checks: ['true', 'echo second'], sandbox: refusing(PREPARES) })
+  const done = await b.last(b.order(FIX))
+  assert.equal(done.type, 'done', done.error)
+  assert.deepEqual(done.evidence.checks.map(({ status, reason }) => [status, reason]), [['not_run', WHY], ['not_run', WHY]])
+  assert.deepEqual(done.evidence.files.map(({ path }) => path), ['src/sum.js'])
+})
+
+test('the copies of a build are removed also when the command that tidies it can’t start', UNIX, async t => {
+  const refused = []
+  const b = await builder(t, { install: 'true', sandbox: { ...plainly, contained: (command, place) => {
+    if (!command.startsWith('chmod -R')) return plainly.contained(command, place)
+    refused.push({ folder: basename(join(place.folder, '..')), copies: ['tmp', 'home'].filter(name => existsSync(join(place.folder, '..', name))) })
+    throw new NotArranged(WHY)
+  } } })
+  const asked = await b.last(b.order("done('LEGAN_QUESTION: Which rounding?')"))
+  assert.equal(asked.type, 'question', asked.error)
+  const [folder] = readdirSync(b.home.work).filter(name => name.startsWith('order-'))
+  assert.deepEqual(refused, [{ folder, copies: ['tmp', 'home'] }])
+  assert.deepEqual(readdirSync(join(b.home.work, folder)).filter(name => /^(?:aside-|keeping|kept|tmp|home)/.test(name)), [], 'no copy is left')
+})
+
+test('a build with Codex says why its commands can’t start when a folder is the reason', UNIX, async t => {
+  const b = await builder(t, { sandbox: { ...plainly, problem: async () => WHY, arrangedState: () => ({ problem: WHY, fix: [] }) } })
+  const last = await b.last(b.order(FIX, {}, { agent: 'codex', model: undefined }))
+  assert.deepEqual([last.type, last.reason, last.error], ['failed', 'sandbox_unavailable', WHY])
+})
+
 test('no check runs beside something that could not be ended, and each one says why', UNIX, async t => {
   const b = await builder(t, { checks: ['echo one > ../ran-one', 'echo two > ../ran-two'] })
   const lines = []

@@ -1,7 +1,8 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
-import type { Block, BlockType } from '../../../../../shared/index.ts'
-import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast } from '../../../design-system/index.ts'
+import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
+import type { Block, BlockType, PictureBlock } from '../../../../../shared/index.ts'
+import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
+import { available } from '../../../lib/available.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
@@ -18,10 +19,14 @@ import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
+import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
+import { looksLikePicture } from './pictureFile.ts'
+import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string }
+type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -54,6 +59,7 @@ const SLASH: SlashItem[] = [
   { id: 'code', label: 'Code block', icon: 'edCode', to: { type: 'code' } },
   { id: 'callout', label: 'Callout', icon: 'edCallout', to: { type: 'callout' } },
   { id: 'table', label: 'Table', icon: 'iTable' },
+  { id: 'picture', label: 'Picture', icon: 'picture' },
   { id: 'issue', label: 'Link an issue', icon: 'issue' },
   { id: 'doc', label: 'Link a document', icon: 'docRow' },
   { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
@@ -218,7 +224,7 @@ const CodeBlock = memo(function CodeBlock({ b, reg, readOnly, on, changed }: Cod
 const cellBlock = (table: string, row: number, column: number, runs: Run[]): EdBlock => withRuns({ id: cellId(table, row, column), type: 'cell' as const }, runs)
 
 function pastedRuns(pasted: PastedBlock[]): Run[] {
-  const lines = pasted.flatMap(p => (p.type === 'table' ? cellsOf(p).map(row => concatRuns(...row.flatMap((cell, i) => (i ? [[{ text: ' ' }], cell] : [cell])))) : [p.type === 'code' ? [{ text: p.text }] : p.runs]))
+  const lines = pasted.flatMap(p => (p.type === 'table' ? cellsOf(p).map(row => concatRuns(...row.flatMap((cell, i) => (i ? [[{ text: ' ' }], cell] : [cell])))) : [p.type === 'code' ? [{ text: p.text }] : p.type === 'picture' ? (p.alt ? [{ text: p.alt }] : []) : p.runs]))
   return concatRuns(...lines.flatMap((line, i) => (i ? [[{ text: '\n' }], line] : [line])))
 }
 
@@ -322,10 +328,11 @@ type Props = {
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
+  takesPictures?: boolean
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, controls }: Props) {
+export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -340,8 +347,18 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const documents = useStore(s => s.documents)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
-  const show = (next: EdBlock[]) => { setBlocks(next); onChange?.(next as Block[]) }
-  const commit = (next: EdBlock[]) => { if (controls) history.note(blocks, next); show(next) }
+  const pictured = useRef(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const pictureAt = useRef<string | null>(null)
+  const pictures = usePictureUploads(() => latest.current.arrived())
+  const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
+  const commit = (next: EdBlock[]) => { if (controls || pictured.current) history.note(blocks, next); show(next) }
+  const arrived = () => {
+    const next = filled(blocks, pictures.stored)
+    if (next === blocks) return
+    if (sentOf(next).length === sentOf(blocks).length) setBlocks(next)
+    else show(next)
+  }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
   const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
   const shownFields = (): Field[] => {
@@ -378,7 +395,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   useLayoutEffect(() => {
     if (!incoming || incoming === adopted.current) return
     adopted.current = incoming
-    const next = incoming.length ? incoming : [newBlock()]
+    const next = withWaiting<EdBlock>(incoming.length ? incoming : [newBlock()], blocks)
     const kept = new Set(next.map(b => b.id))
     const active = Object.keys(refs.current).find(id => refs.current[id] && refs.current[id] === document.activeElement)
     const keeps = (id: string) => kept.has(cellAt(id)?.table ?? id)
@@ -408,8 +425,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
-  const slashItems = slash ? SLASH.filter(s => s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
-  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : SLASH.length - 1), Math.max(0, slashItems.length - 1)) : 0
+  const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
+  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : slashItems.length - 1), Math.max(0, slashItems.length - 1)) : 0
   useLayoutEffect(() => {
     const list = slashList.current, item = list?.querySelector<HTMLElement>('.active')
     if (!item || !list) return
@@ -426,8 +443,57 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       const after = newBlock()
       commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [t, after] : [x])))
       focus(after.id, 'start')
-    } else if (item.id === 'legan') { replace(b.id, withText(b, '')); focus(b.id, 'start'); onAskLegan?.() }
+    } else if (item.id === 'picture') { replace(b.id, withText(b, '')); focus(b.id, 'start'); choosePictures(b.id) } else if (item.id === 'legan') { replace(b.id, withText(b, '')); focus(b.id, 'start'); onAskLegan?.() }
     else { replace(b.id, withText(b, '')); setPicker({ id: b.id, kind: item.id }) }
+  }
+
+  const choosePictures = (at: string) => {
+    pictureAt.current = at
+    fileInput.current?.click()
+  }
+
+  const addPictures = (files: Iterable<File>, at: string | null) => {
+    const picked = [...files].filter(looksLikePicture)
+    if (!picked.length) {
+      toast('Only pictures can go here', { tone: 'error' })
+      return
+    }
+    const made = picked.map((): EdBlock => ({ id: uid('b'), type: 'picture', file: '', alt: '', width: 640, height: 480 }))
+    const found = at === null ? -1 : idx(at)
+    const i = found < 0 ? blocks.length - 1 : found
+    const here = blocks[i]!
+    const blank = here.type === 'p' && !here.text
+    const below = blank ? here : blocks[i + 1]
+    const next = below && TEXTUAL.includes(below.type) ? below : newBlock()
+    pictured.current = true
+    commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
+    focus(next.id, 'start')
+    made.forEach((block, n) => pictures.start(block.id, picked[n]!))
+  }
+
+  const removePicture = (id: string) => {
+    pictured.current = true
+    const i = idx(id)
+    const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
+    remove(id)
+    if (near) focus(near.id, blocks.indexOf(near) > i ? 'start' : 'end')
+  }
+
+  const leavePicture = (id: string, way: 'up' | 'down') => {
+    const i = idx(id)
+    const to = way === 'up' ? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type)) : blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type))
+    if (to) placeCaret(refs.current[to.id], way === 'up' ? 'end' : 'start')
+  }
+
+  const historyKey = (e: KeyboardEvent): boolean => {
+    if (!(controls || pictured.current) || !(e.metaKey || e.ctrlKey) || e.altKey) return false
+    const key = e.key.toLowerCase()
+    const back = key === 'z' && !e.shiftKey
+    if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
+    if (!controls && !(back ? history.canUndo : history.canRedo)) return false
+    e.preventDefault()
+    goBack(back ? 'undo' : 'redo')
+    return true
   }
 
   const convert = (b: EdBlock, to: Kind) => {
@@ -527,6 +593,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       commit(blocks.flatMap(x => (x.id === at ? [x, table] : [x])))
       focus(cellId(table.id, 0, 0), 'start')
     }),
+    picture: () => {
+      const at = place()
+      choosePictures(at ? cellAt(at.b.id)?.table ?? at.b.id : blocks.at(-1)!.id)
+    },
     undo: () => goBack('undo'),
     redo: () => goBack('redo'),
   }, blocks)
@@ -589,11 +659,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       focus(rule.before.id, rule.caret)
       return
     }
-    if (controls && mod && !e.altKey) {
-      const key = e.key.toLowerCase()
-      const back = key === 'z' && !e.shiftKey
-      if (back || (key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) { e.preventDefault(); goBack(back ? 'undo' : 'redo'); return }
-    }
+    if (historyKey(e)) return
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
@@ -687,6 +753,11 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
       return
     }
+    const files = [...e.clipboardData.files]
+    if (takesPictures && files.length && !plain.trim() && !htmlToBlocks(e.clipboardData.getData('text/html')).length) {
+      addPictures(files, cellAt(b.id)?.table ?? b.id)
+      return
+    }
     const length = (b.text || '').length
     const sel = selectionIn(el) || { start: length, end: length, collapsed: true }
     const runs = blockRuns(b)
@@ -723,9 +794,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       pasted = markdownToBlocks(plain)
       if (!pasted.length) return
     }
+    pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
+    if (!pasted.length) return
+    if (pasted.some(p => p.type === 'picture')) pictured.current = true
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
-      if (p.type === 'table') return { ...p, id: uid('b') }
+      if (p.type === 'table' || p.type === 'picture') return { ...p, id: uid('b') }
       if (p.type === 'code') return newBlock('code', p.text)
       return withRuns(retype(newBlock('p'), p), p.runs)
     })
@@ -765,6 +839,20 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     else window.open(href, '_blank', 'noopener,noreferrer')
   }
 
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    const shown = [...root.current!.querySelectorAll<HTMLElement>('[data-block]')]
+    const at = shown.findLast(el => el.getBoundingClientRect().top <= e.clientY)
+    addPictures(e.dataTransfer.files, at?.dataset['block'] ?? null)
+  }
+
   const slashTop = () => {
     const el = slash && refs.current[slash.id]
     return el ? el.offsetTop + el.offsetHeight + 8 : 0
@@ -773,9 +861,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   let count = 0
   const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
-  const latest = useRef<Handlers>(null!)
+  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void }>(null!)
   useLayoutEffect(() => {
-    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage }
+    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage,
+      arrived, again: pictures.again, leave: leavePicture, back: historyKey,
+      words: (id, alt) => { const b = blocks.find(x => x.id === id); if (b) replace(id, { ...b, alt }) },
+    }
   })
   const [on] = useState((): Handlers => ({
     input: (...args) => latest.current.input(...args),
@@ -786,6 +877,15 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     remove: id => latest.current.remove(id),
     openPage: path => latest.current.openPage(path),
   }))
+  const picturing = useRef(removePicture)
+  useLayoutEffect(() => { picturing.current = removePicture })
+  const [onPicture] = useState((): PictureHandlers => ({
+    words: (...args) => latest.current.words(...args),
+    remove: id => picturing.current(id),
+    leave: (...args) => latest.current.leave(...args),
+    again: id => latest.current.again(id),
+    back: e => { latest.current.back(e) },
+  }))
 
   const render = (b: EdBlock, i: number) => {
     const marked = !!changed?.has(b.id)
@@ -793,6 +893,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
       case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"
@@ -821,7 +922,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
@@ -845,6 +946,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
             : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
+      {!readOnly && takesPictures && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
       {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}
     </div>
   )
@@ -852,6 +954,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
 
 export const blockLines = (bl: EdBlock) => {
   if (bl.type === 'table') return [bl.rows!.map(r => r.join(' | ')).join(' / ')]
+  if (bl.type === 'picture') return [pictureWords(bl.alt)]
   if (bl.type === 'issue') return ['Linked ' + bl.ref]
   if (bl.type === 'doc') return ['Linked document ' + bl.ref]
   return bl.text ? [bl.text] : []

@@ -21,8 +21,10 @@ import {
   alreadyStarted,
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
   ISSUES_GONE_TOPIC,
+  SOURCE_MOVED_TOPIC,
   RUNS_COLLECTION,
   SESSION_SERVER_FIELDS,
   SESSIONS_COLLECTION,
@@ -32,8 +34,10 @@ import {
   type Agent,
   type BuildGate,
   type EventPage,
+  type FilesLooked,
   type HubMoved,
   type IssuesGone,
+  type SourceMoved,
   type IncomingEvent,
   type Material,
   type Standing,
@@ -53,10 +57,13 @@ import {
   type Written,
   type HasMoreResults,
   type SlidesReady,
+  type BuildAsk,
+  type HeldBuilds,
   type ToolCheck,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
+  type WorkInput,
   type WorkRunChanged,
   WORK_TOPIC,
   neverOpen,
@@ -75,7 +82,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -86,8 +93,9 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
-  holdSessions(tx: Tx, accountId: AccountId, sessionIds: readonly string[]): Promise<void>
+  holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
+  buildStarters(tx: Tx, accountId: AccountId, attempts: readonly string[]): Promise<ReadonlyMap<string, AccountId>>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
@@ -266,6 +274,16 @@ function validInputs(inputs: readonly RunFile[]): RunFile[] {
   })
 }
 
+const workOf = (input: StartInput): WorkInput => {
+  const { work, machineId: computer } = input
+  const { message } = withoutEdges(input.message ?? '')
+  if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
+  return {
+    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
+    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy,
+  }
+}
+
 export const runs: Module<RunsHandle> = {
   name: 'runs',
   migrations: new URL('./migrations/', import.meta.url),
@@ -274,11 +292,11 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
-    records.policy('settings', { owner: 'runs' })
-    records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
+    records.policy('settings', { owner: 'runs', reads: 'owner' })
+    records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     records.policy(SESSIONS_COLLECTION, {
-      owner: 'runs', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
+      owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
@@ -286,11 +304,14 @@ export const runs: Module<RunsHandle> = {
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
+    computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
     computers.onReplaced((tx, before, after) => store.computerReplaced(tx, before, after))
     platform.outbox.on<HubMoved>(HUB_MOVED_TOPIC, ({ payload }) => store.hubMoved(payload))
     records.onIssuesDeleted((tx, accountId, issues) => store.issuesDeleted(tx, accountId, issues))
     platform.outbox.on<IssuesGone>(ISSUES_GONE_TOPIC, ({ payload }) => store.issuesGone(payload))
+    platform.outbox.on<SourceMoved>(SOURCE_MOVED_TOPIC, ({ payload }) => store.sourceMoved(payload))
     platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
+    platform.outbox.on<FilesLooked>(FILES_LOOKED_TOPIC, ({ payload }) => store.filesLooked(payload))
 
     let sweeps = 0
     let repairing = false
@@ -340,12 +361,7 @@ export const runs: Module<RunsHandle> = {
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
-        const { work, machineId: computer } = input
-        if (!message || !computer) throw new Error('A work run needs a message and a computer.')
-        const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
-          sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
-        })
+        const queueWork = (tx: Tx) => store.queueWork(tx, accountId, workOf(input))
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
       if (options.tx) throw new Error('Only a work run can start inside a transaction.')
@@ -370,6 +386,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
+        ...(input.chosen && { chosen: input.chosen }),
         inputs,
         retry: false,
         previous: null,
@@ -387,7 +404,7 @@ export const runs: Module<RunsHandle> = {
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
-      if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
+      if (run.work) return store.answerWork(accountId, accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
@@ -410,6 +427,8 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: input.sources ?? [],
+        ...(input.chosen && { chosen: input.chosen }),
+        stillChosen: run.chosen,
         inputs,
         retry: false,
         previous: run.id,
@@ -451,6 +470,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: null,
         machineId: run.requestedMachineId,
         sources: run.sources,
+        stillChosen: run.chosen,
         inputs: await store.ownFiles(accountId, run.id),
         quote: await store.quoteOf(accountId, run.id),
         retry: run.state !== 'done',
@@ -510,7 +530,10 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
-      holdSessions: store.holdSessions,
+      async holdBuilds(tx, accountId, person, sessionIds, builds) {
+        const { resolve, target, owns, queue } = await store.holdBuilds(tx, accountId, person, sessionIds, builds)
+        return { resolve, target, owns, start: input => queue(workOf(input)) }
+      },
       going: store.going,
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
@@ -531,6 +554,7 @@ export const runs: Module<RunsHandle> = {
       closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
+      buildStarters: store.buildStarters,
       buildOf: (tx, accountId, attempt) => store.buildOf(tx, accountId, attempt),
       answersOf: (tx, accountId, order) => store.answersOf(tx, accountId, order),
       textAbove: (accountId, runId, { tx } = {}) => store.textAbove(tx ?? platform.db, accountId, runId),
@@ -629,6 +653,7 @@ export const runs: Module<RunsHandle> = {
             model: body.model ?? null,
             machineId: body.machineId ?? null,
             sources: body.sources ?? [],
+            chosen: 'by the person in the app',
             inputs,
             factory: body.factory ?? null,
             tool: body.tool ?? null,
@@ -669,7 +694,7 @@ export const runs: Module<RunsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json({ run: await answer(accountId, runParam(c), { ...body, inputs }) })
+          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs }) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)

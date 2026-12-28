@@ -15,14 +15,14 @@ const probe: Module = {
   start(_platform, use) {
     handle = use(workspace)
     handle.policy('partNotes', {
-      owner: 'probe',
+      owner: 'probe', reads: 'owner',
       rewrite: async ({ next, past }) => {
         if (next['n'] === failsAt) throw new Error('This change cannot be saved now.')
         return { ...next, places: (await past(['place'])).map(one => one['place']) }
       },
     })
-    handle.policy('partKept', { owner: 'probe', undeletedFields: ['description'], undeleted: async (_tx, _accountId, _id, last) => last })
-    handle.policy('partFilled', { owner: 'probe', rewrite: async ({ next }) => ({ ...next, added: 'x'.repeat(15_000) }) })
+    handle.policy('partKept', { owner: 'probe', reads: 'owner', undeletedFields: ['description'], undeleted: async (_tx, _accountId, _id, last) => last })
+    handle.policy('partFilled', { owner: 'probe', reads: 'owner', rewrite: async ({ next }) => ({ ...next, added: 'x'.repeat(15_000) }) })
     return {}
   },
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import { TRY_AGAIN, sessionOfOrder, type Prepared, type Read } from './attempts.ts'
+import { TRY_AGAIN, oneBuild, sessionOfOrder, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
@@ -28,7 +28,7 @@ const actionBody = z.object({ requestId })
 type Refused = { order: string; reason: string; text: string }
 type Pressed = { id: string; started: string[]; waiting: string[]; refused: Refused[] }
 type Waiting = { order: string; pick: SourcePick }
-type OpenPress = { id: string; waiting: Waiting[]; switchRev: number | null }
+type OpenPress = { id: string; who: AccountId; waiting: Waiting[]; switchRev: number | null }
 type Stopped = { stopped: string[]; removed: string[]; runs: RunId[] }
 
 class NoLongerFree extends Error {}
@@ -62,8 +62,15 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
+const keptPick = async (builds: HeldBuilds, order: WorkOrder, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
+  const { chosen, refused } = await builds.resolve({ repository, pick: asked, sessionId: sessionOfOrder(order.id) })
+  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
+  if (asked) return asked
+  throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
+}
+
 export function createOrderPresses(factory: Factory): Lane {
-  const { requireAccount, platform, records, runs, store, orders, buildGate, starts } = factory
+  const { requireAccount, platform, records, runs, store, orders, buildGate, starts, holds } = factory
   const { db, clock, log } = platform
   const joined = createJoined()
 
@@ -77,13 +84,6 @@ export function createOrderPresses(factory: Factory): Lane {
       coming: all.filter(one => COMING.has(one.stage)).length,
       limit: reviewLimitOf((await records.get(accountId, 'projects', project, { tx }))?.data),
     }
-  }
-
-  const keptPick = async (tx: Tx, accountId: AccountId, order: WorkOrder, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
-    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick: asked, sessionId: sessionOfOrder(order.id) }, { tx })
-    if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
-    if (asked) return asked
-    throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
   }
 
   const allow = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>): Promise<void> => {
@@ -112,10 +112,14 @@ export function createOrderPresses(factory: Factory): Lane {
     return prepared
   }
 
-  const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
+  const press = async (tx: Tx, accountId: AccountId, person: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
-    if (input.orders.length > 1) await runs.holdSessions(tx, accountId, input.orders.map(sessionOfOrder))
+    const holdAll = (): Promise<HeldBuilds> => runs.holdBuilds(tx, accountId, person, input.orders.map(sessionOfOrder), async () => {
+      const found = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['repository'] })
+      return found.map(({ id, data }) => ({ sessionId: sessionOfOrder(id), repository: data?.repository ?? '', pick }))
+    })
+    const builds = input.orders.length > 1 ? await holdAll() : oneBuild(factory, tx, accountId, person)
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []
@@ -126,10 +130,10 @@ export function createOrderPresses(factory: Factory): Lane {
         const { order, repository } = await parts.orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf(parts, tx, accountId, order))
         if (!why) {
-          await parts.starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
+          await parts.starts.start(tx, accountId, person, id, asStart(pick), prepared.get(id), { builds, press: pressed.id })
           return null
         }
-        const own = await keptPick(tx, accountId, order, repository, pick)
+        const own = await keptPick(builds, order, repository, pick)
         await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
       })
@@ -146,7 +150,7 @@ export function createOrderPresses(factory: Factory): Lane {
     await together?.end()
     await tx.query(
       'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at, switch_rev) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
-      [accountId, pressed.id, input.project, accountId, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev],
+      [accountId, pressed.id, input.project, person, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev],
     )
     return pressed
   }
@@ -192,7 +196,7 @@ export function createOrderPresses(factory: Factory): Lane {
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared)
+        const attempt = await starts.start(tx, accountId, open.who, id, asStart(pick), prepared, { press: pressId })
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
@@ -236,7 +240,7 @@ export function createOrderPresses(factory: Factory): Lane {
   const rests = (key: string): boolean => clock.now().getTime() - (lookedAt.get(key) ?? -Infinity) < LOOK_AGAIN_MS
 
   const look = async (accountId: AccountId, timed = false): Promise<void> => {
-    const { rows } = await db.query<OpenPress>('select id, waiting, switch_rev::float8 as "switchRev" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
+    const { rows } = await db.query<OpenPress>('select id, who, waiting, switch_rev::float8 as "switchRev" from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
     if (!rows.length || platform.shutdown.aborted) return
     const on = await switchedOnAt(records, accountId)
     const known = on !== null && platform.config.factoryBuilders.has(accountId) && rows.every(row => row.switchRev === on)
@@ -265,6 +269,7 @@ export function createOrderPresses(factory: Factory): Lane {
     if (looking) return
     looking = true
     try {
+      await holds.free().catch((error: unknown) => log.warn('factory.holds_not_looked_at', { error }))
       const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
       const open = new Set(rows.map(one => one.id))
       for (const key of lookedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) lookedAt.delete(key)
@@ -298,7 +303,7 @@ export function createOrderPresses(factory: Factory): Lane {
         return c.json({
           press: await joined(accountId, key, async () => {
             const prepared = await prepareAll(accountId, input)
-            return store.once(accountId, key, tx => press(tx, accountId, input, pick, prepared))
+            return store.once(accountId, key, tx => press(tx, accountId, accountId, input, pick, prepared))
           }),
         })
       })

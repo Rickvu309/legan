@@ -298,7 +298,10 @@ export type Computer = {
   updateAvailable: boolean
   notTaken?: { version: string; why: 'went_back' | 'not_started' }
   updateCommand?: string
+  sameAs?: SameComputer
 }
+
+export type SameComputer = { id: string; lastSeenAt: string; holds: boolean; hub: boolean }
 
 export type Automation = {
   id: string

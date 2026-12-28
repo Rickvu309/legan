@@ -1790,7 +1790,7 @@ export const DeckChartFit: Story = {
       await apart(`${s.chart!.label}: axis labels`, axis.filter(labelShown).map(ink))
       for (const [i, label] of axis.entries()) {
         await expect(label).toHaveAttribute('title', s.chart!.series[i]!.label)
-        await expect(label.getBoundingClientRect().height, `${s.chart!.label}: an axis label stops at two lines`).toBeLessThanOrEqual(parseFloat(getComputedStyle(label).lineHeight) * 2 * (label.getBoundingClientRect().height / label.offsetHeight || 1) + 1)
+        await expect(label.getBoundingClientRect().height - parseFloat(getComputedStyle(label).paddingTop) * (label.getBoundingClientRect().height / label.offsetHeight || 1), `${s.chart!.label}: an axis label stops at two lines`).toBeLessThanOrEqual(parseFloat(getComputedStyle(label).lineHeight) * 2 * (label.getBoundingClientRect().height / label.offsetHeight || 1) + 1)
       }
     }
     const many = c.getByRole('img', { name: 'Orders a month, two years' })

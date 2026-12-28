@@ -19,6 +19,7 @@ import { eventually, setup as runnerSetup, sleep } from './harness.mjs'
 import { bytesOf, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const WINDOWS = { skip: process.platform !== 'win32' && 'only on Windows' }
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
 const LAPTOP_AT = '127.0.0.1'
 const DESK_AT = '127.0.0.2'
@@ -574,6 +575,65 @@ test('the runner sends the field with every poll, asks once for what is new, and
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
   assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
+})
+
+async function runnerWithTeammates(t) {
+  const one = await runnerSetup(t)
+  const store = hubStore(one.home)
+  store.mark([])
+  const file = join(store.folder, 'forgotten.json')
+  const saved = () => JSON.parse(readFileSync(file, 'utf8'))
+  return { ...one, store, saved, forget: () => writeFileSync(file, JSON.stringify({ joins: saved().joins })) }
+}
+
+async function heardOften({ backend, start }) {
+  start()
+  const [machine] = backend.machines.values()
+  await eventually(() => machine.hub?.rev && machine.polls >= 4, 'the state to be applied', 10_000)
+  return async () => {
+    const { polls } = machine
+    await eventually(() => machine.polls >= polls + 3, 'later answers that bring nothing new', 10_000)
+  }
+}
+
+test('the runner saves the time when Legan was heard, also with later answers that bring nothing new', POSIX, async t => {
+  const one = await runnerWithTeammates(t)
+  const more = await heardOften(one)
+  await eventually(() => one.store.heard(), 'the time when Legan was heard')
+  const from = Date.now()
+  await more()
+  one.forget()
+  await eventually(() => one.saved().heard?.wall >= from, 'the time of a later answer')
+  assert.equal(one.backend.hub.asked.length, 1)
+})
+
+test('on Windows, where no hub runs, the runner saves no time when Legan was heard', WINDOWS, async t => {
+  const one = await runnerWithTeammates(t)
+  const more = await heardOften(one)
+  await more()
+  assert.deepEqual([one.store.heard(), one.saved().heard, one.backend.hub.asked.length], [false, undefined, 1])
+})
+
+test('Legan’s refusal of a removed computer does not count as heard', POSIX, async t => {
+  const { backend, config, start, store, saved, forget } = await runnerWithTeammates(t)
+  const api = createApi(config)
+  const asked = []
+  let removed = false
+  const poll = async (...given) => {
+    asked.push(Date.now())
+    if (removed) {
+      forget()
+      backend.revoke()
+    }
+    await sleep(5)
+    return api.poll(...given)
+  }
+  const { ended } = start({ api: { ...api, poll } })
+  await eventually(() => store.heard(), 'the time when Legan was heard')
+  removed = true
+  assert.equal(await ended, 'revoked')
+  const { heard } = saved()
+  assert.ok(!heard || heard.wall <= asked.at(-2), 'the time is that of an earlier answer')
 })
 
 test('the names two computers keep of each other are hidden', LINUX, async t => {
