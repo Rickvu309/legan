@@ -2228,13 +2228,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const repeat = await byRequest(tx, accountId, input.requestId)
     if (repeat) return view(repeat)
     const computers = await looks.computers()
-    if (!held || !mayUse(held, input.startedBy) || !computers.some(c => c.id === input.machineId)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    const removed = () => new HttpError(409, machines.removed.reason, answers ? 'The computer this build ran on was removed from Legan. Stop this build, then build again on another computer.' : machines.removed.text)
+    if (!held || !mayUse(held, input.startedBy) || !computers.some(c => c.id === input.machineId)) throw removed()
     await allowQuiet(tx, accountId, input.work, input.machineId)
     const off = await looks.refusal(isGated(input.work))
     if (off) throw new HttpError(403, off.reason, off.error)
     const shown = await looks.shown(input.machineId)
     const computer = shown && !shown.deleted ? shown.data : null
-    if (!computer) throw new HttpError(409, machines.removed.reason, machines.removed.text)
+    if (!computer) throw removed()
     if (!held.open) {
       const { reason, error } = endedBy(`“${computer.name}”`, 'paused')
       throw new HttpError(409, reason, error)
