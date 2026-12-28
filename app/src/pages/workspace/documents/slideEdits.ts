@@ -1,4 +1,5 @@
 import type { PaintedDeck, SlideEdit, SlideEditResult } from '../../../../../shared/index.ts'
+import { cameWithoutWords } from '../../../lib/remote/api.ts'
 
 export type EditStatus = 'open' | 'saving' | 'changed' | 'failed'
 
@@ -55,7 +56,7 @@ const isStored = (edit: SlideEdit, deck: PaintedDeck) => {
 
 const reasonOf = (error: unknown, kind: SlideEdit['kind']) => {
   const { message, code } = (error ?? {}) as { message?: unknown; code?: unknown }
-  return typeof message === 'string' && message && message !== code ? message : FALLBACK[kind]
+  return typeof message === 'string' && message && !cameWithoutWords(code) ? message : FALLBACK[kind]
 }
 
 export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {

@@ -11,7 +11,7 @@ export class NotSent extends ApiError {
   }
 }
 
-export const isRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.message !== error.code
+export const isRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && !error.code.startsWith('http_')
 
 export function refusalOf(error: unknown, look = ''): string {
   if (isRefusal(error)) return error.message

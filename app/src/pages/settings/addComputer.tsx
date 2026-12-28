@@ -4,6 +4,7 @@ import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } fr
 import { useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
+import { cameWithoutWords } from '../../lib/remote/api.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
@@ -79,7 +80,7 @@ function Command({ system, pairing, error, retry }: PairingState & { system: str
       {command ? <CommandRow key={command} command={command} />
         : failed ? (
           <div className="ac-cmd-box" role="alert">
-            <span className="ac-cmd-error">Couldn’t get a command. {error.message && error.message !== error.code ? error.message : 'Legan couldn’t make one right now.'}</span>
+            <span className="ac-cmd-error">Couldn’t get a command. {error.message && !cameWithoutWords(error.code) ? error.message : 'Legan couldn’t make one right now.'}</span>
             <Button kind="ghost" size="sm" onClick={retry}>Try again</Button>
           </div>
         ) : <div className="ac-cmd-box is-wait"><Spinner size="sm" label="Getting a command" /></div>}
