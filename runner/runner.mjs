@@ -702,7 +702,7 @@ export function createRunner({
       const problem = await run.checked
       if (lifetime.signal.aborted) return
       if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, web: run.web, closed: run.closed, signal: run.work.signal })
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId: run.resumeSessionId, web: run.web, closed: run.closed, signal: run.work.signal })
     } catch (error) {
       return preparing(run) && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
