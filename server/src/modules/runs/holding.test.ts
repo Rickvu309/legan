@@ -6,7 +6,7 @@ import { HUB_JOBS_FROM, ownedBy } from '../machines/testing/install.ts'
 import { computerLocks, isHeld } from '../machines/testing/locks.ts'
 import type { StartInput } from './index.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
-import { account, bench, REPO } from './testing/router.ts'
+import { account, bench, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const REPORT = { address: '100.64.0.9:47820', version: '9.0.0', accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] }
@@ -84,6 +84,28 @@ test('builds hold the computer they go to and the one whose AI account they use,
     assert.deepEqual(await taken(s, [desk, laptop, other]), [true, true, false])
   })
   assert.deepEqual(rounds(s), [])
+})
+
+test('builds hold and use only the computers of the person who starts them, also when one is paired again, and are refused otherwise', async () => {
+  const s = await bench()
+  await s.computer('Desk')
+  const colleague = newAccount()
+  const first = await s.computer('Theirs', undefined, undefined, colleague)
+  s.platform.clock.advance(1)
+  const { code } = await s.machines.createPairingCode(s.person.accountId, colleague)
+  const res = await s.request('POST', '/api/runner/pair', { body: { code, name: 'Theirs', os: 'Ubuntu 24.04', previousToken: first.token } })
+  assert.equal(res.status, 200)
+  const again = (await res.json()) as Paired
+  await s.poll(again)
+  const sessions = ['wo-1', 'wo-2']
+  const asks = sessions.map(sessionId => ({ sessionId, repository: REPO, pick: { source: SHARED, machine: first.machineId } }))
+  await s.platform.db.tx(async tx => {
+    const builds = await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, sessions, async () => asks)
+    const [held] = await taken(s, [again])
+    const reasons = []
+    for (const ask of asks) reasons.push((await builds.resolve(ask)).refused?.reason)
+    assert.deepEqual({ held, reasons }, { held: false, reasons: ['machine_unknown', 'machine_unknown'] })
+  })
 })
 
 async function joined(...names: string[]) {

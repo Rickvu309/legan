@@ -1375,3 +1375,14 @@ test('a build requires both the hub and its caller to belong to the starter', as
     await ownedBy(s.platform.db, side.machineId, owner)
   }
 })
+
+test('work started from a page that was opened before a hub’s computer was connected again goes through that hub', async () => {
+  const s = await hubBench()
+  await s.join()
+  const { desktop, HUB } = await s.reconnect()
+  await s.beat(desktop)
+  await s.join()
+  await s.beat(desktop)
+  const run = await s.start({ pick: { source: s.HUB, machine: s.laptop.machineId } })
+  assert.equal((await s.stored(run.id))?.source, HUB)
+})

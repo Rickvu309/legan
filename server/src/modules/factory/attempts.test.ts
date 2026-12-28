@@ -4,7 +4,7 @@ import type { WorkReview } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
-import { branchFor, LISTS_FROM } from './attempts.ts'
+import { branchFor, LISTS_FROM, oneBuild } from './attempts.ts'
 import { branchOf, evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { answersToPass } from './answers.ts'
 import { tooLong } from './prompt.ts'
@@ -771,4 +771,26 @@ test('an attempt that waits for an answer has no list, and gets the one of the r
   await s.settle(s.runs.answer(s.person.accountId, asked.id, { text: 'UTC' }))
   await s.desk.report(only(await s.desk.claim()), finished(SAID))
   assert.equal((await s.attempt(1)).said?.criteria[0]?.id, 'c1')
+})
+
+test('a build started from a page that was opened before its computer was paired again goes to that computer', async () => {
+  const s = await setupBuilds()
+  const desk = await s.computer(s.person, 'Desk', s.desk.token)
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.attempt?.target.machine, body.attempt?.target.accountMachine], [200, desk.machineId, desk.machineId])
+  assert.equal(await s.platform.db.tx(tx => oneBuild(s, tx, s.person.accountId, s.person.accountId).owns(s.desk.machineId)), true)
+  const twice = await s.press('go')
+  assert.deepEqual([twice.status, twice.body.attempt.id, (await s.order()).attempts], [200, body.attempt.id, 1])
+  assert.equal(buildOf(only(await desk.claim())).attempt, 1)
+})
+
+test('a press sent once before and once after its computer was paired again stays one build', async () => {
+  const s = await setupBuilds()
+  const first = await s.press('go')
+  const desk = await s.computer(s.person, 'Desk', s.desk.token)
+  const second = await s.press('go')
+  assert.deepEqual([first.status, second.status, second.body.attempt.id, second.body.attempt.startedAt], [200, 200, first.body.attempt.id, first.body.attempt.startedAt])
+  assert.equal((await s.order()).attempts, 1)
+  assert.equal((await s.runs.latest(s.person.accountId)).length, 1)
+  assert.deepEqual(await desk.claim(), [])
 })

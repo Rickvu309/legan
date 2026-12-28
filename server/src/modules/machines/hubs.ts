@@ -5,10 +5,13 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Hub, HubJoinState, HubLimit, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { heldEntry } from './entries.ts'
 import { cleanName, holdsKey, strangerName, TEAMMATE } from './names.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
 import { REVOKED_CHANNEL, sameOwner } from './store.ts'
+
+export { heldEntry }
 
 const COLLECTION = 'hubs'
 const NOTICE = 'hub:'
@@ -17,7 +20,6 @@ const MAX_ACCOUNTS = 50
 const MAX_CALLERS = 200
 export const MAX_GUESTS = 200
 const MAX_SEEN_LIMITS = 20
-const MAX_PAIRED_AGAIN = 20
 const MAX_ENDED = 100
 const MAX_BEFORE = 5
 const MAX_LET_IN = 500
@@ -172,18 +174,6 @@ async function ended(tx: Tx, machineId: MachineId, ids: readonly string[], guest
      where machine_id = $1`,
     [machineId, ids, JSON.stringify(guests), JSON.stringify(heirs)],
   )
-}
-
-export async function heldEntry(tx: Tx, accountId: AccountId, person: AccountId, asked: MachineId): Promise<MachineId | null> {
-  let id = asked
-  for (let step = 0; step <= MAX_PAIRED_AGAIN; step++) {
-    const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, id])
-    if (rowCount) return id
-    const { rows: [entry] } = await tx.query<{ replaced_by: MachineId | null }>('select replaced_by from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3', [accountId, person, id])
-    if (!entry?.replaced_by) return null
-    id = entry.replaced_by
-  }
-  return null
 }
 
 const touch = (tx: Tx, machineIds: readonly MachineId[]) =>
