@@ -357,6 +357,38 @@ export const UndoWithoutABar: Story = {
   },
 }
 
+export const ComposingNothing: Story = {
+  name: 'Document editor, a composition that is given up leaves no step to undo and keeps the redo',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }, { id: 'code', type: 'code', text: 'only' }] },
+  play: async ({ canvasElement }) => {
+    const write = (el: HTMLElement, ...texts: string[]) => {
+      fireEvent.compositionStart(el)
+      for (const text of texts) {
+        el.textContent = text
+        getSelection()!.collapse(el.firstChild ?? el, text.length)
+        fireEvent.input(el, { inputType: 'insertCompositionText', data: text, isComposing: true })
+      }
+      fireEvent.compositionEnd(el)
+    }
+    const text = at(canvasElement, 'a'), code = at(canvasElement, 'code')
+    caretAt(text, 0)
+    await userEvent.keyboard('x')
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(text.textContent).toBe(''))
+    write(text, 'n', 'ni', '')
+    caretAt(code, 4)
+    write(code, 'only', 'onlyn', 'only')
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))
+    write(code, 'onlyn', 'only你')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only你']]))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', ''], ['code', 'only']]))
+  },
+}
+
 export const LeaveCodeByKeyboard: Story = {
   name: 'Document editor, Escape leaves a code block without changing it',
   args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },

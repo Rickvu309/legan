@@ -1,6 +1,6 @@
 type Typed = { id: string; text?: string; alt?: string; rows?: string[][] }
 
-type Step<B> = { blocks: B[]; place: string | null; at: number }
+type Step<B> = { blocks: B[]; place: string | null; at: number; composition: number | null; redo: B[][] }
 
 export const TYPING_PAUSE_MS = 900
 const MOST_STEPS = 200
@@ -16,6 +16,13 @@ function firstChange<B extends Typed>(before: readonly B[], after: readonly B[])
   const at = after.findIndex((block, i) => block !== before[i])
   return (at < 0 ? after.at(-1) : after[at])?.id ?? null
 }
+
+const sameBlock = (a: object, b: object): boolean => {
+  const was = new Map(Object.entries(a)), is = new Map(Object.entries(b))
+  return [...new Set([...was.keys(), ...is.keys()])].every(field => JSON.stringify(was.get(field)) === JSON.stringify(is.get(field)))
+}
+
+const sameBlocks = (a: readonly object[], b: readonly object[]): boolean => a.length === b.length && a.every((block, i) => block === b[i] || sameBlock(block, b[i]!))
 
 const shapeOf = ({ text: _text, html: _html, alt: _alt, rows: _rows, cellHtml: _cells, ...shape }: Typed & { html?: string; cellHtml?: unknown }): string => JSON.stringify(shape)
 
@@ -48,18 +55,22 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
       past = []
       future = []
     },
-    note(before: B[], after: B[], separate = false) {
+    note(before: B[], after: B[], separate = false, composition: number | null = null) {
+      if (sameBlocks(before, after)) return
       const id = onlyChange(before, after)
       const was = before.find(b => b.id === id), is = after.find(b => b.id === id)
       const place = !separate && was && is ? typedPlace(was, is) : null
       const at = now()
       const last = past.at(-1)
-      future = []
-      if (last && place && last.place === place && at - last.at < TYPING_PAUSE_MS) {
-        last.at = at
+      const goesOn = last && (at - last.at < TYPING_PAUSE_MS || (composition !== null && last.composition === composition))
+      if (goesOn && place && last.place === place) {
+        future = []
+        if (sameBlocks(last.blocks, after)) future = past.pop()!.redo
+        else Object.assign(last, { at, composition })
         return
       }
-      past.push({ blocks: before, place, at })
+      past.push({ blocks: before, place, at, composition, redo: future })
+      future = []
       if (past.length > MOST_STEPS) past.shift()
     },
     undo(current: B[]) {
@@ -69,7 +80,7 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
     },
     redo(current: B[]) {
       const forward = step(future, current)
-      if (forward) past.push({ blocks: current, place: null, at: now() })
+      if (forward) past.push({ blocks: current, place: null, at: now(), composition: null, redo: [] })
       return forward
     },
   }

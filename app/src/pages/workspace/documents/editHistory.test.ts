@@ -67,3 +67,53 @@ test('typing in one cell of a table is one step, and the next cell starts anothe
   assert.equal(history.undo(steps[2]!)!.blocks, steps[0])
   assert.equal(history.canUndo, false)
 })
+
+test('an input that changes nothing leaves no step and keeps the redo', () => {
+  const history = createEditHistory<B>(() => 0)
+  const start = [p('a', ''), p('b', 'below')]
+  const first = typed(history, start, 'x')
+  const back = history.undo(first)!.blocks
+  history.note(back, back.map(block => ({ ...block })))
+  assert.deepEqual([history.canUndo, history.canRedo], [false, true])
+  assert.equal(history.redo(back)!.blocks, first)
+})
+
+test('a composition that ends where it began leaves no step and keeps the redo, however long it takes', () => {
+  let time = 0
+  const history = createEditHistory<B>(() => time)
+  const compose = (from: B[], composition: number, ...texts: string[]) => texts.reduce((now, text) => {
+    const next = [{ ...now[0]!, text }]
+    history.note(now, next, false, composition)
+    time += TYPING_PAUSE_MS
+    return next
+  }, from)
+  const start = [p('a', '')]
+  const first = typed(history, start, 'x')
+  time += TYPING_PAUSE_MS
+  const second = typed(history, first, 'xy')
+  const back = history.undo(second)!.blocks
+  const left = compose(back, 1, 'xn', 'xni', 'x')
+  assert.equal(history.redo(left)!.blocks, second)
+  assert.equal(history.undo(second)!.blocks[0]!.text, 'x')
+  assert.equal(history.undo(left)!.blocks, start)
+})
+
+test('one composition is one step, and the next one after a pause is another', () => {
+  let time = 0
+  const history = createEditHistory<B>(() => time)
+  const start = [p('a', '')]
+  let now = start
+  const steps: B[][] = []
+  for (const [composition, texts] of [[1, ['n', 'ni', '你']], [2, ['你h', '你好']]] as const) {
+    for (const text of texts) {
+      const next = [{ ...now[0]!, text }]
+      history.note(now, next, false, composition)
+      time += TYPING_PAUSE_MS
+      now = next
+    }
+    steps.push(now)
+  }
+  assert.equal(history.undo(steps[1]!)!.blocks, steps[0])
+  assert.equal(history.undo(steps[0]!)!.blocks, start)
+  assert.equal(history.canUndo, false)
+})

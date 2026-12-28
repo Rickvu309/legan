@@ -357,6 +357,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string; reveal?: boolean } | null>(null)
   const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
+  const compositions = useRef(0)
   const slashList = useRef<HTMLDivElement>(null)
   const slashBox = useRef<HTMLDivElement>(null)
   const slashId = useId()
@@ -368,8 +369,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
-  const commit = (next: EdBlock[], separate = false, from = blocks) => {
-    history.note(from, next, separate)
+  const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
+    history.note(from, next, separate, composition)
     show(next)
   }
   const arrived = () => {
@@ -627,7 +628,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }, blocks)
 
   const onInput = (b: EdBlock, el: HTMLElement, native: InputEvent) => {
-    if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
+    const composition = /Composition/.test(native?.inputType ?? '') ? compositions.current : null
+    const write = (nb: EdBlock) => commit(withField(b.id, nb), false, blocks, composition)
+    if (b.type === 'code') { setSlash(null); write({ ...b, text: codeText(el) }); return }
     dropPlaceholder(el)
     const sel = selectionIn(el)
     if (!tidy(el)) {
@@ -660,9 +663,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
     const rule = lastRule.current
-    if (!rule) return replace(b.id, next)
+    if (!rule) return write(next)
     const typed = withField(b.id, rule.before)
-    history.note(blocks, typed)
+    history.note(blocks, typed, false, composition)
     commit(withField(b.id, next), true, typed)
   }
 
@@ -958,7 +961,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onCompositionStart={() => { compositions.current += 1 }} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
