@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Feedback, FeedbackStatus } from '../../../../../shared/index.ts'
 import { Button, Dialog, Field, Input, openDialog, toast } from '../../../design-system/index.ts'
-import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { arrived, factoryApi } from '../api.ts'
 import type { DraftKey } from '../kit/edits.ts'
 import { useKeptText } from '../kit/keptText.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { sendOnce } from '../kit/sendOnce.ts'
 import { recordSaved } from '../kit/useEdits.ts'
 import { problemOf } from './actions.ts'
 import { counted } from './model.ts'
@@ -18,7 +18,6 @@ function TitleDialog({ keep, heading, label, initial = '', submit, onSubmit, clo
   const [title, setTitle, clear] = useKeptText(keep, initial)
   const [state, setState] = useState<'idle' | 'busy'>('idle')
   const [problem, setProblem] = useState('')
-  const [requestId] = useState(() => newRequestId('feedback'))
   const field = useRef<HTMLInputElement>(null)
   useEffect(() => { field.current?.select() }, [])
   const send = async () => {
@@ -32,7 +31,7 @@ function TitleDialog({ keep, heading, label, initial = '', submit, onSubmit, clo
     setState('busy')
     setProblem('')
     try {
-      await onSubmit(words, requestId)
+      await sendOnce([keep, words], requestId => onSubmit(words, requestId))
       clear()
       close()
     } catch (error) {

@@ -4,12 +4,12 @@ import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import type { DraftKey } from '../kit/edits.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
-import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { useUploads } from '../../../lib/uploads/uploads.ts'
 import { arrived, factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { sendOnce } from '../kit/sendOnce.ts'
 import { problemOf } from './actions.ts'
 import { TypeTag } from './marks.tsx'
 import { SOURCES, TYPE, TYPES, counted } from './model.ts'
@@ -51,16 +51,9 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
   const text = useRef<HTMLTextAreaElement>(null)
   const files = useRef<HTMLInputElement>(null)
   const table = useRef<HTMLInputElement>(null)
-  const sent = useRef<{ what: string; id: string } | null>(null)
   const read = useMemo(() => readPasted(pasted, source), [pasted, source])
   const good = read.rows.filter(row => !row.problem)
   const bad = read.rows.length - good.length
-
-  const requestFor = (input: unknown): string => {
-    const what = JSON.stringify(input)
-    if (sent.current?.what !== what) sent.current = { what, id: newRequestId('feedback') }
-    return sent.current.id
-  }
 
   const send = async () => {
     if (busy) return
@@ -77,14 +70,14 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
     try {
       if (mode === 'one') {
         const input = { project, title: titleFrom(words), text: words, from: from.trim(), source, type, files: uploads.ready }
-        const made = await factoryApi().createFeedback({ requestId: requestFor(input), ...input })
+        const made = await sendOnce(['feedback', input], requestId => factoryApi().createFeedback({ requestId, ...input }))
         await arrived('feedback', made.id)
         setWords('')
         setForm({ from: '', source: '', type: 'other' })
         toast(`${made.key} created`, { action: 'Open', onAction: () => navigate(recordPath('feedback', made.key)), replaceKey: 'feedback' })
       } else {
         const input = { project, items: good.map(({ item: { receivedAt, ...item } }) => ({ ...item, ...(receivedAt && { receivedAt }) })) }
-        const made = await factoryApi().addManyFeedback({ requestId: requestFor(input), ...input })
+        const made = await sendOnce(['feedback-many', input], requestId => factoryApi().addManyFeedback({ requestId, ...input }))
         const last = made.at(-1)
         if (last) await arrived('feedback', last.id)
         setPasted('')
