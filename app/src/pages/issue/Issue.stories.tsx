@@ -1981,3 +1981,27 @@ export const IssueNewProjectNameTooLong: Story = {
     await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
   },
 }
+
+const drawn = { times: 0 }
+const WATCHED = 'Figures checked against the ledger.'
+const withWatchedComment = () => {
+  const watched = Object.defineProperty({ id: 'drawn-c1', kind: 'comment', who: getState().session.me, text: WATCHED, time: 'Mar 2, 2024', replies: [] }, 'reactions', { get: () => { drawn.times++ } })
+  update(s => ({ activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] || []), watched as ActivityItem] } }))
+}
+
+export const TypingLeavesCommentsAsDrawn: Story = {
+  ...page('/issue/ADV-1', { setup: withWatchedComment }),
+  name: 'Typing a comment or the title draws no comment again',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByText(WATCHED)
+    const before = drawn.times
+    await expect(before, 'the comment was drawn').toBeGreaterThan(0)
+    await userEvent.type(canvas.getByPlaceholderText('Leave a comment…'), 'abc')
+    const title = canvas.getByRole('textbox', { name: 'Title' })
+    const was = (title as HTMLTextAreaElement).value
+    await userEvent.type(title, 'x')
+    await expect(title).toHaveValue(was + 'x')
+    await expect(drawn.times, 'no key drew the comment again').toBe(before)
+  },
+}

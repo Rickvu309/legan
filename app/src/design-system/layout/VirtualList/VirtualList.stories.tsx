@@ -42,6 +42,24 @@ function Issues({ count, threshold, height = 360 }: IssuesArgs) {
   )
 }
 
+function Notes({ count, threshold }: IssuesArgs) {
+  const [items] = useState(() => issues(count))
+  const [active, setActive] = useState<string | null>(null)
+  const jump = items[Math.floor(count * 0.9) - 1]?.id
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+      {jump && <Button onClick={() => setActive(jump)}>Focus {jump}</Button>}
+      <div data-testid="scroller" role="region" aria-label="Notes" tabIndex={0} style={{ height: 360, overflow: 'auto' }}>
+        <VirtualList role="list" aria-label="Notes" items={items} itemKey={issueKey} threshold={threshold} activeKey={active} uneven
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}
+          renderItem={(issue, index, position) => (
+            <div key={issue.id} role="listitem" {...position} style={{ flex: 'none', height: 24 + (index * 7 % 5) * 16, padding: '0 var(--space-4)' }}>{issue.title}</div>
+          )} />
+      </div>
+    </div>
+  )
+}
+
 const meta = {
   title: 'Molecules/Layout/Virtual list',
   component: VirtualList,
@@ -57,6 +75,7 @@ const meta = {
     activeKey: { table: { type: { summary: 'string' } }, control: false, description: 'The focused row. It always renders, and the list scrolls the nearest edge to it when it changes.' },
     keep: { table: { type: { summary: 'string[]' } }, control: false, description: 'Keys that always render, such as the row an open menu is anchored to.' },
     overscan: { table: { type: { summary: 'number' } }, description: 'Rows rendered beyond each edge of the viewport.' },
+    uneven: { table: { type: { summary: 'boolean' } }, control: false, description: 'Rows differ in height. Each rendered row is measured, and renderItem must return one element per item.' },
     as: { control: false, table: { type: { summary: 'string' } }, description: 'Element the list renders as.' },
     className: { table: { disable: true } },
   },
@@ -88,6 +107,36 @@ export const Windowed: Story = {
       expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
       expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
     })
+  },
+}
+
+export const UnevenRows: Story = {
+  name: 'Uneven rows',
+  render: args => <Notes {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const scroller = c.getByTestId('scroller')
+    const row = (n: number) => c.getByText('Review the vendor contract ' + n, { exact: true })
+    const inView = (n: number) => {
+      const box = scroller.getBoundingClientRect(), rect = row(n).getBoundingClientRect()
+      expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+    }
+    await waitFor(() => expect(c.getAllByRole('listitem').length).toBeGreaterThan(0))
+    await expect(c.getAllByRole('listitem').length).toBeLessThan(60)
+    await userEvent.click(c.getByRole('button', { name: 'Focus ADV-1800' }))
+    await waitFor(() => inView(1800))
+    await expect(row(1800)).toHaveAttribute('aria-posinset', '1800')
+    const before = row(1800).getBoundingClientRect().top
+    scroller.scrollTop -= 200
+    await waitFor(() => expect(c.queryByText('Review the vendor contract 1790', { exact: true })).not.toBeNull())
+    await waitFor(() => expect(Math.abs(row(1800).getBoundingClientRect().top - before - 200)).toBeLessThanOrEqual(1))
+    scroller.scrollTop = scroller.scrollHeight
+    await waitFor(() => inView(2000))
+    await waitFor(() => expect(Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop)).toBeLessThanOrEqual(1))
+    await expect(c.getAllByRole('listitem').length).toBeLessThan(60)
+    scroller.scrollTop = 0
+    await waitFor(() => inView(1))
   },
 }
 

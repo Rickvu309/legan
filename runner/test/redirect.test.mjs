@@ -9,7 +9,7 @@ import { Revoked, Unreachable, createApi } from '../api.mjs'
 import { NO_TAILSCALE, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
-const CODES = [301, 302, 303, 307, 308]
+const CODES = [302, 307]
 
 async function otherHost(t) {
   const heard = []

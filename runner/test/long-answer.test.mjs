@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { EVENT_BYTES } from '../copy.mjs'
+import { EVENT_BYTES, withMarksThatFit } from '../copy.mjs'
+import { redactAll } from '../redact.mjs'
 import { holdsAnswer, listsWithin, shortened, smaller } from '../smallest.mjs'
 import { SLOW_BUILD, UNIX, builder } from './builder.mjs'
 import { fakeAgent, saying } from './fake-agents.mjs'
@@ -241,6 +242,26 @@ test('a result that fits is not touched', () => {
   const evidence = { files: [changedFile('a.js')], touched: [{ path: 'a.test.js', how: 'added' }], packages: { changed: ['package.json'] }, patchTruncated: false }
   assert.equal(listsWithin(evidence), evidence)
   assert.equal(shortened({ type: 'done', text: 'Done.', evidence }, where), null)
+})
+
+const numbered = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1))
+const smallLimit = (attempt, limit) => {
+  const evidence = listsWithin({
+    repository: 'github.com/acme/app', base: 'a'.repeat(40), head: 'b'.repeat(40), branch: `legan/wo-1-attempt-${attempt}`,
+    files: [...numbered(30, i => changedFile(`src/${i}.js`)), ...numbered(10, i => changedFile(`img/${i}.png`, { added: null, removed: null }))],
+    patch: null, patchTruncated: false, redacted: false,
+    checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 9, log: null }],
+    touched: numbered(12, i => ({ path: `test/${i}.test.js`, how: 'added' })),
+    packages: { changed: numbered(5, i => `web/${i}/package.json`) },
+    unread: { files: numbered(6, i => `test/odd-${i}.test.js`) },
+  })
+  const said = { criteria: [{ n: 1, claim: 'done', places: numbered(6, i => ({ path: `src/${i}.js`, words: `src/${i}.js`, in: 'change' })) }], decisions: [], differs: ['It differs. '.repeat(30).trim()], notRun: [], missing: [], alsoFound: [] }
+  return shortened(withMarksThatFit({ seq: 1, ...redactAll({ type: 'done', text: 'Added it.', files: [], evidence, said }, []) }), where, limit)
+}
+
+test('two results with small limits are exactly the ones that the server’s test takes', () => {
+  const results = JSON.parse(readFileSync(new URL('../fixtures/short-results.json', import.meta.url), 'utf8'))
+  assert.deepEqual(JSON.parse(JSON.stringify([smallLimit(1, 2000), smallLimit(2, 1300)])), results)
 })
 
 test('a stored value is hidden before the answer is cut', async t => {

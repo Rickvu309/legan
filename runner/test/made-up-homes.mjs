@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import './only-made-up.cjs'
 import { looksLikeKey, watchValues } from './kept-values.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { refuseRealPrograms } from './real-programs.mjs'
 
 const SESSION = /^(?:ANTHROPIC|CLAUDE|OPENAI|CODEX)|_PROXY$/i
@@ -34,7 +34,7 @@ for (const name of Object.keys(removed)) delete process.env[name]
 const { found, look } = watchValues(root, removed)
 Object.assign(process.env, {
   HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), LEGAN_OPENED: said, LEGAN_TEST_PROCESS: String(process.pid),
-  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(fileURLToPath(new URL('only-made-up.cjs', import.meta.url)))}`.trim(),
+  NODE_OPTIONS: nodeOptions(),
 })
 refuseRealPrograms(root)
 process.on('exit', () => {

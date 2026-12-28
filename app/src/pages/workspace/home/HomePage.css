@@ -76,8 +76,9 @@
 .home-recent tbody tr { position: relative; }
 .home-recent tbody td:first-child { border-radius: var(--r-item) 0 0 var(--r-item); }
 .home-recent tbody td:last-child { border-radius: 0 var(--r-item) var(--r-item) 0; }
-.home-recent tbody tr:is(:hover, :has([aria-expanded=true])) td { background: var(--hover-row); }
-[data-focus=key] .home-recent tbody tr:has(:focus-visible) td { background: var(--group-surface); }
+.home-recent tbody td { background: var(--home-recent-row); }
+.home-recent tbody tr:is(:hover, :has([aria-expanded=true])) { --home-recent-row: var(--hover-row); }
+[data-focus=key] .home-recent tbody tr:has(:focus-visible) { --home-recent-row: var(--group-surface); }
 .home-recent .home-doc-name { display: flex; gap: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .home-recent .home-doc-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-item); }
 .home-recent .home-doc-name:focus-visible { outline: none; }

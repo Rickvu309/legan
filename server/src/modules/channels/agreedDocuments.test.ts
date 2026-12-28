@@ -26,7 +26,7 @@ async function withDocuments(t: TestContext, made: number | readonly Record<stri
     c.platform.clock.advance(1000)
   }
   const agree = async (item?: string) => {
-    await c.write('Yes, do exactly that')
+    await c.write(item ? `Yes, do exactly that in ${item}` : 'Yes, do exactly that')
     const turn = await c.turn()
     assert.match(await turn.use(item ? 'continue_work' : 'start_work', { ...(item && { item }), messages: turn.ids }), /goes with it/)
     await turn.done()
@@ -87,7 +87,7 @@ test('an answer starts without a document that was closed to Legan after the pro
   c.platform.clock.advance(1000)
   await c.propose(['doc-rules1'], 'I would cut the first rule.')
   await c.put('documents', 'doc-rules1', 'patch', { issue: 'SHUT-1' })
-  await c.write('Yes, do exactly that')
+  await c.write('Yes, do exactly that in the memo')
   const turn = await c.turn()
   const [item] = (await c.items()).filter(one => one.title === 'Write a memo')
   assert.match(await turn.use('continue_work', { item: item?.id, messages: turn.ids }), /^Noted/)
@@ -353,7 +353,7 @@ test('a yes with a document answers the build that the issue’s chat waits on, 
   const next = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.runId
   assert.notEqual(next, build.id)
   const answer = await c.s.runs.get(c.accountId, next as typeof build.id)
-  assert.deepEqual([answer?.message, answer?.sources, answer?.work?.action], ['Look at my rules. Say what you would cut and ask me\n\nYes, do exactly that', [], 'build'])
+  assert.deepEqual([answer?.message, answer?.sources, answer?.work?.action], ['Look at my rules. Say what you would cut and ask me\n\nYes, do exactly that in ISS-1', [], 'build'])
 })
 
 test('a plain yes is not tied to a proposal when work asked something after it', async t => {

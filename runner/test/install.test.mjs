@@ -12,6 +12,7 @@ import { quotedByBash } from '../launcher.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { installer, onlyFunctions, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
@@ -304,7 +305,7 @@ const STOPS = STAND_INS.replace(/^legan_stop_service\(\).*$/m, REAL_STOP)
 async function running(t, file, args) {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, 'setInterval(() => {}, 1000)')
-  const child = spawn(process.execPath, [file, ...args], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  const child = spawn(process.execPath, [file, ...args], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: nodeOptions(WITH_ME) } })
   t.after(() => child.kill('SIGKILL'))
   await once(child, 'spawn')
   return child
