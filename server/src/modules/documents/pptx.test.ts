@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import JSZip from 'jszip'
 import type { Deck } from './model.ts'
@@ -397,4 +398,45 @@ test('a table slide that is not part of a chain keeps full size when it fits', a
   assert.equal(got.pages, 2)
   const { parts } = await exported('Tuyến', [beatSlide('a', 'The pilot beat plan', beat(1, 4))])
   assert.deepEqual(bodySizes(parts, slidePaths(parts)[0] ?? ''), [1540])
+})
+
+test('a deck exported twice is the same file, and every chart keeps its own numbers', async () => {
+  const slides: Deck['slides'] = Array.from({ length: 11 }, (_, i) => ({
+    id: String(i), layout: 'chart', title: 'chart10.xml', body: '', notes: '', source: '',
+    chart: { label: 'Harvest', unit: '', series: [{ label: 'Apple', value: 32 + i }, { label: 'Pear', value: 73 + i }] },
+  }))
+  const title = 'Fruit'
+  const { file, parts } = await exported(title, slides)
+  const zip = await JSZip.loadAsync(file.bytes)
+  for (const [i, slide] of slides.entries()) {
+    const n = i + 1
+    const path = `ppt/slides/slide${n}.xml`
+    const chartPath = `ppt/charts/chart${n}.xml`
+    assert.equal(chartOf(parts, n), chartPath)
+    assert.ok(texts(part(parts, path)).includes('chart10.xml'))
+    const id = /<c:chart [^>]*r:id="([^"]+)"/.exec(part(parts, path))?.[1]
+    assert.ok(relsOf(parts, path).includes(`Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="/${chartPath}"`))
+    const book = `embeddings/Microsoft_Excel_Worksheet${n}.xlsx`
+    const data = /<c:externalData r:id="([^"]+)"/.exec(part(parts, chartPath))?.[1]
+    assert.ok(relsOf(parts, chartPath).includes(`Id="${data}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../${book}"`))
+    const values = slide.chart?.series.map(p => String(p.value))
+    const cache = /<c:val>([\s\S]*?)<\/c:val>/.exec(part(parts, chartPath))?.[1] ?? ''
+    assert.deepEqual([...cache.matchAll(/<c:v>([^<]+)<\/c:v>/g)].map(m => m[1]), values)
+    const bytes = await zip.file('ppt/' + book)?.async('uint8array')
+    assert.ok(bytes)
+    const sheet = await unzip(bytes)
+    assertPackage(sheet)
+    assert.deepEqual([...part(sheet, 'xl/worksheets/sheet1.xml').matchAll(/<c r="B\d+"><v>([^<]+)<\/v>/g)].map(m => m[1]), values)
+    for (const entry of Object.values((await JSZip.loadAsync(bytes)).files)) assert.equal(+entry.date, +AT)
+    for (const tag of ['created', 'modified']) assert.ok(part(sheet, 'docProps/core.xml').includes(`2026-12-16T09:00:00Z</dcterms:${tag}>`))
+  }
+  const other = await exported(title, slides.slice(0, 2))
+  assert.ok(!Buffer.from(file.bytes).equals(other.file.bytes))
+  assert.ok(Buffer.from(file.bytes).equals((await exported(title, slides)).file.bytes))
+  const fresh = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { exportPptx } from '${new URL('./pptx.ts', import.meta.url).href}'
+    process.stdout.write((await exportPptx(JSON.parse(process.argv[1]), { at: new Date(process.argv[2]) })).bytes)
+  `, JSON.stringify({ title, slides }), AT.toISOString()])
+  assertPackage(await unzip(fresh))
+  assert.ok(fresh.equals(file.bytes))
 })

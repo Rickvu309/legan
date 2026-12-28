@@ -141,11 +141,11 @@ export const machines: Module<MachinesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const records = use(workspace)
-    records.policy(COLLECTION, { owner: 'machines', serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
-    records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
-    records.policy('hubs', { owner: 'machines', serverOwned: true })
-    records.policy('aiSources', { owner: 'machines', serverOwned: true })
-    records.policy('hubUses', { owner: 'machines', serverOwned: true })
+    records.policy(COLLECTION, { owner: 'machines', reads: { by: 'person' }, serverOwned: true, serverOwnedFields: SHOWN_FIELDS })
+    records.policy('agentAccounts', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubs', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('aiSources', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
@@ -344,6 +344,10 @@ export const machines: Module<MachinesHandle> = {
 
     return {
       erase: {
+        lockFirst: [
+          "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",
+          'select 1 from machines_computers where account_id = (select id from erasing) order by id for update',
+        ],
         async stop(accountId) {
           for (const { id: machineId } of await store.list(accountId)) await store.revoke(accountId, machineId, () => endHeld(machineId))
         },
