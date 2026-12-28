@@ -130,7 +130,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const needsProjectAge = wants('projects') || wants('initiatives')
   const datedIssues = wants('issues') || needsProjectAge ? state.issues : []
   const issueAge = new Map<string, number | null>()
-  for (const i of datedIssues) issueAge.set(i.id, minutesSince(i.updated ?? i.created))
+  for (const i of datedIssues) issueAge.set(i.id, minutesSince(i.updated ?? i.created) ?? sinceStamp(i.createdAt))
   for (const i of datedIssues) {
     const updated = issueAge.get(i.id)
     const project = i.project
@@ -140,7 +140,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     if (!wants('issues')) continue
     out.push({
       type: 'issues', id: i.id, to: '/issue/' + i.id, title: i.title, code: i.id, status: i.status, team: i.team, done: i.status === 'done' || i.status === 'canceled',
-      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created),
+      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created) ?? sinceStamp(i.createdAt),
       hay: [i.id, i.title, i.description, teamName(i.team)],
     })
   }
