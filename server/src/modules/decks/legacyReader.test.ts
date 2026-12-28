@@ -80,6 +80,14 @@ test('slides are measured before they are converted', () => {
   assert.deepEqual([fits(...Array(OLD_MOST.slides).fill(page(''))), fits(...Array(OLD_MOST.slides + 1).fill(page('')))], [true, false])
 })
 
+const points = (count: number): SourceSlide => ({ ...page(''), layout: 'chart', chart: { label: '', unit: '', series: Array.from({ length: count }, (_, at) => ({ label: '', value: at })) } })
+const cells = (columns: number): SourceSlide => ({ ...page(''), layout: 'table', table: { columns: Array(columns).fill(''), rows: [Array(columns).fill(''), Array(columns).fill('')] } })
+
+test('every chart point and every table cell is measured', () => {
+  assert.deepEqual([fits(points(200)), fits(points(OLD_MOST.slideText))], [true, false])
+  assert.deepEqual([fits(cells(50)), fits(cells(OLD_MOST.slideText / 2))], [true, false])
+})
+
 test('old slides are converted beside the drawing of other decks', async () => {
   const { engine: apart, logs } = confined(1)
   try {
