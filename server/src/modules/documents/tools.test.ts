@@ -111,7 +111,11 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     for (const [path, text] of Object.entries(saved)) ids.push(await send(spec, path, text))
     await report(spec, { type: 'done', text: 'Done.', files: ids })
   }
-  const upload = (name: string, content: string | Uint8Array) => h.files.put(browser.accountId, { name, body: typeof content === 'string' ? new TextEncoder().encode(content) : content, source: 'upload' })
+  const upload = async (name: string, content: string | Uint8Array) => {
+    const file = await h.files.put(browser.accountId, { name, body: typeof content === 'string' ? new TextEncoder().encode(content) : content, source: 'upload' })
+    assert.equal((await h.files.text(browser.accountId, file.id))?.status, 'ok')
+    return file
+  }
   const read = async (spec: RunSpec, path: string) => {
     const file = spec.inputs.find(input => input.path === path)
     return (await app.request(`/api/runner/runs/${spec.id}/inputs/${file?.fileId}`, { headers: auth })).text()
