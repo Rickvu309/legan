@@ -269,8 +269,10 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
     resize.observe(bar)
     const change = new MutationObserver(later)
     change.observe(bar, { childList: true, subtree: true, characterData: true })
+    document.fonts.addEventListener('loadingdone', later)
     return () => {
       cancelAnimationFrame(frame)
+      document.fonts.removeEventListener('loadingdone', later)
       resize.disconnect()
       change.disconnect()
       delete bar.dataset['fit']

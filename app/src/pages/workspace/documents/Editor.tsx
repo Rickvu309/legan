@@ -15,7 +15,6 @@ import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, wi
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
-import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
@@ -241,11 +240,10 @@ type TableBlockProps = { b: EdBlock; reg: Register; on: Handlers; readOnly?: boo
 const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: TableBlockProps) {
   const table = b as EdBlock & Table
   const runs = cellRuns(table)
-  const [cue, more] = useScrollCue()
   const numeric = numericColumns(b.rows!)
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
-      <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
+      <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
