@@ -359,6 +359,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   const signedOutAt = async origin => Number((await cdp.send('Network.getCookies', { urls: [`${origin}/`] })).cookies.find(c => c.name === SIGNED_OUT_COOKIE)?.value) || null
   const clearSession = origin => cdp.send('Network.deleteCookies', { name: SESSION_COOKIE, url: `${origin}/` })
+  const forgetCopies = () => cdp.send('Network.clearBrowserCache')
 
   const close = async () => {
     for (const each of tabs.values()) each.cdp.close()
@@ -367,6 +368,6 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
 
   return {
     cdp, get log() { return now.log }, tab, closeTab, peek, downloads, requestCount, js, go, quiet, find, nodesNamed, pointer, onNode, press, text, ariaSnapshot, screenshot,
-    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, close, sleep, resize, network,
+    boxOf, setFiles, allowDownloads, setSession, session, signedOutAt, clearSession, forgetCopies, close, sleep, resize, network,
   }
 }

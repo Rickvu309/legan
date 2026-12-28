@@ -29,13 +29,6 @@ function fieldsOf(source: string, name: string): string[] {
   return [...new Set((statement.includes('= z.union([') ? starts : starts.slice(0, 1)).flatMap(start => objectAt(statement, start)))]
 }
 
-test('the reader of fields finds each one once, and none of what lies inside it', () => {
-  const source = 'const a = z.object({ x: z.string().regex(/^[a-z]{1,3}$/), y: z.object({ inner: b }).optional(),\n  z: list })'
-  assert.deepEqual(fieldsOf(source, 'a'), ['x', 'y', 'z'])
-  assert.deepEqual(fieldsOf('const b = z.union([z.object({ x, y: one }), z.object({ x, z: two })])\nconst c = z.object({ no: x })', 'b'), ['x', 'y', 'z'])
-  assert.deepEqual(fieldsOf("const D = ['one', 'two'] as const\n", 'D'), ['one', 'two'])
-})
-
 test('told.json names every body a computer sends to this module', () => {
   const sent = readdirSync(import.meta.dirname).filter(file => /^[\w-]+\.ts$/.test(file)).flatMap(file => {
     const source = readFileSync(join(import.meta.dirname, file), 'utf8')

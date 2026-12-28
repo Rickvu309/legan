@@ -30,6 +30,7 @@ const SOURCES = {
   hubLog: { file: 'runner/hub-log.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
   hubTold: { file: 'runner/hub-invite.mjs', pattern: /^export const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
+  hubCounts: { file: 'server/src/modules/machines/hub-usage.ts', pattern: /^const MAX_AGE_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }
 

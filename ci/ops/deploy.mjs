@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STORE_HELP, keepBuild, sizeOf, storeOf } from '../../site/scripts/carry.mjs'
-import { NEXT, addressesAt, asSwitched, backendLists, hostOf, isNeeded, nextLine, placesOf, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
+import { NEXT, addressesAt, answerOf, asSwitched, backendLists, hostOf, isNeeded, isOpenAt, isSplit, nextLine, pageProblem, placesOf, readSaves, readyBefore, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
 import { DailyLimit, leaveOut, logPastBudget, tooLittleLeft, usedLine, usedToday, withinBudget } from './release/budget.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
@@ -167,6 +167,20 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
   }
   if (order[0] === 'site' && mayLead) {
     refusals.push(`${state.site.known ? `the live site ${state.site.commit.slice(0, 7)} follows ${NEXT}` : `the live site's commit cannot be read`}, and ${stored ? `${NEXT} is stored` : `Cloudflare did not say whether ${NEXT} is stored`}, so this site may send people to ${hostOf(main.next)}, and ${forgets} that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
+  }
+  const isOpenLive = address => state.site.known && isOpenAt(addressesAt(root, state.site.commit), address)
+  const opening = parts.includes('site') && isSplit(state.move.state) ? addressesAt(root, sha).filter(app => !app.main && !isOpenLive(app.address)) : []
+  for (const app of opening) {
+    const host = hostOf(app.address)
+    const leads = state.apps[0] ? await pageProblem(app.address, app, { sendsTo: state.apps[0].address }) : null
+    const isUp = !leads || (!state.site.known && !(await pageProblem(app.address, app)))
+    const isKnown = order[0] === 'backend' || (state.backend.known ? backendLists(root, state.backend.commit, app.address) : (await readSaves(app.address)).saves === 'accepted')
+    if (isUp && isKnown) continue
+    const why = isUp
+      ? `${state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know that address` : `the live backend's commit cannot be read, and it did not accept a change from that address`}: nobody could sign in or save there`
+      : `${host}/ answered ${answerOf(leads.res)} and does not lead to ${hostOf(state.apps[0].address)} yet, so its domain or its certificate may not be there`
+    const ready = readyBefore(root, state.site.known ? state.site.commit : sha, sha, app.address)
+    refusals.push(`the product list at ${sha.slice(0, 7)} opens ${host} for ${app.name}, and ${why}. Put a commit live first, the site and the backend, whose list says "ready": true for it: node ci/ops.mjs deploy --commit ${ready ?? '<that commit>'}`)
   }
   const storesBack = bringsSwitch && state.site.known && stored === true
   if (bringsSwitch && state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)

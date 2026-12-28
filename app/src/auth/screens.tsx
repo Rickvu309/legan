@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react'
 import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
 import { COPY, UNREACHABLE } from './copy.ts'
+import { DOCS_ORIGIN } from '../lib/docs/docs.ts'
 import { shownHost } from '../lib/mode.ts'
 import { Horizon } from './Horizon.tsx'
 import './auth.css'
@@ -98,6 +99,10 @@ function MethodButton({ label, recent, busy, onClick }: { label: string; recent:
   )
 }
 
+const Lead = ({ name, docs }: NonNullable<EmailProps['product']>) => (
+  <>{COPY.emailLead(name)} <a href={DOCS_ORIGIN + docs} target="_blank" rel="noreferrer" aria-label={`${COPY.aboutLink} about ${name}, opens in a new tab`}>{COPY.aboutLink}</a></>
+)
+
 export function EmailStep({
   email = '', notice = '', product, error = '', busy = false, focus = 0, signup = false, switchHref = '/signup',
   lastMethod, onEmailChange, onSubmit, onGoogle,
@@ -107,7 +112,7 @@ export function EmailStep({
   const recent = !signup && !busy && onGoogle && lastMethod
   return (
     <>
-      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && COPY.emailLead(product))} />
+      <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && <Lead {...product} />)} />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={error}>
           <Input size="lg" pill ref={ref} id="email" name="email" type="email" autoComplete="email" inputMode="email"

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect } from 'react'
 import type { ChannelMessage, Issue as IssueRecord, IssueListPrefs, SavedIssueView } from '../../../../shared/index.ts'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { triageTeam } from '../../lib/triage.ts'
@@ -178,6 +178,56 @@ export const BoardCardProperties: Story = {
     await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
+  },
+}
+const longTodo = () => update(s => ({ issues: [...s.issues, ...Array.from({ length: 1200 }, (_, n): IssueRecord => ({
+  id: 'ADV-' + (5000 + n), title: 'Call client ' + (n + 1), team: 'mkt', status: 'todo', parent: null, priority: n % 3 ? 'none' : 'high', assignee: null, creator: 'mv',
+  labels: n % 4 ? [] : ['report', 'brief'],
+}))] }))
+
+export const BoardLongColumn: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all', { setup: longTodo }),
+  name: 'Board, a long column draws the cards near its viewport',
+  play: async ({ canvasElement }) => {
+    const todo = await within(canvasElement).findByRole('region', { name: 'Todo' })
+    const next = within(canvasElement).getByRole('region', { name: 'In Progress' })
+    const scroller = todo.querySelector<HTMLElement>('.board-col-cards')!
+    const cards = () => within(todo).getAllByRole('article')
+    const total = getState().issues.filter(i => i.team === 'mkt' && i.status === 'todo').length
+    const inView = (card: HTMLElement) => {
+      const box = scroller.getBoundingClientRect(), rect = card.getBoundingClientRect()
+      expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+    }
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0))
+    await expect(cards().length).toBeLessThan(80)
+    await expect(todo.querySelector('.board-col-count')).toHaveTextContent(total.toLocaleString('en'))
+    await expect(cards()[0]).toHaveAttribute('aria-setsize', String(total))
+    await expect(cards()[0]).toHaveAttribute('aria-posinset', '1')
+    await userEvent.hover(within(next).getAllByRole('article')[0]!)
+    await userEvent.keyboard('k')
+    const last = await waitFor(() => {
+      const card = todo.querySelector<HTMLElement>('.il-focused')
+      expect(card).not.toBeNull()
+      return card!
+    })
+    await expect(last).toHaveAttribute('aria-posinset', String(total))
+    await waitFor(() => inView(last))
+    await expect(cards().length).toBeLessThan(80)
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(next.querySelector('.il-focused')).toHaveAttribute('aria-posinset', '1'))
+    await userEvent.keyboard('{Escape}')
+    const moving = cards().at(-1)!.closest<HTMLElement>('.il-drag')!
+    const data = new DataTransfer()
+    await fireEvent.dragStart(moving, { dataTransfer: data })
+    scroller.scrollTop = 0
+    await waitFor(() => expect(cards()[0]).toHaveAttribute('aria-posinset', '1'))
+    await expect(moving.isConnected).toBe(true)
+    await fireEvent.dragOver(next, { dataTransfer: data })
+    await fireEvent.drop(next, { dataTransfer: data })
+    await waitFor(() => expect(todo.querySelector('.board-col-count')).toHaveTextContent((total - 1).toLocaleString('en')))
+    await expect(getState().issues.find(i => i.id === moving.dataset['id'])!.status).toBe('in-progress')
+    await expect(scroller.scrollTop).toBe(0)
   },
 }
 const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'
