@@ -34,6 +34,26 @@ export const IssuesHeaderNarrow: Story = {
 }
 export const MyIssues: Story = { ...page('/issues'), name: 'My issues' }
 export const MarketingIssues: Story = { ...page('/team/mkt/issues'), name: 'Team issues' }
+export const BulkShortcutAfterScroll: Story = {
+  ...page('/team/mkt/issues?tab=all', { setup: () => {
+    const issue: IssueRecord = { id: 'CL-1', team: 'cl', title: 'Draft', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [] }
+    update({ issues: [issue, ...Array.from({ length: 240 }, (_, i) => ({ ...issue, team: 'mkt', id: 'ADV-' + i, title: 'Draft ' + i }))] })
+  } }),
+  name: 'Bulk shortcuts still work when the first selected row scrolls out of the list',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.il-row')).toBeTruthy())
+    const first = canvasElement.querySelector('.il-row')!
+    const list = first.closest('.collection-results')!
+    list.scrollTop = list.scrollHeight
+    await waitFor(() => expect(first).not.toBeInTheDocument())
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await waitFor(() => expect(within(canvasElement).getByText('240 selected')).toBeVisible())
+    await userEvent.keyboard('p')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /Urgent/ }))
+    await waitFor(() => expect(getState().issues.filter(i => i.priority === 'urgent')).toHaveLength(240))
+    await expect(getState().issues.find(i => i.id === 'CL-1')?.priority).toBe('none')
+  },
+}
 export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',
@@ -53,6 +73,30 @@ export const ChildrenAcrossGroups: Story = {
         await expect(prefix).toHaveTextContent(parent.title)
       }
     }
+  },
+}
+export const IssueRangeKeys: Story = {
+  ...page('/team/mkt/issues?tab=all&view=list'),
+  name: 'Team issues, extend the selection to either end',
+  play: async ({ canvasElement }) => {
+    const rows = () => [...canvasElement.querySelectorAll('.il-row')]
+    const selected = () => rows().filter(row => row.classList.contains('selected'))
+    await waitFor(() => expect(rows().length).toBeGreaterThan(3))
+    await userEvent.keyboard('{Shift>}{End}{/Shift}')
+    await expect(selected()).toHaveLength(0)
+    await userEvent.keyboard('jj{Shift>}{End}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1)))
+    await expect(rows().at(-1)).toHaveClass('focused')
+    await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(1, -1)))
+    await userEvent.keyboard('{Shift>}{Home}{/Shift}')
+    await waitFor(() => expect(selected()).toEqual(rows().slice(0, 2)))
+    await expect(rows()[0]).toHaveClass('focused')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(selected()).toHaveLength(0))
+    await userEvent.click(within(rows()[2] as HTMLElement).getByRole('checkbox'))
+    await userEvent.keyboard('{Shift>}{End}{/Shift}')
+    await waitFor(() => expect(selected(), 'the keys still work after a click on a checkbox').toEqual(rows().slice(2)))
   },
 }
 export const ListHeaderOrder: Story = {
@@ -126,6 +170,32 @@ export const MyIssuesByArchivedTeam: Story = {
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: new RegExp('^' + getState().teams.find(t => t.id === 'fin')!.name) }))
     await waitFor(() => expect([...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].every(r => r.dataset['id']!.startsWith('FIN-'))).toBe(true))
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
+  },
+}
+export const CopyIssueRows: Story = {
+  ...page('/team/mkt/issues?tab=all'),
+  name: 'Copy shortcuts prefer selected issues over the focused row',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.il-row').length).toBeGreaterThan(2))
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      const focused = () => canvasElement.querySelector<HTMLElement>('.il-row.focused')!.dataset['id']!
+      await userEvent.keyboard('j')
+      const first = focused()
+      await userEvent.keyboard('{Control>}.{/Control}')
+      await expect(copied).toEqual([first])
+      await userEvent.keyboard('xj')
+      const second = focused()
+      await userEvent.keyboard('xj{Control>}.{/Control}')
+      await expect(copied[1]).toBe(first + ', ' + second)
+      await userEvent.keyboard('{Control>}{Shift>}<{/Shift}{/Control}')
+      await expect(copied[2]!.split('\n').map(link => link.split('/').at(-1))).toEqual([first, second])
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
   },
 }
 export const CommandMenuToSearch: Story = {
@@ -478,8 +548,13 @@ export const IssueFromList: Story = {
     const at = Number(pager().textContent!.split(' / ')[0])
     await userEvent.keyboard('j')
     await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at + 1} / \\d+`)))
+    const id = canvasElement.ownerDocument.location.hash.split('/').at(-1)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+    await waitFor(() => expect(canvasElement.querySelector('.il-row.focused')).toHaveAttribute('data-id', id))
+    await userEvent.keyboard('k')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at} / \\d+`)))
   },
 }
 export const EmptyWorkspace: Story = {
