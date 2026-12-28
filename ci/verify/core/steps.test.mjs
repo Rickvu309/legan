@@ -27,6 +27,7 @@ const EXAMPLES = {
   'move open|ready|hide <product>': ['move open factory', { verb: 'move', app: 'factory', state: 'open' }],
   'move next on|back|off': ['move next on', { verb: 'move', next: 'on' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
+  [`asks-first ${AT}`]: ['asks-first router', { verb: 'asks-first', at: 'router' }],
   [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
   [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],
   'mail-later [email]': ['mail-later', { verb: 'mail-later', email: null }],

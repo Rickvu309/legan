@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
-import { HttpError, newId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
@@ -67,6 +67,13 @@ export type Store = {
   hold(tx: Tx, accountId: AccountId, ids?: readonly string[] | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
+
+export async function ownComputer(q: Queryable, accountId: AccountId, person: AccountId, asked: string): Promise<MachineId | null> {
+  const { rows } = await q.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3', [accountId, person, parseId('mach', asked)])
+  return rows[0]?.id ?? null
+}
+
+export const sameOwner = (one: string, other: string): string => `coalesce(${one}.owner_id, ${one}.account_id) = coalesce(${other}.owner_id, ${other}.account_id)`
 
 export const REVOKED_CHANNEL: string = 'machines_revoked'
 export const LOOK: string = 'look:'

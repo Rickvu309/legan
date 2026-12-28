@@ -2,7 +2,7 @@ import type { AppState } from '../store.ts'
 import { OWN, PREFIX, keysOf } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import type { Data } from './records.ts'
-import { FORMAT, KEPT_PREFIX, LEFT_PREFIX, SLICES, VALID, documentPlaces, isData, isKept, isOwn, keyOf, printOf, waitingAs } from './stored.ts'
+import { FORMAT, KEPT_PREFIX, LEFT_PREFIX, SLICES, VALID, documentPlaces, isData, isKept, isOwn, isStarted, keyOf, printOf, startedAs, waitingAs } from './stored.ts'
 import type { Slice } from './stored.ts'
 
 export type Unsaved = NonNullable<AppState['leaving']>['left'][number]
@@ -25,7 +25,7 @@ export function itemsOf(named: Named, parts: readonly string[], value: unknown):
   const [store, a = '', b = ''] = parts
   if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
   if (store === 'changes') return isData(value) ? waitingAs(String(value['collection']), String(value['record']), value['data'], undefined, value['gone'], value['changed']).map(item => ({ ...item, stuck: true })) : [{ collection: 'tabs', id: 'other', stuck: true }]
-  if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
+  if (isStarted(a, b)) return [startedAs(b, value)]
   const composerDrafts = { [b]: String(value) }
   return named({ composerDrafts })
 }

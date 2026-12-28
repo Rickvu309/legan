@@ -9,6 +9,7 @@ import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
+import { ownComputer } from './store.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
@@ -286,12 +287,16 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     routes(app) {
       app.post('/machines/:id/accounts', async c => {
         const accountId = await requireAccount(c)
-        return c.json({ account: await connect(accountId, machineIdOf(c), connectBody.parse(await c.req.json())) })
+        const [asked, wanted] = [machineIdOf(c), connectBody.parse(await c.req.json())]
+        const machineId = await ownComputer(db, accountId, accountId, asked)
+        if (!machineId) throw missing()
+        return c.json({ account: await connect(accountId, machineId, wanted) })
       })
       app.delete('/machines/:id/accounts/:accountId', async c => {
         const accountId = await requireAccount(c)
         const id = c.req.param('accountId')
-        if (!(await disconnect(accountId, machineIdOf(c), row => row.id === id))) throw missing()
+        const machineId = await ownComputer(db, accountId, accountId, c.req.param('id'))
+        if (!machineId || !(await disconnect(accountId, machineId, row => row.id === id))) throw missing()
         return c.body(null, 204)
       })
       app.get('/runner/accounts', async c => {

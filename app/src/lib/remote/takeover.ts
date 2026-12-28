@@ -333,7 +333,7 @@ const BACK_WITHIN_MS = 1000
 export const putBackAlone = (storage: DraftStorage, account: string, tab: string, locks: TabLocks | null) => whenAlone(account, tab, locks, () => putBack(storage, account), AbortSignal.timeout(BACK_WITHIN_MS))
 
 export type Handover = {
-  left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]
+  left(except?: readonly string[]): { collection: string; id: string; stuck: boolean; at: string }[]
   took(at: string, place: string, text: string): Promise<boolean>
   bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'> & { only?: 'late' }): Promise<{ settled: Promise<unknown> }>
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
@@ -360,7 +360,7 @@ export function handover(others: readonly Place[], app = ''): Handover {
       const known = takenAt(at)?.print(place)
       return known !== undefined && known === await sha(text)
     },
-    left: (except = []) => [...left].flatMap(([at, ids]) => (except.includes(at) ? [] : ids)).map(id => ({ collection: 'other-address', id, stuck: true })),
+    left: (except = []) => [...left].flatMap(([at, ids]) => (except.includes(at) ? [] : ids.map(id => ({ collection: 'other-address', id, stuck: true, at })))),
     async bring(options) {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')

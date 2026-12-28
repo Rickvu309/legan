@@ -184,7 +184,7 @@ export const workspace: Module<WorkspaceHandle> = {
         if (noticeRewrites(write.notice.outcome)) {
           const row = await readOne(options.tx ?? platform.db, accountId, INBOX_COLLECTION, write.id)
           if (row?.data) return own(accountId, origin, noticeRewritten(write), options)
-          if (!noticeAdds(write.notice.outcome)) return null
+          if (write.notice.quiet || !noticeAdds(write.notice.outcome)) return null
         }
         const settings = await readValue(options.tx ?? platform.db, accountId, SETTINGS_RECORD.id)
         if (!noticeWanted(settings?.data ?? null, write.notice.outcome)) return null

@@ -196,7 +196,7 @@
 .fac-rv-asked span { display: block; color: var(--muted); }
 .fac-rv-next { padding-inline-start: var(--space-3); border-inline-start: 2px solid var(--rule); font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-claim > .btn { margin-inline-start: calc(-1 * var(--space-2)); }
-.fac-rv-pre.is-folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.fac-rv-pre.is-folded { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .fac-rv-next .fac-rv-claim { color: var(--muted); }
 
 .fac-rv-spec { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-4); max-width: 760px; margin-inline: auto; padding-bottom: var(--space-8); }

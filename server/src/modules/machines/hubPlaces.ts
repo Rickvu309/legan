@@ -3,7 +3,7 @@ import { parseId, type AccountId, type Clock, type MachineId, type Queryable, ty
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { placeState } from './sources.ts'
-import type { Computer } from './store.ts'
+import { sameOwner, type Computer } from './store.ts'
 
 const FORM_OF: Record<AgentId, HubForm> = { claude: 'anthropic', codex: 'responses' }
 const THROUGH_A_HUB: readonly AgentId[] = ['claude']
@@ -61,7 +61,7 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
 async function joinsOf(q: Queryable, accountId: AccountId, caller: MachineId | null, lock: '' | 'for share of j'): Promise<JoinedHub[]> {
   const { rows } = await q.query<Omit<JoinedHub, 'report'> & { report: HubReport | null }>(
     `select j.id, j.caller_id as caller, j.hub_id as hub, c.name, h.answering, h.report
-     from machines_hub_joins j join machines_computers c on c.id = j.hub_id join machines_hubs h on h.machine_id = j.hub_id
+     from machines_hub_joins j join machines_computers c on c.id = j.hub_id join machines_computers own on own.id = j.caller_id and ${sameOwner('own', 'c')} join machines_hubs h on h.machine_id = j.hub_id
      where j.account_id = $1 and j.state = 'joined' and ($2::text is null or j.caller_id = $2) order by j.id ${lock}`,
     [accountId, caller],
   )

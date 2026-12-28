@@ -36,7 +36,7 @@
 .board-card-title > :last-child { text-align: left; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .board-card-title > .ico { flex: none; }
 .board-card.wraps .board-card-title { align-items: flex-start; line-height: 18px; }
-.board-card.wraps .board-card-title > :last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
+.board-card.wraps .board-card-title > :last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .board-card-chips, .board-card-foot { margin-block-start: var(--space-1); }
 .board-card-chips .chip { background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); max-width: 100%; }
 .board-card-chips button.chip:is(:hover, [aria-expanded=true]) { color: var(--heading); background: var(--hover-control); }

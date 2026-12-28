@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import type { HubUse, HubUsedWeek } from '../../../../shared/index.ts'
-import { parseId, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import type { AccountId, MachineId, Queryable, Tx } from '../../platform/index.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import { counts, daysOf, inRange, LEDGER, MAX_KEPT_PER_DAY, tooMany, WEEK_DAYS, weekQuery } from './hub-usage.ts'
 import { GUEST, strangerName } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
+import { ownComputer } from './store.ts'
 
 const COLLECTION = 'hubUses'
 const MAX_FORMS = 6
@@ -80,8 +81,8 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     })
   }
 
-  async function week(accountId: AccountId, asked: string, from: string): Promise<HubUsedWeek> {
-    const machineId = parseId('mach', asked)
+  async function week(accountId: AccountId, person: AccountId, asked: string, from: string): Promise<HubUsedWeek> {
+    const machineId = await ownComputer(db, accountId, person, asked)
     if (!machineId) throw notFound()
     const { rows: [found] } = await db.query<WeekRow>(
       `with week as (
@@ -142,7 +143,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
       app.get('/machines/:id/hub/used', async c => {
         const accountId = await requireAccount(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
     },
   }
