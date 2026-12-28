@@ -1,4 +1,4 @@
-import { AGENT_IDS, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, knowsAgent, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
@@ -41,10 +41,11 @@ export function modelRan(run: Partial<Pick<SessionRun, 'model' | 'reason'>> | nu
 }
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
-  const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id)
+  const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id) || (!!id && !knowsAgent(id))
   const fallback = [target.agent].find(listed) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
   const known = (agent: AgentId, value: string | null | undefined): string | null => {
     if (!value) return null
+    if (!knowsAgent(agent)) return value === 'default' ? null : value
     const models = modelsOf(target, agent)
     const short = modelShortName(value)
     return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? null

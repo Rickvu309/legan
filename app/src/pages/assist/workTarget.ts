@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
-import { AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, chosenComputer, computersOf, knowsAgent, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 import type { RunRecord } from './runModel.ts'
@@ -74,8 +74,8 @@ export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses =
 
 const usedBy = (places: readonly HubPlace[], machine: string | null = null): readonly HubPlace[] => places.filter(({ users }) => machine ? users.includes(machine) : users.length)
 
-function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1], places: readonly HubPlace[]): RunsAsk['pick'] {
-  if (!pick?.agent || (pick.agent === 'claude' && usedBy(places, pick.machine).some(({ guest }) => !guest))) return pick
+export function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1], places: readonly HubPlace[]): RunsAsk['pick'] {
+  if (!pick?.agent || !knowsAgent(pick.agent) || (pick.agent === 'claude' && usedBy(places, pick.machine).some(({ guest }) => !guest))) return pick
   const { synced, list } = workTarget(computer, listed)
   const held = !synced || list.some(({ id }) => workTarget(computer, listed, { machine: id }).agentIds.some(agent => agent === pick.agent))
   return held ? pick : null
