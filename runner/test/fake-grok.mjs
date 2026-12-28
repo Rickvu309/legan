@@ -1,0 +1,70 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fakeAgent } from './fake-agents.mjs'
+
+export const OUT = 'You are not authenticated.'
+export const IN = 'You are logged in with grok.com.'
+export const listed = (first, names = ['grok-4.6', 'grok-4.5']) => `${first}\n\nDefault model: ${names[0]}\n\nAvailable models:\n${names.map((name, i) => i ? `  - ${name}` : `  * ${name} (default)`).join('\n')}`
+
+export function fakeGrok(dir, planned = {}) {
+  const [plan, calls] = ['grok.plan.json', 'grok.calls'].map(name => join(dir, name))
+  const plant = next => writeFileSync(plan, JSON.stringify({ version: 'grok 1.0.121 (29e2cd0dffd3)', models: [listed(IN)], greeting: ['cached_token', 'grok.com'], waitMs: 0, ...next }))
+  plant(planned)
+  const command = fakeAgent(dir, 'grok', `const fs = require('node:fs')
+const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
+const before = fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map(line => JSON.parse(line)) : []
+const [first, second] = process.argv.slice(2)
+const note = more => fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), names: Object.keys(process.env), signIn: process.env.GROK_AUTH_PATH, home: process.env.HOME, ...more }) + '\\n')
+if (first === '--version') { note(); console.log(plan.version); process.exit(0) }
+if (first === 'models') {
+  const turn = before.filter(({ args, ended }) => args[0] === 'models' && !ended).length
+  note()
+  setTimeout(() => { note({ ended: true }); console.log(plan.models[Math.min(turn, plan.models.length - 1)]) }, plan.waitMs)
+}
+if (first === 'agent' && second === 'stdio') {
+  note()
+  require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+    const { id, method } = JSON.parse(line)
+    if (method !== 'initialize') return
+    console.log(JSON.stringify({ jsonrpc: '2.0', method: 'made/up', params: {} }))
+    console.log(JSON.stringify(plan.greeting ? { jsonrpc: '2.0', id, result: { protocolVersion: 1, authMethods: plan.greeting.map(id => ({ id })) } } : { jsonrpc: '2.0', id, error: { code: -1, message: 'no' } }))
+  }).on('close', () => setTimeout(() => note({ ended: true }), 30))
+}
+`)
+  return { command, plant, calls }
+}
+
+export const fakeGrokRun = dir => fakeAgent(dir, 'grok-run', `const fs = require('node:fs'), http = require('node:http')
+const env = process.env
+const signIn = fs.existsSync(env.GROK_AUTH_PATH ?? '') ? fs.readFileSync(env.GROK_AUTH_PATH, 'utf8') : null
+const key = signIn ?? env.XAI_API_KEY
+const past = (env.NO_PROXY ?? '').split(',')
+function ask(url, body, authorization, hops = 0) {
+  return new Promise((ok, no) => {
+    const to = new URL(url)
+    const proxy = !past.includes(to.hostname) && env.HTTP_PROXY ? new URL(env.HTTP_PROXY) : null
+    const req = http.request({ host: proxy?.hostname ?? to.hostname, port: proxy?.port ?? to.port, method: body ? 'POST' : 'GET', path: proxy ? url : to.pathname, headers: { host: to.host, ...(authorization && { authorization }) } }, res => {
+      res.resume()
+      if (res.statusCode === 307 && hops < 5) return ask(res.headers.location, body, new URL(res.headers.location).host === to.host ? authorization : null, hops + 1).then(ok, no)
+      ok(res.statusCode)
+    })
+    req.on('error', () => no(new Error('error sending request for url (' + url + ')')))
+    req.end(body)
+  })
+}
+const fail = message => { console.log(JSON.stringify({ type: 'error', message })); console.error('Error: ' + message); process.exit(1) }
+const refused = status => status === 401 ? 'Not signed in. To authenticate without a browser, run:' : 'Couldn\\'t set model: "unknown model id".'
+async function run() {
+  if (!key) fail('Not signed in.')
+  const auth = 'Bearer ' + key
+  for (const url of [env.GROK_MODELS_BASE_URL + '/models', env.GROK_XAI_API_BASE_URL + '/api-key']) {
+    const status = await ask(url, null, auth).catch(() => 0)
+    if (status !== 200) fail(refused(status))
+  }
+  await ask(env.GROK_XAI_API_BASE_URL + '/responses', 'title of the secret prompt', auth).catch(() => {})
+  const status = await ask(env.GROK_MODELS_BASE_URL + '/chat/completions', 'the secret prompt', auth)
+  if (status !== 200) fail('API error (status ' + status + '): no')
+  console.log(JSON.stringify({ type: 'end', stopReason: 'end_turn' }))
+}
+run().catch(error => fail(error.message))
+`)
