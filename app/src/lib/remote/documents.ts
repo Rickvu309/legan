@@ -7,7 +7,7 @@ import { same } from './records.ts'
 import { ASIDE, LEFT_PREFIX, documentPlaces, isData, isPlace, readPlace } from './stored.ts'
 import type { Content, DraftStorage, KeptDocument, Place } from './stored.ts'
 import { RUN_READS } from './runReads.ts'
-import { documentText } from './leftText.ts'
+import { documentText } from './typedText.ts'
 
 export type SaveInput = { requestId: string; baseRev: number; newVersion?: true } & Content
 
@@ -629,7 +629,10 @@ export function createSaver({
     const kind = ['save', 'version'].find(k => refusedAlready(id, content, baseRev, k))
     const refused = kind ? reason(refusals.get(id)![kind]!.error) : undefined
     if (left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now(), refused }, wrote.get(id)?.requestId, saved)) wrote.set(id, { requestId: ask, hold: held.hold })
-    else wrote.delete(id)
+    else {
+      wrote.delete(id)
+      if (storage && account) emit({ id, status: 'full' })
+    }
     return !!refused
   }
 

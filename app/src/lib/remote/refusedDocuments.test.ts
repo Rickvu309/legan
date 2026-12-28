@@ -179,6 +179,22 @@ test('discarding a refused edit shows the saved text and leaves another copy alo
   assert.deepEqual(textLeft(storage, account).map(item => item.text), ['Other words'])
 })
 
+test('a full device warns about a new edit and keeps the separate refused copy', async () => {
+  const storage = await turnedDown()
+  const next = page(storage, { saved: body('Changed elsewhere'), fail: refused })
+  await next.saver.restore()
+  const write = storage.setItem
+  storage.setItem = (k, value) => {
+    if (Object.keys(JSON.parse(value)).length > 1) throw new Error('QuotaExceededError')
+    return write(k, value)
+  }
+  next.edit({ body: body('New words') })
+  await assert.rejects(next.saver.flush('d'), /too large/)
+  assert.ok(next.events.some(event => event.status === 'full'))
+  assert.deepEqual(next.shown(), body('New words'))
+  assert.deepEqual(textLeft(storage, account).map(item => item.text), ['My longer draft'])
+})
+
 test('a late refusal leaves a newer edit free to save', async () => {
   const storage = device()
   const first = page(storage, { fail: refused })
