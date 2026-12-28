@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
@@ -39,7 +39,7 @@ import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, Proje
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
-import { dueFields, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 
@@ -63,7 +63,7 @@ type BuildModelProps = { runTarget: RunTarget; agent: AgentId; value: string | n
 
 type ActivityProps = { issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
 
-type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined }
+type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
@@ -664,8 +664,9 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
-  const threads = threadSessions(feed)
-  const reply = (cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a))
+  const threads = useMemo(() => threadSessions(feed), [feed])
+  const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a)), [id, meId])
+  const day = new Date().toDateString()
   const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
 
   return (
@@ -684,9 +685,9 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
         {files.input}
       </>}>
       {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
+        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
-          : <Event key={a.id} a={a} />)}
+          : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
 }
@@ -793,19 +794,20 @@ const statusOfEvent = (text: string) => {
   return label && STATUSES.find(s => s.label === label)?.id
 }
 
-function Event({ a }: { a: FeedItem }) {
+const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   const time = useTime()
+  const nameOf = usePersonName()
   const gmail = a.who === 'gmail'
   const sent = sentBy(a)
   const status = statusOfEvent(a.text ?? '')
   const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
       action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
-}
+})
 
 const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : d.outcome === 'part' ? 'info' : 'help'
 
@@ -820,8 +822,9 @@ function sentBy(c: FeedItem) {
   return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
-function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
+const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
+  const nameOf = usePersonName()
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
@@ -867,7 +870,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
     </>
   )
   return (
-    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : personName(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
+    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : nameOf(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
@@ -885,7 +888,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={personName(r.who)} /><span>{time(feedTime(r))}</span></div>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
               <div className="cm-body">{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
@@ -907,4 +910,4 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       )}
     </ActivityItem>
   )
-}
+})
