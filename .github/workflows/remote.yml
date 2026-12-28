@@ -47,7 +47,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
@@ -96,7 +108,17 @@ jobs:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/remote-out/failures
       LEGAN_VERIFY_OUT: ${{ github.workspace }}/verify-out
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          fetch-depth: ${{ contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task) && 1 || 0 }}
+          persist-credentials: false
+      - *clean-checkout
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
         with:
           fetch-depth: ${{ contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task) && 1 || 0 }}
           persist-credentials: false

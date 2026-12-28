@@ -40,9 +40,22 @@ jobs:
     timeout-minutes: 20
     environment: live-check
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - &checkout-inputs-0
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &checkout-options
           persist-credentials: false
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - &retry-inputs-0
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *checkout-options
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -68,9 +81,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - *checkout-inputs-0
+      - *clean-checkout
+      - *retry-inputs-0
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
