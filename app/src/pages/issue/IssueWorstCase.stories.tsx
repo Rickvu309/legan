@@ -373,7 +373,7 @@ function Suggesting() {
 
 export const PopoverLeavesTyping: Story = {
   render: () => <Suggesting />,
-  name: 'A popover that opens while somebody types leaves the focus in the field, and one opened with the pointer leaves it on its button',
+  name: "A popover opened by typing or by the pointer doesn't take the focus",
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const field = c.getByRole('textbox', { name: 'Message' })
@@ -400,7 +400,7 @@ const withManyProjects = () => update(s => ({
 
 export const IssueManyProjects: Story = {
   ...page('/issue/ADV-1', { setup: withManyProjects }),
-  name: 'With sixty projects the project menu keeps its search field in view, and the marked project is never behind it',
+  name: 'With many projects, the search field stays in view and the marked row stands below it',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /Project: Client 55/ }))
     const field = await screen.findByRole('textbox', { name: 'Move to project…' })
@@ -452,7 +452,7 @@ export const IssueAssigneeMenuNames: Story = {
 
 export const IssueAssigneeRowName: Story = {
   ...page('/issue/ADV-1'),
-  name: 'The assignee of an issue is read as the property and the name, without the initials of the picture',
+  name: 'The assignee button of an issue is read with its property first, not with initials',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: /^Assignee: / })).toBeVisible()
   },
@@ -476,7 +476,7 @@ const withLongParent = () => update(s => ({ issues: s.issues.map(i => i.id === '
 
 export const IssueLongParent: Story = {
   ...page('/issue/ADV-91', { setup: withLongParent }),
-  name: 'A parent title that is cut is named in full in a tooltip, with the pointer and with the keyboard',
+  name: 'A cut parent title is shown in full in a tooltip, by pointer and by keyboard',
   play: async ({ canvasElement }) => {
     const parent = await within(canvasElement).findByRole('button', { name: /^ADV-1/ })
     const title = parent.querySelector('.relchip-title')!
