@@ -105,6 +105,8 @@ export type InboxCard = { icon: string; title: string; meta: string[]; to: strin
 
 export type InboxBody = { time: string; text: string; card?: InboxCard; actions: string[]; reply: string }
 
+export type NewInboxItem = InboxItem & { at: string }
+
 export type InboxItem = {
   id: string
   issue: string | null
