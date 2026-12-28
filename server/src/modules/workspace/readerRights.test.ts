@@ -72,8 +72,31 @@ const LOSSES: [string, [string, Record<string, unknown>][], string, Record<strin
   ['no visibility', [['documents', { shared: true }]], 'documents', { visibility: null }],
   ['no draft', [['documents', { visibility: 'Workspace' }]], 'documents', { draft: null }],
   ['no access list', [['documents', { visibility: 'Workspace' }]], 'documents', { access: null }],
-  ['no project members', [['teams', { members: [] }], ['projects', { team: 'one' }], ['documents', { visibility: 'Studio', project: 'one' }]], 'projects', { members: null }],
+  ['no team members', [['teams', { members: [] }], ['documents', { visibility: 'Studio', team: 'one' }]], 'teams', { members: null }],
+  ['no project team', [['teams', { members: [] }], ['projects', { team: 'one' }], ['documents', { visibility: 'Studio', project: 'one' }]], 'projects', { team: 7 }],
 ]
+
+test('a team nobody can read is closed until the owner mends it and joins', async t => {
+  const { owner, admin, member, write, sync } = await setup(t)
+  await write(['put', 'teams', 't', { access: 'open', members: 'all', lead: member }], ['put', 'projects', 'p', { team: 't', members: [] }])
+  await write(['put', 'documents', 'd', { owner: admin, visibility: 'Studio', team: 't' }], ['put', 'documents', 'e', { owner: admin, visibility: 'Studio', project: 'p' }])
+  const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id)
+  assert.deepEqual([await seen(owner), await seen(member), await seen(admin)], [[], [], ['d', 'e']])
+  const { continuation } = (await sync(owner).snapshot())!
+  await write(['patch', 'teams', 't', { access: 'invite', members: ['mv'], lead: null }])
+  assert.deepEqual([await seen(owner), await seen(member)], [['d', 'e'], []])
+  assert.deepEqual(await sync(owner).changes(continuation, 9), { resync: true })
+})
+
+test('a project whose members nobody can read keeps its team', async t => {
+  const { owner, admin, guest, write, sync } = await setup(t)
+  await write(['put', 'teams', 'open', { members: [] }], ['put', 'teams', 'closed', { access: 'invite', members: [] }])
+  const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'documents').length
+  for (const [team, shown] of [['open', 1], ['closed', 0], [null, 0], [7, 0]] as const) {
+    await write(['put', 'projects', 'p', { team, members: [guest, 7] }], ['put', 'documents', 'd', { owner, visibility: 'Studio', project: 'p' }])
+    assert.deepEqual([await seen(admin), await seen(guest)], [shown, 0], String(team))
+  }
+})
 
 for (const [what, before, collection, change] of LOSSES) {
   test(`a page starts again when ${what} makes a record unreadable, and when it is mended`, async t => {

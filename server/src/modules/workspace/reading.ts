@@ -29,6 +29,7 @@ export function projectPlace(data: unknown): { team: string | null | undefined; 
   const place = project.safeParse(data).data
   return place ? { team: place.team, members: place.members ?? [], lead: leadOf(place) } : null
 }
+const teamNamed = (data: unknown) => z.object({ team: id }).safeParse(data).data?.team
 export type DocumentPlace = z.infer<typeof document>
 const documentPlace = (data: unknown) => document.safeParse(data).data ?? null
 
@@ -42,12 +43,14 @@ export function placesOf(workspace: Reader['workspace']) {
   const people = (place: { members: readonly string[]; lead: string | null }): string[] => [...new Set([...place.members, ...(place.lead === null ? [] : [place.lead])].map(one => personIn(workspace, one)))].toSorted()
   return {
     teams(data: unknown) {
+      if (data === null) return null
       const place = teamPlace(data)
-      return place && { access: place.access, members: people(place) }
+      return place ? { access: place.access, members: people(place) } : { access: 'private', members: [] }
     },
     projects(data: unknown) {
+      if (data === null) return null
       const place = projectPlace(data)
-      return place && { team: place.team, members: people(place) }
+      return place ? { team: place.team, members: people(place) } : { team: teamNamed(data), members: [] }
     },
     documents(data: unknown): DocumentPlace | null {
       const place = documentPlace(data)
