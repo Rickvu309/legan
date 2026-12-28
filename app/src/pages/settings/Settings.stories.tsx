@@ -78,6 +78,12 @@ const workspaceWithZone = (timeZone: string): Story => ({
     }))
   },
   render: () => <Workspace openDelete={false} local={false} />,
+  play: async ({ canvasElement }) => {
+    const description = timeZone
+      ? 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.'
+      : 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.'
+    await expect(await within(canvasElement).findByText(description)).toBeVisible()
+  },
 })
 
 export const WorkspaceTimeZone = workspaceWithZone('America/New_York')
@@ -109,8 +115,12 @@ export const SettingsSearch: Story = {
   name: 'Search settings',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.type(await c.findByRole('textbox', { name: 'Search settings' }), 'email')
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
     const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    await userEvent.type(search, 'time zone')
+    await expect(nav.getByRole('link', { name: 'Time zone' })).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.type(search, 'email')
     await expect(nav.getByRole('link', { name: 'Security' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Allowed email domains' })).toBeVisible()
     await userEvent.click(nav.getByRole('link', { name: 'Billing email' }))

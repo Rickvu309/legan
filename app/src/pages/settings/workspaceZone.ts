@@ -9,7 +9,7 @@ export function workspaceZone(workspace: Partial<WorkspaceSettings> | undefined,
   const names = new Set([value, 'UTC', ...zones])
   return {
     value,
-    description: saved ? 'Used for due dates and reminders.' : 'No time zone saved. Due dates use UTC.',
+    description: saved ? 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.' : 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.',
     options: Array.from(names, name => ({ value: name, label: name.replaceAll('_', ' ') })),
     onChange: (timeZone: string) => save('workspace', { timeZone }),
   }
