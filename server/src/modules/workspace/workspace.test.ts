@@ -535,6 +535,19 @@ test('a collection whose owner takes the browser’s writes sees what came befor
   assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', by: 'server' })
 })
 
+test('a write that a collection’s owner takes gets the server_owned refusal when it repeats a change to a server-owned record', async () => {
+  ws.policy('takenComputers', { owner: 'takers', serverOwned: true })
+  const a = account()
+  const change = by('takers', put('takenComputers', 'c-1', { name: 'Desk' }))
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:takers', [change])), ['applied'])
+  await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
+  const repeated = await ws.mutate(a, 'browser', [{ ...put('takenNotes', 'n-1', { run: 'r-1' }), mutationId: change.mutationId }])
+  const [fresh] = await ws.mutate(a, 'browser', [{ ...change, mutationId: mid() }])
+  assert.ok(fresh?.status === 'refused' && fresh.reason === 'server_owned')
+  assert.deepEqual(repeated, [{ ...fresh, mutationId: change.mutationId }])
+  assert.equal(await ws.get(a, 'takenNotes', 'n-1'), null)
+})
+
 test('a taken write that waits behind another one is decided on what that one left', async () => {
   const a = account()
   await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
