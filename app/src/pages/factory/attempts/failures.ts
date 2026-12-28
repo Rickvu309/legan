@@ -12,12 +12,17 @@ type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'targe
 
 export type Failure = { title: string; text: string; command?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
-type Words = (names: TargetNames & { folder: string }, error: string) => { title: string; text: string }
+type Words = (names: TargetNames & { folder: string; key: string }, error: string) => { title: string; text: string }
+
+function needsDefaultBranch(error: string, repository: string) {
+  const remote = /^The remote (\S+) of /.exec(error)?.[1]
+  return remote && error === `The remote ${remote} of ${repository} has no default branch now. Set one on its Git server, then build again.`
+}
 
 const BUILD_ONLY: Record<string, Words> = {
   fetch_failed: (n, error) => ({
     title: `${n.computer} couldn’t get the latest code of ${n.folder}`,
-    text: /no longer has a branch/.test(error) ? error : `Git on ${n.computer} can’t reach the remote, or isn’t signed in to an account that can read it. Check that git fetch works in the repository’s folder, then build again.`,
+    text: /no longer has a branch/.test(error) || needsDefaultBranch(error, n.key) ? error : `Git on ${n.computer} can’t reach the remote, or isn’t signed in to an account that can read it. Check that git fetch works in the repository’s folder, then build again.`,
   }),
   install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, text: error || 'No agent started. Correct the command on that computer, then build again.' }),
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
@@ -65,7 +70,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   const { state, reason, limit, error, target, repository } = attempt
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
-    computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), folder: repository.split('/').at(-1) || repository,
+    computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), key: repository, folder: repository.split('/').at(-1) || repository,
     hub: (isHubSource(target.account) && target.accountLabel) || 'the hub',
   }
   const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
