@@ -7,25 +7,23 @@ import { teamPlace } from './teamAccess.ts'
 type Data = Readonly<Record<string, unknown>>
 export type Rights = Pick<IdentityHandle, 'membersIn' | 'advanceReaders'>
 type Row = { data: Data | null; deleted: boolean }
-type Entry = { collection: string; isNew: boolean; before: Data | null; after: Data | null }
+type Entry = { collection: string; isNew: boolean; passed: (Data | null)[] }
 export type Touched = Map<string, Entry>
 
 const places: Readonly<Record<string, (data: unknown) => object | null>> = { teams: teamPlace, projects: projectPlace, documents: documentPlace }
 
-function moved({ collection, before, after }: Entry): boolean {
-  const [was, is] = [before, after].map(data => JSON.stringify(places[collection]!(data)))
-  return was !== is
-}
+const isMoved = ({ collection, passed }: Entry) => new Set(passed.map(data => JSON.stringify(places[collection]!(data)))).size > 1
 
 export function noteRights(touched: Touched, key: string, collection: string, row: Row | null, after: Data | null): void {
   if (!Object.hasOwn(places, collection)) return
   const isNew = touched.get(key)?.isNew ?? (collection === 'documents' && !row)
-  if (isNew && !after) touched.delete(key)
-  else touched.set(key, { collection, isNew, before: touched.has(key) ? touched.get(key)!.before : isNew ? after : row?.deleted ? null : row?.data ?? null, after })
+  if (isNew && !after) return void touched.delete(key)
+  const passed = touched.get(key)?.passed ?? (isNew ? [] : [row?.deleted ? null : row?.data ?? null])
+  touched.set(key, { collection, isNew, passed: [...passed, after] })
 }
 
 export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId, touched: Touched): Promise<void> {
-  const changed = [...touched.values()].filter(moved)
+  const changed = [...touched.values()].filter(isMoved)
   if (!changed.length) return
   const { rows } = await tx.query<{ transaction_isolation: string }>('show transaction_isolation')
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
@@ -37,7 +35,7 @@ export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId
   const people = members.filter(({ person, role }) => {
     if (!roles) return true
     const roleIn = roles({ workspace, person } satisfies Reader, role)
-    return changed.some(({ before, after }) => (before && roleIn(before)) !== (after && roleIn(after)))
+    return changed.some(({ passed }) => new Set(passed.map(roleIn)).size > 1)
   })
   if (people.length) await rights.advanceReaders(tx, workspace, people.map(({ person }) => person))
 }

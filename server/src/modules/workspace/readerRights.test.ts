@@ -61,7 +61,8 @@ test('a change of document rights advances exactly the people whose role changes
     ['another owner', [['patch', 'documents', 'd', { owner: member }]], ['member', 'owner']],
     ['deleted', [['delete', 'documents', 'd']], ['admin', 'member', 'owner']],
     ['made again', [['put', 'documents', 'd', { owner, visibility: 'Workspace' }]], ['admin', 'member', 'owner']],
-    ['out and back in one batch', [['patch', 'documents', 'd', { draft: true }], ['patch', 'documents', 'd', { draft: false }]], []],
+    ['out and back in one batch', [['patch', 'documents', 'd', { draft: true }], ['patch', 'documents', 'd', { draft: false }]], ['admin', 'member']],
+    ['words twice in one batch', [['patch', 'documents', 'd', { title: 'Three' }], ['patch', 'documents', 'd', { title: 'Four' }]], []],
     ['a computer view', [['put', 'savedViews', 'v', { name: 'Mine' }]], []],
   ]
   for (const [what, changes, expected] of cases) assert.deepEqual(await advanced(() => write(...changes)), expected, what)
@@ -138,6 +139,32 @@ test('whenever a field decides differently who may read, exactly those people st
   }
   assert.ok(moves > 60, String(moves))
 })
+
+const DETOURS: [string, string, Record<string, unknown>, Record<string, unknown>][] = [
+  ['a document', 'documents', { visibility: 'Only you' }, { visibility: 'Studio' }],
+  ['a project’s team', 'projects', { team: 'other' }, { team: 't' }],
+  ['a team’s members', 'teams', { members: [] }, { members: 'same' }],
+]
+
+for (const [what, collection, away, back] of DETOURS) {
+  test(`${what} closed and opened again in one batch starts the page again, without the words in between`, async t => {
+    const { owner, member, records, mutations, write, sync } = await setup(t)
+    const team = { access: 'invite', members: [member] }
+    await write(['put', 'teams', 't', team], ['put', 'teams', 'other', { access: 'invite', members: [] }], ['put', 'projects', 'p', { team: 't', members: [] }])
+    await write(['put', 'documents', 'd', { owner, visibility: 'Studio', project: 'p', body: 'first' }])
+    const start = (await sync(member).snapshot())!
+    assert.ok(start.value.records.some(record => record.id === 'd'))
+    const id = { documents: 'd', projects: 'p', teams: 't' }[collection]!
+    const batch = mutations(['patch', collection, id, away], ['patch', 'documents', 'd', { body: 'between' }], ['patch', 'documents', 'd', { body: 'last' }], ['patch', collection, id, back['members'] ? { members: [member] } : back])
+    const results = await records.mutate(owner, 'browser', batch.map((one, i) => (i === 3 ? { ...one, from: away } : one)))
+    assert.deepEqual(results.map(result => result.status), ['applied', 'applied', 'applied', 'applied'])
+    const answer = await sync(member).changes(start.continuation, 9)
+    assert.ok(!JSON.stringify(answer).includes('between'))
+    assert.deepEqual(answer, { resync: true })
+    const fresh = await sync(member).snapshot()
+    assert.equal(fresh?.value.records.find(record => record.id === 'd')?.data?.['body'], 'last')
+  })
+}
 
 test('a new shared document arrives in the next page, and one that returns starts the page again', async t => {
   const { owner, member, write, sync } = await setup(t)
