@@ -300,7 +300,7 @@ const Unreadable = () => (
 
 function removeComputer(computer: Computer, name: string, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
   confirmDialog({
-    title: `Remove “${name}”?`, danger: true, confirm: 'Remove computer',
+    title: `Remove “${name}”?`, tone: 'danger', confirm: 'Remove computer',
     body: [builds
       ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
       : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.', also].filter(Boolean).join(' '),

@@ -31,7 +31,7 @@ function DeleteTemplate({ trigger, delay, fails, onConfirm, ...args }: DeleteTem
   }
   return (
     <Stack align="center" gap={3}>
-      <Button kind={args.danger ? 'danger' : 'secondary'} onClick={open}>{trigger}</Button>
+      <Button kind={args.tone === 'danger' ? 'danger' : 'secondary'} onClick={open}>{trigger}</Button>
       <Text role="status" tone="muted">{result || 'Nothing changed yet'}</Text>
     </Stack>
   )
@@ -47,7 +47,7 @@ const meta = {
     body: 'The project leaves the sidebar and project lists. You can restore it from the Archived view.',
     confirm: 'Archive',
     cancel: 'Cancel',
-    danger: false,
+    tone: 'neutral',
     width: 440,
     delay: 0,
     fails: false,
@@ -58,7 +58,7 @@ const meta = {
     body: { control: 'text', table: { type: { summary: 'ReactNode' } }, description: 'Consequence of the action. Children work too.' },
     confirm: { control: 'text', description: 'Label of the confirming action. Name the action, such as Delete template.' },
     cancel: { control: 'text' },
-    danger: { control: 'boolean', description: 'Red confirm button, alertdialog role and initial focus on Cancel.' },
+    tone: { control: 'inline-radio', options: ['neutral', 'danger'], description: 'Danger uses a red confirm button, the alertdialog role and initial focus on Cancel.' },
     afterFailure: { control: 'object', description: 'After onConfirm fails, the confirm button takes the retry label, and a second button closes the dialog as confirmed without calling onConfirm again.' },
     width: { control: { type: 'range', min: 320, max: 640, step: 20 } },
     onConfirm: { control: false, description: 'Runs on confirm. Return a promise to show a pending button and keep the dialog open until it settles. A rejection shows its message and keeps the dialog open.' },
@@ -98,7 +98,7 @@ export const Danger: Story = {
     title: 'Delete “Engagement letter”?',
     body: 'Issues and drafts already made from it stay as they are.',
     confirm: 'Delete template',
-    danger: true,
+    tone: 'danger',
   },
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
@@ -121,7 +121,7 @@ export const Pending: Story = {
     title: 'Disconnect Gmail?',
     body: 'Legan stops reading new mail from this inbox. Messages already imported stay in their issues.',
     confirm: 'Disconnect',
-    danger: true,
+    tone: 'danger',
     delay: 1200,
   },
   play: async ({ canvasElement }) => {
@@ -144,7 +144,7 @@ export const Failed: Story = {
     title: 'Delete “Engagement letter”?',
     body: 'Issues and drafts already made from it stay as they are.',
     confirm: 'Delete template',
-    danger: true,
+    tone: 'danger',
     delay: 300,
     fails: true,
   },
