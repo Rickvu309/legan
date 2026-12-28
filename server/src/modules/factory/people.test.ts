@@ -250,6 +250,7 @@ for (const kind of ['timer', 'comparison'] as const) {
     assert.deepEqual(await s.desk.claim(), [])
     await s.platform.outbox.drain()
     assert.equal((await jobsOf(s, s.action)).at(-1)?.reason, 'machine_revoked')
+    assert.equal(await s.said(), 'machine_revoked')
     await s.look()
     assert.deepEqual([(await jobsOf(s, s.action)).length, await s.said()], [length, 'machine_revoked'])
   })
