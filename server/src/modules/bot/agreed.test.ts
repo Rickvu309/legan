@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { titleOfProposal } from './agreed.ts'
+import { titlesNamed } from './steps.ts'
 import { onlyAgrees } from './words.ts'
 
 const titled = (proposal: string, document = '') => titleOfProposal(proposal, document, text => text)?.text ?? null
@@ -57,4 +58,29 @@ test('nothing with a mark or a removed address is a title, and a very long line 
   const began = performance.now()
   for (const part of ['a', 'a ', '[', '*', '_', '`', 'a. A', '? ', 'Is it? ', ' ']) for (const line of [part.repeat(100), part.repeat(20_000)]) titled(`${line}\n${line}?`)
   assert.ok(performance.now() - began < 2000)
+})
+
+test('a title is named only as a whole, and the longer of two titles goes first', () => {
+  for (const [text, titles, named] of [
+    ['I would cut the plan.', ['plan', 'plans', 'lan'], ['plan']],
+    ['The plans stay, the Plan goes.', ['plan'], ['plan']],
+    ['Only the plans.', ['plan'], []],
+    ['Cut plan 2027.', ['plan', 'plan 2027'], ['plan 2027']],
+    ['Cut plan 2027 and the plan.', ['plan', 'plan 2027'], ['plan', 'plan 2027']],
+    ['Sửa “Kế hoạch” nhé?', ['kế hoạch', 'kế'], ['kế hoạch']],
+    ['𠮷plan', ['plan'], []],
+    ['plan𠮷', ['plan'], []],
+    ['🙂plan🙂', ['plan'], ['plan']],
+    ['a.b (c)* cost $5', ['a.b (c)*', 'a-b', '$5'], ['a.b (c)*', '$5']],
+    ['aa a', ['a'], ['a']],
+    ['Nothing here.', ['', 'plan'], []],
+  ] as const) assert.deepEqual([...titlesNamed(text, titles)].toSorted(), [...named].toSorted(), text)
+})
+
+test('looking for the named titles builds no pattern for any title, however many documents there are', t => {
+  const built = t.mock.method(globalThis, 'RegExp')
+  const titles = Array.from({ length: 3000 }, (_, n) => `rules ${n + 1}`)
+  const named = titlesNamed(titles.map(title => `Cut ${title}.`).join(' '), titles)
+  assert.equal(named.size, titles.length)
+  assert.equal(built.mock.callCount(), 0)
 })

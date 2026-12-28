@@ -4,6 +4,7 @@ import { contentHash, type DocumentKind } from './versions.ts'
 import { noun, quote } from './words.ts'
 
 export const GIVEN_FOLDER = 'documents'
+export const GIVEN_TO_READ = 'documents-to-read'
 
 export type GivenFile = { doc: DocState; path: string }
 export type GivenRow = { document_id: string; n: number; kind: DocumentKind; path: string | null; base_rev: string; base_sha256: string }
@@ -48,6 +49,14 @@ export function givenFileRules(given: readonly GivenFile[], left: number): strin
     only && `Legan can’t change ${given.length ? only : 'the documents that came with this request'} in this work. If the person asks for a change to one that is not a file here, do not save it as a new document: tell them to open it in Legan and ask there.`,
     given.length > 0 && 'If these rules say that part of this work comes from someone else, Legan keeps your change as a version that the person can choose to use, and the document stays as it is. Say it that way in your reply.',
     'Say that a document was changed only if you saved the change in its own file here. In your reply, call each document by its title, never by a file name, an id or a version mark.',
+  ].filter(Boolean).join('\n')
+}
+
+export function toReadRules(given: readonly GivenFile[], unread: readonly DocState[]): string | null {
+  if (!given.length && !unread.length) return null
+  return [
+    given.length > 0 && `The folder ${GIVEN_TO_READ}/ holds files to read and not to edit: ${given.map(({ doc, path }) => `${path} is the ${noun(doc.kind)} ${quote(doc.title)}`).join('; ')}. Legan can’t change them in this work. If the person asks for a change to one of them, do not save it as a new deck: tell them to open it in Legan and ask there.`,
+    unread.length > 0 && `Legan could not give you the text of ${unread.map(({ title }) => quote(title)).join(', ')}. If your answer may depend on it, say so.`,
   ].filter(Boolean).join('\n')
 }
 
