@@ -69,7 +69,10 @@ export function changeFiles(at: DraftKey, fn: (list: Upload[]) => Upload[], file
   const [was, now] = [withoutProgress(before), withoutProgress(files)]
   if (JSON.stringify(was) === JSON.stringify(now)) return
   const saved = now.map(item => item.error === UNFINISHED ? { key: item.key, name: item.name, state: 'uploading' } : item)
-  saveDraft(key, saved.length ? JSON.stringify(saved) : '', id => takenAway.has(key, id))
+  saveDraft(key, saved.length ? JSON.stringify(saved) : '', {
+    taken: id => takenAway.has(key, id),
+    uploading: before.filter(item => item.state === 'uploading').map(item => item.key),
+  })
 }
 
 function sayTaken(key: DraftKey, files: readonly Pick<Saved, 'key' | 'fileId'>[]): void {
@@ -95,7 +98,7 @@ export function moveFiles(from: DraftKey, to: DraftKey): void {
   changeFiles(from, () => [])
   for (const file of files) cameFrom.set(file.key, [...(cameFrom.get(file.key) ?? []), from])
   for (const file of files) if (file.state === 'uploading') movedTo.set(file.key, to)
-  changeFiles(to, () => files)
+  changeFiles(to, list => [...list, ...files.filter(file => !list.some(kept => kept.key === file.key))])
 }
 
 export async function nameGone(key: DraftKey, saved: string): Promise<void> {

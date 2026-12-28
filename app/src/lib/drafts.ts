@@ -2,12 +2,13 @@ import { update, useStore } from './store.ts'
 
 type DraftKey = `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | 'bot' | `bot:${string}` | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
 
-export const takenFiles = new WeakMap<object, (id: string) => boolean>()
+type FileEdit = { taken: (id: string) => boolean; uploading: string[] }
+export const fileEdits = new WeakMap<object, FileEdit>()
 
-export function saveDraft(key: DraftKey, text: string, taken?: (id: string) => boolean): void {
+export function saveDraft(key: DraftKey, text: string, edit?: FileEdit): void {
   update(s => {
     const drafts = { ...s.composerDrafts }
-    if (taken) takenFiles.set(drafts, taken)
+    if (edit) fileEdits.set(drafts, edit)
     if (text) drafts[key] = text
     else delete drafts[key]
     return { composerDrafts: drafts }

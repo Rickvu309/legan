@@ -1,6 +1,7 @@
-import { takenFiles } from '../drafts.ts'
+import { fileEdits } from '../drafts.ts'
 import type { Data } from './records.ts'
-import { isData, same } from './stored.ts'
+import type { DraftStorage } from './stored.ts'
+import { isData, keyOf, readDraft, readDrafts, same } from './stored.ts'
 
 function files(value: unknown): Map<string, Data> {
   const list = new Map<string, Data>()
@@ -16,7 +17,19 @@ function files(value: unknown): Map<string, Data> {
   return list
 }
 
-export function draftFiles(read: (id: string) => unknown) {
+export function removedFiles(storage: DraftStorage, key: string): string[] {
+  try {
+    const saved = JSON.parse(storage.getItem(key) ?? 'null') as { composerDrafts?: { removedFiles?: unknown } } | null
+    const marks = saved?.composerDrafts?.removedFiles
+    return Array.isArray(marks) ? marks.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function draftFiles(storage: DraftStorage, account: string) {
+  const read = (id: string) => readDraft(storage, account, 'composerDrafts', id)
+  const owned = new Map<string, Set<string>>()
   const before = new Map<string, Map<string, Data>>()
   const taken = new Map<string, (key: string) => boolean>()
   const removed = new Set<string>()
@@ -24,8 +37,10 @@ export function draftFiles(read: (id: string) => unknown) {
     change(id: string, old: unknown, after: Data) {
       if (!id.endsWith(':files:unsent')) return
       if (!before.has(id)) before.set(id, files(old))
-      const skip = takenFiles.get(after)
-      if (skip) taken.set(id, skip)
+      const edit = fileEdits.get(after)
+      if (!edit) return
+      taken.set(id, edit.taken)
+      owned.set(id, new Set([...(owned.get(id) ?? []), ...edit.uploading]))
     },
     prepare() {
       for (const [id, was] of before) {
@@ -36,27 +51,38 @@ export function draftFiles(read: (id: string) => unknown) {
         }
       }
     },
-    merge(id: string, value: unknown) {
+    merge(id: string, value: unknown, marks: string[]) {
       const was = before.get(id)
       if (!was) return value
+      const issue = id.startsWith('issue:')
+      const retired = new Set(issue ? removedFiles(storage, keyOf(account, 'composerDrafts', id)) : [])
       const skip = taken.get(id)
       const now = files(value)
       const stored = files(read(id))
       for (const [key, old] of was) {
         if (now.has(key) || skip?.(key)) continue
-        if (old['state'] === 'uploading' && stored.get(key)?.['state'] !== 'uploading') continue
+        if (old['state'] === 'uploading' && (!owned.get(id)?.has(key) || stored.get(key)?.['state'] !== 'uploading')) continue
+        if (issue && old['state'] === 'ready') retired.add(key)
         stored.delete(key)
       }
       for (const [key, file] of now) {
         const old = was.get(key)
         if (skip?.(key) || same(old, file)) continue
         if (old && old['state'] !== 'uploading' && !stored.has(key)) continue
-        if (!old && id.startsWith('issue:') && removed.has(key)) continue
+        if (!old && issue && (removed.has(key) || retired.has(key))) continue
         stored.set(key, file)
+      }
+      if (retired.size) {
+        const drafts = readDrafts(storage, account).composerDrafts
+        for (const [box, text] of Object.entries(drafts)) {
+          if (box === id || !box.startsWith('issue:') || !box.endsWith(':files:unsent')) continue
+          for (const key of files(text).keys()) if (retired.delete(key)) marks.push(key)
+        }
       }
       return stored.size ? JSON.stringify([...stored.values()]) : undefined
     },
     saved(id: string) {
+      owned.delete(id)
       taken.delete(id)
       before.delete(id)
       if (!before.size) removed.clear()
