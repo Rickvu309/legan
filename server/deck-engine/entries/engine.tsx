@@ -21,6 +21,7 @@ import { loadMeasure } from '../src/platform/bake-measure.js'
 import { servedFontMetrics } from '../src/platform/font-metrics.js'
 import { FontSource } from '../src/platform/font-source.js'
 import { canEdit, chartOf, chartProps, chartsOn, handLabels, staysWhenEmpty, inOldStyle, needsEveryNumber, numbersIn, rewritten, textsOn, wordsInChart } from './edits.js'
+import { withShownBlocks } from './marks.js'
 import { deckName, treeOf } from './slides.js'
 import type { ChartSeries, DeckEngine, DeckEngineOptions, DeckFile, DeckLook, DeckSession, EditOutcome, SlideText } from './engine.js'
 
@@ -330,7 +331,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
     },
 
     start(name) {
-      const fold = doom.applyEdit(doom.emptyDoom, { ...startEdit({ name, theme }), rev: doom.rev(1) })
+      const fold = doom.applyEdit(doom.emptyDoom, { ...startEdit({ ...(name !== undefined && { name }), theme }), rev: doom.rev(1) })
       if (doom.isRefusal(fold)) throw new Error('The deck engine could not start a deck.')
       return written(fold)
     },
@@ -449,7 +450,7 @@ export function createDeckEngine({ look }: DeckEngineOptions): DeckEngine {
 
     async pptx(deck) {
       const { fold, slides } = await drawn(deck)
-      return writePptx({ view: fold, slides, pictures: await picturesOf(slides) })
+      return writePptx({ view: withShownBlocks(fold), slides, pictures: await picturesOf(slides) })
     },
 
     async pdf(deck) {

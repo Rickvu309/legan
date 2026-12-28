@@ -418,3 +418,70 @@ test('the studio guides say how many figures fit in a deck', () => {
     if (/\bstudio\b/i.test(guide)) assert.ok(guide.includes('Use at most one 3D figure with studio light in each deck, also where this guide asks for more. A second one makes the deck too large to save. Show the others as plans.'), file)
   }
 })
+
+const SIGNS = ['- 35', '+ 35', '* 35', '-35', '−35', '-12,5', '1. Quý', '12. Quý', '# Quý', '> Quý', '**Quý**', '*Quý*', '`Quý`', '[a](b)', '~~cũ~~', '++x++', 'a\\*b', '\\- 5', '<b>x</b>', 'a_b_c', '--', '- [ ] x', '![a](b)', '(5)', '$5', '-  35', '1. Gạo', '12. Tháng', '* Huế', '+ 7', '**Quan trọng**', 'Giá **mới**', '*ghi chú*', '[Nguồn](https://example.com)', '++mới++', 'a \\* b', '## Mục nhỏ', '> 5%', '_tên_', '__tên__', '2 * 3 * 4', '---']
+const chartWith = (label: string, unit: string, point: string) => slideOf('chart', { title: '', chart: { label, unit, series: [{ label: point, value: 4 }, { label: 'B', value: 7 }] } })
+const PLACES: Readonly<Record<string, (words: string) => SourceSlide>> = {
+  'a cell': words => slideOf('table', { title: '', table: { columns: ['Mục', 'Giá'], rows: [[words, words], ['B', words]] } }),
+  'a column name': words => slideOf('table', { title: '', table: { columns: ['Mục', words], rows: [['B', '7']] } }),
+  'a chart label': words => chartWith(words, '', 'A'),
+  'a point': words => chartWith('Lãi', '', words),
+  'a unit': words => chartWith('Lãi', words, 'A'),
+  'the label of an empty chart': words => slideOf('chart', { title: '', chart: { label: words, unit: words, series: [] } }),
+  'a title': words => slideOf('action', { title: words }),
+  'a body': words => slideOf('action', { title: '', body: `${words}\n${words}` }),
+  'a column': words => slideOf('twoColumn', { title: '', columns: [{ heading: words, text: words }, { heading: 'B', text: words }] }),
+  'a source': words => slideOf('action', { title: '', source: words }),
+}
+const plainSpaces = (text: string) => text.replaceAll('\u00a0', ' ')
+const unquoted = (xml: string) => xml.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+const times = (text: string, words: string) => text.split(words).length - 1
+
+for (const [place, slide] of Object.entries(PLACES)) {
+  test(`${place} of a deck made from slide data keeps every character on the screen, in the outline and in PowerPoint`, async () => {
+    const deck = await engine.fromSlides({ name: 'x', slides: SIGNS.map(words => slide(words)) })
+    assert.ok(deck)
+    const [painted, outline] = [(await engine.paint(deck)).slides, engine.outline(deck)]
+    const files = await partsOf(deck, /^ppt\/slides\/slide\d+\.xml$/)
+    const charts = await partsOf(deck, /^ppt\/charts\/chart\d+\.xml$/)
+    for (const [at, words] of SIGNS.entries()) {
+      const most = Math.max(1, times(JSON.stringify(Object.values(slide('\u0001')).filter(each => each !== 'chart')), '\\u0001'))
+      const shown = plainSpaces((painted[at]?.html ?? '').split('data-line').map(readable).join('|'))
+      const read = plainSpaces([outline[at]?.title, ...(outline[at]?.texts ?? [])].join('|'))
+      const file = plainSpaces(place === 'a unit' ? unquoted(charts[at] ?? '') : readable((files[at] ?? '').replaceAll('</a:t>', '|') + (place === 'a point' ? (charts[at] ?? '') : '')))
+      const least = place === 'a unit' ? 2 : most
+      for (const [where, text] of [['screen', shown], ['outline', read]] as const) assert.ok(times(text, words) >= least, `${words} on the ${where}: ${text}`)
+      assert.ok(file.includes(words), `${words} in PowerPoint: ${file}`)
+      if (/^[-+*] |^\d+\. /.test(words) && place !== 'a body' && place !== 'a column') assert.ok(!shown.includes('•'), shown)
+    }
+    if (place === 'a point' || place === 'a unit' || place === 'a chart label') assert.equal(charts.length, SIGNS.length, 'every chart stays a chart in PowerPoint')
+  })
+}
+
+test('the numbers and words of a chart can be edited and keep their characters', async () => {
+  const { deck, painted } = await importedDeck([chartWith('**Lãi**', '~~đ~~', '- 35')])
+  const [chart, label] = [painted[0]?.charts[0], painted[0]?.texts.find(({ text }) => text === '- 35')]
+  assert.ok(chart && label)
+  assert.deepEqual([chart.categories, chart.series[0]?.name], [['- 35', 'B'], '**Lãi**'])
+  const saved = await engine.edit(deck, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: [{ name: '**Lãi**', values: [5, 7] }] })
+  assert.equal(saved.status, 'saved', JSON.stringify(saved))
+  const renamed = await engine.edit((saved as { deck: DeckFile }).deck, { kind: 'text', node: label.node, was: '- 35', text: '1. *Quý*' })
+  assert.equal(renamed.status, 'saved', JSON.stringify(renamed))
+  const next = (await engine.paint((renamed as { deck: DeckFile }).deck)).slides[0]
+  assert.deepEqual([next?.charts[0]?.categories, next?.charts[0]?.series], [['1. *Quý*', 'B'], [{ name: '**Lãi**', values: [5, 7] }]])
+  assert.ok(next?.texts.some(({ text }) => text === '1. *Quý*') && next.texts.some(({ text }) => text === '**Lãi**'))
+})
+
+const NUMBERS = ['- 35', '+ 5', '* 5', '1. 5', '- 35 %', '+ 7,5', '- $4', '−35']
+const chartOf = (words: readonly string[]) => `insert({ kind: "block", block: "column", parent: insert({ kind: "slide" }), box: { x: 120, y: 200, w: 1600, h: 600 }, title: "", subtitle: "Lãi", rows: ${JSON.stringify(words.map((name, at) => [name, at + 1]))}, focus: "", source: "" })`
+
+test('a signed number that the agent writes in a table or a chart stays as written, and its bold and lists still work', async () => {
+  const { held, run } = openDeck()
+  const table = [['Tên', '- 1'], ...NUMBERS.map(words => [words, words]), ['**Đậm**', '- Một\n- Hai']]
+  await run(`const p = insert({ kind: "slide" }); insert({ kind: "block", block: "table", parent: p, box: { x: 120, y: 160, w: 1600, h: 800 }, title: "", rows: ${JSON.stringify(table)}, focus: "", source: "" }); ${chartOf(NUMBERS)}; ${chartOf(NUMBERS.filter(words => !words.endsWith('%')))}`)
+  const [, drawn, chart] = (await engine.paint(held.deck)).slides
+  assert.deepEqual([...new Set(engine.outline(held.deck)[1]?.texts.map(plainSpaces))], ['Tên', '- 1', ...NUMBERS, 'Đậm', 'Một\nHai'])
+  assert.match(drawn?.html ?? '', /font-weight:700[^>]*>Đậm</)
+  assert.deepEqual([(drawn?.html ?? '').split('•').length - 1, chart?.charts[0]?.categories, chart?.html.includes('•')], [2, NUMBERS, false])
+  assert.equal((await partsOf(held.deck, /^ppt\/charts\/chart\d+\.xml$/)).length, 1)
+})

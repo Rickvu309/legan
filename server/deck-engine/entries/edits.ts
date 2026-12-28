@@ -2,9 +2,10 @@ import * as doom from '@airdesign/doom'
 import { problemRules } from '@airdesign/taste'
 import { replaceRange } from '../../web/src/editor/text/text-edit.js'
 import type { ChartSeries, SlideChart, SlideText } from './engine.js'
+import { asWritten, everyText, shown } from './marks.js'
 
 type Props = Readonly<Record<string, unknown>>
-type Block = { readonly id: doom.NodeId; readonly name: string; readonly props: Props }
+type Block = { readonly id: doom.NodeId; readonly name: string; readonly props: Props; readonly stored: (props: Props) => Props }
 
 const NATIVE: Readonly<Record<string, SlideChart['kind']>> = { column: 'column', bar: 'bar', line: 'line' }
 const NOT_FITTING = ['overflow', 'overlap', 'off-slide']
@@ -24,7 +25,13 @@ function below(fold: doom.Doom, parent: doom.NodeId): doom.NodeId[] {
 function chartAround(fold: doom.Doom, id: doom.NodeId): Block | null {
   for (let at: doom.NodeId | undefined = id; at !== undefined; at = doom.propOf(fold.nodes.get(at), 'parent')?.id as doom.NodeId | undefined) {
     const origin = doom.propOf(fold.nodes.get(at), 'origin')
-    if (origin !== undefined && Object.values(origin.props as Props).some(drawsNumbers)) return { id: at, name: origin.block, props: origin.props as Props }
+    if (origin === undefined || !Object.values(origin.props as Props).some(drawsNumbers)) continue
+    const known = new Map<string, string>()
+    const props = everyText(origin.props, chars => {
+      known.set(shown(chars), chars)
+      return shown(chars)
+    }) as Props
+    return { id: at, name: origin.block, props, stored: next => everyText(next, chars => known.get(chars) ?? asWritten(chars)) as Props }
   }
   return null
 }
@@ -96,9 +103,9 @@ export function chartsOn(fold: doom.Doom, slide: doom.NodeId): SlideChart[] {
 
 export function chartProps(fold: doom.Doom, id: string, series: ChartSeries): Props {
   const block = chartAround(fold, id as doom.NodeId)!
-  if (block.name === BRIDGE) return bridgeProps(block, series[0]!.values)
-  if (!single(block)) return { series: series.map(({ name, values }) => [name, values]) }
-  return { rows: list(block.props['rows']).map((row, at) => [(row as readonly [string])[0], series[0]!.values[at] ?? null]) }
+  if (block.name === BRIDGE) return block.stored(bridgeProps(block, series[0]!.values))
+  if (!single(block)) return block.stored({ series: series.map(({ name, values }) => [name, values]) })
+  return block.stored({ rows: list(block.props['rows']).map((row, at) => [(row as readonly [string])[0], series[0]!.values[at] ?? null]) })
 }
 
 export const needsEveryNumber = (fold: doom.Doom, id: string): boolean => chartAround(fold, id as doom.NodeId)?.name === BRIDGE
@@ -129,7 +136,7 @@ export function wordsInChart(fold: doom.Doom, id: string, was: string, text: str
   const chart = chartAround(fold, id as doom.NodeId)
   if (chart === null) return null
   const props = Object.entries(chart.props).filter(([, value]) => holds(value, was)).map(([name, value]) => [name, renamed(value, was, text)])
-  return { block: chart.id, props: Object.fromEntries(props), places: placesOf(chart.props, was) }
+  return { block: chart.id, props: chart.stored(Object.fromEntries(props)), places: placesOf(chart.props, was) }
 }
 
 const SMALLEST = 16

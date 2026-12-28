@@ -1,6 +1,8 @@
 import * as doom from '@airdesign/doom'
 import { block, BlockPropertyError, problemRules } from '@airdesign/taste'
 import type { SourceSlide } from './engine.js'
+import { asWritten, everyText } from './marks.js'
+import { isWhole } from './whole.js'
 
 type Box = { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 type Style = doom.Text['style']
@@ -109,7 +111,7 @@ function columnPart(setting: Setting, column: { readonly heading: string; readon
 
 function built(setting: Setting, name: string, props: object, box: Box): doom.TreeNode | null {
   try {
-    const tree = block(name, props, { theme: setting.theme, size: PAGE, room: { w: box.w, ...(name === 'column' && { h: box.h }) } })
+    const tree = block(name, everyText(props, asWritten) as object, { theme: setting.theme, size: PAGE, room: { w: box.w, ...(name === 'column' && { h: box.h }) } })
     const given = tree.props as { readonly box: object }
     const node = { ...tree, props: { ...given, box: { ...given.box, ...box } } } as doom.TreeNode
     const { doom: fold, slides } = doom.doomFromTree({ theme: setting.theme, size: PAGE, slides: [{ children: [node] }] })
@@ -255,6 +257,7 @@ export async function treeOf(theme: doom.Theme, name: string, slides: readonly S
       try {
         failed = undefined
         own = pagesOf({ theme, measure }, slide)
+        if (!isWhole(slide, doom.doomFromTree({ theme, size: PAGE, slides: own }).doom, measure)) throw cannot('Every word of this slide')
       } catch (error) {
         failed = error
       }
