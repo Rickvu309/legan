@@ -119,11 +119,11 @@ test('land runs ci/pr-body.mjs on the body file and pushes nothing when it fails
   assert.equal(s.remoteHead('feat/land'), '')
 })
 
-test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
+test('land runs quick, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
   const s = setup({ rules: [NO_PR, OPENED], external: true })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
-  assert.deepEqual(s.changedRuns(), ['changed'])
+  assert.deepEqual(s.changedRuns(), ['quick'])
   assert.equal(s.remoteHead('feat/land'), s.git('rev-parse', 'HEAD'))
   assert.equal(s.git('rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/feat/land')
   const calls = s.ghCalls()
@@ -145,16 +145,16 @@ test('a second land on the same branch pushes and reports without opening a seco
   assert.ok(!s.ghCalls().some(c => c.includes('PATCH')))
 })
 
-test('a failing changed run stops land before anything is pushed', async () => {
+test('a failing quick run stops land before anything is pushed', async () => {
   const s = setup({ rules: [NO_PR] })
   const r = await s.land(['--body-file', s.body], { STUB_RUN_EXIT: '1' })
   assert.equal(r.code, 1)
   assert.match(r.text, /pass {2}static/)
-  assert.match(r.lines.at(-1), /changed failed, so nothing was pushed/)
+  assert.match(r.lines.at(-1), /quick failed, so nothing was pushed/)
   assert.equal(s.remoteHead('feat/land'), '')
 })
 
-test('--checked skips changed only when it names the passing run of the files HEAD holds', async () => {
+test('--checked skips quick only when it names the passing run of the files HEAD holds', async () => {
   const s = setup({ rules: [NO_PR, OPENED] })
   writeFileSync(join(s.work, 'thing.txt'), 'checked\n')
   const id = recordPass(s.work)
