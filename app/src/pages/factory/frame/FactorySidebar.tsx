@@ -77,6 +77,8 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
     setFiltering(false)
   }, [project.id, module])
   const counts = useMemo(() => waitingIn(waiting), [waiting])
+  const start = visible.filter(one => one.group === 'start')
+  const work = visible.filter(one => one.group === 'work')
   const link = (item: FactoryModule) => <ModuleLink key={item.id} item={item} project={project.id} active={item.id === module} waiting={item.id === 'agents' ? undefined : counts[item.id]} running={item.id === 'agents' ? running : undefined} onLink={onLink} />
   return (
     <Sidebar {...SIDEBARS.factory} label="Factory" navigation toggle>
@@ -97,8 +99,8 @@ export function FactorySidebar({ project, module, current, waiting, running, mai
       <div ref={list} className="fac-scroll scroll-fade" key={drilled ? module : 'main'} data-escape-passes={drilled || undefined} onKeyDownCapture={leaveByArrow}>
         {specs && changed ? <FoundSpecs kind={specs} project={project.id} current={current} view={view} onClear={() => setView({ ...view, title: '' })} /> : Aside ? <Aside project={project} current={current} /> : (
           <nav aria-label={project.name}>
-            <div className="fac-nav">{visible.filter(one => one.group === 'start').map(link)}</div>
-            <div className="fac-nav">{visible.filter(one => one.group === 'work').map(link)}</div>
+            {start.length > 0 && <div className="fac-nav">{start.map(link)}</div>}
+            {work.length > 0 && <div className="fac-nav">{work.map(link)}</div>}
           </nav>
         )}
       </div>

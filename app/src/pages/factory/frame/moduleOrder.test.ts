@@ -59,3 +59,10 @@ test('a malformed list or a hidden module missing from the order leaves new modu
   assert.deepEqual(moduleOrder(modules, JSON.parse('{"order":["agents"],"hidden":"agents"}')).visible, modules)
   assert.deepEqual(moduleOrder(modules, { order: ['agents'], hidden: ['tests'] }).visible, modules)
 })
+
+test('Home and Settings remain when every movable module is hidden', () => {
+  const order = ids(modules.slice(1, -1))
+  const { visible, movable } = moduleOrder(modules, { order, hidden: order })
+  assert.deepEqual(ids(visible), ['home', 'settings'])
+  assert.deepEqual(ids(movable), order)
+})

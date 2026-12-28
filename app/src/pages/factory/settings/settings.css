@@ -37,6 +37,8 @@
 .fac-set-phase { position: relative; padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-4); background: var(--raised); }
 .fac-set-phase + .fac-set-phase::before { content: ""; position: absolute; inset: 0 var(--space-4) auto; height: 1px; background: var(--hairline); }
 .fac-set-phase[data-dragging] { z-index: 1; background: var(--row-highlight); }
+.fac-set-module { display: flex; align-items: center; gap: var(--space-2); padding-inline: var(--space-2) var(--space-4); }
+.fac-set-module > .toggle { margin-inline-start: auto; }
 .fac-set-phases[data-moving] { cursor: grabbing; user-select: none; }
 .fac-set-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 66px 24px; grid-template-areas: "title when state act"; align-items: center; column-gap: var(--space-2); min-height: 36px; }
 .fac-set-line:has(> .fac-set-handle) { grid-template-columns: 24px minmax(0, 1fr) auto 66px 24px; grid-template-areas: "grip title when state act"; margin-inline-start: calc(-1 * var(--space-2)); }
