@@ -46,7 +46,8 @@ export async function waitFor<T>(what: string, work: Promise<T> | (() => boolean
   during?.then(() => stop.reject(failure('Work ended while')), error => stop.reject(failure('Work failed while', error)))
   let done = false
   const look = async (check: () => boolean | Promise<boolean>) => {
-    while (!done) {
+    for (;;) {
+      if (done) return
       if (await check() || done) return
       await new Promise<void>(resolve => setTimeout(resolve, intervalMs))
     }
