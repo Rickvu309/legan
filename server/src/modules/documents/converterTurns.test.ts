@@ -152,6 +152,21 @@ async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+test('a finished report goes first and a download waits at most two turns while builds keep starting', async () => {
+  const order: string[] = []
+  const queue = (line: 'starts' | 'results' | 'downloads', account: string) => inTurn(async () => {
+    order.push(line)
+  }, { line, account })
+  const jobs = await whileTaken(async () => [
+    ...['a', 'b', 'c', 'd'].map(account => queue('starts', account)),
+    queue('downloads', 'reader'),
+    queue('results', 'finished'),
+  ])
+  await Promise.all(jobs)
+  assert.equal(order[0], 'results')
+  assert.ok(order.slice(0, 3).includes('downloads'))
+})
+
 test('while downloads of three accounts never stop, a result, a file for a channel and a start each get their turn in a short time', async () => {
   const s = await finishedRun()
   await withMessageMs(500, () => whileDownloading(async () => {
