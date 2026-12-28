@@ -35,7 +35,7 @@ const exif = bytes(
 )
 const jpg = {
   type: 'image/jpeg',
-  source: bytes(jpeg, segment(225, bytes('Exif\0\0', exif)), color, segment(225, bytes('XMP\0', fields)), segment(237, bytes('Photoshop 3.0\0', fields)), scan, segment(254, bytes(fields)), eoi, fields),
+  source: bytes(jpeg, segment(225, bytes('Exif\0\0', exif)), color, segment(226, bytes('MPF\0', fields)), segment(225, bytes('XMP\0', fields)), segment(237, bytes('Photoshop 3.0\0', fields)), scan, segment(254, bytes(fields)), eoi, fields),
   clean: bytes(jpeg, color, scan, eoi),
 }
 
@@ -108,7 +108,9 @@ for (const { type, source, clean } of [jpg, png, gif]) {
   })
 }
 
+const orientation = bytes('MM', short(42), long(8), short(1), short(0x0112), short(3), long(1), short(6), short(0), long(0))
 for (const [title, type, source] of [
+  ['a PNG that is saved turned', png.type, bytes(header, chunk('eXIf', orientation), pixels, end)],
   ['a JPEG without an end marker', jpg.type, jpg.clean.subarray(0, -2)],
   ['a JPEG with stray bytes between segments', jpg.type, bytes(jpeg, [1, 2], color, scan, eoi)],
   ['a PNG cut inside its last chunk', png.type, png.clean.subarray(0, -1)],
@@ -145,9 +147,8 @@ for (const [title, source] of [
 }
 
 function portrait() {
-  const orientation = bytes('Exif\0\0MM', short(42), long(8), short(1), short(0x0112), short(3), long(1), short(6), short(0), long(0))
   const padding = segment(254, Buffer.alloc(60_000))
-  return new File([jpeg, ...Array<typeof padding>(167).fill(padding), segment(225, orientation), scan, bytes(eoi)], 'portrait.jpg', { type: jpg.type })
+  return new File([jpeg, ...Array<typeof padding>(167).fill(padding), segment(225, bytes('Exif\0\0', orientation)), scan, bytes(eoi)], 'portrait.jpg', { type: jpg.type })
 }
 
 test('a portrait over 10 MB is added when its drawn file fits', async t => {
