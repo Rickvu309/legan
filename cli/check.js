@@ -10,8 +10,10 @@ const escapeRegex = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export async function check(app, slugs, progress, options = {}) {
   const checks = []
+  const steps = []
   const run = (name, args, env = {}) => {
     progress(name)
+    const started = Date.now()
     const result = spawnSync(process.execPath, args, {
       cwd: app, encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 8 * 1024 * 1024,
     })
@@ -21,6 +23,7 @@ export async function check(app, slugs, progress, options = {}) {
       throw new Error(`${name} failed\n${output || result.signal}`)
     }
     checks.push(name)
+    steps.push({ name, seconds: Number(((Date.now() - started) / 1000).toFixed(1)) })
   }
 
   const project = slugs.length ? await inventory(app) : null
@@ -115,7 +118,7 @@ export async function check(app, slugs, progress, options = {}) {
       ])
     }
     run('Page layout and typography', ['scripts/check-linear-parity.mjs', output], { ONLY: storyPattern })
-    return { checks, stories: storiesList }
+    return { checks, stories: storiesList, steps }
   } finally {
     if (cleanup) rmSync(output, { recursive: true, force: true })
   }
