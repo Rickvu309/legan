@@ -122,3 +122,57 @@ test('a later turn can answer a failure, and each turn keeps its own', () => {
 test('a failed take back, a suggestion still being written and any other step are no unsaved suggestion', () => {
   assert.deepEqual(unsaved(tried('mcp__legan__take_back', 'failed'), tried(CHANGE, 'active'), tried('Read', 'failed'), { runId: 'run-1' }), [])
 })
+
+const named = (label: string, state: 'failed' | 'done' = 'failed', runId = 'run-1') => ({
+  runId, ...action('s', label.startsWith('Suggested “') ? RECORD : CHANGE, label, state),
+})
+const quiet = 'Suggested “Quiet hours”'
+const change = 'Suggested changes to REQ-1'
+const quietLine = 'The suggestion “Quiet hours” wasn’t saved.'
+const changeLine = 'The suggested changes to REQ-1 weren’t saved.'
+
+test('saving a suggestion clears matching failures in this and earlier turns', () => {
+  for (const [label, other, note] of [[quiet, 'Suggested “Office hours”', quietLine], [change, 'Suggested changes to REQ-2', changeLine]] as const) {
+    assert.deepEqual(unsaved(named(label), named(other, 'done')), [['run-1', note]])
+    assert.deepEqual(unsaved(named(label), named(label, 'done', 'run-2')), [])
+    const later = named(label, 'failed', 'run-2')
+    assert.deepEqual(unsaved(named(label), later), [['run-1', note], ['run-2', note]])
+    assert.deepEqual(unsaved(named(label), later, named(label, 'done', 'run-3')), [])
+    assert.deepEqual(unsaved(named(label, 'done'), later), [['run-2', note]])
+    assert.deepEqual(unsaved(named(label, 'done'), named(label)), [['run-1', note]])
+    assert.deepEqual(unsaved(named(label), named(label, 'done')), [])
+  }
+})
+
+test('a missing key or title gives an unnamed failure, answered in order when no name matches', () => {
+  for (const [label, saved] of [['Suggested “”', quiet], ['Suggested changes to ', change]] as const) {
+    const first = named(label)
+    const second = named(label, 'failed', 'run-2')
+    assert.deepEqual(unsaved(first), [['run-1', ONE]])
+    assert.deepEqual(unsaved(first, second, named(saved, 'done', 'run-3')), [['run-2', ONE]])
+    assert.deepEqual(unsaved(first, named(saved), named(saved, 'done', 'run-3')), [['run-1', ONE]])
+  }
+})
+
+test('repeated attempts count once, and unnamed failures keep the count uncertain', () => {
+  const tries = [named(quiet), named(quiet), named(quiet)]
+  assert.deepEqual(unsaved(...tries), [['run-1', quietLine]])
+  assert.deepEqual(unsaved(...tries, named(quiet, 'done')), [])
+  assert.deepEqual(unsaved(...tries, named(change)), [['run-1', '2 suggestions weren’t saved.']])
+  assert.deepEqual(unsaved(named(quiet), tried(RECORD, 'failed')), [['run-1', MORE]])
+  assert.deepEqual(unsaved(tried(RECORD, 'failed'), named(quiet), named(quiet, 'done')), [['run-1', ONE]])
+})
+
+test('Codex gives the tool but no name, so saves answer failures in order by tool', () => {
+  const call = (tool: string, state: 'failed' | 'done' = 'failed') => ({ runId: 'run-1', ...action('s', 'mcp_tool_call', 'Used ' + tool, state, 'legan') })
+  assert.deepEqual(unsaved(call('suggest_record'), call('suggest_text', 'done')), [['run-1', ONE]])
+  assert.deepEqual(unsaved(call('suggest_record'), call('suggest_record', 'done')), [])
+  assert.deepEqual(unsaved(call('read_record')), [])
+  assert.equal(toolSteps([call('suggest_record')], 'done')[0]?.status, 'error')
+})
+
+test('a failed suggestion never reads as made in the step list or its summary', () => {
+  const steps = toolSteps([named(quiet), named(change)], 'done')
+  assert.deepEqual(steps.map(step => step.title), [quietLine, changeLine])
+  assert.equal(line(steps), 'Took 2 steps, 2 failed')
+})
