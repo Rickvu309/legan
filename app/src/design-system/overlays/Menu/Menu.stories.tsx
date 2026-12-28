@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { expect, fn, userEvent, waitFor, within, screen } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within, screen } from 'storybook/test'
 import { copyWithToast } from '../OverlayHost/OverlayHost.tsx'
 import { Inline, Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
@@ -90,6 +90,25 @@ export const FilterAndChoose: Story = {
   },
 }
 
+export const RestingPointer: Story = {
+  name: 'A resting pointer leaves the highlight to the arrow keys',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Change status' }))
+    const field = await screen.findByPlaceholderText('Change status…')
+    const [first, second, third, , fifth] = await screen.findAllByRole('menuitemradio')
+    await userEvent.keyboard('{Home}{ArrowDown}')
+    await expect(field).toHaveAttribute('aria-activedescendant', second!.id)
+    fireEvent.mouseOver(fifth!)
+    await expect(field, 'a row that comes under the pointer takes no highlight').toHaveAttribute('aria-activedescendant', second!.id)
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(field).toHaveAttribute('aria-activedescendant', third!.id)
+    await userEvent.hover(first!)
+    await expect(field, 'a pointer that moves does').toHaveAttribute('aria-activedescendant', first!.id)
+    await userEvent.keyboard('{ArrowDown}')
+    fireEvent.mouseMove(first!)
+    await expect(field, 'also on the row it already stood on').toHaveAttribute('aria-activedescendant', first!.id)
+  },
+}
 export const NumberKeys: Story = {
   name: 'Number keys',
   args: { searchShortcut: 'S' },
