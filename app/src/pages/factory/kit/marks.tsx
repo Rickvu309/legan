@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
-import type { RunState, WorkOrderStage } from '../../../../../shared/index.ts'
+import { useCallback, type ReactNode } from 'react'
+import { useStore } from '../../../lib/store.ts'
+import type { WorkOrder, RunState, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Icon, StatusIcon, WorkSessionMark, WorkSpinner } from '../../../design-system/index.ts'
 import type { SpecState } from './spec.ts'
-import { factsOf, STAGE_GROUPS, type StageFacts } from './stages.ts'
+import { heldLabel, factsOf, STAGE_GROUPS, type StageFacts } from './stages.ts'
 import '../work-orders/orders-icons.ts'
 import './kit.css'
 
@@ -55,4 +56,10 @@ const SPEC: Record<SpecMarkState, ReactNode> = {
 export const SpecMark = ({ state, frozen }: { state: SpecMarkState; frozen?: ReactNode }) => {
   const mark = SPEC[state] ?? frozen
   return mark ? <Mark>{mark}</Mark> : null
+}
+
+export function useOrderWords() {
+  const workAttempts = useStore(s => s.workAttempts)
+  const agentRuns = useStore(s => s.agentRuns)
+  return useCallback((order: WorkOrder, fallback: string) => heldLabel(order, { workAttempts, agentRuns }) ?? fallback, [workAttempts, agentRuns])
 }

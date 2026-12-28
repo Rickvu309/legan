@@ -209,6 +209,6 @@ export const ProjectSourceText: Story = {
   play: async ({ canvasElement }) => {
     const { sources } = await sections(canvasElement)
     await expect(await sources.findByText('3, Legan reads 1')).toBeVisible()
-    await expect(sources.getAllByRole('button', { name: /^(Customer list|Launch report|Pricing)/ }).map(b => b.textContent?.split('.')[0])).toEqual(['Launch report 2026', 'Pricing', 'Customer list'])
+    await expect(sources.getAllByRole('button', { name: /^(Customer list|Launch report|Pricing)/ }).map(b => b.textContent?.trim().split('.')[0])).toEqual(['Launch report 2026', 'Pricing', 'Customer list'])
   },
 }

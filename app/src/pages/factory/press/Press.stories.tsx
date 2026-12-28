@@ -298,7 +298,7 @@ export const Reasons: Story = {
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
 const HOLDS: [waits: WorkHold['waits'], known: boolean][] = [['reset', true], ['trial', false], ['go_on', false], ['go_on', true]]
 const untilReset = (time: string): string => `The account’s limit resets tomorrow, ${time}. Select Go on to start.`
-const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour') => page(LIST, { setup: () => {
+const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour', path = LIST) => page(path, { setup: () => {
   fill(HOLDS.map(() => ['queued']), view)()
   const reset = new Date()
   reset.setDate(reset.getDate() + 1)
@@ -762,4 +762,70 @@ export const NothingToStop: Story = {
     patch('workOrders', 'wor-1', waiting({ kind: 'reviews', count: 0 }))
     await expect(await c.findByRole('button', { name: 'Work order list options' })).toBeVisible()
   },
+}
+
+export const HeldSearch: Story = {
+  ...heldRows({}, undefined, '/factory/invoices/search?q=Export'),
+  name: 'Search names the AI account a build waits for',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('WO-1, Waiting for the AI account')).toBeVisible()
+  },
+}
+
+const stopped = (removed = false) => () => {
+  fill([['delivered', { latestDelivery: 'd' }], ['ready', { blockedBy: ['wor-1'], ...waiting({ kind: 'merge', orders: ['wor-1'] }) }]])()
+  const endedAt = new Date(Date.now() - (removed ? 1 : 15) * 86_400_000).toISOString()
+  const repository = orderOf('WO-1').repository!
+  const head = 'a'.repeat(40), branch = 'legan/export'
+  update({ workDeliveries: [{
+    id: 'd', order: 'wor-1', attempt: 'wor-1:2', n: 1, run: 'run-d', state: 'delivered', repository, head, branch, startedAt: endedAt, endedAt, reason: null, error: null,
+    pullRequest: { url: 'https://' + repository + '/pull/7', title: TITLES[0]!, number: 7, state: 'open', head, branch, seenAt: endedAt },
+    ...(removed && { unseen: { reason: 'machine_revoked', at: endedAt, error: '' } }),
+  }] })
+}
+
+export const CheckAfterTwoWeeks: Story = {
+  ...page('/work-order/WO-2', { setup: stopped() }),
+  name: 'Check GitHub after 14 days',
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await expect(next).toHaveTextContent('14 days and has stopped')
+    await expect(within(next).getByRole('link', { name: 'Open WO-1' })).toHaveAttribute('href', expect.stringContaining('/work-order/WO-1'))
+  },
+}
+
+export const RemovedComputer: Story = {
+  ...page('/work-order/WO-2', { setup: stopped(true) }),
+  name: 'The computer that delivered the earlier work order was removed',
+  play: async ({ canvasElement }) => {
+    const next = await within(canvasElement).findByRole('region', { name: 'Next step' })
+    await expect(next).toHaveTextContent('The computer that delivered WO-1 was removed')
+    await expect(within(next).getByRole('button', { name: 'Build anyway…' })).toBeVisible()
+  },
+}
+
+export const StoppedRow: Story = {
+  ...page(LIST, { setup: stopped() }),
+  name: 'A waiting row says when the merge checks end',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getByText('Legan no longer checks if WO-1 is merged', { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+  },
+}
+
+export const HeldRelation: Story = {
+  ...heldRows({}, undefined, '/requirement/REQ-1'),
+  name: 'A requirement names the AI account its linked builds wait for',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Relations' }))
+    const pane = await canvas.findByRole('complementary', { name: 'Relations' })
+    await expect(pane).toHaveTextContent('WO-1, Waiting for the AI account')
+    await expect(pane).not.toHaveTextContent(/Go on|resets/)
+  },
+}
+
+export const RemovedRow: Story = {
+  ...StoppedRow,
+  ...page(LIST, { setup: stopped(true) }),
+  name: 'A waiting row when the computer that delivered was removed',
 }
