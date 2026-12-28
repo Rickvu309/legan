@@ -37,7 +37,7 @@ const { waiting, waitingEach, waitMs } = CONVERT_TURNS
 const LINES = {
   results: { waiting, waitMs },
   starts: { waiting, waitingEach, waitMs, othersFirst: 2 },
-  downloads: { waiting, waitingEach, waitMs, othersFirst: 4 },
+  downloads: { waiting, waitingEach, waitMs, othersFirst: 2, whenWaiting: { line: 'results' as const, othersFirst: 4 } },
   background: { atOnce: 1 },
 }
 export type ConvertTurn = TurnOptions<keyof typeof LINES>

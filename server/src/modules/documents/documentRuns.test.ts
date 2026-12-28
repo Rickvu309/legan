@@ -275,7 +275,7 @@ test('a templated document exports one Word file, the same from the page and for
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'legal-memo', op: 'put', data: { id: 'legal-memo', name: 'Legal memo', guidelines: ['confidential'], fields: [{ id: 'to', label: 'To' }], format: { width: 210, height: 297, margins: { top: 25, bottom: 25, left: 30, right: 20 }, font: 'Times New Roman', size: 13, line: 1.3, indent: 0, after: 6, align: 'justify' } } }])
-  await s.newDocument(browser, 'doc-memo', { title: 'Bản ghi nhớ', body: [p('m1', 'Kết luận trước.')], template: 'legal-memo', guidelines: ['confidential'], fields: { to: 'Công ty TNHH Bình Minh', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn' } })
+  await s.newDocument(browser, 'doc-memo', { title: 'Bản ghi nhớ', body: [p('m1', 'Kết luận trước.')], template: 'legal-memo', guidelines: ['confidential'], fields: { to: 'Công ty TNHH Mây Đồng', from: 'Luật sư An', date: '16/12/2026', re: 'Gia hạn' } })
 
   const res = await s.call(browser, 'GET', '/api/documents/doc-memo/export')
   assert.equal(res.status, 200)
@@ -284,7 +284,7 @@ test('a templated document exports one Word file, the same from the page and for
   assert.deepEqual(channel?.bytes, page)
   const zip = await JSZip.loadAsync(page)
   const xml = (await zip.file('word/document.xml')?.async('string')) ?? ''
-  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Công ty TNHH Bình Minh', 'V/v:', 'Kết luận trước.']) assert.ok(xml.includes(piece), piece)
+  for (const piece of ['BẢN GHI NHỚ PHÁP LÝ', 'Bảo mật, đặc quyền luật sư và khách hàng', 'Công ty TNHH Mây Đồng', 'V/v:', 'Kết luận trước.']) assert.ok(xml.includes(piece), piece)
   assert.match((await zip.file('word/styles.xml')?.async('string')) ?? '', /w:ascii="Times New Roman"/)
 
   await s.sync(browser, [{ mutationId: 't-2', collection: 'documentTemplates', id: 'legal-memo', op: 'delete' }])
@@ -381,14 +381,14 @@ test('a run on a templated document is told the template, each field with its va
     { mutationId: 'g-2', collection: 'documentGuidelines', id: 'answer-first', op: 'put', data: { id: 'answer-first', name: 'Answer first', text: 'Nêu kết luận ngay đoạn đầu.' } },
   ])
   const memo = [{ type: 'h', level: 1, id: 'm1', text: 'I. Tóm tắt' }, p('m2', '')]
-  await s.newDocument(browser, 'doc-memo', { title: 'Legal memo', body: memo, template: 'legal-memo', guidelines: ['legal-citation', 'answer-first'], fields: { to: 'Công ty TNHH Bình Minh, ông Nguyễn Văn An', from: '', re: 'Gia hạn hợp đồng thuê' } })
+  await s.newDocument(browser, 'doc-memo', { title: 'Legal memo', body: memo, template: 'legal-memo', guidelines: ['legal-citation', 'answer-first'], fields: { to: 'Công ty TNHH Mây Đồng, ông Nguyễn Văn An', from: '', re: 'Gia hạn hợp đồng thuê' } })
   await s.newDocument(browser, 'doc-plain', { title: 'Báo cáo', body: BODY })
 
   await s.ask(browser, 'doc-memo', { message: 'Draft the body from the fields' })
   const spec = await runner.claim()
   const head = spec.prompt.split('---')[0] ?? ''
   assert.match(head, /“Legal memo” is made from the template “Legal memo” \(House style\)\./)
-  assert.match(head, /- To: Công ty TNHH Bình Minh, ông Nguyễn Văn An\n- From: not filled in yet\n- Subject: Gia hạn hợp đồng thuê/)
+  assert.match(head, /- To: Công ty TNHH Mây Đồng, ông Nguyễn Văn An\n- From: not filled in yet\n- Subject: Gia hạn hợp đồng thuê/)
   assert.match(head, /- Cite clauses and laws: Dẫn chiếu đầy đủ điều, khoản và tên văn bản\.\n- Answer first: Nêu kết luận ngay đoạn đầu\./)
   assert.ok(head.indexOf('the file report.md') < head.indexOf('is made from the template'))
 
@@ -396,12 +396,12 @@ test('a run on a templated document is told the template, each field with its va
   await s.ask(browser, 'doc-memo', { message: 'Viết lại' })
   const renamed = (await runner.claim()).prompt
   assert.match(renamed, /made from the template “Our memo” \(House style\)\./)
-  assert.match(renamed, /- Client: Công ty TNHH Bình Minh/)
+  assert.match(renamed, /- Client: Công ty TNHH Mây Đồng/)
 
   await s.sync(browser, [{ mutationId: 't-3', collection: 'documentTemplates', id: 'legal-memo', op: 'delete' }])
   await s.ask(browser, 'doc-memo', { message: 'Viết lại' })
   const gone = (await runner.claim()).prompt
-  assert.match(gone, /- to: Công ty TNHH Bình Minh, ông Nguyễn Văn An/)
+  assert.match(gone, /- to: Công ty TNHH Mây Đồng, ông Nguyễn Văn An/)
   assert.match(gone, /- Answer first: Nêu kết luận ngay đoạn đầu\./)
 
   await s.ask(browser, 'doc-plain')
@@ -451,16 +451,16 @@ test('a request in Work that names a template makes a templated document; none n
   ])
   const memo = '## I. Tóm tắt\n\nGia hạn trước 31/12.\n'
 
-  const named = await startWork(s, browser, { sessionId: 'ses-memo', title: 'Bản ghi nhớ', message: 'Viết Legal memo cho Công ty Bình Minh về gia hạn hợp đồng thuê' })
+  const named = await startWork(s, browser, { sessionId: 'ses-memo', title: 'Bản ghi nhớ', message: 'Viết Legal memo cho Công ty Mây Đồng về gia hạn hợp đồng thuê' })
   const spec = await runner.claim()
   const head = spec.prompt.split('---')[0] ?? ''
   assert.match(head, /Use one only when the person names it or plainly asks for that kind of document; never pick one by guess\./)
   assert.match(head, /- "legal-memo": “Legal memo”, Privileged advice to a client\. Fields: "to" \(To\), "from" \(From\), "re" \(Subject\)\./)
   assert.doesNotMatch(head, /Old memo/)
-  await runner.finish(spec, { 'report.md': memo, 'template.json': JSON.stringify({ template: 'legal-memo', fields: { to: '  Công ty Bình Minh ', re: 'Gia hạn', bogus: 'x', from: 5 }, guidelines: ['made-up'] }) })
+  await runner.finish(spec, { 'report.md': memo, 'template.json': JSON.stringify({ template: 'legal-memo', fields: { to: '  Công ty Mây Đồng ', re: 'Gia hạn', bogus: 'x', from: 5 }, guidelines: ['made-up'] }) })
   const made = await s.doc(browser.accountId, `doc-${named.id}`)
   assert.equal(made.data['template'], 'legal-memo')
-  assert.deepEqual(made.data['fields'], { to: 'Công ty Bình Minh', from: '', re: 'Gia hạn' })
+  assert.deepEqual(made.data['fields'], { to: 'Công ty Mây Đồng', from: '', re: 'Gia hạn' })
   assert.deepEqual(made.data['guidelines'], ['legal-citation'])
 
   for (const [i, extra] of ([{}, { 'template.json': JSON.stringify({ template: 'gone', fields: { to: 'x' } }) }, { 'template.json': JSON.stringify({ template: 'nope' }) }, { 'template.json': '{ not json' }] as Record<string, string>[]).entries()) {

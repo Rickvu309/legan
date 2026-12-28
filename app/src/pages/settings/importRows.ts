@@ -1,4 +1,4 @@
-import type { ImportError, ImportField, ImportRow, ImportSkippedRow, Issue } from '../../../../shared/index.ts'
+import type { ImportError, ImportField, ImportRow, ImportSkippedRow, NewIssueInput } from '../../../../shared/index.ts'
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
@@ -85,7 +85,7 @@ export const needsOwner = (row: Pick<ImportSkippedRow, 'error'>): boolean => row
 
 const issueRef = (id: string | null | undefined): string | null => id as string | null
 
-export function importedIssues(state: Parameters<typeof issueIdSource>[0], rows: readonly ImportRow[], creator: string | null): Issue[] {
+export function importedIssues(state: Parameters<typeof issueIdSource>[0], rows: readonly ImportRow[], creator: string | null): NewIssueInput[] {
   const next = issueIdSource(state)
   return rows.map(({ team, title, description, priority, assignee, dueDate }) => ({
     id: next(team), team: issueRef(team), title: cutTitle(title), description, creator, assignee: issueRef(assignee), priority, ...dueFields(dueDate),

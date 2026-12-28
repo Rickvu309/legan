@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { deserialize } from 'node:v8'
 import { createEngine, DeckEngineError, missedPicture, type DeckFile, type Engine, type EngineLimits } from './engine.ts'
 import { SETUP } from './painter.ts'
-import { memoryMb, startConfined, type Allowed } from './sandbox.ts'
+import { Helper, memoryMb, startConfined, type Allowed } from './sandbox.ts'
 import { MOST_TEXT } from './wire.ts'
 
 async function childrenNow(pid: number = process.pid): Promise<number[]> {
@@ -26,11 +26,11 @@ function open(limits: Partial<EngineLimits> = {}) {
   return { engine, logs }
 }
 
-type Sent = { open?: () => Promise<boolean>; signal?: AbortSignal; deck?: DeckFile; bytes?: number }
+type Sent = { account?: string; open?: () => Promise<boolean>; signal?: AbortSignal; deck?: DeckFile; bytes?: number }
 
-const send = async (engine: Engine, runId: string, name: string, args: Record<string, unknown> = {}, { open: still = async () => true, signal, deck, bytes = 0 }: Sent = {}) => {
+const send = async (engine: Engine, runId: string, name: string, args: Record<string, unknown> = {}, { account = 'a', open: still = async () => true, signal, deck, bytes = 0 }: Sent = {}) => {
   const reply = await engine.request({
-    account: 'a',
+    account,
     runId,
     request: {
       url: 'https://legan.app/tools',
@@ -46,6 +46,49 @@ const send = async (engine: Engine, runId: string, name: string, args: Record<st
   return { text: new TextDecoder().decode(reply.body), changed: reply.changed }
 }
 const deckId = (text: string) => /deck\\":\s*\\"([\w-]+)/.exec(text)?.[1]
+
+test('one call returns ten slide pictures while another account gets its own picture', async t => {
+  const { engine } = open()
+  t.after(() => engine.end())
+  const ready = async (account: string) => {
+    const deck = deckId((await send(engine, account, 'airdesign_get_app_state', {}, { account })).text)
+    return async (script: string) => {
+      const { text } = await send(engine, account, 'airdesign_execute', { deck, script }, { account })
+      return text.match(/"type":"image"/g)?.length ?? 0
+    }
+  }
+  const [batch, single] = await Promise.all([ready('first'), ready('second')])
+  assert.equal(await single('screenshot({ target: "s:3" })'), 1)
+  const firstPicture = Promise.withResolvers<() => void>()
+  let drawn = 0
+  const original = Helper.prototype.send
+  const watch = t.mock.method(Helper.prototype, 'send', function (this: Helper, message: unknown, sent: Parameters<typeof original>[1]) {
+    if (message instanceof Uint8Array) {
+      watch.mock.restore()
+      this.on('message', reply => {
+        if (reply instanceof Uint8Array && 'done' in deserialize(reply)) drawn++
+      })
+      return firstPicture.resolve(() => original.call(this, message, sent))
+    }
+    original.call(this, message, sent)
+  })
+  const ten = batch(`for (let i = 0; i < 10; i++) {
+    const slide = insert({ kind: "slide" })
+    insert({ parent: slide, kind: "icon", icon: "star", box: { x: 80, y: 240, w: 120, h: 120 } })
+    insert({ parent: slide, kind: "block", block: "column", box: { x: 300, y: 240, w: 1400, h: 600 }, title: "", subtitle: "Orders", rows: [["May", 131 + i], ["June", 128]], focus: "June", source: "Sales book" })
+    screenshot({ target: slide, limit: 10 })
+  }`)
+  const resume = await Promise.race([firstPicture.promise, ten])
+  assert.ok(typeof resume === 'function')
+  try {
+    assert.equal(await single('update({ target: "s:4", text: "Orders" }); screenshot({ target: "s:3" })'), 1)
+    assert.equal(drawn, 0)
+  } finally {
+    resume()
+  }
+  assert.equal(await ten, 10)
+  assert.equal(drawn, 10)
+})
 
 test('a deck process that passes its memory cap is ended', async () => {
   const { engine, logs } = open({ memoryMb: 60 })
