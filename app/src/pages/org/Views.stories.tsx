@@ -2,6 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
+import { toast } from '../../design-system/index.ts'
+import { tellNotSaved, type RefusingClient } from '../../notSaved.ts'
 
 const meta = {
   title: 'Pages/Views',
@@ -16,6 +18,20 @@ type Story = StoryObj<typeof meta>
 
 export const Views: Story = { ...page('/views'), name: 'All views' }
 export const SavedView: Story = { ...page('/view/due-this-week'), name: 'Saved view' }
+export const ViewNotSaved: Story = {
+  ...page('/views'),
+  name: 'A view the server refused to change is named, after a try',
+  play: async ({ canvasElement }) => {
+    const [view] = getState().savedViews
+    const { id, name } = view!
+    await expect((await within(canvasElement).findAllByText(name))[0]).toBeVisible()
+    let tell: Parameters<RefusingClient['onRefused']>[0] = () => {}
+    tellNotSaved({ onRefused: fn => { tell = fn; return () => {} } }, () => name, text => toast(text, { tone: 'error', replaceKey: 'not-saved' }))
+    tell({ op: 'patch', collection: 'savedViews', id, data: { name: 'Other' } }, 'server_owned')
+    await waitFor(() => expect(screen.getByText(`Your change to the view “${name}” wasn’t saved. It can’t be changed here.`)).toBeVisible())
+  },
+}
+
 export const ViewsEmpty: Story = { ...page('/views', { fresh: true }), name: 'No views' }
 export const ViewsDisplayOptions: Story = {
   ...page('/views'),
