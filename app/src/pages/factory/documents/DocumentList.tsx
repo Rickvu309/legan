@@ -36,7 +36,7 @@ export function DocumentList({ project }: { project: Project }) {
   const go = (to: number) => setFocused(rows[Math.max(0, Math.min(rows.length - 1, to))]?.id ?? null)
   useHotkey('j|arrowdown', () => go(at + 1))
   useHotkey('k|arrowup', () => go(at - 1))
-  useHotkey('enter|o', () => navigate(rows[at]!.to), { enabled: at >= 0 })
+  useHotkey('enter', () => navigate(rows[at]!.to), { enabled: at >= 0 })
   const choose = (next: string) => {
     const picked: DocumentOrder = next === 'name' ? 'name' : 'newest'
     storeOrder(picked)
