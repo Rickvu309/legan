@@ -20,7 +20,15 @@ const ONLY_THEM = { visibility: 'Only you', team: null, project: null }
 const IN_LAUNCH = { visibility: 'Studio', team: 'open', project: 'launch' }
 const DONE = { type: 'done', text: 'Done.', files: [] }
 
-const issue = (data: Data) => ({ title: 'Record of the call', status: 'todo', team: null, project: null, priority: 'none', assignee: null, creator: null, labels: [], ...data })
+async function seedIssue(id: string, data: Data) {
+  const issue = {
+    title: 'Record of the call', description: '', status: 'todo', team: null, project: null, priority: 'none', assignee: null, creator: null, labels: [],
+    due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: false, createdAt: platform.clock.now().toISOString(), outside: false, ...data,
+  }
+  const result = await records.createIssue(owner.accountId, 'server:documents', { mutationId: `documents:${fresh()}`, id, issue })
+  assert.equal(result.status, 'applied')
+}
+
 const readerOf = ({ accountId: person }: Person) => ({ workspace: owner.accountId, person })
 const readsDocuments = async (who: Person) => JSON.stringify(await records.list(readerOf(who), 'documents'))
 const names = new Map(everyone.map(({ accountId, name }) => [accountId as string, name]))
@@ -39,10 +47,10 @@ await owner.put('teams', 'open', { id: 'open', name: 'Studio', access: 'open', m
 await member.put('teams', 'closed', { id: 'closed', name: 'Quiet', access: 'invite', members: [member.accountId, admin.accountId] })
 await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'open', members: [member.accountId] })
 await member.put('projects', 'quiet-launch', { id: 'quiet-launch', name: 'Quiet launch', team: 'closed', members: [member.accountId] })
-await owner.put('issues', 'nobody', issue({}))
-await owner.put('issues', 'mine', issue({ creator: member.accountId }))
-await owner.put('issues', 'of-colleague', issue({ creator: owner.accountId, assignee: colleague.accountId }))
-await owner.put('issues', 'in-open-team', issue({ creator: member.accountId, team: 'open' }))
+await seedIssue('nobody', {})
+await seedIssue('mine', { creator: member.accountId })
+await seedIssue('of-colleague', { creator: owner.accountId, assignee: colleague.accountId })
+await seedIssue('in-open-team', { creator: member.accountId, team: 'open' })
 const restricted = await source('restricted', { visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
 const shared = await source('shared', { visibility: 'Studio', team: 'open' })
 
@@ -259,7 +267,7 @@ async function handed(who: Person, spec: RunSpec): Promise<string> {
 
 test('work on an issue is given the issue’s document only when the person who starts it may open it, and goes on without it', async () => {
   const held = await source('held', { title: 'Ryde', visibility: 'Restricted' }, colleague)
-  await owner.put('issues', 'holds-closed', issue({ creator: colleague.accountId, document: held }))
+  await seedIssue('holds-closed', { creator: colleague.accountId, document: held })
   const before = await stored(held)
 
   const own = await begins(colleague, { issueId: 'holds-closed' })
@@ -283,7 +291,7 @@ test('work on an issue is given the issue’s document only when the person who 
 
 test('a document that was linked while it was open and closed later stays linked, and work of somebody else on that issue neither gets it nor writes into it', async () => {
   const page = await source('closed-later', { title: 'Seaview', visibility: 'Studio', team: 'open' })
-  await owner.put('issues', 'linked-while-open', issue({ creator: member.accountId }))
+  await seedIssue('linked-while-open', { creator: member.accountId })
   await ends(member, await begins(member, { issueId: 'linked-while-open', documentId: page }), 'Appley')
   assert.equal(await documentOf('linked-while-open'), page)
   const open = await begins(colleague, { issueId: 'linked-while-open' })
@@ -410,9 +418,9 @@ test('a document that work changes is linked to an issue without one where every
     await ends(member, spec, 'Wroxall')
     return spec
   }
-  await owner.put('issues', 'has-none', issue({ creator: member.accountId }))
-  await owner.put('issues', 'has-one', issue({ creator: member.accountId, document: shared }))
-  await owner.put('issues', 'has-none-yet', issue({ creator: member.accountId }))
+  await seedIssue('has-none', { creator: member.accountId })
+  await seedIssue('has-one', { creator: member.accountId, document: shared })
+  await seedIssue('has-none-yet', { creator: member.accountId })
   const open = await source('changed-open', { visibility: 'Studio', team: 'open' })
   const closed = await source('changed-closed', { visibility: 'Restricted' })
 

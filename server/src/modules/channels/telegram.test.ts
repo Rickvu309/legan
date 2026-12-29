@@ -483,7 +483,7 @@ const THEIRS: Record<string, Record<string, unknown>> = {
 
 async function telegramWork(t: TestContext) {
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'work@studio.test')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()

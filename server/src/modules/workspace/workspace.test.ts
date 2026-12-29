@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
-import { createDb, DatabaseTimeout, migrate, newId, Secret, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { createApp, createDb, DatabaseTimeout, migrate, newId, Secret, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import { proxied, testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
-import { identity } from '../identity/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { workspace, WORKSPACE_LIMITS, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 const platform = await testPlatform()
 after(() => platform.close())
 await migrate(platform.db, [identity, workspace])
+const app = createApp([identity], platform)
 
 function start(p: Platform): WorkspaceHandle {
   const id = identity.start(p, () => {
@@ -809,7 +810,7 @@ test('a stamped field is the server’s time when the browser creates the record
 })
 
 test('the browser can add the mark of a stranger’s text to an issue, and never clear it, also not by deleting the issue and making it again', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const write = async (m: Mutation) => statuses(await ws.mutate(a, 'browser', [m]))[0]
   const data = async () => (await ws.get(a, 'issues', 'ISS-1'))?.data
   assert.equal(await write(put('issues', 'ISS-1', { title: 'Copy', outside: true })), 'applied')
@@ -1038,7 +1039,7 @@ test('a document with an empty issue is of none, and another account’s documen
 })
 
 test('a document of a deleted private issue stays closed when its number is given to another issue, and opens when Undo brought the issue back and it is shared', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const imported = { team: 'ops', title: 'Pay', description: 'From a file', creator: 'an', assignee: null, priority: 'none', due: null, dueDate: null, dueSort: null, project: null, status: 'backlog', subscribed: true, labels: [], parent: 'ISS-1', importedPrivate: true }
   const shared = { ...imported, title: 'Tea', importedPrivate: false }
   const share = { importedPrivate: false }
@@ -1149,7 +1150,7 @@ const spelled = (data: Record<string, unknown>) => [
 ]
 
 test('text is repaired before the rules read it', async () => {
-  const a = account()
+  const { accountId: a } = await testSignIn(app, platform)
   const write = async (m: Mutation) => statuses(await ws.mutate<string>(a, 'browser', [m]))[0]
   const data = async (collection: string, id: string) => (await ws.get<string>(a, collection, id))?.data
   await ws.mutate(a, 'server:documents', [by('documents', put('documents', 'd-1', { title: 'Plan', body: 'text', agentState: 'running' }))])

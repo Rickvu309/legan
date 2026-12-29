@@ -53,7 +53,7 @@ test('E4 a file that a person may not open is attached nowhere by them', async t
   const fileId = await upload(member, 'Ventnor.txt', 'Ventnor')
   const file = { fileId, name: 'Ventnor.txt', size: 7 }
   const places = (who: Person): ReadonlyArray<readonly [string, Ask]> => [
-    ['an issue', change('issues', `held-${who.name}`, 'put', issue({ files: [{ ...file, text: '', lineCount: null, truncated: false }] }))],
+    ['an issue', change('issues', `held-${who.name}`, 'put', issue({ team: `held-${who.name}`, files: [{ ...file, text: '', lineCount: null, truncated: false }] }))],
     ['a comment', change('activity', `held-${who.name}`, 'put', { kind: 'comment', who: who.accountId, issue: `held-${who.name}`, text: 'Here', attach: [file] })],
     ['a document', change('documents', `held-${who.name}`, 'put', { owner: who.accountId, title: 'Holds', visibility: 'Restricted', body: [{ id: 'b1', type: 'picture', file: fileId, alt: '', width: 20, height: 20 }] })],
     ['a project', change('projects', `held-${who.name}`, 'put', { id: `held-${who.name}`, name: 'Holds', team: `held-${who.name}`, files: [{ id: 'f1', fileId, name: 'Ventnor.txt', kind: 'txt', size: 7, addedAt: '2026-12-16', addedBy: who.accountId, usedByLegan: true }] })],

@@ -125,7 +125,7 @@ await member.put('projects', 'launch', { id: 'launch', name: 'Lamorna', team: 'q
 test('F2 a closed document, issue, project and file is neither used nor named when work is started or asked about', async t => {
   await document(member, 'start-page')
   await document(member, 'start-source')
-  await owner.put('issues', 'start-issue', { title: 'Title start-issue.', status: 'todo', team: 'quiet', project: null, priority: 'none', assignee: null, creator: null, labels: [] })
+  await member.put('issues', 'start-issue', { title: 'Title start-issue.', status: 'todo', team: 'quiet', project: null, priority: 'none', assignee: null, creator: null, labels: [] })
   const closed: ReadonlyArray<readonly [word: string, id: string, more: (id: string) => Data]> = [
     ['Title start-page.', 'start-page', documentId => ({ documentId })],
     ['Text start-source.', 'start-source', id => ({ sources: [id] })],
