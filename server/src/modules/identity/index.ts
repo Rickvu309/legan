@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
+import { routePath } from 'hono/route'
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
@@ -44,6 +45,25 @@ function claimOf(c: Context<Env>): { name: AccountId | '' | null; conflict: bool
   return { name: name === undefined ? null : parseId('acct', name) ?? '', conflict: values.some(value => value !== name) }
 }
 
+const noWorkspace = () => new HttpError(404, 'not_found', 'Nothing is here.')
+
+const ownOnly = [
+  /^\/api\/factory(?:\/|$)/,
+  /^\/api\/channels(?:\/|$)/,
+  /^\/api\/needs$/,
+  /^\/api\/runs\/(?:tokens|:id(?:\/(?:events|stop))?)$/,
+  /^\/api\/decks\/runs\/:id$/,
+  /^\/api\/documents\/:id\/export$/,
+  /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
+]
+
+function checkWorkspace(c: Context<Env>, person: AccountId) {
+  const { name, conflict } = claimOf(c)
+  if (!conflict && (name === null || name === person)) return
+  const path = routePath(c)
+  if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
+}
+
 function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claimOf>, place: Place | undefined, session = false): Reader {
   if (conflict) throw new HttpError(400, 'invalid_request', 'Name the same workspace in the address and the header.')
   if (place?.elsewhere) throw new HttpError(409, 'workspace_needed', 'Choose a workspace and try again.')
@@ -51,7 +71,7 @@ function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claim
   const beforeCreation = own && place?.slug === null
   const oldSession = session && name === null
   if (!place || name === '' || place.role === 'Guest' || (!place.role && !beforeCreation && !oldSession)) {
-    throw new HttpError(404, 'not_found', 'Nothing is here.')
+    throw noWorkspace()
   }
   return { workspace: name ?? person, person }
 }
@@ -162,6 +182,7 @@ const sessionBody = (account: Account) => ({ account: { id: account.id, email: a
 function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
   const named = c.req.header(PAGE_ACCOUNT_HEADER) ?? c.req.query(PAGE_ACCOUNT_QUERY)
   if (named !== undefined && named !== accountId) throw unauthenticated()
+  checkWorkspace(c, accountId)
   return accountId
 }
 
