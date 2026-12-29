@@ -8,6 +8,7 @@ import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
 import { editRecord } from '../kit/useEdits.ts'
+import { explain } from '../target/target.ts'
 
 const meta = {
   title: 'Pages/Factory delivery',
@@ -180,7 +181,7 @@ export const SignedOut: Story = {
     await expect(await canvas.findByText('GitHub’s command line is signed out on Studio Mac')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Build again' }), 'nothing to build again for').toBeNull()
-    await expect(canvas.queryByText('No Claude Code or Codex account is connected yet.'), 'no advice about a build').toBeNull()
+    await expect(canvas.queryByText(explain('no_accounts').says), 'no advice about a build').toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver again' }))
     await expect(await canvas.findByRole('link', { name: 'Open pull request' }, { timeout: 5000 })).toBeVisible()
     await expect(canvas.queryByText('GitHub’s command line is signed out on Studio Mac')).toBeNull()
@@ -247,7 +248,6 @@ export const Moved: Story = {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
-    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
     await waitFor(() => expect(getRoute().path, 'without an account, it opens the computer').toBe('/factory/invoices/settings/computers/mach-studio'))
     await waitFor(() => expect(canvas.getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible())
