@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { whole } from '../../../platform/index.ts'
+import { newIn } from '../new.ts'
 
 export const MAX_UPDATE_BYTES: number = 256 * 1024
 export const LINK_CODE_PATTERN: RegExp = /^[A-Za-z0-9_-]{22}$/
@@ -79,7 +80,7 @@ export type Classified =
   | { kind: 'new'; text: string }
   | { kind: 'reply'; text: string; repliedMessageId: number }
   | { kind: 'text'; text: string }
-  | { kind: 'document'; text: string; file: TelegramFile; repliedMessageId: number | null }
+  | { kind: 'document'; text: string; file: TelegramFile; repliedMessageId: number | null; isNew?: true }
   | { kind: 'unsupported'; what: Unsupported; text: string }
   | { kind: 'other' }
 
@@ -90,15 +91,16 @@ export function classify(m: TelegramMessage, botName: string | null): Classified
     const payload = (command[3] ?? '').trim()
     return { kind: 'start', code: LINK_CODE_PATTERN.test(payload) ? payload : null }
   }
-  if (command && forUs && command[1]?.toLowerCase() === 'new') return { kind: 'new', text: (command[3] ?? '').trim() }
-  const replied = m.reply_to_message?.message_id ?? null
+  const asked = newIn(m.text ?? m.caption ?? '', botName)
+  const replied = asked === null ? m.reply_to_message?.message_id ?? null : null
   const largestPhoto = m.photo?.at(-1)
   const file: TelegramFile | null = m.document
     ? { fileId: m.document.file_id, fileUniqueId: m.document.file_unique_id, name: m.document.file_name ?? null, mimeType: m.document.mime_type ?? null, size: m.document.file_size ?? null }
     : largestPhoto
       ? { fileId: largestPhoto.file_id, fileUniqueId: largestPhoto.file_unique_id, name: null, mimeType: 'image/jpeg', size: largestPhoto.file_size ?? null }
       : null
-  if (file) return { kind: 'document', text: (m.caption ?? '').trim(), file, repliedMessageId: replied }
+  if (file) return { kind: 'document', text: asked ?? (m.caption ?? '').trim(), file, repliedMessageId: replied, ...(asked !== null && { isNew: true as const }) }
+  if (asked !== null && m.text) return { kind: 'new', text: asked }
   const text = (m.text ?? '').trim()
   if (!text) {
     const what = UNSUPPORTED.find(field => m.raw[field] !== undefined)

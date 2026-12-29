@@ -131,6 +131,27 @@ export const DidNotRun: Story = {
   },
 }
 
+const TOO_LONG: VersionCheck = { says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }
+export const TooLong: Story = {
+  ...result(ran(TOO_LONG, DATE)),
+  name: 'Result says first that a one-page file is longer',
+  play: async ({ canvasElement }) => {
+    const [first] = points(await cardIn(canvasElement))
+    await expect(first).toHaveTextContent(TOO_LONG.says)
+    await expect(first).toHaveTextContent(TOO_LONG.source)
+  },
+}
+
+export const TooLongDidNotRun: Story = {
+  ...result({ ran: false, entries: [TOO_LONG] }),
+  name: 'Result says that a one-page file is longer when the check did not run',
+  play: async ({ canvasElement }) => {
+    const card = await cardIn(canvasElement)
+    await expect(within(card).getByText('The check didn’t run. Compare the file with your sources before sending.')).toBeVisible()
+    await expect(points(card)).toHaveLength(1)
+  },
+}
+
 export const ExportOff: Story = {
   ...result(ran(DATE)),
   name: 'Result with points to check offers no download when export is off',

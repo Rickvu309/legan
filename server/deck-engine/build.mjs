@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { SIGNED_NUMBER } from './entries/signed-number.ts'
 
 const here = import.meta.dirname
 const { repository, commit } = JSON.parse(readFileSync(join(here, 'source.json'), 'utf8'))
@@ -58,6 +59,7 @@ const adapted = {
       return { contents: name === 'presetBasic' ? `export { shapes as presetBasic } from ${JSON.stringify(join(entries, 'shapes.ts'))}` : `export const ${name} = {}`, loader: 'js' }
     })
     for (const file of ['script-pool', 'studio-prints']) bundler.onLoad({ filter: new RegExp(`[/\\\\]${file}\\.js$`) }, ({ path }) => patched(path, /\bavailableParallelism\(\)/, String(THREADS)))
+    bundler.onLoad({ filter: /taste[/\\]dist[/\\]src[/\\]parts[/\\](text-layer|label-text)\.js$/ }, ({ path }) => patched(path, /textFromMarkdown\(text,/, `textFromMarkdown(text.replace(${SIGNED_NUMBER}, '$1\\\\$2'),`))
     bundler.onResolve({ filter: /picture-decode\.js$/ }, () => ({ path: join(entries, 'picture-decode.ts') }))
     bundler.onLoad({ filter: /picture-child\.ts$/ }, ({ path }) => patched(path, /require\.resolve\("harfbuzzjs\/dist\/harfbuzz-subset\.wasm"\)/, 'new URL("../wasm/harfbuzz-subset.wasm", import.meta.url)'))
     bundler.onLoad({ filter: /esm[/\\]dynamicIconImports\.mjs$/ }, async ({ path }) => ({ contents: await iconTable(path), loader: 'js' }))

@@ -11,7 +11,7 @@ import { parseId, type AccountId } from './ids.ts'
 import { createLog } from './log.ts'
 import { unconfiguredMail } from './mail.ts'
 import { migrate } from './migrate.ts'
-import { startModules, type Module, type ModuleHandle, type Platform } from './module.ts'
+import { moduleName, startModules, type Closing, type Module, type ModuleHandle, type Platform } from './module.ts'
 import { createOutbox } from './outbox.ts'
 
 type Rules = NonNullable<ModuleHandle['erase']>
@@ -26,6 +26,7 @@ export type EraseOptions = Told & { settleMs?: number; stopMs?: number; found?: 
 const MAX_PASSES = 5
 const SETTLE_MS = 10_000
 const STOP_MS = 30_000
+const CLOSE_MS = 10_000
 const LIMITS = { work: 'erasing an account', queryMs: 600_000, lockMs: 60_000 }
 const REHEARSAL_DATABASE = 'legan_erase_rehearsal'
 const WHO = 'with erasing(id, addresses) as (select $1::text, $2::text[])'
@@ -151,18 +152,32 @@ export async function ownsAddress({ db }: Pick<Platform, 'db'>, handles: readonl
   return rows.some(({ address }) => createHash('sha256').update(address).digest('hex') === hash)
 }
 
+async function closeAgain(log: Platform['log'], handles: readonly ModuleHandle[], accountId: AccountId, tell: (note: string) => void, closing: Closing): Promise<void> {
+  for (const handle of handles) {
+    try {
+      await handle.erase?.close?.(accountId, tell, closing)
+    } catch (error) {
+      log.error('account.close_failed', { module: moduleName(handle), error: error instanceof Error ? error.name : 'unknown' })
+    }
+  }
+}
+
 export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'log'>, handles: readonly ModuleHandle[], accountId: AccountId, { settleMs = SETTLE_MS, stopMs = STOP_MS, found: counted, tell = () => {}, step = () => {} }: EraseOptions = {}): Promise<Found> {
   const { db, files } = platform
   const plan = await planOf(db, handles)
   const found = counted ?? (await countAccount(platform, handles, accountId))
   step('signing the person out and disconnecting their bot')
-  for (const handle of handles) await handle.erase?.close?.(accountId, tell)
+  const closing: Closing = { again: false, leftMs: CLOSE_MS, untold: new Set() }
+  for (const handle of handles) await handle.erase?.close?.(accountId, tell, closing)
+  closing.again = true
   step('stopping their runs and computers')
   for (const handle of handles.toReversed()) await handle.erase?.stop?.(accountId, stopMs)
   for (let pass = 1; ; pass++) {
-    const who = [accountId, await addressesOf(db, plan, accountId)]
+    const addresses = await addressesOf(db, plan, accountId)
     step('removing raw mail')
-    await removeFiles(db, files, plan, who)
+    await removeFiles(db, files, plan, [accountId, addresses])
+    await closeAgain(platform.log, handles, accountId, tell, closing)
+    const who = [accountId, [...new Set([...addresses, ...await addressesOf(db, plan, accountId)])]]
     step('deleting the rows')
     for (const { rule, key } of await deleteRows(db, plan, who)) await removeFile(db, files, rule, key, who)
     step('deleting the files and looking for late writes')
