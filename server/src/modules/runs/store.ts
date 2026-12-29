@@ -2694,7 +2694,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (input.requestId && await one(tx, `select id from runs_runs where account_id = $1 and session_id = $2 and $3 = any(instead_of) and coalesce(started_by, account_id) = $4 limit 1`, [accountId, input.sessionId, input.requestId, input.startedBy])) throw arrivedBefore()
-      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
+      if (latest?.id !== earlier.at(-1)?.id || latest?.state !== earlier.at(-1)?.state || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
       if (input.replyToRun) {
         if (latest?.id !== input.replyToRun || !input.issueId || (await newestOn(tx, accountId, input.issueId, input.startedBy))?.id !== latest.id) throw movedOn()
         await stillToDo(tx, latest, true)

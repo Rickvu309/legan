@@ -412,3 +412,31 @@ for (const where of ['A', 'B']) {
     if (where === 'B') assert.ok(prompt.includes(`\n\n${own}\n\n`), 'the description of the issue stays whole')
   })
 }
+
+for (const [where, more] of [['on A', {}], ['on B', {}], ['in a chat of its own', { mode: 'chat' }]] as [string, Partial<StartInput>][]) test(`a request stopped while the next one is being written is marked ${where}`, async t => {
+  const s = await conversation(more)
+  await s.begin()
+  const first = await s.send(change)
+  const query = s.platform.db.query.bind(s.platform.db)
+  let reads = 0
+  const reading = t.mock.method(s.platform.db, 'query', async (sql: string, params?: unknown[]) => {
+    const found = await query(sql, params)
+    if (sql.includes('as began, used_web is true as marked') && !reads++) assert.equal((await s.runs.stop(s.account, first.id))?.state, 'stopped')
+    return found
+  })
+  const computer = where === 'on B' ? s.b : s.a
+  await s.send('Fix the typo in the title', { machineId: computer.machineId })
+  reading.mock.restore()
+  const { prompt } = await s.take(computer)
+  assert.ok(prompt.endsWith(block(change, 'Fix the typo in the title')), prompt)
+  assert.equal(reads, 2, 'the earlier requests are read once more')
+})
+
+test('a request is written once when nothing changes meanwhile', async t => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  const reading = t.mock.method(s.platform.db, 'query')
+  await s.send('Continue')
+  assert.equal(reading.mock.calls.filter(call => String(call.arguments[0]).includes('as began, used_web is true as marked')).length, 1)
+})
