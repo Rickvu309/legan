@@ -1,13 +1,15 @@
 import { hashOf } from './pages.ts'
 import type { SourceState } from '../../../../shared/index.ts'
+import { isAgent, mayPick } from '../../platform/agents/agentList.ts'
 import type { Computer } from '../machines/index.ts'
 
-export type Readiness = { is: 'ready' } | { is: 'codex_only' } | { is: 'off'; until: string; since: Date | null }
+export type Readiness = { is: 'ready' } | { is: 'other_only' } | { is: 'off'; until: string; since: Date | null }
 
 type Seen = Pick<Computer, 'name' | 'os' | 'status' | 'lastSeenAt' | 'pausedAt' | 'agents'>
 
 const seenAt = (computer: Seen): number => (computer.lastSeenAt ? new Date(computer.lastSeenAt).getTime() : 0)
-const claudeOf = (computer: Seen) => computer.agents.find(agent => agent.id === 'claude')
+const claudeOf = (computer: Seen) => computer.agents.find(agent => mayPick(agent.id, 'botConversation'))
+const onlyWorks = (id: string): boolean => isAgent(id) && !mayPick(id, 'botConversation')
 
 const NO_WINDOWS = 'Claude Code is ready on a Mac or a Linux computer. Legan can’t yet keep work inside its own folder on Windows'
 
@@ -15,7 +17,7 @@ export function readiness(all: readonly Seen[], triesWindows: boolean): Readines
   const computers = triesWindows ? all : all.filter(c => !/^windows/i.test(c.os ?? ''))
   if (computers.some(c => c.status === 'online' && !c.pausedAt && claudeOf(c) && !claudeOf(c)?.problem)) return { is: 'ready' }
   const latest = computers.filter(claudeOf).toSorted((a, b) => seenAt(b) - seenAt(a))
-  if (!latest.length && computers.some(c => c.agents.some(agent => agent.id === 'codex' && !agent.problem))) return { is: 'codex_only' }
+  if (!latest.length && computers.some(c => c.agents.some(agent => onlyWorks(agent.id) && !agent.problem))) return { is: 'other_only' }
   if (!latest.length && all.some(claudeOf)) return { is: 'off', until: NO_WINDOWS, since: null }
   const reachable = latest.filter(c => c.status === 'online')
   const [computer] = [...reachable.filter(c => c.pausedAt), ...reachable, ...latest]

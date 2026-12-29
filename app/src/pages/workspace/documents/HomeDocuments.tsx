@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover, findsIn } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
@@ -26,8 +26,6 @@ type SetView = (changes: HomeDocumentView) => void
 
 type ListView = Required<Pick<HomeDocumentView, 'sort' | 'group' | 'hidden' | 'closed' | 'filters'>>
 
-type Me = AppState['session']['me']
-
 type Row = Doc & { name: string }
 
 export const ownerOf = <P extends { id: string }>(doc: Pick<Doc, 'owner' | 'createdBy'>, people: readonly P[]) => ownerIdOf(doc) === LEGAN.id ? LEGAN : people.find(p => p.id === doc.owner)
@@ -44,10 +42,10 @@ export function NoDocuments({ team, create }: NoDocumentsProps) {
   )
 }
 
-type PinnedCardProps = { doc: Doc; me: Me } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
+type PinnedCardProps = { doc: Doc; session: AppState['session'] } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
 
-export function PinnedCard({ doc, me, ...rest }: PinnedCardProps) {
-  const readable = documentRole(doc, me)
+export function PinnedCard({ doc, session, ...rest }: PinnedCardProps) {
+  const readable = documentRole(doc, session)
   const preview = readable && doc.body?.find((block): block is ParagraphBlock => block.type === 'p' && !!block.text)?.text
   return (
     <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentMark(doc)}
@@ -279,7 +277,7 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
 
   const rows = useMemo<Row[]>(() => {
     if (!active || !documents.length) return []
-    return sortBy(filterDocuments(documents, filters, fields), sort, {
+    return sortBy(filterDocuments(documents, filters, fields, findsIn), sort, {
       name: d => d.title, updated: lastEdit, created: createdSort,
       owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
     }).map(doc => ({ ...doc, name: doc.title }))

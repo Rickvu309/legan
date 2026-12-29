@@ -25,7 +25,7 @@ import { exportItems } from './documentMenu.ts'
 import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.tsx'
 import { DeckReading } from './DeckReading.tsx'
 import { PaintedDeckBody, PaintedReading } from './PaintedDeckBody.tsx'
-import { isPainted, keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
+import { isPainted, keptHere, prebuiltDeck, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
@@ -111,7 +111,7 @@ export function commitRevision(id: string) {
   if (bodyKey(d.body!) === bodyKey(d.revisions[0]!.body)) return
   const n = d.revisions[0]!.n + 1
   const state = getState()
-  if (!canEditDocument(d, state.session.me)) return
+  if (!canEditDocument(d, state.session)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
   patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), body: cloneBlocks(d.body!) }, ...previous] })
 }
@@ -156,7 +156,7 @@ function restoreAfter(by: 'press' | 'focus', id: string | null | undefined, pres
   addEventListener('pointerup', () => setTimeout(now, CLICK_WITHIN_MS), { capture: true, signal })
 }
 
-export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions'> | null | undefined, preferences: Preferences) => !!doc && preferences?.history !== false
+export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions' | 'design'> | null | undefined, preferences: Preferences) => !!doc && !prebuiltDeck(doc) && preferences?.history !== false
   && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
 const VIEW_LABELS: Record<string, string> = { reading: 'Reading', layout: 'Layout' }
@@ -177,6 +177,8 @@ function useLayoutCode(wanted: boolean) {
 export const defaultViewOf = (doc: Pick<Doc, 'kind'> | null | undefined) => (isDeck(doc) ? 'layout' : 'reading')
 
 export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing elsewhere on this page.'
+
+export const READ_ONLY_IN_DEMO = 'The slides in this demo are read-only.'
 
 export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
@@ -700,11 +702,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const painting = usePaintedDeck(doc, liveDeck?.deck)
   const slides = painting ? painting.deck?.slides : doc?.slides
   const shown = painting && doc ? slides && { ...doc, slides } : doc
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const preferences = useStore(s => s.settings.features?.documents)
   const template = useStore(s => templateOf(doc, s))
-  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
-  const role = stored ? documentRole(stored, me) : liveDeck ? 'Can view' : undefined
+  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session)) : []))
+  const role = stored ? documentRole(stored, session) : liveDeck ? 'Can view' : undefined
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked as string) ? asked as string : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
@@ -773,7 +775,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const setSlide = (next: string) => setPicked(next === newest ? null : next)
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
-  const showHistory = history && !!doc && preferences?.history !== false
+  const showHistory = history && !!doc && !prebuiltDeck(doc) && preferences?.history !== false
   const shorter = useOneRow(rowEnd, `${deck}-${view}-${showHistory}`, deck ? DECK_STEPS : DOCUMENT_STEPS)
 
   useLayoutEffect(() => {
@@ -816,7 +818,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="Document not found" text="It may have been deleted." /> })
   if (doc && !role) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="You can’t open this document" text="Ask its owner to share it with you." /> })
 
-  const note = liveDeck?.note ? <span className="ds-note" role="status"><Icon name="info" />{liveDeck.note}</span> : claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
+  const says = liveDeck?.note || (claim.elsewhere ? READ_ONLY_ELSEWHERE : prebuiltDeck(doc) && READ_ONLY_IN_DEMO)
+  const note = says && <span className="ds-note" role="status"><Icon name="info" />{says}</span>
   const canHistory = !!stored && canShowHistory(doc, preferences)
   const viewSwitch = doc && (
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}

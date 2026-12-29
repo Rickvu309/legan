@@ -63,9 +63,9 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   }, [p.files, session])
   const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
     current,
-    canSee: d => !!documentRole(d, me),
+    canSee: d => !!documentRole(d, session),
     agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
-  }, results), [current, p, documents, issues, results, me, settings, people, session, teams, projects])
+  }, results), [current, p, documents, issues, results, settings, people, session, teams, projects])
   const newItems = useNewDocumentItems({ project: p.id })
   const [madeOpen, setMadeOpen] = useState(true)
   const [allMade, setAllMade] = useState(false)

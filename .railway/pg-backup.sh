@@ -16,7 +16,7 @@ if [ $((now - clock)) -gt 86400 ] || [ $((clock - now)) -gt 86400 ]; then
   exit 3
 fi
 mkdir -p "$dir"
-dated() { echo "legan-$(date -u -d "@$1" +%Y%m%dT%H%M%SZ).dump"; }
+dated() { echo "legan-$(date -u -d "@$1" +%Y%m%dT%H%M%SZ 2>/dev/null || date -u -r "$1" +%Y%m%dT%H%M%SZ).dump"; }
 tomorrow="$(dated $((now + 86400)))"
 dumps() { ls -1 "$dir" | grep '^legan-[0-9TZ]*\.dump$' | sort; }
 good() { dumps | while read -r copy; do if expr "$copy" '<=' "$tomorrow" > /dev/null; then echo "$copy"; fi; done; }
@@ -39,4 +39,5 @@ trap 'rm -f "$dir/$name.partial"' EXIT
 pg_dump --format=custom --no-owner --no-privileges --file="$dir/$name.partial"
 mv "$dir/$name.partial" "$dir/$name"
 good | sort -r | tail -n +"$((keep + 1))" | while read -r copy; do rm -f "$dir/$copy"; done
-echo "backup /legan-backups/$name sha256 $(sha256sum "$dir/$name" | cut -d ' ' -f 1) bytes $(stat -c %s "$dir/$name")"
+sum="$(command -v sha256sum >/dev/null && sha256sum "$dir/$name" || shasum -a 256 "$dir/$name")"
+echo "backup /legan-backups/$name sha256 $(echo "$sum" | cut -d ' ' -f 1) bytes $(stat -c %s "$dir/$name" 2>/dev/null || stat -f %z "$dir/$name")"

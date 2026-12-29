@@ -281,6 +281,11 @@ export const SettingsAuditSearch: Story = {
     await c.findByText('No events match')
     update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Nora' } : p) }))
     await c.findByText('Approved invoice reminder and sent')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'uyen t')
+    await c.findByText('No events match')
+    update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Trần Uyên Thảo' } : p) }))
+    await c.findByText('Approved invoice reminder and sent')
   },
 }
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
