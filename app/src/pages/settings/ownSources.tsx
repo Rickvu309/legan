@@ -15,11 +15,12 @@ const STATES = {
   key_refused: { tone: 'error', says: 'Key refused' },
   company_settings: { tone: 'error', says: 'Blocked' },
 } as const
+const UNKNOWN = { tone: 'neutral', says: 'Unknown state' } as const
 
 function SourceRow({ source, computer, addresses }: { source: AiSource; computer: Computer; addresses: Addresses }) {
   const [busy, setBusy] = useState(false)
   const { name, kind, host, model, state, agent } = source
-  const { tone, says } = STATES[state]
+  const { tone, says } = STATES[state] ?? UNKNOWN
   const off = state === 'off'
   const address = addresses.of(source.id)
 
