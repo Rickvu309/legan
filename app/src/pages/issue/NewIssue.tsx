@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, confirmDialog, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, confirmDialog, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -471,7 +471,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
               <div className="ni-fields">
                 <Textarea bare autoSize ref={prompt} className="ni-prompt" rows={1} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} value={text}
                   onChange={e => setText(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
+                  onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); send() } }} />
               </div>
               {ctxChips.length > 0 && <div className="ni-files">{ctxChips.map(c => <FileChip key={c.key} c={c} />)}</div>}
               <div className="ni-foot chatbar">
@@ -486,7 +486,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 </button>
                 <div className="ni-submit">
                   <IconButton size="sm" icon="plusSmall" label="Add" tooltip={false} aria-expanded={pop?.kind === 'add'} onClick={addMenu} />
-                  <Tooltip label="Send" keys="↵"><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
+                  <Tooltip label="Send" {...(!typesByTouch() && { keys: '↵' })}><button className={'ni-send' + (text.trim() ? ' ready on-fill' : '')} aria-label="Send" disabled={!text.trim()} onClick={send}><Icon name="send" /></button></Tooltip>
                 </div>
               </div>
               {mode === 'action' && AccountLine && <AccountLine pick={chosenModel} about={about} />}

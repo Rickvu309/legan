@@ -3,6 +3,8 @@ import { SegmentedControl } from '../../navigation/SegmentedControl/SegmentedCon
 import { IconButton } from '../../actions/IconButton/IconButton.tsx'
 import { Textarea } from '../Input/Input.tsx'
 import { Keys } from '../../data-display/Kbd/Kbd.tsx'
+import { composing } from '../../../hooks/composing.ts'
+import { sendsMessage, typesByTouch } from '../../../hooks/sendKey.ts'
 import './Composer.css'
 
 export interface ComposerMode {
@@ -72,10 +74,10 @@ export function Composer({
     onSubmit?.(text, background ? { mode: currentMode, background } : { mode: currentMode })
     if (!controlled) setOwn('')
   }
-  const sendKeys = enterSends ? '↵' : 'Mod ↵'
+  const sendKeys = !enterSends ? 'Mod ↵' : typesByTouch() ? undefined : '↵'
   const sendTip = backgroundLabel && (
     <span className="composer-send-tip">
-      <span>{submitLabel}</span><Keys keys={sendKeys} />
+      <span>{submitLabel}</span>{sendKeys && <Keys keys={sendKeys} />}
       <span>{backgroundLabel}</span><Keys keys="Mod ⇧ ↵" />
     </span>
   )
@@ -97,9 +99,8 @@ export function Composer({
           aria-label={label || placeholder || 'Message'} aria-describedby={described} disabled={disabled}
           onChange={e => set(e.target.value)}
           onKeyDown={e => {
-            if (e.nativeEvent.isComposing) return
-            const mod = e.metaKey || e.ctrlKey
-            if (e.key === 'Enter' && (mod || (enterSends && !e.shiftKey))) { e.preventDefault(); submit(!!backgroundLabel && mod && e.shiftKey) }
+            if (composing(e)) return
+            if (sendsMessage(e, enterSends)) { e.preventDefault(); submit(!!backgroundLabel && e.shiftKey) }
             else if (e.key === 'Escape' && inline) e.currentTarget.blur()
           }} />
         {attachments}

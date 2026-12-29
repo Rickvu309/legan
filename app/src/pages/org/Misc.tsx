@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon } from '../../design-system/index.ts'
+import { ShortcutSheet, CommandMenu, openDialog, Avatar, Button, EmptyState, Panel, Crumbs, Icon, typesByTouch } from '../../design-system/index.ts'
 import { openContact } from '../../shell/HelpMenu.tsx'
 import { favoriteEntries } from '../../shell/Shell.tsx'
 import { chooseAddress } from '../../lib/places/places.ts'
@@ -50,7 +50,7 @@ const GROUPS: ShortcutGroup[] = [
   { title: 'Projects', items: [['New project', 'N then P']] },
   { title: 'Documents', items: [['New document', 'N then D']] },
   { title: 'Work', when: s => s.settings.features?.work?.enabled !== false, items: [
-    ['New chat, in Work', 'C'], ['Send a message to Legan', '↵'], ['New line in a message', '⇧ ↵'],
+    ['New chat, in Work', 'C'], ['Send a message to Legan', '↵', () => !typesByTouch()], ['Send a message to Legan', '⌘ ↵', typesByTouch], ['New line in a message', '⇧ ↵', () => !typesByTouch()], ['New line in a message', '↵', typesByTouch],
   ] },
   { title: 'Reviews', when: at('/reviews'), items: [
     ['Open review', '↵'], ['Edit draft', 'E'], ['Ask for changes', 'R'],

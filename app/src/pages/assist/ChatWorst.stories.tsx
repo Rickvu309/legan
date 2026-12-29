@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { Textarea } from '../../design-system/index.ts'
 import type { AgentSession, ChatMessage, Doc, SessionActivity } from '../../../../shared/index.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { addServerDocuments } from '../workspace/documents/storySetups.ts'
+import { ReplyPill } from './chat.tsx'
 import { putBackFiles } from './keptUploads.ts'
 import { newRun, patchRun } from './runs.ts'
 import { WorkFiles } from './workFiles.tsx'
@@ -210,5 +211,66 @@ export const LongChatPanel: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.ses-choice')).not.toBeNull())
     await staysInside(canvasElement.ownerDocument.querySelector<HTMLElement>('.ap-body')!)
+  },
+}
+
+const sent = fn()
+const RECORDS = [{ key: 'REQ-1', title: 'Đặt hàng', icon: 'issue' }, { key: 'REQ-2', title: 'Đặt lịch', icon: 'issue' }]
+function Reply({ busy = false }: { busy?: boolean }) {
+  const [value, setValue] = useState('')
+  return <div style={{ maxWidth: 358, margin: '24px auto' }}>
+    <ReplyPill value={value} onChange={setValue} busy={busy} onSend={() => { sent(value); setValue('') }} mentions={words => RECORDS.filter(r => r.title.toLowerCase().startsWith(words.toLowerCase()))} />
+  </div>
+}
+const touchKeyboard = () => {
+  const real = window.matchMedia
+  window.matchMedia = query => real.call(window, query.replace('(pointer: coarse)', '(min-width: 0px)'))
+  sent.mockClear()
+  return () => { window.matchMedia = real }
+}
+
+export const ReplyOnTouch: Story = {
+  name: 'Reply on a touch keyboard: Enter starts a new line, takes a marked record, and Send sends',
+  beforeEach: touchKeyboard,
+  render: () => <Reply />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const box = c.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(box, 'Sửa hai chỗ:{Enter}Đổi ngày{Enter}@Đặt h')
+    await c.findByRole('listbox', { name: 'Records' })
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(box).toHaveValue('Sửa hai chỗ:\nĐổi ngày\nREQ-1 '))
+    await expect(sent).not.toHaveBeenCalled()
+    await userEvent.click(c.getByRole('button', { name: 'Send' }))
+    await expect(sent).toHaveBeenLastCalledWith('Sửa hai chỗ:\nĐổi ngày\nREQ-1 ')
+    await userEvent.type(box, 'Xong{Control>}{Enter}{/Control}')
+    await expect(sent).toHaveBeenLastCalledWith('Xong')
+  },
+}
+
+export const ReplyOnTouchWhileWorking: Story = {
+  name: 'Reply on a touch keyboard while Legan works: Enter only starts a new line',
+  beforeEach: touchKeyboard,
+  render: () => <Reply busy />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const box = c.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(box, 'Một{Enter}Hai')
+    await expect(box).toHaveValue('Một\nHai')
+    await expect(c.queryByText('Legan is still working.')).toBeNull()
+    await expect(c.getByRole('button', { name: 'Stop responding' })).toBeVisible()
+  },
+}
+
+export const ReplyOnDesktop: Story = {
+  name: 'Reply on a desktop: Enter sends and Shift Enter starts a new line',
+  beforeEach: () => { sent.mockClear() },
+  render: () => <Reply />,
+  play: async ({ canvasElement }) => {
+    const box = within(canvasElement).getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(box, 'Một{Shift>}{Enter}{/Shift}Hai{Enter}')
+    await expect(sent).toHaveBeenCalledTimes(1)
+    await expect(sent).toHaveBeenLastCalledWith('Một\nHai')
+    await expect(box).toHaveValue('')
   },
 }

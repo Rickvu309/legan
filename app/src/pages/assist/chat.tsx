@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, MouseEvent, ReactNode, Ref } from 'react'
-import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip } from '../../design-system/index.ts'
+import { Button, Collapse, DURATION, copyText, copyWithToast, Icon, IconButton, Select, Textarea, toast, Tooltip, sendsMessage, typesByTouch } from '../../design-system/index.ts'
 import { getState, uid } from '../../lib/store.ts'
 import { cutText } from '../../lib/cutText.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
@@ -367,7 +367,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
           onSelect={mention.look} onBlur={mention.close}
           onKeyDown={e => {
             if (mention.key(e)) return
-            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+            if (!sendsMessage(e)) return
             e.preventDefault()
             if (busy ? ready : stuck && typed) setHeld(true)
             else if (!busy && !stuck && !uploads?.uploading) onSend()
@@ -387,7 +387,7 @@ export function ReplyPill({ value, onChange, onSend, onStop, busy: working, send
           {tools}
           {busy
             ? <Tooltip label={stopLabel}><button key="stop" type="button" className={circle} aria-label={stopLabel} aria-disabled={halting || undefined} onMouseDown={keepFocus} onClick={thenType(stop)}><Icon name="stop" /></button></Tooltip>
-            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
+            : <Tooltip label={stuck ?? 'Send'} {...(!stuck && !typesByTouch() && { keys: '↵' })}><button key="send" type="button" className={circle + (ready ? ' ready' : '')} aria-label="Send" disabled={!ready && !(stuck && typed)} aria-disabled={stuck ? true : undefined} onMouseDown={keepFocus} onClick={thenType(stuck ? () => setHeld(true) : onSend)}><Icon name="asUp" /></button></Tooltip>}
         </div>
       </div>
     </>
