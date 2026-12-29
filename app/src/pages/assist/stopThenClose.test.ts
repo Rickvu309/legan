@@ -152,6 +152,37 @@ for (const where of PLACES) {
     })
   }
 
+  test(`a stop of ${where} that the server can’t take right now gives the button back, stays written down and is taken by a later try, one call at a time`, async t => {
+    const tries: PromiseWithResolvers<{ state: string }>[] = []
+    let open = 0
+    let most = 0
+    const page = await sending(t, where, { stop: () => {
+      const next = Promise.withResolvers<{ state: string }>()
+      tries.push(next)
+      open += 1
+      most = Math.max(most, open)
+      return next.promise.finally(() => { open -= 1 })
+    } })
+    const pressed = page.press()
+    await settled()
+    page.answer.resolve({ id: 'run-2', state: 'queued' })
+    await settled()
+    assert.equal(tries.length, 1)
+    tries[0]!.reject(Object.assign(new Error('Busy.'), { status: 503 }))
+    assert.equal(await pressed, 'refused')
+    const { pendingReplies, pendingWork, stoppedWork } = getState()
+    assert.deepEqual([page.inChat ? pendingReplies?.[page.id]?.state : !!pendingWork?.[page.id], stoppedWork?.[page.id]], [page.inChat ? 'sent' : true, undefined])
+    assert.deepEqual(page.owed(), [page.sent[0]!.requestId])
+    await page.arrive()
+    assert.deepEqual([tries.length, page.owed().length], [2, 1])
+    const again = page.press()
+    await settled()
+    tries[1]!.resolve({ state: 'stopping' })
+    assert.equal(await again, 'taken')
+    await page.arrive('stopping')
+    assert.deepEqual([page.stops, page.owed(), most], [['run-2', 'run-2'], [], 1])
+  })
+
   test(`Stop pressed before ${where} has left keeps no stop and says it was stopped`, async t => {
     const page = await sending(t, where, { saves: new Promise(() => {}) })
     await page.press()
