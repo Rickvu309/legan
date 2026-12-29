@@ -236,6 +236,30 @@ export const SettingsMemberChangedMeanwhile: Story = {
   },
 }
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
+export const SettingsImportCreationDates: Story = {
+  ...page('/settings/import/map', {
+    setup: () => {
+      update(s => ({
+        importDraft: {
+          file: 'client-tasks.csv', source: 'CSV file', headers: ['Title', 'Owner', 'Created at', 'Due date'],
+          rows: [
+            ['Draft the engagement letter', s.session.me, '2026-11-03', '2027-01-15'],
+            ['Review the lease terms', s.session.me, '2026-11-04T08:15:00Z', '2027-01-22'],
+            ['Send the January invoices', s.session.me, '03/Nov/26 2:15 PM', '2027-01-29'],
+          ],
+        },
+      }))
+    },
+  }),
+  name: 'Map columns, a creation date Legan can’t read',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('button', { name: 'Field for Created at: Creation date' })).toBeVisible()
+    await expect(c.getByText('Ready to import')).toBeVisible()
+    await expect(c.getByText('We’ll import 3 private issues. 1 of the issues will have no creation date, because Legan can’t read the date in the file. Write it as YYYY-MM-DD.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Start import' })).toBeEnabled()
+  },
+}
 export const SettingsBilling: Story = { ...page('/settings/billing'), name: 'Billing' }
 export const SettingsTemplatesEmpty: Story = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }
 export const SettingsAuditSearch: Story = {

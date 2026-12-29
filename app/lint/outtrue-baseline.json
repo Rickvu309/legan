@@ -21,12 +21,6 @@
     "src/design-system/templates/Collection/Collection.tsx": 1,
     "src/design-system/templates/FormDialog/FormDialog.tsx": 1
   },
-  "outtrue/no-boolean-variants": {
-    "src/design-system/components/feedback/Banner/Banner.tsx": 1,
-    "src/design-system/layout/SettingsList/SettingsList.tsx": 2,
-    "src/design-system/layout/Sidebar/Sidebar.tsx": 1,
-    "src/design-system/overlays/ConfirmDialog/ConfirmDialog.tsx": 1
-  },
   "outtrue/no-duplicate-primitives": {
     "src/pages/assist/CommandMenu.tsx": 1,
     "src/pages/issues-list/Board.tsx": 1,

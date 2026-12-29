@@ -140,9 +140,9 @@ function InvoiceDialog({ close, inv, plan }: { close: () => void; inv: Invoice; 
       </>}>
       <div className="dialog-body" style={{ paddingTop: 0 }}>
         <SettingsCard flush style={{ marginTop: 4 }}>
-          <SettingsRow label="Plan" compact><Val>{plan}</Val></SettingsRow>
-          <SettingsRow label="Amount" compact><Val>{money(inv.amount)}</Val></SettingsRow>
-          <SettingsRow label="Status" compact><Val>{inv.status}</Val></SettingsRow>
+          <SettingsRow label="Plan" size="sm"><Val>{plan}</Val></SettingsRow>
+          <SettingsRow label="Amount" size="sm"><Val>{money(inv.amount)}</Val></SettingsRow>
+          <SettingsRow label="Status" size="sm"><Val>{inv.status}</Val></SettingsRow>
         </SettingsCard>
       </div>
     </Dialog>
@@ -162,7 +162,7 @@ export function Billing() {
           </SettingsRow>
           <SettingsRow label="Seats" description={`${people} of ${plan.seats} used`}><Bar value={(people / plan.seats) * 100} /></SettingsRow>
           <SettingsRow label="Agent drafts" description={`${used} of ${plan.drafts} included this month`}><Bar value={(used / plan.drafts) * 100} /></SettingsRow>
-          <SettingsRow label="Next invoice" description={b.renews || 'None scheduled'} compact={false}><Val strong>{money(next)}</Val></SettingsRow>
+          <SettingsRow label="Next invoice" description={b.renews || 'None scheduled'} size="md"><Val strong>{money(next)}</Val></SettingsRow>
         </SettingsCard>
       </SettingsSection>
       <SettingsSection className="s-section" title="Payment">

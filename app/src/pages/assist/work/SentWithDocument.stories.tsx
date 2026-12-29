@@ -224,6 +224,49 @@ export const SentWithRunCardAt320: Story = {
   },
 }
 
+const lineTops = (el: HTMLElement, from: number, to: number) => {
+  const doc = el.ownerDocument
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  const tops = new Set<number>()
+  let at = 0
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    for (let i = 0; i < node.length; i++, at++) {
+      if (at < from || at >= to) continue
+      const range = doc.createRange()
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      tops.add(Math.round(range.getBoundingClientRect().top))
+    }
+  }
+  return tops.size
+}
+
+export const SentWithRunCardKeyAt320: Story = {
+  ...inFrame('pages--sent-with-run-card', 320, 'Run card prompt with an issue key'),
+  name: 'Run card from 320 to 380, the prompt keeps the issue key HAR-2 on one line',
+  play: async ({ canvasElement }) => {
+    const { frame, doc, win } = await frameReady(canvasElement, 'pages--sent-with-run-card', (found: Document) => !!found.querySelector('li.ses-card .ses-prompt .as-bubble'))
+    await doc.fonts.ready
+    const from = CARD_ASK.indexOf('HAR-2')
+    const split: number[] = []
+    let wrapped = 0
+    try {
+      for (let width = 320; width <= 380; width++) {
+        frame.style.width = width + 'px'
+        await new Promise<void>(done => win.requestAnimationFrame(() => win.requestAnimationFrame(() => done())))
+        const bubble = doc.querySelector<HTMLElement>('li.ses-card .ses-prompt .as-bubble')!
+        await expect(bubble.textContent).toBe(CARD_ASK)
+        if (lineTops(bubble, 0, CARD_ASK.length) > 1) wrapped++
+        if (lineTops(bubble, from, from + 'HAR-2'.length) > 1) split.push(width)
+      }
+    } finally {
+      frame.style.width = '320px'
+    }
+    await expect(wrapped, 'the prompt wraps at some width from 320 to 380').toBeGreaterThan(0)
+    await expect(split, 'the widths at which HAR-2 is split over two lines').toEqual([])
+  },
+}
+
 const linesOf = (row: HTMLElement) => {
   const lines: { top: number, chips: HTMLElement[] }[] = []
   for (const chip of row.querySelectorAll<HTMLElement>(':scope > .btn, :scope > * > .btn')) {

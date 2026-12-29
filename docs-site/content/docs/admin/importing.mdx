@@ -17,6 +17,7 @@ The first row of the file must hold column names. Each row after it becomes one 
 | **Owner** | Who is responsible. | A person's email or name in the workspace. |
 | **Team** | Where the issue goes. | A team's identifier or name. |
 | **Due date** | When it is due. | Written as `YYYY-MM-DD`, for example `2027-01-31`. |
+| **Creation date** | When the issue was first created. | Written as `YYYY-MM-DD`, for example `2026-11-03`. An exact time needs its time zone, for example `2026-11-03T08:15:00Z`. If Legan can't read it, the issue comes in without one. |
 | **Priority** | How urgent it is. | `Urgent`, `High`, `Medium`, `Low` or `No priority`. |
 
 A file without a **Team** column puts every issue in your first team.
@@ -37,7 +38,7 @@ In **Settings**, open **Import** under **Administration**. Next to **CSV file**,
 On **Map columns**, each row shows a **CSV column**, its **First value** and the **Issue field** it fills. Legan guesses the field from the column name. Change any guess, or pick **Skip column** to leave a column out.
 </Step>
 <Step title="Check the summary">
-The box under the table says how many issues Legan will import and how many rows it will skip. Map exactly one column to **Title**, and each field to one column at most.
+The box under the table says how many issues Legan will import and how many rows it will skip. If Legan can’t read some of the creation dates, it also says how many issues will have none. Map exactly one column to **Title**, and each field to one column at most.
 </Step>
 <Step title="Start the import">
 Choose **Start import**. The **Import** page shows the progress. **Cancel import** stops it. When it finishes, Legan shows **Import complete**.

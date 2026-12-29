@@ -4,7 +4,7 @@ import type { Platform } from '../../platform/index.ts'
 
 export const PARTIAL_IDLE_MS = 60 * 60 * 1000
 const MOST_REMOVED = 100
-const PARTIAL = /\.partial-\d+-\d+$/
+export const PARTIAL = /\.partial-\d+-\d+$/
 
 const unlessGone = (error: NodeJS.ErrnoException): null => {
   if (error.code === 'ENOENT') return null

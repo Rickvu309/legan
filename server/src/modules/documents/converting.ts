@@ -4,7 +4,7 @@ import { CannotMake, FAILED, LOST, OVER_LIMIT } from './files.ts'
 async function made(job: ConvertJob, spent: () => number): Promise<ConvertReply> {
   switch (job.op) {
     case 'readReport':
-      return { op: 'readReport', result: (await import('./markdown.ts')).markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by }) }) }
+      return { op: 'readReport', result: (await import('./markdown.ts')).markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by, reportCharts: true }) }) }
     case 'writeReports': {
       const { blocksToMarkdown } = await import('./markdown.ts')
       return { op: 'writeReports', texts: job.bodies.map(body => blocksToMarkdown(body)) }
