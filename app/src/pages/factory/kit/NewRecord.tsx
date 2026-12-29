@@ -11,14 +11,13 @@ import type { DraftKey, Fields } from './edits.ts'
 import { KINDS, recordPath, type RecordKind } from './kinds.ts'
 import { tooLong } from './limits.ts'
 import { draftText, type Draft } from './recordDraft.ts'
+import { unanswered } from './refusal.ts'
 import { editRecord } from './useEdits.ts'
 import './kit.css'
 
 type Input = { requestId: string; project: string; title: string; body: Block[] }
 
 type Made = { id: string; key: string }
-
-const UNREACHED = 'Legan can’t be reached. Your text is kept here.'
 
 const blocksOf = (text: string): Block[] => text.split('\n').filter(line => line.trim())
   .map((line, i) => /^\s*[-*] /.test(line) ? { id: `b${i + 1}`, type: 'li', text: line.replace(/^\s*[-*] /, '') } : { id: `b${i + 1}`, type: 'p', text: line.trim() })
@@ -103,10 +102,10 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
       toast(`${record.key} created`, { action: 'View', onAction: () => navigate(recordPath(kind, record.key)) })
       if (here.current) close()
     } catch (error) {
-      const sentence = error instanceof ApiError && !error.network && error.status < 500 ? error.message : UNREACHED
-      if (!here.current) toast(`The ${name.toLowerCase()} wasn’t created. Your text is kept in the composer.`, { tone: 'error' })
+      const refused = error instanceof ApiError && !error.network && error.status < 500
+      if (!here.current) toast(`The ${name.toLowerCase()} ${refused ? 'wasn’t' : 'may not be'} created. Your text is kept in the composer.`, { tone: 'error' })
       setState('failed')
-      setProblem(sentence)
+      setProblem(refused ? error.message : `${unanswered(error)}. Your text is kept here.`)
     } finally {
       sending.current = false
     }

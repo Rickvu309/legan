@@ -4,6 +4,7 @@ import { toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { getState, subscribe } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
+import { unanswered } from '../kit/refusal.ts'
 
 const SHOWN_WITHIN_MS = 4000
 
@@ -40,7 +41,7 @@ export function useApprove({ id, key }: Pick<Blueprint, 'id' | 'key'>, saved: ()
       toast(`${key} approved, revision ${revision}`, newWorkOrder ? { action: 'New work order', onAction: newWorkOrder } : {})
     } catch (error) {
       const told = error instanceof ApiError && !error.network && error.status < 500 && error.message
-      toast(told || `Legan can’t be reached, so ${key} may not be approved. Check your connection, then approve again.`, { tone: 'error' })
+      toast(told || `${unanswered(error)}, so ${key} may not be approved. ${error instanceof ApiError && error.status >= 500 ? 'Wait a minute' : 'Check your connection'}, then approve again.`, { tone: 'error' })
     } finally {
       running.current = false
       setApproving(false)

@@ -8,6 +8,7 @@ import { getState, uid, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { alsoOf } from '../caseLinks.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { unanswered } from '../kit/refusal.ts'
 import { useEvery, useRecords } from '../kit/useEdits.ts'
 import { casesIn, criterionNow, latestIds, readyAgain, resultIn, resultsOf, standingsOf, type LastOf, type Orders, type Results } from './model.ts'
 import { useChanges } from '../kit/change.ts'
@@ -72,7 +73,7 @@ export async function fixResult(result: TestResult, to: { repository?: string | 
     toast(to.workOrder ? `${workOrder.key} linked` : `${workOrder.key} created`, { action: 'View', onAction: () => navigate(recordPath('workOrder', workOrder.key)) })
     return workOrder
   } catch (error) {
-    toast(error instanceof ApiError && !error.network && error.status < 500 ? error.message : 'Legan can’t be reached. The result is kept.', { tone: 'error' })
+    toast(error instanceof ApiError && !error.network && error.status < 500 ? error.message : `${unanswered(error)}. The result is kept. Try again.`, { tone: 'error' })
     return null
   }
 }
