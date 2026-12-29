@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -2444,12 +2444,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return earlier
   }
 
-  async function handOver(tx: Tx, row: RunRow): Promise<RunFile[]> {
+  async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
     const { files, missing } = await movedFiles(tx, row)
+    if (proposed) row.prompt = withoutGoingOn(row.prompt, row.message)
     if (row.resume_session_id) {
       if (files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
       const words = await stoppedWords(tx, row)
-      if (words.length) row.prompt = withEarlierMessages(row.prompt, words, row.message)
+      if (words.length) row.prompt = withEarlierMessages(row.prompt, words, row.message, proposed)
     }
     if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
@@ -3487,7 +3488,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.text !== null), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -3588,7 +3589,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
-          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.text !== null), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }

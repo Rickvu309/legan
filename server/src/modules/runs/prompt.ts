@@ -227,7 +227,23 @@ const groundlessLine = (count: number): string => count === 1
 const PLACEHOLDER = '(One request was cancelled. It is named below.)'
 const cancelled = (m: PromptMessage) => m.unstarted === 'stopped' || m.unstarted === 'lost'
 
-function cancellations(messages: readonly PromptMessage[], atEnd: boolean, message: string) {
+const NEW_REQUEST = '\n\nThe new request:\n'
+const leaveUndone = (plural: boolean) => (plural ? 'leave them undone, unless the new request names them.' : 'leave it undone, unless the new request names it.')
+const leaveLine = (plural: boolean) => leaveUndone(plural).replace(/^leave/, 'Leave')
+const goOn = (plural: boolean) => `If the new request only tells you to go on, such as “Continue”, it means ${plural ? 'the last one' : 'this one'}: do it now. In every other case ${leaveUndone(plural)}`
+
+export function withoutGoingOn(prompt: string, message: string): string {
+  for (const plural of [false, true]) {
+    const line = `\n${goOn(plural)}${NEW_REQUEST}`
+    const parts = prompt.split(line)
+    const at = parts.length - message.split(line).length
+    const request = parts.slice(at).join(line)
+    if (at > 0 && /(^|\n)> .*$/.test(parts[at - 1] ?? '') && (request === message.trim() || request.includes(MARK))) return `${parts.slice(0, at).join(line)}\n${leaveLine(plural)}${NEW_REQUEST}${request}`
+  }
+  return prompt
+}
+
+function cancellations(messages: readonly PromptMessage[], atEnd: boolean, message: string, proposed = false) {
   const stops = messages.filter(cancelled)
   if (!stops.length) return { block: '', count: 0 }
   const kept: string[] = []
@@ -243,15 +259,14 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
   const uncertain = stops.some(m => m.unstarted === 'lost')
   const what = plural ? 'these earlier requests' : 'this earlier request'
   const why = uncertain ? `. ${plural ? 'They' : 'It'} may have been started, so check before you change anything` : ` before you began, so ${plural ? 'they were' : 'it was'} not done`
-  const leave = plural ? 'leave them undone, unless the new request names them.' : 'leave it undone, unless the new request names it.'
-  const next = message && messages.findLast(m => m.from === 'person') === stops.at(-1)
+  const next = message && !proposed && messages.findLast(m => m.from === 'person') === stops.at(-1)
   const block = [
     missing && `(${missing} older cancelled ${missing === 1 ? 'request is' : 'requests are'} left out.)`,
     kept.length && `The person cancelled ${what}${why}:`,
     kept.join('\n\n'),
-    kept.length && (next ? `If the new request only tells you to go on, such as “Continue”, it means ${plural ? 'the last one' : 'this one'}: do it now. In every other case ${leave}` : leave.replace(/^leave/, 'Leave')),
+    kept.length && (next ? goOn(plural) : leaveLine(plural)),
   ].filter(Boolean).join('\n')
-  const ending = !message ? '' : atEnd ? '\n\nThe new request:\n' : '\n\nThe new request stands at the end of this message.'
+  const ending = !message ? '' : atEnd ? NEW_REQUEST : '\n\nThe new request stands at the end of this message.'
   return { block: block + ending + (atEnd ? '' : '\n\n'), count: kept.length }
 }
 
@@ -282,9 +297,9 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number, { b
   ].filter(Boolean).join('\n')
 }
 
-export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string): string {
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, proposed = false): string {
   const atEnd = !!message && prompt.endsWith('\n\n' + message)
-  const parts = cancellations(messages, atEnd, message)
+  const parts = cancellations(messages, atEnd, message, proposed)
   if (parts.block && atEnd) prompt = prompt.slice(0, -message.length) + parts.block + message
   const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
   const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')

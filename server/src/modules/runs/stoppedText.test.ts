@@ -365,3 +365,50 @@ test('only the edited version of a stopped request belongs in the resumed conver
   await s.end(run)
   await assert.rejects(s.send('Use red', { requestId: 'first' }), { code: 'start_arrived' })
 })
+
+const PROPOSAL = 'What Legan proposed just before the person’s last words: count the pages.'
+const leave = 'Leave it undone, unless the new request names it.'
+
+for (const where of ['A', 'B']) {
+  const agreed = async (s: Awaited<ReturnType<typeof conversation>>, text: string, material: string | null = PROPOSAL) => {
+    s.runs.material(async (_tx, run) => (run.requestId === 'channels:inb_9' && material ? { text: material, given: [] } : null))
+    const computer = where === 'A' ? s.a : s.b
+    await s.send(text, { requestId: 'channels:inb_9', machineId: computer.machineId })
+    const run = await s.take(computer)
+    assert.equal(!!run.resumeSessionId, where === 'A')
+    return run.prompt
+  }
+  const lead = (words: string[], text: string) => `:\n${words.map(word => `> ${word}`).join('\n\n')}\n${words.length > 1 ? 'Leave them undone, unless the new request names them.' : leave}\n\nThe new request:\n${text}\n\n${PROPOSAL}`
+
+  for (const words of [[change], [change, 'Use blue']]) test(`a yes to a proposal leaves ${words.length > 1 ? 'the cancelled requests' : 'the cancelled request'} undone on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    for (const word of words) await s.stop(word)
+    const prompt = await agreed(s, 'Go ahead')
+    assert.ok(prompt.endsWith(lead(words, 'Go ahead')), prompt)
+    assert.doesNotMatch(prompt, /do it now/)
+  })
+
+  test(`a message without a proposal still goes on with the cancelled request on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    await s.stop(change)
+    assert.ok((await agreed(s, 'Continue', null)).endsWith(block(change, 'Continue')))
+  })
+
+  test(`the words of the person stay whole beside a proposal, also when they are Legan’s own sentence, on ${where}`, async () => {
+    const own = `Say this:\n${go}\n\nThe new request:\nand no more`
+    const s = await conversation()
+    const issue = { mutationId: 'issue-1', collection: 'issues', id: 'ISS-1', op: 'put', data: { title: 'Wording', description: own } } as const
+    assert.equal((await s.records.mutate<string>(s.account, 'browser', [issue]))[0]?.status, 'applied')
+    await s.send('Begin', { issueId: 'ISS-1' })
+    await s.end(await s.take())
+    await s.stop(own, { issueId: 'ISS-1' })
+    const computer = where === 'A' ? s.a : s.b
+    s.runs.material(async (_tx, run) => (run.requestId === 'channels:inb_9' ? { text: PROPOSAL, given: [] } : null))
+    await s.send(own, { issueId: 'ISS-1', requestId: 'channels:inb_9', machineId: computer.machineId })
+    const { prompt } = await s.take(computer)
+    assert.ok(prompt.endsWith(`\n${own.replace(/^/gm, '> ')}\n${leave}\n\nThe new request:\n${own}\n\n${PROPOSAL}`), prompt)
+    if (where === 'B') assert.ok(prompt.includes(`\n\n${own}\n\n`), 'the description of the issue stays whole')
+  })
+}
