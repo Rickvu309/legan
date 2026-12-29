@@ -12,9 +12,10 @@ import { Board, columnShown } from '../issues-list/Board.tsx'
 import { copyIssueIds, copyIssueLinks, IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
 import '../issues-list/icons.ts'
 import '../issues-list/issues-list.css'
-import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
+import { completedWindow, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, valueLabel, visibleIssues, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
 
 const EMPTY: never[] = []
+const NOT_IN_PROJECT = ['subGrouping', 'nested', 'project'] as const
 
 type Anchor = ComponentProps<typeof Popover>['anchor']
 type IssueGroup = { key: string; label: string | null; count: number; items: Issue[]; person?: string; dot?: string; icon?: string }
@@ -83,16 +84,15 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const ctx = useMemo(() => ({ people, labels, projects, teams }), [people, labels, projects, teams])
-  const prefs = useMemo(() => ({ ...defaultPrefs(scope), completed: true, ...list?.prefs?.[scope] }), [list, scope])
+  const prefs = useMemo(() => {
+    const kept = { ...defaultPrefs(scope), ...list?.prefs?.[scope] }
+    return { ...kept, completed: completedWindow(kept.completed, false) }
+  }, [list, scope])
   const board = prefs.view === 'board'
   const favorites = useStore(s => s.favorites)
   const filters: ListFilter[] = list?.filters?.[scope] || EMPTY
   const base = useMemo(() => issues.filter(i => i.project === p.id), [issues, p.id])
-  const shown = useMemo(() => {
-    let r: Issue[] = applyFilters(base, filters)
-    if (!prefs.completed) r = r.filter(i => !isClosed(i))
-    return sortIssues(r, prefs.ordering)
-  }, [base, filters, prefs.completed, prefs.ordering])
+  const shown = useMemo(() => visibleIssues(base, { filters, prefs, team: true }), [base, filters, prefs])
   const { top, children }: { top: Issue[]; children: Record<string, Issue[]> } = useMemo(() => nest(shown, prefs.subIssues), [shown, prefs.subIssues])
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups: IssueGroup[] = useMemo(() => board ? groupIssues(prefs.subIssues ? shown : top, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx), [board, shown, top, grouping, prefs.subIssues, ctx])
@@ -216,14 +216,14 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
       action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>} />
   ) : !shown.length ? (
     <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
-      action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: true }) }}>Clear filters</Button>} />
+      action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: 'all' }) }}>Clear filters</Button>} />
   ) : board ? (
     <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
       cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
       hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
       onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
       onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
-      onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(id, grouping, g.key)}
+      onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(targets(id), grouping, g.key)}
       focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
       cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
   ) : (
@@ -260,7 +260,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
         placeholder="Add filter…" searchShortcut="F" availableFilters={fields} onAdd={(_, f, o) => toggleFilter(f.id, o!.value as string)}
         actions={available('localRunner') ? [{ id: 'ask', label: 'Ask Legan to filter', icon: 'sparkle', onSelect: () => actions.askLegan?.('Filter the issues in ' + p.name, { kind: 'filter' }) }] : []} />}
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
-        defaults={{ ...defaultPrefs(scope), completed: true }} />}
+        defaults={defaultPrefs(scope)} without={NOT_IN_PROJECT} />}
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} onDeleted={() => { setSel(new Set()); setFocusId(null) }} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENU[menu.kind]; return M ? <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={() => setMenu(null)} /> : null })())}
