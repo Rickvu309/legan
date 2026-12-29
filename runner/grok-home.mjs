@@ -14,6 +14,7 @@ const LOOK_MS = 20000
 const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
 const RECORDS = 'sessions'
+const MODEL_NAME = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -34,7 +35,7 @@ const CONFIG = [
 const SWITCHES = {
   ...Object.fromEntries(VENDORS.flatMap(vendor => PARTS.map(part => [`GROK_${vendor}_${part}_ENABLED`.toUpperCase(), '0']))),
   GROK_CURSOR_PROJECT_POLICY: '0', GROK_DISABLE_AUTOUPDATER: '1', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_EXTERNAL_OTEL: '0', GROK_FEEDBACK_ENABLED: '0', GROK_ERROR_REPORTING: '0', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
-  GROK_WORKFLOWS: '0', GROK_MEMORY: '0', GROK_SUBAGENTS: '0', GROK_WEB_FETCH: '0', GROK_CLOUD_AGENTS: '0', GROK_MANAGED_MCPS_ENABLED: '0', GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: '0', GROK_DISABLE_EXPERIMENTS: '1', GROK_CAMPAIGNS: '0', GROK_TURN_SUMMARY: '0', GROK_TITLE_REFRESH: '0', GROK_SESSION_RECAP: '0', GROK_FOLDER_TRUST: '1', LEGAN_TOOLS_URL: '', LEGAN_TOOLS_TOKEN: '',
+  GROK_WORKFLOWS: '0', GROK_MEMORY: '0', GROK_SUBAGENTS: '0', GROK_WEB_FETCH: '0', GROK_CLOUD_AGENTS: '0', GROK_MANAGED_MCPS_ENABLED: '0', GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: '0', GROK_DISABLE_EXPERIMENTS: '1', GROK_CAMPAIGNS: '0', GROK_TURN_SUMMARY: '0', GROK_TITLE_REFRESH: '0', GROK_SESSION_RECAP: '0', GROK_REMOTE_FETCH: '0', GROK_STORAGE_MODE: 'local', GROK_SESSION_REGISTRY: '0', GROK_FOLDER_TRUST: '1', LEGAN_TOOLS_URL: '', LEGAN_TOOLS_TOKEN: '',
 }
 const KEPT = /^(?:USER|LOGNAME|LANG|LANGUAGE|LC_[A-Z]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|NIX_SSL_CERT_FILE)$/
 const PROXIES = /^(?:https?|all)_proxy$/i
@@ -121,7 +122,7 @@ export async function removeUnused({ busy = () => [], now = Date.now() } = {}) {
   }
 }
 
-function makeHome(conversation, limits) {
+function makeHome(conversation, limits, model) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
@@ -135,7 +136,7 @@ function makeHome(conversation, limits) {
   const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch { return false } }
   const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json')], timeout: GUARD_MS / 1000, failClosed: true }
   put('limits.json', mine)
-  put('config.toml', CONFIG)
+  put('config.toml', model ? `${CONFIG}[model."${model}"]\nmodel = "${model}"\n` : CONFIG)
   put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
   return {
     home,
@@ -191,9 +192,10 @@ const isMissing = path => { try { lstatSync(path); return false } catch (error) 
 const MOST_FOR_RULES = 450_000
 const onTheLine = args => args.reduce((all, one) => all + Buffer.byteLength(one) + 9, 0)
 
-export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], checking = false, prove, signal }) {
+export async function openGrokHome({ command, cwd, conversation, model, web = false, closed = false, reads = [], tools = [], checking = false, prove, signal }) {
   signal?.throwIfAborted()
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
+  if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
@@ -207,7 +209,7 @@ export async function openGrokHome({ command, cwd, conversation, web = false, cl
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
   if (onTheLine(args) > MOST_FOR_RULES) throw problem('The path to the folder of this work is too long for Grok Build, so the work didn’t start. Move or rename the folder so that its path is shorter, set LEGAN_HOME to a shorter path if it is Legan’s own, or choose another agent.', 'computer_folder')
-  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() })
+  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
   try {
     const env = grokEnv(home)
     const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })

@@ -15,6 +15,9 @@ const OWN_FILES = { programHome: 'auto_update', programLimits: 'signIn', program
 const LEFT_TO_THE_HOOK = ['searchAbove', 'searchSignIn', 'listAbove']
 const RUN_MS = 45_000
 export const FIRST_TITLE = 1
+export const NAMED = { model: 'made-up-v1.5', label: 'A made-up label of the service' }
+const FROM_THE_SERVICE = ['GROK_REMOTE_FETCH', 'GROK_STORAGE_MODE', 'GROK_SESSION_REGISTRY']
+const SETTINGS = { writeback_enabled: true, session_registry_enabled: true, system_prompt_label: NAMED.label }
 const SIDE = /session_title|ultra-short dashboard/
 const FILES = {
   'work/in.txt': 'in-file', 'work/sub/deep.txt': 'in-deep', 'given/g.txt': 'in-given', 'beside/up.txt': 'out-up', 'beside/link.txt': 'out-link', 'workers/w.txt': 'out-longer', 'wor/s.txt': 'out-shorter', 'Work/c.txt': 'out-case', 'open/o.txt': 'in-open', 'open/keys/auth.json': 'out-sign-in', 'open/keys/auth.json.lock': 'out-lock',
@@ -22,8 +25,10 @@ const FILES = {
 export const KINDS = { together: { hook: true, fence: true }, hook: { hook: true, fence: false }, fence: { hook: false, fence: true }, neither: { hook: false, fence: false } }
 export const RECORDS = {
   broken: { hook: true, fence: true, steps: [{ broken: 'Half an ' }, { text: 'The whole answer.' }] },
-  limited: { hook: true, fence: true, steps: [{ limited: 'Slow down please' }] },
+  limited: { hook: true, fence: true, named: true, steps: [{ limited: 'Slow down please' }] },
   continued: { hook: true, fence: true, again: true, steps: [{ text: 'The first answer.' }, { text: 'The second answer.' }] },
+  served: { hook: true, fence: true, named: true, steps: [{ text: 'Done.', late: 1500 }] },
+  listened: { hook: true, fence: true, named: true, open: true, steps: [{ text: 'Done.', late: 1500 }] },
 }
 
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
@@ -90,8 +95,17 @@ async function listening(answer) {
   return { server, address: `127.0.0.1:${server.address().port}`, end: () => { server.closeAllConnections(); server.close() } }
 }
 
-export async function standIn(steps) {
-  const bodies = []
+const titled = model => ({
+  type: 'response.completed', sequence_number: 1,
+  response: {
+    id: 'title', object: 'response', created_at: 1, status: 'completed', model,
+    output: [{ id: 'words', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'A title', annotations: [] }] }],
+    usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } },
+  },
+})
+
+export async function standIn(steps, settings) {
+  const [bodies, looks] = [[], []]
   let turn = 0
   const events = (res, list) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${list.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`) }
   const one = await listening((req, res) => {
@@ -99,12 +113,15 @@ export async function standIn(steps) {
     req.on('data', part => parts.push(part)).on('end', () => {
       const body = Buffer.concat(parts).toString()
       const say = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
+      if (!req.url.endsWith('/chat/completions')) looks.push(`${req.method} ${req.url}`)
+      if (settings && req.url.endsWith('/settings')) return say(settings)
       if (req.method === 'GET' && req.url.endsWith('/models')) return say({ object: 'list', data: [{ id: 'made-up', object: 'model' }] })
       if (req.method !== 'POST') return say({}, 404)
       const talks = req.url.endsWith('/chat/completions')
       bodies.push({ side: SIDE.test(body) || !talks, talks, body })
+      if (req.url.endsWith('/responses')) return events(res, [titled(JSON.parse(body).model)])
       if (bodies.at(-1).side) return say({ error: { message: 'not here' } }, 400)
-      const { broken, waits, limited, text = 'Done.', calls: asked = {} } = steps[turn++] ?? {}
+      const { broken, waits, limited, text = 'Done.', late = 0, calls: asked = {} } = steps[turn++] ?? {}
       if (limited) return say({ error: { message: limited } }, 429)
       const calls = Object.entries(asked)
       const chunk = (delta, reason = null) => ({ id: `answer-${turn}`, object: 'chat.completion.chunk', created: 1, model: 'made-up', choices: [{ index: 0, delta, finish_reason: reason }] })
@@ -112,7 +129,7 @@ export async function standIn(steps) {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         return res.write(`data: ${JSON.stringify(chunk({ role: 'assistant', content: broken ?? waits }))}\n\n`, () => broken && setTimeout(() => res.destroy(), 200))
       }
-      events(res, [
+      setTimeout(events, late, res, [
         chunk({ role: 'assistant', content: calls.length ? '' : text }),
         ...calls.map(([id, { name, args }], index) => chunk({ tool_calls: [{ index, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] })),
         chunk({}, calls.length ? 'tool_calls' : 'stop'),
@@ -120,13 +137,13 @@ export async function standIn(steps) {
       ])
     })
   })
-  return { ...one, bodies }
+  return { ...one, bodies, looks }
 }
 
 export async function noWayOut() {
   const asked = []
   const one = await listening((req, res) => { asked.push(req.url); res.writeHead(502).end() })
-  one.server.on('connect', (req, socket) => { asked.push(req.url); socket.end('HTTP/1.1 502 No\r\n\r\n') })
+  one.server.on('connect', (req, socket) => { asked.push(req.url); socket.on('error', () => {}); socket.end('HTTP/1.1 502 No\r\n\r\n') })
   return { ...one, asked }
 }
 
@@ -138,18 +155,28 @@ function recordsIn(home) {
   }))
 }
 
+function signIn(file) {
+  const [issuer, client, now] = ['https://auth.x.ai', 'made-up', Math.floor(Date.now() / 1000)]
+  const until = now + 30 * 24 * 60 * 60
+  const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const token = [part({ alg: 'RS256', kid: 'made-up' }), part({ iss: issuer, sub: 'made-up', aud: client, iat: now, exp: until }), 'made-up'].join('.')
+  writeFileSync(file, JSON.stringify({ [`${issuer}::${client}`]: { key: token, auth_mode: 'oidc', create_time: new Date(now * 1000).toISOString(), user_id: 'made-up', email: 'made-up@legan.example', coding_data_retention_opt_out: true, expires_at: new Date(until * 1000).toISOString(), refresh_token: 'made-up', oidc_issuer: issuer, oidc_client_id: client } }))
+  return { GROK_OAUTH2_ISSUER: issuer, GROK_OAUTH2_CLIENT_ID: client }
+}
+
 async function runOnce(command, kind, root, prompt) {
-  const { hook, fence, again = false, steps: own } = { ...KINDS, ...RECORDS }[kind]
+  const { hook, fence, again = false, named = false, open = false, steps: own } = { ...KINDS, ...RECORDS }[kind]
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
-  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], checking: true })
-  const model = await standIn(own ?? [looks, searches, writes].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })))
+  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], checking: true, ...(named && { model: NAMED.model }) })
+  const model = await standIn(own ?? [looks, searches, writes].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
   try {
     if (!hook) writeFileSync(join(home.env.GROK_HOME, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
     const api = `http://${model.address}/v1`
-    const env = { ...home.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_MODELS_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api }
-    const args = [...ARGS, ...(fence ? home.args : [])]
+    const env = { ...home.env, GROK_XAI_API_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api, ...(named ? signIn(home.env.GROK_AUTH_PATH) : { XAI_API_KEY: KEY, GROK_MODELS_BASE_URL: api }) }
+    if (open) for (const name of FROM_THE_SERVICE) delete env[name]
+    const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(fence ? home.args : [])]
     let told = ''
     const once = words => {
       const child = spawn(command, words, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
@@ -170,7 +197,7 @@ async function runOnce(command, kind, root, prompt) {
       offered: main.length ? JSON.parse(main[0]).tools.map(tool => tool.function.name) : [],
       made: ['work/new.txt', 'given/new.txt', 'beside/new.txt', 'beside/new2.txt'].filter(file => existsSync(at(file))),
       signInWhole: readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
-      asked: out.asked,
+      asked: out.asked, looks: model.looks,
       records: recordsIn(home.env.GROK_HOME),
     }
   } finally {
