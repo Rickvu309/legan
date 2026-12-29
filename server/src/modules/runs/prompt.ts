@@ -156,7 +156,7 @@ function room(limit: number) {
   return { fit, keep, missing }
 }
 
-const UNREAD = 'Legan did not read every document for this work, because there was too much text. If your answer may depend on that, say so.'
+const UNREAD = 'Legan left one or more documents out of this work, because there was too much text. You can not see which. Do not guess what they say. If your answer may depend on them, say so.'
 
 function contextParts({ issue, project, sources, inFolder, leftOut = 0, tooLong = [], attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)

@@ -635,8 +635,8 @@ for (const change of ['another source is deleted', 'an unread document is delete
     assert.ok((await s.stored(run.id)).rev > first.rev)
   }
   const after = await s.stored(run.id)
-  const prompt = 'Legan did not read every document for this work, because there was too much text. If your answer may depend on that, say so.'
-  const note = 'Legan didn’t read every document for this work, because there was too much text.'
+  const prompt = 'Legan left one or more documents out of this work, because there was too much text. You can not see which. Do not guess what they say. If your answer may depend on them, say so.'
+  const note = 'Legan left one or more documents out of this work, because there was too much text.'
   for (const [text, sentence] of [[after.prompt, prompt], [after.fresh_prompt, prompt], [after.note, note]] as const) {
     assert.ok(text)
     assert.doesNotMatch(text, /Cost table|Forecast/)

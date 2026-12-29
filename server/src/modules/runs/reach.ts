@@ -64,7 +64,7 @@ export function leftOutNote(names: readonly string[], issueId: string | null): s
   return `Legan did not use ${shown.join(', ')}${more ? ` and ${more} more` : ''} from this project, because ${theyCome} from someone else and this work can use the web. To use ${them}, attach ${them} to ${issueId ?? 'an issue'} and ask again.`
 }
 
-const UNREAD = 'Legan didn’t read every document for this work, because there was too much text.'
+const UNREAD = 'Legan left one or more documents out of this work, because there was too much text.'
 const UNREAD_END = ', because there was too much text for this work.'
 
 export function unreadWithoutNames(note: string | null): string | null {
