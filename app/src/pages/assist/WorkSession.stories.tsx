@@ -1556,7 +1556,7 @@ const HUB_ENDS: [string, string, RegExp, string][] = [
   ['hub_left', 'Bàn làm việc stopped using the hub on Desktop', /^Connect it again in Router/, 'This computer no longer uses the hub on Desktop.'],
   ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another account in Router and start a new chat\.$/, 'No account on the hub on Desktop answers this kind of request or this model.'],
   ['hub_account_refused', 'The provider refused the account on the hub on Desktop', /^Check the key on the hub’s computer/, 'The provider refused the account that the hub on Desktop used.'],
-  ['plan_limit', 'Every account on the hub on Desktop is at its limit', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
+  ['plan_limit', 'Limit reached on the hub on Desktop', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
 ]
 
 const hubEnded = (reason: string) => {
