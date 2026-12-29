@@ -72,7 +72,11 @@ export function createApi({ server, token, log = () => {} }) {
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
     }
     if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
-    if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`, res.status)
+    if (res.status >= 500) {
+      const error = new Unreachable(`${origin} answered ${res.status}.`, res.status)
+      if (res.status === 503 && signed(res) && (await read(res, signal))?.error?.code === 'database_busy') error.code = 'database_busy'
+      throw error
+    }
     return res
   }
 
@@ -204,7 +208,7 @@ export function createApi({ server, token, log = () => {} }) {
       form.set('path', path)
       if (sha256) form.set('sha256', sha256)
       if (draft) form.set('draft', '1')
-      form.set('file', await openAsBlob(file), path.split('/').at(-1))
+      form.set('file', file instanceof Blob ? file : await openAsBlob(file), path.split('/').at(-1))
       return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, answer => word(answer?.fileId), { form, timeout: UPLOAD_TIMEOUT, signal })
     },
   }
