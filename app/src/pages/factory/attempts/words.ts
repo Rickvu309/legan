@@ -1,6 +1,7 @@
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
 import { checkRows, filesOf } from './checks.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
+import { sentBack } from '../review/words.ts'
 import { reasonOf } from './failures.ts'
 
 type State = { words: string; stage: WorkOrderStage }
@@ -49,7 +50,7 @@ type Verdicts = Pick<WorkReview, 'note' | 'criteria'>
 
 export function buildNote(n: number, latest: Pick<WorkAttempt, 'n'> | null, computer: string, review: Verdicts | null): string {
   if (!latest) return `Starts attempt ${n} on ${computer}.`
-  const unmet = review?.criteria.filter(one => one.verdict === 'unmet').length ?? 0
-  const gets = [...(review?.note.trim() ? ['your note'] : []), ...(unmet ? [unmet === 1 ? 'the criterion you marked not met' : `the ${unmet} criteria you marked not met`] : [])]
+  const open = review && sentBack(review.criteria)
+  const gets = [...(review?.note.trim() ? ['your note'] : []), ...(open ? [open] : [])]
   return gets.length ? `The agent gets ${gets.join(' and ')}.` : `Starts attempt ${n}. Attempt ${latest.n} stays here.`
 }

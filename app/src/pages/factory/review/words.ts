@@ -1,4 +1,4 @@
-import type { AgentId, CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import type { AgentId, CheckStatus, Criterion, CriterionVerdict, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
 import { AGENTS, said } from '../../../lib/agent/computer.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
@@ -17,6 +17,15 @@ export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
 ]
 
 export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+const MARKED = { unmet: 'not met', unclear: 'unclear' }
+
+export function sentBack(judged: readonly CriterionVerdict[]): string | null {
+  const open = judged.filter(({ verdict }) => verdict !== 'met')
+  if (!open.length) return null
+  const marks = (['unmet', 'unclear'] as const).filter(mark => open.some(({ verdict }) => verdict === mark)).map(mark => MARKED[mark])
+  return `the ${open.length === 1 ? 'criterion' : `${open.length} criteria`} you marked ${marks.join(' or ')}`
+}
 
 export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
 

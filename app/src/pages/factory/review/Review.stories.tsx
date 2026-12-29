@@ -274,6 +274,18 @@ export const Keys: Story = {
   },
 }
 
+export const UnclearIsSentToo: Story = {
+  ...story(clean),
+  name: 'The step says that criteria marked unclear go to the agent too',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await judge(c, 1, 'Not met')
+    await judge(c, 2, 'Unclear')
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await expect(await decision.findByText('The agent also gets the 2 criteria you marked not met or unclear. The pull request says all of it too.')).toBeVisible()
+  },
+}
+
 export const Offline: Story = {
   ...story(clean),
   name: 'A note survives when Legan can’t be reached',
