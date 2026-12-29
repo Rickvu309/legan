@@ -134,6 +134,9 @@ test('raw mail goes with its account, except a file that another account’s mai
   assert.deepEqual([own, shared, unowned].map(row => onDisk(s, row?.raw_file_key)), [false, true, false])
   assert.equal((await inbound(s, 'true')).length, 1)
   assert.equal((await inbound(s, `account_id = '${binh.accountId}'`)).length, 1)
+  await erase(binh.accountId)
+  assert.equal(onDisk(s, shared?.raw_file_key), false)
+  assert.deepEqual((await outboxMessages(s.platform)).filter(row => row.topic === RAW_FILE_TOPIC), [])
 })
 
 test('raw mail cleared before the erase goes with its account while its removal still waits, and the other account’s waits on', async t => {
