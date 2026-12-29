@@ -77,7 +77,7 @@ type Begun = Started & { privateNotice?: string | null; refused?: string; causes
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedDocuments' | 'changeableDocuments'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'documentsForWork'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -247,8 +247,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
-    const sources = await conversation.agreedDocuments(accountId, ids)
-    const chosen = await conversation.changeableDocuments(accountId, ids)
+    const { sources, chosen, missing } = await conversation.documentsForWork(accountId, ids, !!quoted.length)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
@@ -295,6 +294,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     const isStopped = await db.tx(async tx => {
       const rows = await lockStep(tx, ids)
       if (rows.some(row => row.stopped)) return true
+      await missing?.(tx, run.sources.filter(id => run.chosen.includes(id)))
       await tx.query(
         'insert into channels_runs (run_id, account_id, work_item_id, inbound_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
         [runId, accountId, workItemId, last, clock.now()],

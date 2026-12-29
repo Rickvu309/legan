@@ -1089,7 +1089,7 @@ export type HasMoreResults = (tx: Tx, accountId: AccountId, runId: RunId) => Pro
 
 export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
-export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
+export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; opened?: readonly string[]; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
 type Requested = { accountId: AccountId; runId: RunId; requestId: string }
@@ -1167,6 +1167,16 @@ const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Lega
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
 const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
 const endedByIssue = (row: RunRow): boolean => row.state === 'stopped' && row.reason === ISSUE_GONE.reason
+
+const MISSING_MENTION = 'Legan couldn’t open something you mentioned, so this work went ahead without it.'
+
+function missingMention(input: QueueInput, record: string | null, read: readonly WorkspaceRecord[], projectId: string | null, opened: readonly string[] = []): boolean {
+  if (!input.repeats && !input.chosen) return false
+  const issue = read.find(r => r.collection === 'issues' && r.id === input.issueId)?.data
+  const resources = read.find(r => r.collection === 'projects' && r.id === projectId)?.data?.['resources']
+  const received = new Set([...opened, ...read.filter(r => r.collection !== 'projects' && !r.deleted && r.data).map(r => r.id)])
+  return [...(record ? [record] : []), ...(isList(input.chosen) ? input.chosen : input.sources)].some(id => !received.has(id) && id !== issue?.['document'] && !(Array.isArray(resources) && resources.includes(id)))
+}
 
 function chosenNow({ sources, chosen = [], issueId }: Pick<QueueInput, 'sources' | 'chosen' | 'issueId'>, read: readonly WorkspaceRecord[]): string[] {
   if (chosen !== 'by the person in the app') return sources.filter(id => chosen.includes(id))
@@ -2243,7 +2253,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const isFresh = without.length > 0 && !heard(earlier.slice(without.length)).some(text => text.startsWith(FRESH_NOTE))
     const hadFiles = isFresh && (await attachedBefore(accountId, input.sessionId, without))
     const news = [told, added?.note].filter(text => text && !heard(earlier).includes(text))
-    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news].filter(Boolean).join('\n\n') || null
+    const missing = !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
+    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { useHotkey } from '../../../design-system/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
+import { actions } from '../../../shell/actions.ts'
 import { agentLists } from '../agents/agents.ts'
 import { needsYou } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
@@ -21,6 +22,7 @@ export function FactoryFrame({ project, module, section = null, current, childre
   useOneDemoComputer()
   const { waiting, running } = useMemo(() => ({ waiting: needsYou(facts), running: agentLists(facts).running }), [facts])
   const { path, raw } = useRoute()
+  const { PageBoundary } = actions
   const here = `${project.id} ${module} ${current}`
   const [away, setAway] = useState<string | null>(null)
   const entering = useRef<ModuleId | null>(null)
@@ -39,7 +41,7 @@ export function FactoryFrame({ project, module, section = null, current, childre
       {ordered.map(item => <ModuleKey hidden={off.has(item.id)} key={item.id} item={item} project={project.id} onOpen={open} />)}
       <NeedsYouKey project={project.id} />
       <CreateKey module={module} section={section} project={project.id} />
-      {children}
+      {PageBoundary ? <PageBoundary at={raw} panel>{children}</PageBoundary> : children}
     </>
   )
 }

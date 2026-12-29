@@ -268,7 +268,7 @@ test('a document that the proposal names but Legan did not open stays out when i
   const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   await c.put('documents', 'doc-rules1', 'delete')
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
-  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  const { sources: agreed } = await c.conversation.documentsForWork(c.accountId, said.map(row => row.id), false)
   assert.deepEqual(agreed, ['doc-rules2'])
   const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: agreed })
   const spec = (await c.work()).find(one => one.id === run.id)
@@ -301,7 +301,7 @@ test('a document that is deleted, closed to Legan or of another account is not g
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
   const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   assert.equal(said.length, 1)
-  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  const { sources: agreed } = await c.conversation.documentsForWork(c.accountId, said.map(row => row.id), false)
   assert.deepEqual(agreed.toSorted(), ['doc-rules1', 'doc-rules2'])
   const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: [...agreed, 'doc-theirs'] })
   assert.deepEqual(run.sources.toSorted(), ['doc-rules1', 'doc-rules2', 'doc-theirs'])
@@ -461,7 +461,7 @@ for (const named of [true, false]) test(`of two agreed documents one is closed t
   await c.agree()
   const { rows } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
-  assert.deepEqual(await c.conversation.changeableDocuments(c.accountId, rows.map(row => row.id)), named ? ['doc-rules1'] : [])
+  assert.deepEqual((await c.conversation.documentsForWork(c.accountId, rows.map(row => row.id), false)).chosen, named ? ['doc-rules1'] : [])
 })
 
 test('after a yes the document that the proposal names has one new version with the change, and everything else is the same', async t => {
