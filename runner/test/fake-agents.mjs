@@ -408,7 +408,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   }
   if (prompt.includes('[ask]')) { write('c1', 'draft.md', '# Draft\\n'); say('I drafted it.\\nLEGAN_QUESTION: Which year?'); return end('end_turn') }
   if (prompt.includes('[cancelled]')) { step('c1', 'write', { file_path: 'note.md', content: 'x' }, 'failed'); console.error('permission required: Write was not run'); return end('cancelled') }
-  if (prompt.includes('[broken]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }
+  if (prompt.includes('[broken]')) { if (given('--tools') !== 'todo_write') write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }
   if (prompt.includes('[unkept]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { unkept: true }) }
   if (prompt.includes('[limited]')) {
     const file = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
