@@ -130,7 +130,7 @@ for (const router of [true, false]) {
     const { owner, mine, keyOf, start, claim, shut, open, run, settled } = await door(t, router)
     const { id: signIn, source } = await keyOf(mine, 'codex')
     const { id } = await start({
-      startedBy: owner, sessionId: 'wo-1', prompt: 'Build it.', machineId: mine.machineId, agent: 'codex', pick: router ? { source, machine: mine.machineId, model: null, chosen: true } : null,
+      startedBy: owner, sessionId: 'wo-1', prompt: 'Build it.', machineId: mine.machineId, agent: 'codex', pick: { source, machine: mine.machineId, model: null, chosen: true },
       work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: signIn, proxy: null } as WorkSpec,
     })
     shut()

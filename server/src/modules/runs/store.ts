@@ -2586,7 +2586,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     if (!isAgent(agent)) throw agentUnknown()
     if (!known && hasAgent(input.work)) await notClosed(tx, { accountId, person: input.startedBy }, agent)
-    const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: known?.settings ?? null, door }, chosen?.agent ?? null, pick)
+    const working = hasAgent(input.work) ? agent : null
+    const settings = known?.settings ?? (listedAgent(working)?.byChoice ? (await settingsOf(accountId, tx)).settings : null)
+    const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings, door }, working, pick)
     if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
