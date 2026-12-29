@@ -54,10 +54,17 @@ test('settings that did not load can be asked for again', async () => {
   let fails = true
   const controls = createControls({ notices: () => (fails ? Promise.reject(new TypeError('offline')) : Promise.resolve(notices())), changeNotices: () => Promise.reject(new Error('not asked')) }, () => assert.fail('nothing should fail'))
   await controls.read()
-  assert.equal(controls.get().status, 'failed')
+  assert.deepEqual([controls.get().status, controls.get().why], ['failed', 'Check your connection and try again.'])
   fails = false
   await controls.retry()
   assert.equal(controls.get().status, 'ready')
+})
+
+test('settings that the server could not give say what the server said', async () => {
+  const busy = Object.assign(new Error('Legan is taking too long to answer. Try again in a minute.'), { status: 503, code: 'database_busy' })
+  const controls = createControls({ notices: () => Promise.reject(busy), changeNotices: () => Promise.reject(new Error('not asked')) }, () => assert.fail('nothing should fail'))
+  await controls.read()
+  assert.deepEqual([controls.get().status, controls.get().why], ['failed', busy.message])
 })
 
 test('settings changed elsewhere are read again after the change that is being saved', async () => {

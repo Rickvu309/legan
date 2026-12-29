@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { BotHit } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, IconButton, Inline, Input, Spinner, Stack, Text } from '../../design-system/index.ts'
 import type { Source } from './conversation.ts'
-import { channelName, dayOf, timeOf } from './words.ts'
+import { channelName, dayOf, timeOf, whyOf } from './words.ts'
 
 const PAUSE_MS = 250
 const MOST = 200
 
-type Found = { words: string; status: 'idle' | 'loading' | 'ready' | 'failed'; hits: BotHit[]; before: string | null }
+type Found = { words: string; status: 'idle' | 'loading' | 'ready' | 'failed'; hits: BotHit[]; before: string | null; why?: string }
 
 const NONE: Found = { words: '', status: 'idle', hits: [], before: null }
 
@@ -25,9 +25,9 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
   async function read(wanted: string, from: Found | null) {
     const mine = ++asked.current
     setFound(before => ({ ...(from ?? before), words: wanted, status: 'loading' }))
-    const next = await source.search(wanted, from?.before ?? null).catch(() => null)
+    const next = await source.search(wanted, from?.before ?? null).catch((error: unknown) => ({ why: whyOf(error) }))
     if (mine !== asked.current) return
-    setFound(before => (next ? { words: wanted, status: 'ready', hits: [...(from?.hits ?? []), ...next.hits], before: next.before } : { ...before, status: 'failed' }))
+    setFound(before => ('why' in next ? { ...before, status: 'failed', why: next.why } : { words: wanted, status: 'ready', hits: [...(from?.hits ?? []), ...next.hits], before: next.before }))
   }
 
   useEffect(() => {
@@ -58,7 +58,7 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
       </div>
       <p className="sr-only" role="status">{status === 'ready' && hits.length > 0 ? countOf(found) : ''}</p>
       {status === 'failed' ? (
-        <Callout role="alert" tone="error" title="Couldn’t search"><Stack align="start">Check your connection and try again.<Button size="sm" onClick={() => void read(words, hits.length && before ? found : null)}>Try again</Button></Stack></Callout>
+        <Callout role="alert" tone="error" title="Couldn’t search"><Stack align="start">{found.why}<Button size="sm" onClick={() => void read(words, hits.length && before ? found : null)}>Try again</Button></Stack></Callout>
       ) : status === 'loading' && !hits.length ? <Stack padding={4} align="center"><Spinner label="Searching" /></Stack>
         : status === 'ready' && !hits.length ? <Stack align="start" padding={2}><Text tone="muted" role="status">No messages match “{found.words}”</Text><Button size="sm" onClick={clear}>Clear search</Button></Stack>
           : hits.length > 0 && <>
