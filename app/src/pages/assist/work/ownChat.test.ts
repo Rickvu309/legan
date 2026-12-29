@@ -14,7 +14,7 @@ const hooks = registerHooks({
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { getState, startStore, update } = await import('../../../lib/store.ts')
 const { markSeen, setSessionModel } = await import('../sessions.ts')
-const { archive, markDoneWithUndo, markUnread, pin, rename, snooze } = await import('./triage.ts')
+const { archive, markDoneWithUndo, markUnread, offersProjects, pin, rename, setProject, snooze } = await import('./triage.ts')
 hooks.deregister()
 
 const toasts = (): unknown[] => (globalThis as { ownChatToasts?: unknown[] }).ownChatToasts ?? []
@@ -23,7 +23,7 @@ const chat = (id: string, more: object = {}): AgentSession => ({
   activities: [{ id: 'one', at: '2027-01-12T09:30:00.000Z', type: 'prompt', body: 'Hello' }], ...more,
 } as AgentSession)
 
-const ACTIONS = { markSeen, markDoneWithUndo, archive, pin, markUnread, model: (id: string) => setSessionModel(id, 'opus'), rename: (id: string) => rename(id, 'Another title'), snooze: (id: string) => snooze(id, '2027-02-01T09:00:00.000Z') }
+const ACTIONS = { markSeen, markDoneWithUndo, archive, pin, markUnread, model: (id: string) => setSessionModel(id, 'opus'), rename: (id: string) => rename(id, 'Another title'), 'move to a project': (id: string) => setProject(id, 'p1'), snooze: (id: string) => snooze(id, '2027-02-01T09:00:00.000Z') }
 
 for (const [name, act] of Object.entries(ACTIONS)) {
   test(`${name} changes only a chat of the person’s own`, () => {
@@ -38,3 +38,9 @@ for (const [name, act] of Object.entries(ACTIONS)) {
     }
   })
 }
+
+test('a chat in a project can be moved out of it, though no project can be chosen', () => {
+  assert.equal(offersProjects({ project: null }, []), false)
+  assert.equal(offersProjects({ project: null }, [{ id: 'p1' }]), true)
+  assert.equal(offersProjects({ project: 'gone' }, []), true)
+})

@@ -12,7 +12,7 @@ import { runAgain, stopWork } from '../sessions.ts'
 import { itemFor, projectNames } from '../workList.ts'
 import { pendingRerun } from '../rerun.ts'
 import {
-  archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
+  archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, offersProjects, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -71,10 +71,10 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
       : { id: 'unread', label: 'Mark as unread', icon: 'asUnreadOnly', onSelect: () => markUnread(item.id) }),
     own && { separator: true },
     own && { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => openRename(item.id) },
-    own && !item.issue && projects.length > 0 && {
+    own && !item.issue && offersProjects(record, projects) && {
       id: 'project', label: 'Project', icon: 'project', submenuWidth: 220, submenu: [
         { id: 'none', label: 'No project', checked: !record.project, onSelect: () => setProject(item.id, null) },
-        { separator: true },
+        ...(projects.length ? [{ separator: true }] : []),
         ...projects.map(p => ({ id: p.id, label: names.get(p.id)?.name ?? p.name, trail: names.get(p.id)?.hint, icon: 'project', checked: record.project === p.id, onSelect: () => setProject(item.id, p.id) })),
       ],
     },

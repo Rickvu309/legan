@@ -70,6 +70,7 @@ export const unarchive = (id: string): void => patchItem(id, { archivedAt: null,
 
 export const rename = (id: string, title: string): void => patchItem(id, { title })
 export const setProject = (id: string, project: string | null): void => patchItem(id, { project })
+export const offersProjects = ({ project }: { project?: string | null | undefined }, projects: readonly unknown[]): boolean => projects.length > 0 || !!project
 export const removeFromParent = (id: string): void => patchItem(id, { parent: null })
 
 export function markCompletedIssuesDone(): number {
