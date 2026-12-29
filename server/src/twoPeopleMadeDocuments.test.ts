@@ -301,6 +301,31 @@ test('a later change names a document on its work item only where everybody who 
   for (const { all } of [updated, kept, broken]) assert.ok(!all.includes('Cowes'))
 })
 
+const documentOf = async (id: string) => (await records.get<string>(owner.accountId, 'issues', id))?.data?.['document'] ?? null
+
+test('a document that work changes is linked to an issue without one where everybody who reads the issue may read it, and a closed one stays in the conversation of who asked', async () => {
+  const works = async (issueId: string, more: Data) => {
+    const spec = await begins(member, { issueId, ...more })
+    await ends(member, spec, 'Wroxall')
+    return spec
+  }
+  await member.put('issues', 'has-none', issue({ creator: member.accountId }))
+  await member.put('issues', 'has-one', issue({ creator: member.accountId, document: shared }))
+  await member.put('issues', 'has-none-yet', issue({ creator: member.accountId }))
+  const open = await source('changed-open', { visibility: 'Studio', team: 'open' })
+  const closed = await source('changed-closed', { visibility: 'Restricted' })
+
+  await works('has-none', { documentId: open })
+  await works('has-one', { documentId: open })
+  assert.deepEqual([await documentOf('has-none'), await documentOf('has-one')], [open, shared])
+
+  const first = await works('has-none-yet', { documentId: closed })
+  const next = await begins(member, { issueId: 'has-none-yet', sessionId: first.sessionId })
+  assert.ok(next.inputs.some(({ path }) => path === 'report.md'))
+  await ends(member, next, 'Whitwell')
+  assert.match((await stored(closed)).text, /Whitwell/)
+})
+
 test('a document that Legan was given and left as it was is named on the work item only where everybody who reads it may read the document', async () => {
   const [closed, other, open] = [await source('left-closed', { title: 'Totland', visibility: 'Restricted' }), await source('left-other', { title: 'Alverstone', visibility: 'Restricted' }), await source('left-open', { title: 'Newport', visibility: 'Studio', team: 'open' })]
   const spec = await begins(member, { issueId: 'in-open-team', sources: [closed, other, open] })

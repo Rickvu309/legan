@@ -41,6 +41,21 @@ test('what Legan makes for a person alone is stored where it always was', async 
   assert.deepEqual(await made({ projectId: 'launch', sources: ['gone'] }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
 })
 
+test('a document that work of a person alone changes is linked to a work item without one, whoever may read it', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  const documentOf = async (id: string) => (await s.records.get<string>(s.accountId, 'issues', id))?.data?.['document'] ?? null
+  for (const visibility of ['Only you', 'Restricted', 'Workspace']) {
+    const [id, issue] = [`page-${visibility}`, `work-${visibility}`].map(name => name.replaceAll(' ', '-')) as [string, string]
+    await s.newDocument(s.browser, id, { owner: 'mv', title: 'Page', body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility })
+    await s.issue(issue, { team: null, project: null, assignee: null, creator: 'mv' })
+    await s.work({ issueId: issue, documentId: id })
+    assert.equal(await documentOf(issue), id)
+    const next = await s.work({ issueId: issue })
+    assert.ok(next.spec.inputs.some(({ path }) => path === 'report.md'))
+  }
+})
+
 test('what the work item of a person alone says of a document names it as it always did', async () => {
   const s = await outsideSetup()
   await s.nameWorkspace()
