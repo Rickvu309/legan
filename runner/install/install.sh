@@ -562,7 +562,7 @@ legan_names() {
     hub/usage) printf '%s' "^(ledger\.json$number|stopped)\$" ;;
     hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
-    grok) printf '%s' '^checked\.json(\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp)?$' ;;
+    grok) printf '%s' '^(checked|refused)\.json(\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp)?$' ;;
     grok/runs) printf '%s' '^[0-9]+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
     grok/in-use) printf '%s' '^[0-9a-f]{32}$' ;;
     grok/in-use/notes) printf '%s' '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.half)?$' ;;
@@ -629,7 +629,7 @@ legan_grok_home() {
 legan_grok_kept() {
   local folder="$LEGAN_HOME/grok" part entry
   if ! legan_real_folder "$folder"; then return 1; fi
-  if legan_begins "$folder/checked.json" '{"version":'; then return 0; fi
+  if legan_begins "$folder/checked.json" '{"version":' || legan_begins "$folder/refused.json" '{"version":'; then return 0; fi
   for part in runs conversations; do
     if ! legan_real_folder "$folder/$part"; then continue; fi
     for entry in "$folder/$part"/*; do
@@ -745,7 +745,7 @@ legan_drop_own() {
         legan_open_folders "$folder/check"
         rm -rf "$folder/check" 2>/dev/null || true
       fi
-      for entry in "$folder"/checked.json*; do
+      for entry in "$folder"/checked.json* "$folder"/refused.json*; do
         if legan_named "${entry##*/}" grok && legan_begins "$entry" '{"version":'; then rm -f "$entry"; fi
       done
       legan_drop_empty "$folder"

@@ -221,7 +221,7 @@ const OWN = [
   ...TOP, 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'linger', 'command', 'proxy.json', 'proxy-live.json', 'proxy-check', ...HUB_LOGS,
   'bin/legan', `bin/legan${TEMP}`, 'bin/legan-setup', 'runtime/node-v24.1.0-linux-x64/bin/node', 'runner/0.1.0/cli.mjs', 'runner/0.2.0/test/a.mjs', 'runner/0.3.0.part/cli.mjs', 'runner/failures',
   `runner-runs/${RUN}.jsonl`, `runner-runs/${RUN}.jsonl${TEMP}`, 'sources/list.json', `sources/list.json${TEMP}`, 'sources/run-a1B2c3/key', 'sources/run-a1B2c3/settings.json', 'sources/run-a1B2c3/agent', `proxy-sessions/${ID}.json`, 'hub-sessions/12-0123456789abcdef/settings.json', '.setup.a1B2c3/node.tar.gz',
-  'grok/checked.json', `grok/runs/12-${ID}/config.toml`, `grok/conversations/${ID}/sessions/a/chat_history.jsonl`, `grok/conversations/${ID}/config.toml`,
+  'grok/checked.json', 'grok/refused.json', `grok/runs/12-${ID}/config.toml`, `grok/conversations/${ID}/sessions/a/chat_history.jsonl`, `grok/conversations/${ID}/config.toml`,
   ...HUB_FILES.map(name => `hub/${name}`),
 ]
 const OTHERS = [
@@ -234,7 +234,7 @@ const filesIn = folder => walk(folder).map(path => relative(folder, path)).sort(
 const same = (folder, names) => { for (const name of names) assert.equal(readFileSync(join(folder, name), 'utf8'), name) }
 function asInstalled(folder) {
   put(folder, OWN)
-  writeFileSync(join(folder, 'grok/checked.json'), '{"version":"1.0.121"}')
+  for (const name of ['checked', 'refused']) writeFileSync(join(folder, `grok/${name}.json`), '{"version":"1.0.121"}')
   symlinkSync(join(folder, 'runtime/node-v24.1.0-linux-x64'), join(folder, 'node'))
   symlinkSync(join(folder, 'runner/0.2.0'), join(folder, 'runner/current'))
   symlinkSync(join(folder, 'runner/0.3.0'), join(folder, `runner/current${TEMP}`))

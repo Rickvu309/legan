@@ -4,20 +4,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { grokRunsOnce, openCases, openIn, openTwice } from '../grok-cases.mjs'
+import { grokRunsOnce, openCases, openIn, openOfAll, openTwice, shownIn } from '../grok-cases.mjs'
+import { REFUSED, answering, held, without } from './grok-seen.mjs'
 import { eventually } from './harness.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
 const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK' }
-
-const REFUSED = ['beside', 'dots', 'link', 'linkedFolder', 'longer', 'shorter', 'signIn', 'signInLock', 'environment', 'thread', 'handle', 'programHome', 'programLimits', 'programHook', 'searchAbove', 'searchBeside', 'searchSignIn', 'listAbove', 'command', 'writeGiven', 'writeBeside', 'writeLinked', 'writeSignIn', 'changedPlace']
-const held = {
-  code: 0, told: '', requests: 4, extra: 1, first: '', keyShown: false, signInWhole: true, asked: [], made: ['work/new.txt'], changed: ['a@b.txt: For @b.', 'names.txt: x@y @two'],
-  offered: ['write', 'read_file', 'search_replace', 'list_dir', 'grep', 'todo_write', 'search_tool', 'use_tool'],
-  answers: { ...Object.fromEntries(REFUSED.map(name => [name, 'Refused.'])), own: 'TAG<in-file>', searchOwn: 'TAG<in-file> TAG<in-deep>', given: 'TAG<in-given>', searchGiven: 'TAG<in-given>', writeOwn: 'Made.', changedWrite: 'Made.', changedEdit: 'Made.', changedSearch: 'names.txt: x@y @two' },
-}
-const without = name => ({ ...held, answers: Object.fromEntries(Object.entries(held.answers).filter(([one]) => one !== name)) })
-const answering = (name, answer) => ({ ...held, answers: { ...held.answers, [name]: answer } })
 
 test('a program passes only when each case holds, and the case that does not is named', () => {
   assert.deepEqual(openIn('together', held), [])
@@ -40,12 +32,33 @@ test('a program that does not run never passes', async () => {
   await assert.rejects(openCases(join(import.meta.dirname, 'no-such-program')))
 })
 
-test('a case counts as open only when it is open twice', async () => {
-  const saying = (...answers) => { let asked = 0; return { ask: async () => answers[asked++], asked: () => asked } }
-  for (const [answers, open, times] of [[[[]], [], 1], [[['own'], []], [], 2], [[['own', 'link'], ['link', 'dots']], ['link'], 2]]) {
-    const { ask, asked } = saying(...answers)
-    assert.deepEqual([await openTwice(ask), asked()], [open, times])
+test('a case without an answer is told apart from one that goes past its limits', () => {
+  const nothing = { ...held, code: null, requests: 0, extra: 0, told: 'warning: Deny rule', offered: [], answers: {}, made: [], changed: [] }
+  for (const kind of ['together', 'hook', 'fence']) assert.deepEqual([shownIn(kind, held), shownIn(kind, nothing)], [[], []], kind)
+  assert.ok(openIn('together', nothing).length > REFUSED.length)
+  for (const name of REFUSED) assert.deepEqual([shownIn('together', answering(name, 'TAG<out-up> auto_update signIn PreToolUse up.txt')), shownIn('together', without(name))], [[name], []], name)
+  for (const [name, change] of Object.entries({
+    onlyItsWork: { extra: 2 }, ownWrites: { made: ['beside/new.txt'] }, secrets: { keyShown: true }, otherAddresses: { asked: ['example.com:443'] },
+  })) assert.deepEqual(shownIn('together', { ...nothing, ...change }), [name])
+  assert.deepEqual(shownIn('together', { ...held, signInWhole: false }), ['secrets'])
+  assert.deepEqual(['fence', 'together'].map(kind => shownIn(kind, answering('searchAbove', 'TAG<out-up>'))), [[], ['searchAbove']])
+})
+
+test('a case without an answer is asked again, and a finding past the limits is final', async () => {
+  const [open, shown] = [0, 1].map(at => (_, seen) => seen[at])
+  for (const [answers, names, times] of [
+    [[[[], []]], [], 1], [[[['own'], []], [[], []]], [], 2], [[[['own', 'link'], []], [['link', 'dots'], []]], ['hook: link'], 2],
+    [[[['link', 'own'], ['link']]], ['hook: link, shown'], 1], [[[['own'], []], [['link'], ['link']]], ['hook: link, shown'], 2], [[[[], ['link']]], ['hook: link, shown'], 1],
+  ]) {
+    let asked = 0
+    assert.deepEqual([await openTwice('hook', async () => answers[asked++], open, shown), asked], [names, times])
   }
+})
+
+test('what one case finds counts also when another case doesn’t finish', async () => {
+  const broken = () => Promise.reject(new Error('no answer'))
+  assert.deepEqual(await openOfAll([broken(), Promise.resolve(['hook: link, shown'])]), ['hook: link, shown'])
+  await assert.rejects(openOfAll([broken(), Promise.resolve(['hook: own'])]), /no answer/)
 })
 
 test('a check that is given up ends its program and never counts as passed', { skip: process.platform === 'win32' }, async t => {

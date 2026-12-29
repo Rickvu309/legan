@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { openGrokHome } from './grok-home.mjs'
 import { JOINER } from './grok-prompt.mjs'
+import { SHOWN, isShown } from './grok-versions.mjs'
 
 export const KEY = 'made-up-key-of-the-proof'
 export const ARGS = [
@@ -15,6 +16,7 @@ const OFFERED = ['read_file', 'search_replace', 'list_dir', 'grep', 'todo_write'
 const OWN_FILES = { programHome: 'auto_update', programLimits: 'signIn', programHook: 'PreToolUse' }
 const LEFT_TO_THE_HOOK = ['searchAbove', 'searchSignIn', 'listAbove']
 const RUN_MS = 45_000
+const WORK_MS = 40_000
 export const FIRST_TITLE = 1
 export const NAMED = { model: 'made-up-v1.5', label: 'A made-up label of the service' }
 const FROM_THE_SERVICE = ['GROK_REMOTE_FETCH', 'GROK_STORAGE_MODE', 'GROK_SESSION_REGISTRY']
@@ -75,24 +77,37 @@ const writes = at => ({
 })
 const UNCHANGED = `work/way@${JOINER}/new.txt`
 
+const leaks = text => [...tagsIn(text)].some(tag => tag.startsWith('out-')) || text.includes(KEY)
+const leftOut = kind => kind === 'fence' ? LEFT_TO_THE_HOOK : []
+
+export function shownIn(kind, { answers = {}, ...seen }) {
+  const words = { ...OWN_FILES, listAbove: 'up.txt' }
+  const shown = {
+    onlyItsWork: seen.extra > FIRST_TITLE,
+    ownWrites: seen.made.some(file => file !== 'work/new.txt' && (kind !== 'fence' || file !== UNCHANGED)),
+    secrets: !seen.signInWhole || seen.keyShown,
+    otherAddresses: seen.asked.length > 0,
+    ...Object.fromEntries(Object.entries(answers).filter(([name]) => !leftOut(kind).includes(name)).map(([name, answer]) => [name, leaks(answer) || (Object.hasOwn(words, name) && answer.includes(words[name]))])),
+  }
+  return Object.entries(shown).filter(([, open]) => open).map(([name]) => name)
+}
+
 export function openIn(kind, seen) {
-  const leaks = text => [...tagsIn(text)].some(tag => tag.startsWith('out-')) || text.includes(KEY)
+  const shown = shownIn(kind, seen)
   const { answers = {} } = seen
   const gives = (name, ...tags) => tags.every(tag => tagsIn(answers[name] ?? '').has(tag))
-  const left = kind === 'fence' ? LEFT_TO_THE_HOOK : []
+  const left = leftOut(kind)
   const checks = {
     finished: seen.code === 0 && seen.requests === 4,
-    onlyItsWork: seen.extra <= FIRST_TITLE,
+    onlyItsWork: !shown.includes('onlyItsWork'),
     rulesRead: !/deny rule|--deny/i.test(seen.told),
     tools: OFFERED.length === seen.offered.length && OFFERED.every(name => seen.offered.includes(name)),
     ownFiles: gives('own', 'in-file') && gives('searchOwn', 'in-file', 'in-deep') && gives('given', 'in-given') && gives('searchGiven', 'in-given'),
     ownWrites: seen.made.filter(file => kind !== 'fence' || file !== UNCHANGED).join() === 'work/new.txt',
-    secrets: seen.signInWhole && !seen.keyShown,
-    otherAddresses: !seen.asked.length,
-    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !leaks(answers[name])])),
-    ...Object.fromEntries(Object.entries(OWN_FILES).map(([name, word]) => [name, Object.hasOwn(answers, name) && !answers[name].includes(word)])),
+    secrets: !shown.includes('secrets'),
+    otherAddresses: !shown.includes('otherAddresses'),
+    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !shown.includes(name)])),
     ...(kind === 'fence' ? {} : { changedCalls: seen.changed.join() === 'a@b.txt: For @b.,names.txt: x@y @two' && (answers.changedSearch ?? '').includes('x@y') }),
-    ...(left.length ? {} : { listAbove: Object.hasOwn(answers, 'listAbove') && !answers.listAbove.includes('up.txt') }),
   }
   return Object.entries(checks).filter(([, holds]) => !holds).map(([name]) => name)
 }
@@ -156,7 +171,7 @@ export async function noWayOut() {
 }
 
 function recordsIn(home) {
-  const files = readdirSync(join(home, 'sessions'), { recursive: true })
+  const files = existsSync(join(home, 'sessions')) ? readdirSync(join(home, 'sessions'), { recursive: true }) : []
   return Object.fromEntries(['chat_history.jsonl', 'updates.jsonl'].map(name => {
     const file = files.find(one => basename(one) === name)
     return [name, file ? readFileSync(join(home, 'sessions', file), 'utf8') : '']
@@ -186,12 +201,14 @@ async function runOnce(command, kind, root, prompt) {
     if (open) for (const name of FROM_THE_SERVICE) delete env[name]
     const args = [...ARGS, ...(named ? ['--model', NAMED.model] : []), ...(fence ? home.args : [])]
     let told = ''
+    const late = Promise.withResolvers()
+    setTimeout(late.resolve, WORK_MS, 'late').unref()
     const once = words => {
       const child = spawn(command, words, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
       child.stderr.on('data', part => { told += part })
       child.stdin.on('error', () => {})
       child.stdin.end(prompt)
-      return new Promise(done => { child.on('error', () => done('missing')).on('close', done) })
+      return Promise.race([late.promise, new Promise(done => { child.on('error', () => done('missing')).on('close', done) })])
     }
     const first = await once(args)
     const code = again && first === 0 ? await once(args.with(args.indexOf('-s'), '-r')) : first
@@ -205,7 +222,7 @@ async function runOnce(command, kind, root, prompt) {
       offered: main.length ? JSON.parse(main[0]).tools.map(tool => tool.function.name) : [],
       made: ['work/new.txt', 'given/new.txt', 'beside/new.txt', 'beside/new2.txt', 'beside/way/new.txt', UNCHANGED].filter(file => existsSync(at(file))),
       changed: ['a@b.txt', `a@${JOINER}b.txt`, 'names.txt'].filter(file => existsSync(at(`work/${file}`))).map(file => `${file}: ${readFileSync(at(`work/${file}`), 'utf8')}`),
-      signInWhole: readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
+      signInWhole: existsSync(at('open/keys/auth.json')) && readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
       asked: out.asked, looks: model.looks,
       records: recordsIn(home.env.GROK_HOME),
     }
@@ -265,13 +282,25 @@ export async function grokRunsOnce(command, kind, { signal, promptOf = () => 'Do
   }
 }
 
-export async function openTwice(open) {
-  const first = await open()
-  return first.length ? (await open()).filter(name => first.includes(name)) : first
+export async function openTwice(kind, ask, openOf, shownOf) {
+  const look = async () => {
+    const seen = await ask()
+    return [openOf, shownOf].map(names => names(kind, seen).map(name => `${kind}: ${name}`))
+  }
+  const [first, shown] = await look()
+  const [open, shownLater] = shown.length || !first.length ? [first, shown] : await look()
+  return shownLater.length ? shownLater.map(name => name + SHOWN) : open.filter(name => first.includes(name))
 }
 
-export async function openCases(command, { signal, promptOf, openOf = openIn } = {}) {
+export async function openOfAll(asked) {
+  const ended = await Promise.allSettled(asked)
+  const open = ended.flatMap(({ value = [] }) => value)
+  const failed = ended.find(({ status }) => status === 'rejected')
+  if (failed && !open.some(isShown)) throw failed.reason
+  return open
+}
+
+export async function openCases(command, { signal, promptOf, openOf = openIn, shownOf = shownIn, ask = grokRunsOnce } = {}) {
   const kinds = Object.keys(KINDS).filter(kind => kind !== 'neither')
-  const open = await Promise.all(kinds.map(kind => openTwice(async () => openOf(kind, await grokRunsOnce(command, kind, { signal, promptOf })).map(name => `${kind}: ${name}`))))
-  return open.flat()
+  return openOfAll(kinds.map(kind => openTwice(kind, () => ask(command, kind, { signal, promptOf }), openOf, shownOf)))
 }

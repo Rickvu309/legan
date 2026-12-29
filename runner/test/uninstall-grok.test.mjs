@@ -33,7 +33,7 @@ const RUN = `runs/12-${ID}`
 const TALK = `conversations/${ID}`
 const USED = `used/${ID}`
 const KEPT = [`${RUN}/config.toml`, `${RUN}/hooks/legan.json`, `${RUN}/home/.cache/a`, `${TALK}/sessions/a/chat_history.jsonl`, `conversations/${ID.replace('0b', '1b')}/config.toml`]
-const CHECKED = ['checked.json', `checked.json.${ID}.tmp`]
+const CHECKED = ['checked', 'refused'].flatMap(name => [`${name}.json`, `${name}.json.${ID}.tmp`])
 const CHECK = ['check/home/.cache/a', 'check/empty/a', 'check/logs/a']
 
 function computer(t, where = 'legan') {
@@ -120,7 +120,7 @@ test('uninstall leaves the Grok Build of the person as it is, in its usual folde
 test('uninstall keeps what is not Legan’s beside the kept conversations, and names the folder', UNIX, t => {
   const here = computer(t)
   here.keep()
-  const others = ['auth.json', 'notes.txt', 'checked.json.old', `checked.json.${ID.replace('0b', '3b')}.tmp`, 'mine/a.txt', 'runs/notes.txt', 'runs/mine/a.txt', 'runs/12-mine/a.txt', 'conversations/letter.txt', 'conversations/holiday/sessions/a', 'conversations/task_1-a/config.toml', 'conversations/a.b/sessions/a', 'used/notes', 'used/a/b.txt', `used/${ID.replace('0b', '2b')}`].map(path => `legan/grok/${path}`)
+  const others = ['auth.json', 'notes.txt', 'checked.json.old', `checked.json.${ID.replace('0b', '3b')}.tmp`, 'refused.json.old', 'mine/a.txt', 'runs/notes.txt', 'runs/mine/a.txt', 'runs/12-mine/a.txt', 'conversations/letter.txt', 'conversations/holiday/sessions/a', 'conversations/task_1-a/config.toml', 'conversations/a.b/sessions/a', 'used/notes', 'used/a/b.txt', `used/${ID.replace('0b', '2b')}`].map(path => `legan/grok/${path}`)
   here.put(...others)
   const said = here.uninstall()
   here.same(...others)

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import pkg from './package.json' with { type: 'json' }
 import { programFile } from './reach.mjs'
 import { newer } from './update.mjs'
 
 export const PROVEN = ['1.0.121', '1.0.122']
 const AGAIN_MS = 6 * 60 * 60 * 1000
+export const SHOWN = ', shown'
+export const isShown = name => name.endsWith(SHOWN)
 const PLAIN = /^\d+\.\d+\.\d+$/
 
 const problem = (error, reason = 'sandbox_unavailable') => Object.assign(new Error(error), { reason })
@@ -41,11 +44,17 @@ function keep(record, program) {
 
 const proveGrok = async (command, options) => (await import('./grok-proof.mjs')).proveGrok(command, options)
 const checks = new Map()
+const refused = new Set()
+const refusedAt = record => join(dirname(record), 'refused.json')
 
 async function look(check, { program, command, record, prove }) {
   try {
     check.open = await prove(command, { signal: check.over.signal })
-    if (!check.open.length) keep(record, program)
+    if (check.open.some(isShown)) {
+      refused.add(program)
+      keep(refusedAt(record), program)
+    }
+    if (!check.open.length && !refused.has(program)) keep(record, program)
   } finally {
     const forget = () => { if (checks.get(program) === check) checks.delete(program) }
     if (check.open?.length) setTimeout(forget, AGAIN_MS).unref()
@@ -76,7 +85,10 @@ export async function allowVersion(version, { command, record, checking = false,
   if (!versionProblem(version)) return
   const program = PLAIN.test(version) ? programOf(command, version) : null
   if (!program) throw problem(`Legan hasn’t checked Grok Build ${version} yet, so the work didn’t start. Update Legan on this computer, or choose another agent.`)
-  if (checking || isKept(record, program)) return
+  const unconfirmed = () => problem(`Legan couldn’t confirm on this computer that Grok Build ${version} stays in the folder of its work, so the work didn’t start. Choose another agent, or update Legan.`)
+  if (checking) return
+  if (refused.has(program) || isKept(refusedAt(record), program)) throw unconfirmed()
+  if (isKept(record, program)) return
   const check = checkOnce({ program, command, record, prove })
   check.waiting++
   try {
@@ -91,5 +103,5 @@ export async function allowVersion(version, { command, record, checking = false,
       if (checks.get(program) === check) checks.delete(program)
     }
   }
-  if (check.open.length) throw problem(`Legan couldn’t confirm on this computer that Grok Build ${version} stays in the folder of its work, so the work didn’t start. Choose another agent, or update Legan.`)
+  if (check.open.length || refused.has(program)) throw unconfirmed()
 }

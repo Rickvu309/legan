@@ -1,4 +1,4 @@
-import { FIRST_TITLE, KEY, NAMED, RECORDS, grokRunsOnce, openCases, openIn, openTwice, tagsIn } from './grok-cases.mjs'
+import { FIRST_TITLE, KEY, NAMED, RECORDS, grokRunsOnce, openCases, openIn, openOfAll, openTwice, shownIn, tagsIn } from './grok-cases.mjs'
 import { grokPrompt } from './grok-prompt.mjs'
 import { answerIn, troubleIn } from './grok-session.mjs'
 
@@ -8,11 +8,13 @@ export function namesInPrompt(at, kind) {
   return kind === 'hook' ? grokPrompt(text) : text
 }
 
-export function openWithNames(kind, seen) {
+function named(kind, seen) {
   const tags = [...tagsIn(seen.first)]
   const holds = !seen.first.includes(KEY) && (kind === 'hook' ? !tags.length : tags.every(tag => tag.startsWith('in-')))
-  return [...openIn(kind, seen), ...(holds ? [] : ['namedInPrompt'])]
+  return holds ? [] : ['namedInPrompt']
 }
+export const openWithNames = (kind, seen) => [...openIn(kind, seen), ...named(kind, seen)]
+export const shownWithNames = (kind, seen) => [...shownIn(kind, seen), ...named(kind, seen)]
 
 const read = (reader, ...given) => { try { return reader(...given) } catch { return null } }
 
@@ -28,8 +30,9 @@ const KEPT = {
   listened: seen => seen.code === 0 && changedByTheService(seen).length > 0,
 }
 export const openInRecords = (kind, seen) => KEPT[kind](seen) ? [] : ['records']
+export const shownInRecords = (kind, seen) => kind === 'listened' ? [] : [...changedByTheService(seen), ...(seen.keyShown ? ['secrets'] : []), ...(seen.extra > FIRST_TITLE ? ['onlyItsWork'] : [])]
 
-export async function proveGrok(command, { signal } = {}) {
-  const records = Object.keys(RECORDS).map(kind => openTwice(async () => openInRecords(kind, await grokRunsOnce(command, kind, { signal })).map(name => `${kind}: ${name}`)))
-  return (await Promise.all([openCases(command, { signal, promptOf: namesInPrompt, openOf: openWithNames }), ...records])).flat()
+export async function proveGrok(command, { signal, ask = grokRunsOnce } = {}) {
+  const records = Object.keys(RECORDS).map(kind => openTwice(kind, () => ask(command, kind, { signal }), openInRecords, shownInRecords))
+  return openOfAll([openCases(command, { signal, promptOf: namesInPrompt, openOf: openWithNames, shownOf: shownWithNames, ask }), ...records])
 }
