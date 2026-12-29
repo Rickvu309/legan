@@ -9,8 +9,8 @@ import { chat } from './testing/chat.ts'
 type Membership = Awaited<ReturnType<IdentityHandle['membershipIn']>>
 type Listed = string | { name: string; fileId?: string }
 
-const reads = { role: 'Owner', sole: false } as const
-const cannot = { role: 'Member', sole: false } as const
+const reads = { role: 'Owner', sole: false, rightsRevision: '0' } as const
+const cannot = { role: 'Guest', sole: false, rightsRevision: '0' } as const
 
 async function example(t: TestContext) {
   const members = new Map<string, Membership>()
@@ -152,7 +152,7 @@ test('an entry with a workspace opens its files in that workspace', async t => {
   const file = await c.store(c.accountId, 'plan.txt')
   const entry = await c.send('person', null, [link(file)])
   const files = c.opened()
-  for (const member of [{ role: 'Owner', sole: true } as const, reads, cannot]) {
+  for (const member of [{ ...reads, sole: true }, reads, cannot]) {
     c.join(c.own, member)
     for (const [place, open] of [[null, true], [c.accountId, true], [c.other.accountId, false]] as const) {
       c.workspaces.set(entry, place)

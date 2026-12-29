@@ -7,7 +7,7 @@ import { revisionLocks } from '../identity/testing/locks.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type Mutation } from './index.ts'
 import { syncRead } from './read.ts'
-import { documentRolesIn } from './reading.ts'
+import { placeRolesIn } from './reading.ts'
 
 const lockWorkspace = (tx: Tx, id: string) => tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id])
 
@@ -88,6 +88,39 @@ test('a team nobody can read is closed until the owner mends it and joins', asyn
   assert.deepEqual(await sync(owner).changes(continuation, 9), { resync: true })
 })
 
+test('a document in a project of a private team opens when the person joins the team and closes when the team closes', async t => {
+  const { owner, member, write, sync } = await setup(t)
+  await write(['put', 'teams', 't', { access: 'invite', members: ['mv'] }], ['put', 'projects', 'p', { team: 't', members: [member] }])
+  await write(['put', 'documents', 'd', { owner, visibility: 'Studio', project: 'p' }])
+  const seen = async () => (await sync(member).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id)
+  assert.deepEqual(await seen(), [])
+  for (const [change, shown] of [[{ members: ['mv', member] }, ['d']], [{ members: ['mv'] }, []], [{ access: 'open' }, ['d']], [{ access: 'invite' }, []]] as const) {
+    const { continuation } = (await sync(member).snapshot())!
+    await write(['patch', 'teams', 't', change])
+    assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+    assert.deepEqual(await seen(), shown)
+  }
+})
+
+for (const [what, change] of [
+  ['is deleted', () => ['delete', 'teams', 't'] as const],
+  ['is unknown', () => ['patch', 'projects', 'p', { team: 'gone' }] as const],
+  ['is missing', (members: string[]) => ['put', 'projects', 'p', { members }] as const],
+] as const) test(`documents in a project whose team ${what} stay open to the workspace owner in the project, their own owner and those named on them`, async t => {
+  const { owner, admin, member, guest, write, sync } = await setup(t)
+  const members = ['mv', member, guest]
+  await write(['put', 'teams', 't', { access: 'open', members: [] }], ['put', 'projects', 'p', { team: 't', members }])
+  const place = { visibility: 'Studio', project: 'p' }
+  await write(['put', 'documents', 'theirs', { ...place, owner: admin }], ['put', 'documents', 'own', { ...place, owner: member }], ['put', 'documents', 'named', { ...place, owner: admin, access: [{ person: guest, role: 'Can view' }] }])
+  const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id).toSorted()
+  const all = ['named', 'own', 'theirs']
+  assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, all, all, all])
+  const { continuation } = (await sync(member).snapshot())!
+  await write([...change(members)])
+  assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, ['named', 'theirs'], ['own'], ['named']])
+  assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+})
+
 test('a project whose members nobody can read keeps its team', async t => {
   const { owner, admin, guest, write, sync } = await setup(t)
   await write(['put', 'teams', 'open', { members: [] }], ['put', 'teams', 'closed', { access: 'invite', members: [] }])
@@ -138,9 +171,9 @@ test('whenever a field decides differently who may read, exactly those people st
   const ids: Record<string, string> = { teams: 't', projects: 'p', documents: 'd' }
   for (const [kind, data] of Object.entries(plain)) await write(['put', kind, ids[kind]!, data])
   const rolesNow = async () => {
-    const documentRole = await db.tx(tx => documentRolesIn(tx, owner))
+    const rolesOf = await db.tx(tx => placeRolesIn(tx, owner))
     const { rows: [row] } = await db.query<{ data: unknown }>("select data from workspace_records where account_id = $1 and collection = 'documents' and id = 'd'", [owner])
-    return new Map(everyone.map(([person, name]) => [name, JSON.stringify([row?.data, ...probes].map(data => documentRole({ workspace: owner, person }, roleNames[name])(data)))]))
+    return new Map(everyone.map(([person, name]) => [name, JSON.stringify([row?.data, ...probes].map(data => rolesOf({ workspace: owner, person }, roleNames[name]).documentRole(data)))]))
   }
   let moves = 0
   for (const [kind, tried] of Object.entries(fields)) for (const [field, values] of Object.entries(tried)) {

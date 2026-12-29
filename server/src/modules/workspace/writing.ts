@@ -18,7 +18,7 @@ type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 const DOCUMENTS = 'documents'
 const PROJECTS = 'projects'
 const OPENING: readonly string[] = ['teams', PROJECTS, 'people', ISSUES_COLLECTION]
-const OWNERS: readonly unknown[] = ['owner', 'workspace', 'projectFiles']
+const OWNERS: readonly unknown[] = ['owner', 'workspace', 'place', 'projectFiles']
 const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
 
 const keyOf = ({ collection, id }: Pick<Mutation, 'collection' | 'id'>) => `${collection}\0${id}`

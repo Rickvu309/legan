@@ -37,7 +37,7 @@ async function fixture(t: TestContext) {
     ($1,'documents','open','{"title":"Agenda","visibility":"Workspace","issue":"a"}',false,3),
     ($1,'documents','gone',null,true,4),
     ($1,'issues','private','{"importedPrivate":true}',false,1),
-    ($1,'projects','project','{"files":[{"fileId":"one","text":"Notes","excerpt":"Notes"}]}',false,1),
+    ($1,'projects','project','{"team":null,"files":[{"fileId":"one","text":"Notes","excerpt":"Notes"}]}',false,1),
     ($1,'activity','item','{"document":"open"}',false,1)`, [account])
   return { db, start, records: start() }
 }
@@ -138,7 +138,7 @@ async function historyFixture(t: TestContext) {
     ($1,'documents','open','put','{"title":"Second"}',2,'browser','b',now()),
     ($1,'documents','closed','put','{"visibility":"Workspace","title":"Earlier"}',1,'browser','c',now()),
     ($1,'documents','gone','put','{"visibility":"Workspace","title":"Earlier"}',1,'browser','d',now()),
-    ($1,'projects','project','put','{"files":[{"fileId":"file","text":"Earlier","excerpt":"Earlier"}]}',1,'browser','e',now()),
+    ($1,'projects','project','put','{"team":null,"files":[{"fileId":"file","text":"Earlier","excerpt":"Earlier"}]}',1,'browser','e',now()),
     ($1,'activity','item','put','{"document":"open","title":"Earlier"}',1,'browser','f',now())`, [account])
   return fixtureData
 }
@@ -223,15 +223,37 @@ test('every person reads only their own rows, also the owner who stays alone', a
   }
 })
 
-test('issues are read by the workspace owner only, imported private ones included', async t => {
+test('a completed kind gives its reader the new data by every read, and no record without an answer', async t => {
+  const { db, start } = await fixture(t)
+  await db.query(`insert into workspace_records(account_id, collection, id, data, rev, person) values
+    ($1,'hubUses','mine','{"state":"done","said":"stored"}',1,$2), ($1,'hubUses','unknown','{"said":"stored"}',1,$2),
+    ($1,'hubUses','theirs','{"said":"stored"}',1,$3), ($1,'hubUses','alone','{"said":"stored"}',1,$1)`, [account, reader.person, newId('acct')])
+  await db.query(`insert into workspace_changes(account_id, collection, id, op, data, rev, origin, mutation_id, created_at, person) values
+    ($1,'hubUses','mine','put','{"state":"done","said":"stored"}',1,'server:probe','one',now(),$2)`, [account, reader.person])
+  for (const [records, who, id] of [[start(), reader, 'mine'], [start(), owner, 'alone'], [start(undefined, false, false), owner, 'alone']] as const) {
+    records.policy('hubUses', {
+      owner: 'machines', reads: { by: 'person' }, serverOwned: true,
+      whenRead: async (_tx, _who, rows) => new Map(rows.filter(row => row.id !== 'unknown').map(row => [row, { state: row.data?.['state'] ?? null, text: `read ${row.id}` }])),
+    })
+    const own = { collection: 'hubUses', id, rev: 1, deleted: false, data: { state: id === 'mine' ? 'done' : null, text: `read ${id}` } }
+    assert.deepEqual(await records.get(who, 'hubUses', id), own)
+    assert.deepEqual(await records.list(who, 'hubUses'), [own])
+    assert.deepEqual(await records.list(who, 'hubUses', { fields: ['text', 'said'] }), [{ ...own, data: { text: `read ${id}` } }])
+    for (const other of ['unknown', 'theirs']) assert.equal(await records.get(who, 'hubUses', other), null)
+    assert.deepEqual(await records.past(who, 'hubUses', 'mine', ['state', 'text', 'said']), id === 'mine' ? [{ state: 'done', text: 'read mine' }] : [])
+  }
+})
+
+test('issues are read by those in their team, and an imported private one without a team by the workspace owner', async t => {
   const { db, start } = await fixture(t)
   await db.query(`insert into workspace_records(account_id,collection,id,data,rev) values ($1,'teams','closed','{"access":"private","members":[$2]}',1), ($1,'issues','team','{"team":"closed"}',1)`.replace('$2', `"${reader.person}"`), [account])
   for (const role of ['Admin', 'Member', 'Guest'] as const) {
     const records = start(undefined, false, false, role)
-    assert.deepEqual(await records.list(reader, 'issues'), [], role)
-    assert.deepEqual(await records.everyId(reader, 'issues'), [], role)
-    assert.deepEqual(await records.known(reader, ['private', 'team']), [], role)
+    const expected = role === 'Guest' ? [] : ['team']
+    assert.deepEqual((await records.list(reader, 'issues')).map(row => row.id), expected, role)
+    assert.deepEqual(await records.everyId(reader, 'issues'), expected, role)
+    assert.deepEqual(await records.known(reader, ['private', 'team']), expected, role)
     assert.equal(await records.get(reader, 'issues', 'private'), null, role)
-    assert.deepEqual((await records.list(owner, 'issues')).map(row => row.id), ['private', 'team'], role)
+    assert.deepEqual((await records.list(owner, 'issues')).map(row => row.id), ['private'], role)
   }
 })

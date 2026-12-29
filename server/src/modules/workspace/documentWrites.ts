@@ -3,7 +3,7 @@ import type { Tx } from '../../platform/index.ts'
 import { documentSharing, validatedSharing } from './documentSharing.ts'
 import type { Mutation, Reader } from './index.ts'
 import { readOne } from './read.ts'
-import { personIn, placeRolesIn, placesOf } from './reading.ts'
+import { documentRolesIn, personIn } from './reading.ts'
 import { sharingHistory } from './sharingHistory.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
@@ -44,15 +44,14 @@ const namesStoredOwner = ({ owner, access }: Data) => owner === STORED_OWNER || 
 export async function documentWritesIn(tx: Tx, { reader, membership, members, now }: Writer) {
   const { workspace, person } = reader
   const { role } = membership
-  const roleIn = (await placeRolesIn(tx, workspace))(reader, role)
-  const placeOf = placesOf(workspace).documents
-  const roleOf = (data: Data | null) => data && roleIn(placeOf(data))
+  const roleIn = (await documentRolesIn(tx, workspace))(reader, role)
+  const roleOf = (data: Data | null) => data && roleIn(data)
   const isGuest = role === 'Guest'
   const sharingOf = (data: Data): Record<string, unknown> => {
     const fields = named(data, one => personIn(workspace, one))
     return Object.fromEntries(SHARING.map(field => [field, fields[field] ?? undefined]))
   }
-  const isLetInto = ({ team, project }: Data) => (!team && !project) || roleIn(placeOf({ owner: SOMEBODY_ELSE, visibility: 'Team', team, project })) !== null
+  const isLetInto = ({ team, project }: Data) => (!team && !project) || roleIn({ owner: SOMEBODY_ELSE, visibility: 'Team', team, project }) !== null
 
   const actorOf = (own: 'Owner' | 'Can edit') => ({ person, role: own, guest: isGuest, workspaceOwner: workspace, members })
   const mayMove = (here: Data, own: 'Owner' | 'Can edit') => documentSharing(here, { data: here, intervening: [] }, { draft: !here['draft'] }, actorOf(own)).status === 'write'
