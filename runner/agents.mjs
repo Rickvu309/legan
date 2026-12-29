@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
-import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, probeGrok, probeGrokSoon } from './grok-account.mjs'
+import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
@@ -19,6 +19,7 @@ import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
+import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -145,7 +146,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -362,11 +363,16 @@ export function agentFolderProblem(agent, command = agent) {
   return { problem: own ? 'own_folder' : 'system_folder', error: folderSaid(name, own ? agent : null, AGENTS[agent].name, 'a folder that holds too many other files') }
 }
 
-export async function probeAgents(commands, scratch, { open = () => true, whole = false } = {}) {
-  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe, wholeProbe }]) => {
+export async function probeAgents(commands, scratch, { open = () => true, whole = false, wallProblem } = {}) {
+  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe, wholeProbe, wall, versionOf }]) => {
     if (!commands[id]) return null
     if (!open(id)) return process.platform !== 'win32' && grokThere(commands[id]) ? { id, name, held: true } : null
     await mkdir(scratch, { recursive: true })
+    const shut = wall && await (wallProblem ?? wall)()
+    if (shut) {
+      const version = await versionOf(commands[id], grokFolder(scratch))
+      return version ? { id, name, version, model: defaultModel, problem: shut.problem } : null
+    }
     if (probe) return ownProbe({ id, name, model: defaultModel }, await (whole ? wholeProbe : probe)({ command: commands[id], scratch: grokFolder(scratch) }))
     const [versionOut, sandbox, signedOut] = await Promise.all([
       quiet(commands[id], ['--version']),

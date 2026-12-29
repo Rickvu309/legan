@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { waitsForGrok } from '../cli.mjs'
 import { grokState } from '../grok-account.mjs'
+import { grokWallProblem } from '../grok-wall.mjs'
 import { legan } from '../home.mjs'
 import { fakeGrok } from './fake-grok.mjs'
 import { alive, eventually, sleep, withEnv } from './harness.mjs'
@@ -30,7 +31,7 @@ function place(t) {
   return { ...grok, dir, release, models }
 }
 
-test('a runner that is stopped goes only after the first step of the check has ended', UNIX, async t => {
+test('a runner that is stopped goes only after the first step of the check has ended', { skip: UNIX.skip || (await grokWallProblem())?.error }, async t => {
   const g = place(t)
   const server = createServer(async (req, res) => {
     let said = ''

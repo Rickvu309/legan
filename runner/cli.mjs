@@ -378,6 +378,7 @@ export function agentLines(agents, programs = commands()) {
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
+    if (agent.problem === 'not_on_mac') return `${name}: installed, but Legan can’t start it on a Mac yet.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
   })
@@ -405,7 +406,7 @@ async function status(home) {
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
   const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
-  for (const line of repos.length ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
+  for (const line of repos.length || agents.some(({ id, problem }) => id === 'grok' && problem === 'sandbox') ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
   return code
 }
 
