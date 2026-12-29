@@ -92,15 +92,17 @@ export function createDeliveries(factory: Factory): Lane {
     }
   }
 
-  const startRun = (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false) =>
-    runs.start(accountId, {
+  const startRun = async (tx: Tx, accountId: AccountId, startedBy: AccountId, request: string, message: string, { attempt, order, delivery, title, body, base }: { attempt: WorkAttempt; order: WorkOrder; delivery: Pick<WorkDelivery, 'repository' | 'branch' | 'head' | 'pullRequest'>; title: string; body: string; base: string }, quiet = false) => {
+    const { machine } = await factory.machines.followed(tx, accountId, startedBy, attempt.target)
+    return runs.start(accountId, {
       startedBy, sessionId: quiet ? `pull-${attempt.order}` : attempt.session, requestId: request, projectId: attempt.project, title: firstPart(`${order.key} ${order.title}`, 200), message,
-      agent: attempt.target.agent, kind: 'delivery', machineId: attempt.target.machine as NonNullable<RunView['machineId']>,
+      agent: attempt.target.agent, kind: 'delivery', machineId: machine as NonNullable<RunView['machineId']>,
       work: {
         action: 'deliver', order: attempt.order, key: order.key, attempt: attempt.n, repository: delivery.repository, branch: delivery.branch,
         base, head: delivery.head, title, body, pullRequest: delivery.pullRequest?.number ?? null, ...(quiet && { quiet }),
       },
     }, { tx })
+  }
 
   const deliver = async (accountId: AccountId, person: AccountId, attemptId: string, request: string): Promise<WorkDelivery> => {
     const ready = await prepare(accountId, attemptId)
