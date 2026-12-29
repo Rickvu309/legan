@@ -265,7 +265,7 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(helped)
   if (agents.every(a => a.help === 'fix_agent')) {
     const optional = computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice && !can(id, 'documents'))
-    const names = anyAgent({ ability: 'documents', computer, withoutChoice: optional ? 'an agent' : undefined })
+    const names = anyAgent({ ability: 'documents', computers: [computer], withoutChoice: optional ? 'an agent' : undefined })
     return { line: `Get ${names} working on ${name}, then sign in there.`, agents: [...agents, ...AGENT_IDS.filter(id => !ids.includes(id) && can(id, 'documents') && AGENTS[id].on(computer).installable).map(helped)] }
   }
   if (computer.updateAvailable) return { line: outOfDate(computer), agents: [] }

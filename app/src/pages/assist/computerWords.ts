@@ -9,7 +9,7 @@ export const computerSaid = (computer: Named, computers: readonly Named[]): stri
 
 export function noAgentBody(computer: Computer | undefined, kind: WorkKind = 'chat', chosen?: AgentId): string {
   const ability = kind === 'build' ? 'builds' : NEEDS[kind] ?? 'documents'
-  const names = anyAgent({ ability, computer: computer ?? {} })
+  const names = anyAgent({ ability, computers: [computer ?? {}] })
   if (kind === 'build' && chosen && computer && AGENTS[chosen].on(computer).reported && can(chosen, 'documents') && !can(chosen, 'builds')) return `A build needs ${names}.`
   return `No agent on this computer can run this yet. Turn on ${names} in Router, or fix the one that has a problem.`
 }

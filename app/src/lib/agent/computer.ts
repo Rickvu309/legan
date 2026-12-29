@@ -74,28 +74,36 @@ export { AGENT_IDS, can, firstAble, mayPick }
 export const knowsAgent: (id: string | null | undefined) => id is AgentId = isAgent
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
-type AgentNames = { ability: AgentAbility; computer?: Report; onlyChoice?: boolean; withoutChoice?: string | undefined }
+type AgentNames = { ability: AgentAbility; computers?: readonly Report[]; onlyChoice?: boolean; withoutChoice?: string | undefined }
 
-export function anyAgent(forWork: AgentAbility | Report | AgentNames = 'documents'): string {
-  const options: AgentNames = typeof forWork === 'string' ? { ability: forWork }
-    : 'ability' in forWork ? forWork : { ability: 'documents', computer: forWork }
-  const { ability, computer, onlyChoice, withoutChoice } = options
+type ForWork = AgentAbility | Report | AgentNames
+
+const namesFor = (forWork: ForWork): AgentNames => typeof forWork === 'string' ? { ability: forWork }
+  : 'ability' in forWork ? forWork : { ability: 'documents', computers: [forWork] }
+
+export function agentsFor(forWork: ForWork = 'documents'): AgentId[] {
+  const { ability, computers: spokenOf, onlyChoice } = namesFor(forWork)
   const { computers: own = [], session } = getState() ?? {}
-  const computers = computer ? [computer] : own
-  const none = !computer && !own.length
+  const computers = spokenOf ?? own
+  const none = !spokenOf && !own.length
   const setup = ability === 'builds' || (typeof forWork !== 'string' && 'ability' in forWork)
-  const ids = AGENT_IDS.filter(id => {
+  return AGENT_IDS.filter(id => {
     if (mayPick(id, ability)) return !onlyChoice
     if (!can(id, ability)) return false
     const isOpen = !!session?.openAgents?.includes(id)
-    return (isOpen && (none || (!computer && !!onlyChoice))) || computers.some(one => {
+    return (isOpen && (none || (!spokenOf && !!onlyChoice))) || computers.some(one => {
       const on = AGENTS[id].on(one)
       return on[setup ? 'installable' : 'reported'] || (isOpen && on.offered)
     })
   })
+}
+
+export function anyAgent(forWork: ForWork = 'documents'): string {
+  const { computers, onlyChoice, withoutChoice } = namesFor(forWork)
+  const ids = agentsFor(forWork)
   if (withoutChoice !== undefined && !ids.some(id => LIST[id].byChoice)) return withoutChoice
   const named = (some: readonly AgentId[]) => EITHER.format(some.map(id => LIST[id].name))
-  const chosen = none && !onlyChoice ? ids.filter(id => LIST[id].byChoice) : []
+  const chosen = !computers && !getState()?.computers?.length && !onlyChoice ? ids.filter(id => LIST[id].byChoice) : []
   return chosen.length ? `${named(ids.filter(id => !chosen.includes(id)))}, or ${named(chosen)} on Linux` : named(ids)
 }
 
