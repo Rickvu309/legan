@@ -11,8 +11,9 @@ import test from 'node:test'
 import { HOSTS, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
 import { grokWallProblem, openGrokWall } from '../grok-wall.mjs'
 import { macProfile, sandboxProblem } from '../sandbox.mjs'
-import { fakeAgent } from './fake-agents.mjs'
+import { calls, fakeAgent } from './fake-agents.mjs'
 import { eventually, withEnv } from './harness.mjs'
+import { UNIX, withGrok } from './with-grok.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'the socket in a folder is for Linux' }
 const missing = process.platform === 'linux' ? await sandboxProblem() : 'Legan starts Grok Build on Linux only for now'
@@ -352,4 +353,17 @@ test('without the settings Legan made, or with a program that isn’t there, not
   await assert.rejects(open({ ports: [80] }), /port/)
   rmSync(join(home, 'limits.json'))
   await assert.rejects(open(), { reason: 'sandbox_unavailable', message: /settings that Legan made for this work are missing/ })
+})
+
+test('work with Grok Build goes through the wall, and where none opens its program never starts', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  const opened = []
+  const { runner } = start({ wall: async options => { opened.push(options); throw Object.assign(new Error('No wall in this test.'), { reason: 'sandbox_unavailable' }) } })
+  const { events } = await run({ prompt: 'Hi', folder: 'one' })
+  assert.deepEqual([events.at(-1).type, events.at(-1).reason, events.at(-1).error], ['failed', 'sandbox_unavailable', 'No wall in this test.'])
+  assert.ok(opened[0].folder && opened[0].home && opened[0].temp)
+  await runner.close()
+  start({ wall: null })
+  assert.equal((await run({ prompt: 'Hi', folder: 'two' })).events.at(-1).type, 'failed')
+  assert.deepEqual(calls(dir, 'grok'), [])
 })
