@@ -1705,7 +1705,7 @@ async function hasNewAnswer(tx: Tx, row: WaitingRow): Promise<boolean> {
 
 async function unfinishedBefore(tx: Tx, row: RunRow, machineId: MachineId): Promise<{ before: RunRow; read: boolean } | null> {
   const before = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
-  if (!before || before.started_by !== row.started_by || before.state === 'done') return null
+  if (!before || before.started_by !== row.started_by || before.state === 'done' || (before.late?.end?.type === 'done' && !before.late.again)) return null
   const continued = row.resume_session_id !== null && (await continuesThere(tx, row, machineId)) ? row.resume_session_id : null
   return { before, read: continued !== null && (await runsRead(tx, row.account_id, row.session_id, continued)).some(run => run.id === before.id) }
 }
