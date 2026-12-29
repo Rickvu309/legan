@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { GROK_GREETING, RENEWS_EARLY, grokCheckEnv, grokEmptyFolder, grokLeaves, grokLook, grokState, grokUse } from './grok-account.mjs'
+import { GROK_GREETING, RENEW_WITHIN_S, grokCheckEnv, grokEmptyFolder, grokLeaves, grokLook, grokState, grokUse, renewsWithin } from './grok-account.mjs'
 import { startKept } from './launch.mjs'
 
 const LIMIT_MS = 30_000
@@ -90,11 +90,11 @@ async function listen() {
   return { heard, any: waiting.signal, secret, address: `http://${HERE}:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } }
 }
 
-function streamEnv({ address, secret }, scratch) {
+function streamEnv({ address, secret }, scratch, renewS) {
   const own = grokCheckEnv(scratch)
   const past = [own.no_proxy || own.NO_PROXY, HERE].filter(Boolean).join(',')
   return {
-    ...own, ...RENEWS_EARLY, ...GATES, NO_PROXY: past, no_proxy: past,
+    ...own, ...renewsWithin(renewS), ...GATES, NO_PROXY: past, no_proxy: past,
     GROK_EXTERNAL_OTEL: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_EXPORTER_OTLP_ENDPOINT: address, OTEL_EXPORTER_OTLP_HEADERS: `${SECRET}=${secret}`, OTEL_BLRP_SCHEDULE_DELAY: '100',
   }
@@ -107,14 +107,14 @@ function markOf(heard, team, seal) {
   return heard.some(({ method }) => method === 'cached_token') ? seal(JSON.stringify(['grok', first.user, team])) : null
 }
 
-async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs }) {
+async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, renewS }) {
   const cwd = grokEmptyFolder(scratch)
   const receiver = await listen()
   const over = AbortSignal.any([AbortSignal.timeout(limitMs), ...(signal ? [signal] : [])])
   let launched = null
   let greeted = false
   try {
-    launched = startKept(command, ['agent', 'stdio'], { cwd, env: streamEnv(receiver, scratch), use: grokUse('ask', limitMs) })
+    launched = startKept(command, ['agent', 'stdio'], { cwd, env: streamEnv(receiver, scratch, renewS), use: grokUse('ask', limitMs) })
     if (!launched) return { state: 'unclear' }
     const { child, closed } = launched
     const answers = new Map()
@@ -167,7 +167,10 @@ export async function grokNamed({ command, scratch, seal, signal, answerMs, wait
   for (let looks = 0; looks < LOOKS && !signal?.aborted && !grokLeaves(); looks++) {
     const look = grokLook()
     if (!look && !working) return { state: 'elsewhere' }
-    const said = await ask({ command, scratch, seal, signal, limitMs, againMs, lateMs }).catch(() => ({ state: 'unclear' }))
+    const [early, late] = RENEW_WITHIN_S
+    const asks = renewS => ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, renewS }).catch(() => ({ state: 'unclear' }))
+    let said = await asks(early)
+    if (said.state === 'out' && !signal?.aborted) said = await asks(late)
     if (grokLook() === look) return !said.mark ? said : look ? { ...said, look } : { state: 'elsewhere' }
   }
   return { state: 'unclear' }
