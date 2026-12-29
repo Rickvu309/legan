@@ -39,23 +39,33 @@ export function runSnapshots<T>(db: IDBDatabase, mode: IDBTransactionMode, work:
   })
 }
 
+const belongs = (key: IDBValidKey, account: string) => key === account || (typeof key === 'string' && key.startsWith(account + '~'))
+
 export async function clearSnapshots(indexedDB: MaybeIndexedDB = globalThis.indexedDB, accounts: readonly string[] | null = null): Promise<void> {
   if (!indexedDB?.open) return
   const db = await openSnapshots(indexedDB)
   await runSnapshots<undefined>(db, 'readwrite', s => {
     if (!accounts) return s.clear()
-    for (const account of accounts) s.delete(account)
+    const all = s.getAllKeys()
+    all.onsuccess = () => {
+      for (const key of all.result) if (accounts.some(account => belongs(key, account))) s.delete(key)
+    }
     return undefined
   })
   db.close()
 }
 
-export async function clearOthers(indexedDB: MaybeIndexedDB, account: string): Promise<void> {
+export async function clearOthers(indexedDB: MaybeIndexedDB, account: string, allowed?: Set<string>): Promise<void> {
   if (!indexedDB?.open) return
   const db = await openSnapshots(indexedDB)
   await runSnapshots<IDBValidKey[]>(db, 'readwrite', s => {
     const all = s.getAllKeys()
-    all.onsuccess = () => { for (const key of all.result) if (key !== account && key !== LAST) s.delete(key) }
+    all.onsuccess = () => {
+      for (const key of all.result) {
+        const remove = allowed ? typeof key === 'string' && key.startsWith(account + '~') && !allowed.has(key) : !belongs(key, account)
+        if (remove && key !== LAST) s.delete(key)
+      }
+    }
     return all
   })
   db.close()
@@ -63,7 +73,7 @@ export async function clearOthers(indexedDB: MaybeIndexedDB, account: string): P
 
 export function isLeft(storage: Pick<Storage, 'getItem'> | null | undefined, account: string): boolean {
   try {
-    return !!storage && storage.getItem(LEFT_MARK + account) !== null
+    return !!storage && storage.getItem(LEFT_MARK + account.split('~')[0]) !== null
   } catch {
     return false
   }
@@ -110,9 +120,14 @@ export function wipeText(storage: DeviceStorage, account: string): void {
   for (const key of textOf(storage, account)) storage.removeItem(key)
 }
 
+export function draftOwner(name: string): string | undefined {
+  if (!name.startsWith(PREFIX)) return undefined
+  const [first, owner] = name.slice(PREFIX.length).split('.')
+  return first && ['one', 'changes', 'documents'].includes(first) ? owner : first
+}
+
 function textOf(storage: DeviceStorage, account: string): string[] {
-  const own = [PREFIX + account, `${PREFIX}documents.${account}`, `legan.choose.last.${account}`]
-  return keysOf(storage).filter(key => own.includes(key) || [`${PREFIX}changes.${account}.`, `${PREFIX}documents.${account}.`, `${OWN}${account}.`].some(prefix => key.startsWith(prefix)))
+  return keysOf(storage).filter(key => key === 'legan.choose.last.' + account || key === 'legan.workspace.last.' + account || key.startsWith('legan.unsent.' + account + '.') || belongs(draftOwner(key) ?? '', account))
 }
 
 const unswept = (storage: DeviceStorage): string[] => keysOf(storage).filter(key => key.startsWith(LEFT_MARK)).filter(key => storage.getItem(key) !== SWEPT || textOf(storage, key.slice(LEFT_MARK.length)).length).map(key => key.slice(LEFT_MARK.length))
@@ -125,7 +140,7 @@ export async function sweepLeft(storage: DeviceStorage | null | undefined, excep
   if (!locks?.query) return
   for (const account of accounts) {
     const { held = [] } = await locks.query()
-    if (held.some(lock => lock.name?.startsWith(`${PREFIX}changes.${account}.`)) || !isLeft(storage, account)) continue
+    if (held.some(lock => lock.name?.startsWith(PREFIX + 'changes.') && belongs(draftOwner(lock.name) ?? '', account)) || !isLeft(storage, account)) continue
     wipeText(storage, account)
     if (copies) storage.setItem(LEFT_MARK + account, SWEPT)
   }
