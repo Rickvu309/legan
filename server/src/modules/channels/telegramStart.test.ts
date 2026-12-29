@@ -164,3 +164,9 @@ test('who presses an old link again and again is told once in an hour', async t 
   said.push((await c.press(an, code)).said)
   assert.deepEqual(said, [[NO_LONGER], [], [NO_LONGER]])
 })
+
+test('Start without a link in a bot that is not linked names the button to press in Legan', async t => {
+  const c = await waiting(t)
+  assert.deepEqual(await c.press(an, ''), { status: 200, said: ['This bot is not linked to Legan yet. If it is yours, open Bot settings in Legan, choose Telegram and press Start in Telegram there.'] })
+  assert.equal(await c.linkedTo(), null)
+})
