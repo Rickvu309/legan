@@ -170,6 +170,76 @@ test('a restored version has exactly the mark of the version that was chosen', a
   }
 })
 
+test('one read answers for many documents over all their applied versions', async () => {
+  const s = await desk()
+  const cases: [Mark[], Mark][] = [
+    [[YES], YES],
+    [[NO], NO],
+    [[UNKNOWN], UNKNOWN],
+    [[NO, NO], NO],
+    [[NO, YES], YES],
+    [[YES, NO], YES],
+    [[UNKNOWN, NO], UNKNOWN],
+    [[UNKNOWN, YES], YES],
+  ]
+  const wanted = new Map<string, Mark>()
+  for (const [[first = null, ...later], answer] of cases) {
+    const id = await s.make(first)
+    for (const mark of later) await s.change(id, mark, 'The second text.')
+    wanted.set(id, answer)
+  }
+  await s.newDocument(s.browser, 'doc-typed', { title: 'Mine', body: BODY })
+  wanted.set('doc-typed', UNKNOWN).set('doc-nowhere', UNKNOWN)
+  assert.deepEqual(await s.documents.usedWeb(s.accountId, [...wanted.keys()]), wanted)
+  assert.deepEqual(await s.documents.usedWeb(s.accountId, []), new Map())
+  const other = [...wanted.keys()][0]!
+  assert.deepEqual(await s.documents.usedWeb('acct_other' as typeof s.accountId, [other]), new Map([[other, UNKNOWN]]))
+})
+
+test('a version that was not applied counts only once it is restored', async () => {
+  const s = await desk()
+  const read = async (id: string) => (await s.documents.usedWeb(s.accountId, [id])).get(id)
+  const id = await s.make(NO)
+  await s.change(id, YES, 'The second text.', () => s.save(id, TAB_A))
+  assert.deepEqual((await s.marks(id)).at(-1), [3, 'agent_not_applied', YES])
+  assert.equal(await read(id), NO)
+  await s.restore(id, 3)
+  assert.equal(await read(id), YES)
+})
+
+test('a restored version takes the history of its choice, and the versions before it still count for the document', async () => {
+  const s = await desk()
+  const read = async (id: string) => (await s.documents.usedWeb(s.accountId, [id])).get(id)
+  for (const [first, second, wanted] of [[NO, YES, YES], [NO, NO, NO], [UNKNOWN, YES, YES]] as const) {
+    const id = await s.make(first)
+    await s.change(id, second, 'The second text.')
+    await s.restore(id, 1)
+    assert.deepEqual((await s.marks(id)).at(-1), [3, 'restore', first])
+    assert.equal(await read(id), wanted)
+  }
+})
+
+test('the read for 50 documents is one query, as for one, and sees what its transaction wrote', async () => {
+  const s = await desk()
+  const { db } = s.platform
+  const id = await s.make(NO)
+  const ids = [id, ...Array.from({ length: 49 }, (_, i) => `copy-${i}`)]
+  await db.tx(async tx => {
+    await tx.query(
+      `insert into documents_versions (account_id, document_id, n, kind, reason, title, content, bytes, opened_at, at, used_web)
+       select account_id, copy, 1, kind, reason, title, content, bytes, opened_at, at, true from documents_versions, unnest($3::text[]) as copy where account_id = $1 and document_id = $2`,
+      [s.accountId, id, ids.slice(1)],
+    )
+    let asked = 0
+    const counted = { ...tx, query: ((...args: Parameters<typeof tx.query>) => (asked++, tx.query(...args))) as typeof tx.query }
+    for (const some of [ids.slice(0, 1), ids]) {
+      asked = 0
+      assert.deepEqual(await s.documents.usedWeb(s.accountId, some, { tx: counted }), new Map(some.map(one => [one, one !== id])))
+      assert.equal(asked, 1, `${some.length} documents`)
+    }
+  })
+})
+
 test('the mark of a version is in no answer to a browser and in no record', async () => {
   const s = await desk()
   const id = await s.make(YES)

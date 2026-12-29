@@ -78,6 +78,7 @@ const SUMMARY = 'document_id, n, kind, reason, by, run_id, restored_from, doc_re
 
 export const strongerMark = (one: boolean | null, other: boolean | null): boolean | null => (one || other ? true : one === null || other === null ? null : false)
 
+const APPLIED = "reason not in ('conflict', 'agent_not_applied')"
 const NOT_APPLIED: ReadonlySet<VersionReason> = new Set(['conflict', 'agent_not_applied'])
 
 function summary(row: VersionRow): VersionSummary {
@@ -127,6 +128,7 @@ export type Versions = {
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
   origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null; usedWeb: boolean | null; rev: number | null } | null>
   unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
+  usedWeb(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<ReadonlyMap<string, boolean | null>>
 }
 
 export function createVersions(records: WorkspaceHandle, now: () => Date): Versions {
@@ -165,7 +167,7 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
 
   return {
     async latest(q, accountId, documentId, options = {}) {
-      const applied = options.applied ? `and reason not in ('conflict', 'agent_not_applied')` : ''
+      const applied = options.applied ? `and ${APPLIED}` : ''
       const { rows } = await q.query<VersionRow & Row>(
         `select ${SUMMARY}, used_web from documents_versions where account_id = $1 and document_id = $2 ${applied} and ($3::bigint is null or doc_rev <= $3) order by n desc limit 1`,
         [accountId, documentId, options.upTo ?? null],
@@ -238,6 +240,15 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     async unjudged(q, accountId, documentIds) {
       const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])
       return rows.map(row => row.id)
+    },
+    async usedWeb(q, accountId, documentIds) {
+      const { rows } = await q.query<{ id: string; used_web: boolean | null }>(
+        `select document_id as id, case when bool_or(used_web) then true when bool_and(used_web is not null) then false end as used_web
+         from documents_versions where account_id = $1 and document_id = any($2) and ${APPLIED} group by document_id`,
+        [accountId, documentIds],
+      )
+      const known = new Map(rows.map(row => [row.id, row.used_web]))
+      return new Map(documentIds.map(id => [id, known.get(id) ?? null]))
     },
   }
 }
