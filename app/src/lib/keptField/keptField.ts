@@ -24,7 +24,7 @@ export function useKeptField(collection: 'factoryPhases' | 'projects', id: strin
   const forget = () => { if (typed) keep(null) }
   return {
     key,
-    text: typed && !typed.stale ? typed.mine : saved,
+    text: typed && (!typed.stale || typed.base === saved) ? typed.mine : saved,
     typed: typed !== null,
     type: (mine: string) => {
       const base = typed && !typed.stale ? typed.base : saved

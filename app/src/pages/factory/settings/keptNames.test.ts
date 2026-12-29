@@ -269,3 +269,14 @@ test('typing back to the original phase name shows a rename before typing on', (
   leave('row')
   assert.deepEqual([seen, saved('row'), page.reviews], ['Theirs', 'Build it', []])
 })
+
+test('a draft hidden after reload shows again when the saved phase name returns to its base', () => {
+  type('row', 'Ship')
+  setSaved('row', 'Theirs')
+  reload()
+  assert.equal(shown('row'), 'Theirs')
+  setSaved('row', 'Build')
+  assert.equal(shown('row'), 'Ship')
+  key('row', 'Enter')
+  assert.deepEqual([saved('row'), page.reviews, drafts()], ['Ship', [], {}])
+})
