@@ -301,9 +301,9 @@ test('what goes in and what comes out are whole', async () => {
   const pdf = await exportFile({ op: 'pdf', title: 'Tờ trình', body: [{ type: 'p', id: 'b1', text: 'Tăng đều 😀' }], template: null, at })
   assert.equal(pdf.fileName, 'Tờ trình.pdf')
   assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString(), '%PDF')
-  const replies: ConvertReply[] = [{ op: 'writeReports', texts: [text, ''] }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'failed', reason: 'lost', detail: 'gone' }]
+  const replies: ConvertReply[] = [{ op: 'writeReports', texts: [text, ''] }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'pages', pages: 2 }, { op: 'failed', reason: 'lost', detail: 'gone' }]
   for (const reply of replies) assert.deepEqual(readReply(writeReply(reply)), reply)
-  for (const other of [null, {}, { op: 'other' }, { op: 'writeReports' }, { op: 'writeReports', texts: [1] }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)
+  for (const other of [null, {}, { op: 'other' }, { op: 'writeReports' }, { op: 'writeReports', texts: [1] }, { op: 'pages' }, { op: 'pages', pages: 0 }, { op: 'pages', pages: 1.5 }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)
 })
 
 const pictureOf = (id: string, file: string, image: NonNullable<DrawnPicture['image']>): DrawnPicture => ({ type: 'picture', id, file, alt: '', width: 1, height: 1, image })

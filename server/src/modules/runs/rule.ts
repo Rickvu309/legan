@@ -1,4 +1,5 @@
-import type { AgentId, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
+import type { AgentAbility, AgentId, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
+import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null }
@@ -15,7 +16,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; hub?: string; guest?: true; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; hub?: string; guest?: true; name?: string; costs?: boolean }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 
@@ -23,12 +24,12 @@ export type Placed = { source: string | null; label: string | null; machine: str
 
 export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
 
-export type Refusal = 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
+export type Refusal = 'agent_unknown' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
 
 export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null }
 
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
-export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
+export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
 const OWN_ACCOUNT_ONLY: ReadonlySet<WorkKind> = new Set(['test'])
 export const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
@@ -67,7 +68,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, unchecked, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }
@@ -143,7 +144,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     if (!machine) return { refused: 'machine_unknown', waits: null }
     return { agent: null, model: null, reason: 'built_here', bound: null, source: null, label: null, machine: machine.id, lender: null, because: 'built_here', waits: null }
   }
-  const claudeOnly = CLAUDE_ONLY.has(kind)
+  const needs = NEEDS[kind]
   const repository = ask.repository ?? null
   let bound: Bound
   let model: string | null
@@ -159,7 +160,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     bound = { agent, source, only: pick.machine ?? null, prefer: earlier?.machine ?? null, repository, lent }
     model = chosen?.custom && !pick.source ? chosen.custom.model : pick.model ?? chosen?.custom?.model ?? null
     reason = ask.byHand ? 'sent_by_hand' : 'picked'
-  } else if (earlier && !(claudeOnly && earlier.agent !== 'claude')) {
+  } else if (earlier && (!needs || can(earlier.agent, needs))) {
     const only = ask.machine ?? null
     bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')) }
     model = earlier.model
@@ -169,10 +170,11 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     model = setting.model ?? facts.places.find(p => holds(p, setting.source ?? ''))?.custom?.model ?? null
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
+  if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) model = address.custom?.model ?? null
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
-  if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
+  if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
   if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }

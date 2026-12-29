@@ -4,7 +4,7 @@ import { ActionMenu, OverlayHost } from '../../../design-system/index.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { downloadItems } from './documentMenu.ts'
-import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve, serveDemoDeck } from '../../../lib/remote/testing/paintedDeck.ts'
+import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
   title: 'Pages/Slide deck',
@@ -249,12 +249,39 @@ export const History: Story = {
   },
 }
 
+const noRequests = () => {
+  server = serve({})
+  return () => server?.restore()
+}
+
 export const DemoDeck: Story = {
-  ...page('/document/mekong-dd-view', { beforeEach: serveDemoDeck }),
+  ...page('/document/mekong-dd-view', { beforeEach: noRequests }),
   play: async ({ canvasElement }) => {
     const deck = within(canvasElement)
     await expect(await deck.findByText('Slide 1 of 9')).toBeVisible()
     await userEvent.click(await deck.findByRole('option', { name: /^Slide 4: Recurring EBITDA is 24,5 tỷ đồng/ }))
     await expect(await deck.findByText('Slide 4 of 9')).toBeVisible()
+    await expect(textIn(canvasOf(canvasElement))).toContain('27,3')
+    await expect(deck.getByRole('note', { name: 'Slide 4 speaker notes' })).toHaveTextContent('The insurance payment came once')
+    await expect(deck.getByText('The slides in this demo are read-only.')).toBeVisible()
+    await expect(deck.queryByRole('button', { name: 'Version history' })).toBeNull()
+    await expect(deck.getByRole('button', { name: 'Download as PowerPoint' })).toBeVisible()
+    await userEvent.click(deck.getByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    await waitFor(() => expect(stage.querySelector('.ps')?.shadowRoot?.querySelector('.page')).toHaveTextContent('Recurring EBITDA is 24,5'))
+    await userEvent.keyboard('{Escape}')
+    await expect(server!.asked, 'requests a demo deck tries').toEqual([])
+  },
+}
+
+export const DemoDeckStill: Story = page('/document/mekong-dd-view', { beforeEach: noRequests })
+
+export const DemoPlanDeck: Story = {
+  ...page('/document/q1-launch-plan', { beforeEach: noRequests }),
+  play: async ({ canvasElement }) => {
+    const deck = within(canvasElement)
+    await userEvent.click(await deck.findByRole('option', { name: /^Slide 3: Last year’s alert/ }))
+    await waitFor(() => expect(textIn(canvasOf(canvasElement))).toContain('236'))
+    await expect(server!.asked, 'requests a demo deck tries').toEqual([])
   },
 }
