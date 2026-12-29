@@ -1,5 +1,7 @@
 import type { DocumentFilter } from '../../../../../shared/index.ts'
 
+type Search = (query: string) => (text: string) => boolean
+
 type FilterField<D> = { id: string; read: (doc: D) => unknown }
 
 export function documentOptions<D, O extends { value: string }>(documents: readonly D[], field: FilterField<D> & { options: readonly O[] }) {
@@ -7,9 +9,9 @@ export function documentOptions<D, O extends { value: string }>(documents: reado
   return field.options.filter(option => values.has(option.value))
 }
 
-export function filterDocuments<D extends { title: string }>(documents: readonly D[], filters: readonly DocumentFilter[], fields: readonly FilterField<D>[]): D[] {
+export function filterDocuments<D extends { title: string }>(documents: readonly D[], filters: readonly DocumentFilter[], fields: readonly FilterField<D>[], findsIn: Search): D[] {
   return documents.filter(doc => filters.every(({ id, values, exclude }) => {
-    if (id === 'title') return doc.title.toLowerCase().includes(values[0]!.trim().toLowerCase())
+    if (id === 'title') return !values[0]!.trim() || findsIn(values[0]!.trim())(doc.title)
     const field = fields.find(f => f.id === id)
     if (!field) return true
     const read: unknown[] = [field.read(doc)].flat()

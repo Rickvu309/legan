@@ -65,7 +65,7 @@ const rankDefinition = (hit, name) => {
 
 async function definitions(r, name, within) {
   const hits = await r.grep(prefiltered([name],
-    `(function\\*?|class|interface|type|enum)[[:space:]]+${escapeRe(name)}\\b`,
+    `(function\\*?|class|interface|type|enum)[[:space:]]+${escapeRe(name)}($|[^[:alnum:]_$])`,
     `(const|let|var)[[:space:]]+${escapeRe(name)}[[:space:]]*[=:]`,
   ), CODE, within)
   return hits.filter(h => !/^\s*(\/\/|\*)/.test(h.text)).sort((a, b) => rankDefinition(b, name) - rankDefinition(a, name))
@@ -87,7 +87,7 @@ function ownerLine(r, file) {
 }
 
 async function storyIndex(r, within) {
-  const headings = prefiltered(['title:', 'export const '], "^\\s*title:\\s*['\"]", '^export const [A-Z]')
+  const headings = prefiltered(['title:', 'export const '], "^[[:space:]]*title:[[:space:]]*['\"]", '^export const [A-Z]')
   const hits = await r.grep(headings, ['*.stories.tsx', '*.stories.ts', '*.stories.jsx', '*.stories.js'], within)
   const stories = new Map()
   for (const h of hits) {

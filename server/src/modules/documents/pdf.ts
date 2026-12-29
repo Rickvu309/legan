@@ -443,10 +443,11 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
       if (unit.kind === 'row') placeRow(unit, unit.index === unit.table.table.rows.length - 1)
       else placeParagraph(unit)
     })
+    return page
   }
 }
 
-export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> {
+async function pdfOf(bytes: Uint8Array, at: Date, lang: string): Promise<{ bytes: Uint8Array; pages: number }> {
   const word = await readWord(bytes)
   const settings = {
     autoFirstPage: false, ignoreOrientation: true, font: null as unknown as string, pdfVersion: '1.7' as const, lang, displayTitle: true,
@@ -455,11 +456,13 @@ export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANG
   const pdf = new PDFDocument(settings) as Pdf
   const chunks: Buffer[] = []
   const done = new Promise<void>((resolve, reject) => { pdf.on('data', (chunk: Buffer) => chunks.push(chunk)); pdf.on('end', resolve); pdf.on('error', reject) })
-  createFlow(pdf, word, createFonts())()
+  const pages = createFlow(pdf, word, createFonts())()
   pdf.end()
   await done
-  return new Uint8Array(Buffer.concat(chunks))
+  return { bytes: new Uint8Array(Buffer.concat(chunks)), pages }
 }
+
+export const wordToPdf = async (bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> => (await pdfOf(bytes, at, lang)).bytes
 
 function opens(jpg: Uint8Array): boolean {
   try {
@@ -471,8 +474,16 @@ function opens(jpg: Uint8Array): boolean {
 
 const since = (began: number) => () => performance.now() - began
 
-export async function exportPdf(document: ExportableDocument, { at, limits = DECODE_LIMITS, spent = since(performance.now()) }: { at: Date; limits?: DecodeLimits; spent?: () => number }): Promise<ExportedFile> {
+type PdfOptions = { at: Date; limits?: DecodeLimits; spent?: () => number }
+
+async function fromDocument(document: ExportableDocument, { at, limits = DECODE_LIMITS, spent = since(performance.now()) }: PdfOptions): ReturnType<typeof pdfOf> {
   if (tooManyPdfCells(document.body)) throw tooLarge()
   const word = await exportDocx({ ...document, body: forPdf(document.body, { limits, spent, opens }) }, { at })
-  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at, LANGUAGE_MARK[languageOf(document)]) }
+  return pdfOf(word.bytes, at, LANGUAGE_MARK[languageOf(document)])
+}
+
+export const pagesOf = async (document: ExportableDocument, options: PdfOptions): Promise<number> => (await fromDocument(document, options)).pages
+
+export async function exportPdf(document: ExportableDocument, options: PdfOptions): Promise<ExportedFile> {
+  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: (await fromDocument(document, options)).bytes }
 }
