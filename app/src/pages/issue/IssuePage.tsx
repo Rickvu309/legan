@@ -935,7 +935,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + nameOf(r.who)}>
-              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id={r.who} size={18} /></span><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
               <div className="cm-body" data-comment={r.id}>{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
@@ -948,7 +948,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id="legan" size={18} /></span><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt={!replied && !!thread?.skipFirstPrompt} />
             </div>

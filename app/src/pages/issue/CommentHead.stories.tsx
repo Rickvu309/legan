@@ -181,6 +181,8 @@ export const IssueLongReplyHeadAt320: Story = {
     const when = [...head.children].at(-1)!
     await waitFor(() => {
       oneRow(head, [head.querySelector('.avatar')!, name, when], 'the reply')
+      expect(head.querySelector('.avatar')!.closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(name.closest('[aria-hidden="true"]')).toBeNull()
       expect(box(when).right, 'the reply time ends inside the card').toBeLessThanOrEqual(box(card).right + .5)
       expect(isCut(when), 'the reply time shows whole').toBe(false)
       expect(isCut(name), 'the long name is cut').toBe(true)
