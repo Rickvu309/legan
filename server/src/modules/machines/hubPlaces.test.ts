@@ -136,3 +136,10 @@ test('a teammate’s hub needs a runner that knows teammates, whatever the hub l
   const asked = hubTargetFor({ machine: 'laptop', account: 'claude/hub/guest_1', repository: REPO, model: null } as never, [computer({ runnerVersion: older })], byCode({}, [], older), null)
   assert.deepEqual('block' in asked && [asked.block.reason, asked.block.text], ['runner_outdated', 'Legan on Laptop is too old to use a hub. It updates itself when it is idle.'])
 })
+
+test('a place on a computer whose update needs a command carries that, and no other place does', () => {
+  const older = { runnerVersion: '0.2.36', updateAvailable: true, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }
+  const marks = (changes: object) => places({ ...older, ...changes }).map(place => [place.state, place.needsCommand])
+  assert.deepEqual(marks({ notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } }), [['runner_outdated', true]])
+  for (const other of [{}, { notTaken: { version: LATEST_RUNNER_VERSION, why: 'not_started' } }]) assert.deepEqual(marks(other), [['runner_outdated', undefined]])
+})

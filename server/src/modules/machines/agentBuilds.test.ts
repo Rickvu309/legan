@@ -106,3 +106,14 @@ test('an own AI address builds with the same agents, and says the same when its 
   changesCodex(t, { builds: false })
   assert.deepEqual([answer(), place()], [{ reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Codex yet. Choose an account of another agent.' }, 'agent_not_ready'])
 })
+
+const addressOnOlder = (changes: Partial<Computer>) => {
+  const one = computer({ name: 'Desk', repos: REPOS, runnerVersion: '0.2.16', updateAvailable: true, ...changes })
+  const row: OwnSource = { id: newId('asrc'), account_id: newId('acct'), machine_id: one.id as MachineId, local_id: 'local', agent: 'codex', name: 'Work key', kind: 'key', host: 'ai.example', model: 'one', rev: 1, refused_rev: null, problem: null, is_on: true, held: false, version: 1, gone_at: null, shown: null }
+  return withAddresses(workTargets([one], [], REPOSITORY), [one], [row]).accounts[row.id]?.block?.text
+}
+
+test('an own AI address on a computer whose Legan is too old says how that computer gets its update', () => {
+  assert.equal(addressOnOlder({}), 'Legan on Desk is too old for “Work key”. It updates itself when it isn’t working.')
+  assert.equal(addressOnOlder({ notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' }, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }), 'Legan on Desk is too old for “Work key”. The computer’s page in Legan shows the command for the update.')
+})

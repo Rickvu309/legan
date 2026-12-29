@@ -81,8 +81,8 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
     const { code } = await computers.createPairingCode(accountId, owner)
     const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name, os }) })
     const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
-    const commands = async (running: string[] = [], legan = version): Promise<RunnerCommand[]> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running, version: legan, accounts }) })
+    const commands = async (running: string[] = [], legan = version, more: object = {}): Promise<RunnerCommand[]> => {
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents, running, version: legan, accounts, ...more }) })
       if (res.status !== 200) throw new Error(`poll answered ${res.status}: ${await res.text()}`)
       return ((await res.json()) as { commands: RunnerCommand[] }).commands
     }

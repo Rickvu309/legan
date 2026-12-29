@@ -1,6 +1,7 @@
 import { hashOf } from './pages.ts'
 import type { AgentId, SourcePlace, SourceState } from '../../../../shared/index.ts'
 import { can, firstAble, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
+import { untilUpdated } from '../../platform/updates/updates.ts'
 import type { Computer } from '../machines/index.ts'
 
 export type Readiness = { is: 'ready' } | { is: 'other_only'; choose: { agent: AgentId; computer: string } | null } | { is: 'off'; until: string; since: Date | null }
@@ -36,13 +37,13 @@ export function toTalk(ready: Readiness, agent: AgentId, routed = false): string
   return `${choose ? `${nameOf(choose.agent)} is ready on “${choose.computer}”. ${how}` : `To talk with me here, connect a computer with ${nameOf(agent)}.`} Until then, each message becomes a piece of work.`
 }
 
-export type Wait = { agent?: AgentId; state: string; computer: string | null; guest?: true; unnamed?: SourcePlace['unnamed'] } | { refused: { reason: string; text: string } }
+export type Wait = { agent?: AgentId; state: string; computer: string | null; guest?: true; unnamed?: SourcePlace['unnamed']; needsCommand?: true } | { refused: { reason: string; text: string } }
 
 type Until = { about: string; until: string; since: Date | null }
 
 const anywhere = (name: string): string => `${name} is ready on one of your computers`
 
-type Says = (computer: string, name: string, guest?: true) => string
+type Says = (computer: string, name: string, guest?: true, command?: boolean) => string
 
 const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Record<string, Says>> = {
   offline: computer => `${computer} is on`,
@@ -50,7 +51,7 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Rec
   agent_missing: (computer, name) => `${name} is ready on ${computer}`,
   agent_not_ready: (computer, name) => `${name} is ready on ${computer}`,
   agent_outdated: (computer, name) => `${name} is up to date on ${computer}`,
-  runner_outdated: computer => `Legan on ${computer} has updated itself. It does that when it is idle`,
+  runner_outdated: (computer, _name, _guest, command = false) => untilUpdated(computer, command),
   windows: (_computer, name) => noWindows(name),
   signed_out: (computer, name) => `you sign in to ${name} on ${computer}`,
   expired: (computer, name) => `you sign in to ${name} again on ${computer}`,
@@ -80,9 +81,10 @@ export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindow
     return { about: `unnamed:${notOwn ? 'own_account' : wait.unnamed}:${hashOf(computer)}`, until, since: null }
   }
   const ready = readiness(all, triesWindows, agent)
+  const command = wait.state === 'runner_outdated' && !!wait.needsCommand
   if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined
-    return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer', name, wait.guest) ?? anywhere(name), since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
+    return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}${command ? ':command' : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer', name, wait.guest, command) ?? anywhere(name), since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
   }
   return ready.is === 'off' ? { about: 'off', until: ready.until, since: ready.since } : { about: 'off', until: anywhere(name), since: null }
 }

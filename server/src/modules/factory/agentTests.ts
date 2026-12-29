@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { can, mayPick, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import type { AgentId, TestAgentRun, TestCase, TestedText, TestResult, TestRun, WorkAttempt, WorkOrderStage, WorkSpec, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { proofOf } from './caseLinks.ts'
@@ -118,7 +119,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     const computer = (await records.get(accountId, 'computers', target.machine, { tx }))?.data
     const cases = asked.map(one => one.id)
     const work: WorkSpec = { action: 'test', order: attempt.order, key: order.key, attempt: attempt.n, testRun: id, repository: attempt.repository, commit: head, cases, account: target.account, proxy: null }
-    if (!computer || machines.tooOldFor({ ...computer, id: target.machine as MachineId, name: target.machineName }, work, [], [])) throw new HttpError(409, 'runner_outdated', `Legan on ${target.machineName} is too old to test. It updates itself when it is idle, so try again later.`)
+    if (!computer || machines.tooOldFor({ ...computer, id: target.machine as MachineId, name: target.machineName }, work, [], [])) throw new HttpError(409, 'runner_outdated', `Legan on ${target.machineName} is too old to test. ${howItUpdates('idle_retry', !!computer && needsCommand(computer))}`)
     const texts: TestedText[] = []
     for (const { data } of asked) texts.push(await results.textOf(tx, accountId, data))
     const checks = computer.repos?.find(repo => repo.key === attempt.repository)?.checks ?? []

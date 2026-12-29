@@ -2,13 +2,14 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
-import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
+import type { Computer, WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
+import { howItUpdates } from '../../platform/updates/updates.ts'
 import { isUnclear, UNREAD, usesPlanOnly, type AccountNow } from './accounts.ts'
 import { notOwnAccount } from './whose.ts'
 import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
-import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
+import { isBehind, SAYS_UNSURE_FROM, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
 const START_WITHIN_MS = 2 * 60_000
@@ -41,7 +42,7 @@ type GrantRow = {
   ended_reason: string | null
 }
 
-type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null }
+type Side = { id: MachineId; name: string; revoked: boolean; paused: boolean; online: boolean; silent: boolean; proxy: string | null; version: string | null; command: boolean }
 type Moment = 'issue' | 'open' | 'redeem' | 'beat'
 
 const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i).nullable()
@@ -112,22 +113,22 @@ function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, mom
   if (moment === 'beat' || !account || caller.id === holder.id) return null
   if (neverLends(account.agent)) return refusal('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet. Choose another account, then run the work order again.`)
   if (!tooOldToLend(account.agent, holder.version)) return null
-  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
+  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. ${howItUpdates('order_again', holder.command)}`)
 }
 
 export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
   const { db, clock } = platform
 
   async function side(tx: Tx, owner: AccountId, id: MachineId): Promise<Side | null> {
-    const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null }>(
-      'select name, revoked_at, paused_at, last_seen_at, proxy, runner_version from machines_computers where id = $1 and account_id = $2',
+    const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
+      'select name, revoked_at, paused_at, last_seen_at, proxy, runner_version, not_taken from machines_computers where id = $1 and account_id = $2',
       [id, owner],
     )
     const row = rows[0]
     if (!row) return null
     const online = freshness(row.last_seen_at, clock.now()).status === 'online'
     const silent = !row.last_seen_at || clock.now().getTime() - row.last_seen_at.getTime() >= SILENT_MS
-    return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version }
+    return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken) }
   }
 
   async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id'>, moment: Moment) {

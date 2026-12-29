@@ -5,11 +5,12 @@ import { z } from 'zod'
 import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
 import type { AgentId, AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { agentBlock, buildBlock, computerBlock, needingNoSignIn, notForBuilds, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
-import { computerState, uncheckedAt } from './sources.ts'
+import { commandAt, computerState, uncheckedAt } from './sources.ts'
 import { computerOwner, ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
@@ -97,17 +98,17 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
     const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'runner_outdated_for_agent' ? 'runner_outdated' : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
-    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
+    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), ...commandAt(computer), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
 }
 
-const SAYS: Partial<Record<SourceState, (name: string, computer: string, program: string) => { reason: WorkFailure; text: string }>> = {
+const SAYS: Partial<Record<SourceState, (name: string, computer: string, program: string, command: boolean) => { reason: WorkFailure; text: string }>> = {
   sources_off: name => ({ reason: 'source_missing', text: `Legan isn’t using AI addresses of your own at the moment, so “${name}” can’t be used. Choose another AI.` }),
   source_removed: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is no longer on ${computer}. Choose another AI, or add it there again.` }),
   source_off: (name, computer) => ({ reason: 'source_missing', text: `“${name}” is off. Turn it on in Settings, Computers, ${computer}.` }),
   key_refused: (name, computer) => ({ reason: 'source_refused', text: `“${name}” refused its key. Change the key on ${computer}.` }),
   company_settings: (name, computer, program) => ({ reason: 'source_managed', text: `Company settings on ${computer} decide which AI ${program} uses, so “${name}” can’t be used there.` }),
-  runner_outdated: (name, computer) => ({ reason: 'runner_outdated', text: `Legan on ${computer} is too old for “${name}”. It updates itself when it isn’t working.` }),
+  runner_outdated: (name, computer, _program, command) => ({ reason: 'runner_outdated', text: `Legan on ${computer} is too old for “${name}”. ${howItUpdates('not_working', command)}` }),
   agent_missing: (_name, computer, program) => ({ reason: 'agent_missing', text: `${program} isn’t installed on ${computer}. Install it there.` }),
   agent_outdated: (_name, computer, program) => ({ reason: 'agent_outdated', text: `${program} on ${computer} is too old to build. Update it there.` }),
   agent_not_ready: (_name, computer, program) => ({ reason: 'sandbox_unavailable', text: `${program} can’t run a build on ${computer} yet. Settings, Computers says what to fix there.` }),
@@ -121,7 +122,7 @@ function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkB
   if (program?.reason === 'runner_outdated_for_agent') return program
   const at = place?.buildState ?? place?.state ?? 'source_removed'
   if (at === 'ready') return null
-  const says = SAYS[at]?.(row.name, computer.name, nameOf(row.agent)) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
+  const says = SAYS[at]?.(row.name, computer.name, nameOf(row.agent), needsCommand(computer)) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
   return { ...says, about: 'account' }
 }
 

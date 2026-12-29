@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
-import type { RunnerCommand, RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import { chat, CLAUDE, CODEX } from './testing/chat.ts'
 
@@ -165,6 +165,21 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with a 
   c.at(6000)
   await c.handle.look()
   assert.equal((await computer.poll([], KNOWS_CHATS)).length, 1)
+})
+
+test('when the update of an older Legan turns out to need a command, Legan says that once too', async t => {
+  const c = await chat(t, { ownRuns: true, router: true })
+  const computer = await c.computer('Office Mac', [CLAUDE], '0.2.30')
+  await c.write(WORDS)
+  const looks = async () => { for (let i = 0; i < 2; i++) { c.at(6000); await c.handle.look() } }
+  await looks()
+  assert.deepEqual(await c.said(), ['I’ll answer when Legan on Office Mac has updated itself. It does that when it is idle.'])
+  await computer.commands([], '0.2.30', { notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } })
+  await looks()
+  assert.deepEqual(await c.said(), ['I’ll answer when Legan on Office Mac is updated. The computer’s page in Legan shows the command for it.'])
+  await computer.commands([], '0.2.30')
+  await looks()
+  assert.deepEqual(await c.said(), [], 'neither is said twice')
 })
 
 for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with only a Windows computer Legan says once what it needs, and a Mac beside it answers`, async t => {
