@@ -67,6 +67,19 @@ test('on a computer with both programs, a block on an account leads to the row o
   }
 })
 
+test('a sandbox that can’t start names an agent that needs it, never Claude Code, which builds without', () => {
+  const says = (agent?: AgentAccount['agent']) => explainBlock(block('sandbox_unavailable', 'computer').block, { computer: 'Studio Mac', ...(agent && { agent }) }).says
+  for (const agent of [undefined, 'claude', 'codex'] as const) assert.equal(says(agent), 'Studio Mac can’t start its sandbox, and Legan never runs Codex without one.', agent)
+})
+
+test('an account that can’t build there, or can’t be lent, says so and leads to another account', () => {
+  const other = { text: 'Choose another account.', action: { does: 'choose_account', label: 'Choose account' } }
+  for (const [reason, says] of [['agent_not_for_builds', 'Codex can’t build on Workstation yet.'], ['account_not_lent', 'Legan can’t lend a Codex account to another computer yet.']] as const) {
+    const found = explainBlock({ reason: reason as WorkBlock['reason'], about: 'account', text: 'The server’s words.' }, { computer: 'Studio Mac', accountComputer: 'Workstation', agent: 'codex' })
+    assert.deepEqual([found.reason, found.says, found.fix], [reason, says, other])
+  }
+})
+
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
   assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)
