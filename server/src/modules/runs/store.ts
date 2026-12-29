@@ -876,10 +876,10 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
   if (end < 0) return row.prompt
   const slides = agent?.can.slideTools ? agent : null
   const checks = slides
-    ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)] : []
+    ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
   const forSlides = slides && buildsSlides(tools) ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
-  const rules = [...checks, ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
+  const rules = [...checks, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
   const own = slides ? toolsNamedFor(written, slides.toolPrefix) : written
   return own + rules.join('') + row.prompt.slice(end)
