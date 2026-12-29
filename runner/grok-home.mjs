@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fence } from './grok-fence.mjs'
@@ -186,12 +186,18 @@ export function guardInForce(inspected, home) {
   return own.length === 1 && own[0].event === 'pre_tool_use' && own[0].target === SHELL && (own[0].matcher ?? null) === null
 }
 
+const SET_FOR_THE_PERSON = ['requirements.toml', 'team_hooks.json']
+const isMissing = path => { try { lstatSync(path); return false } catch (error) { return ['ENOENT', 'ENOTDIR'].includes(error.code) } }
+const MOST_FOR_RULES = 450_000
+const onTheLine = args => args.reduce((all, one) => all + Buffer.byteLength(one) + 9, 0)
+
 export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], checking = false, prove, signal }) {
   signal?.throwIfAborted()
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
+  if (!grokHomes().flatMap(place => SET_FOR_THE_PERSON.map(name => join(place, name))).every(isMissing)) throw problem('Your Grok Build folder on this computer has rules that Legan’s work would leave out, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
   const folder = realpathSync(cwd)
   const never = [...new Set([...grokHomes(), grokHome()])]
   if ([...never, grokSignIn()].map(place => landing(place)).some(place => holds(place, folder) || holds(folder, place))) throw problem(`${NOT_CLOSED} The folder of the work holds a sign-in or lies beside one.`, 'computer_folder')
@@ -200,6 +206,7 @@ export async function openGrokHome({ command, cwd, conversation, web = false, cl
   const shut = [...new Set([...never, ...closedPlaces(), grokSignIn()].map(place => landing(place)))].filter(place => given.some(open => holds(open, place)))
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
+  if (onTheLine(args) > MOST_FOR_RULES) throw problem('The path to the folder of this work is too long for Grok Build, so the work didn’t start. Move or rename the folder so that its path is shorter, set LEGAN_HOME to a shorter path if it is Legan’s own, or choose another agent.', 'computer_folder')
   const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() })
   try {
     const env = grokEnv(home)
