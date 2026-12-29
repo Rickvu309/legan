@@ -27,7 +27,7 @@ const saysOf = ({ id, title, kind, n, unchecked }: ResultItem, kept: boolean): s
 export const issueResults: ResultsOf = (issues, { activity, documents, documentVersions, session }) => {
   const entries = issues.flatMap(issue => (activity[issue] ?? []).filter(finished)).sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
   const named = new Set(entries.map(entry => entry.document))
-  const docs = new Map(readableDocuments(documents.filter(doc => named.has(doc.id) && !doc.sample), session.me).map(doc => [doc.id, doc]))
+  const docs = new Map(readableDocuments(documents.filter(doc => named.has(doc.id) && !doc.sample), session).map(doc => [doc.id, doc]))
   const byRun = runDocuments([...docs.values()], (documentVersions ?? []).filter(version => docs.has(version.document)))
   const latest = new Map<string, IssueResult>()
   for (const entry of entries) {

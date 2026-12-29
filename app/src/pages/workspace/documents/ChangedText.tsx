@@ -7,6 +7,7 @@ import { diffWords } from './docDiff.ts'
 import { numericColumns } from './docxText.ts'
 import './editorIcons.ts'
 import './Editor.css'
+import { canOpen, linkedName } from './documentState.ts'
 import { RunText } from './HistoryParts.tsx'
 import { openLink } from './links.ts'
 import { StillPicture } from './PictureBlock.tsx'
@@ -119,15 +120,17 @@ function TableText({ block, before, state, mark, aside }: Drawn & { block: Table
 
 function LinkText({ block, state, mark, aside }: Drawn & { block: Extract<Block, { type: 'issue' | 'doc' }> }) {
   const issue = useStore(s => block.type === 'issue' ? s.issues.find(one => one.id === block.ref) : undefined)
-  const doc = useStore(s => block.type === 'doc' ? s.documents.find(one => one.id === block.ref) : undefined)
+  const readable = useStore(s => block.type === 'issue' || canOpen(s, block.ref))
+  const document = useStore(s => block.type === 'doc' ? linkedName(s, block) : '')
   const path = `/${block.type === 'issue' ? 'issue' : 'document'}/${block.ref}`
-  const name = block.type === 'issue' ? issue?.title || 'Issue' : doc?.title || 'Document'
+  const name = block.type === 'issue' ? issue?.title || 'Issue' : document
+  const text = <span>{state === 'added' ? <ins>{name}</ins> : state === 'removed' ? <del>{name}</del> : name}</span>
   return (
     <div className="ws-linkblock ed-node" {...mark}>
-      <a href={hrefTo(path)} onClick={openLink(path, navigate)}>
+      {readable ? <a href={hrefTo(path)} onClick={openLink(path, navigate)}>
         <Icon name={block.type === 'issue' ? 'issue' : 'docRow'} />{issue && <StatusIcon status={issue.status} />}{block.type === 'issue' && <span className="wx-id">{block.ref}</span>}
-        <span>{state === 'added' ? <ins>{name}</ins> : state === 'removed' ? <del>{name}</del> : name}</span>
-      </a>
+        {text}
+      </a> : <span className="wx-gone"><Icon name="docRow" />{text}</span>}
       {aside}
     </div>
   )
