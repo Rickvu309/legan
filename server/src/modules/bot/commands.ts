@@ -1,10 +1,10 @@
 import type { AccountId, Platform, Queryable, Tx } from '../../platform/index.ts'
-import { nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
 import { behindNeed, MOST_SHOWN, moreInLegan, nowText, type NeedsReader } from './needs.ts'
 import type { Notices } from './notices.ts'
+import { wordsIn } from './shortReplies.ts'
 import type { Dropped } from './steps.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
@@ -37,9 +37,6 @@ export function commandIn(text: string): Command | null {
 const AFTER_STOP = new Set(['please', 'now', 'it', 'this', 'that', 'all', 'everything', 'work', 'đi', 'nhé', 'ngay', 'lại', 'hết'])
 const POINTS_AT_ONE = new Set(['it', 'this', 'that'])
 const MOST_AFTER_STOP = 3
-const STOP_ALONE = new Set(['stop', 'stop please', 'stop it', 'dừng', 'dừng lại'])
-
-const wordsIn = (text: string): string[] => nfc(text).toLowerCase().split(/[\s,.!]+/).filter(Boolean)
 
 function meansStop(rest: string): boolean {
   const words = wordsIn(rest)
@@ -47,8 +44,6 @@ function meansStop(rest: string): boolean {
 }
 
 export const stopsOne = ({ name, rest }: Command): boolean => name === 'stop' && wordsIn(rest).some(word => POINTS_AT_ONE.has(word))
-
-export const isStopAlone = (text: string): boolean => STOP_ALONE.has(wordsIn(text).join(' '))
 
 export const WHAT_STOP_DOES = 'I haven’t stopped anything. Send /stop to stop my answer, the work you started here and your waiting messages. To stop one piece of work, open it in Legan.'
 

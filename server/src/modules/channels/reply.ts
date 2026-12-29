@@ -536,9 +536,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!t) return
     const key = keyOfNotice(n)
     const asNew = n.joined === 'newest' ? ' To make this a new issue instead, send /new and your request.' : ''
+    const isHowFar = n.busy && n.quiet === true && !n.bare
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
+      const text = isHowFar ? 'Legan has not finished your request yet. Open Legan to see it.' : n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [], closed: true }, 'legan')
       return
     }
@@ -562,6 +563,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = said.join('\n') || null
     } else if (n.bare) {
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
+    } else if (isHowFar) {
+      const current = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
+      const why = await waitingLine(n.accountId, current)
+      text = current && current.state !== 'queued' ? `Legan is still working on ${item}.` : `${item} has not started yet.${why ? ` ${why}` : ''}`
     } else if (n.busy) {
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
       if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as canceled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`

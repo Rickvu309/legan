@@ -55,11 +55,11 @@ function quoteIn(lines: readonly string[], from: RegExp = HEADER_FROM): Quote | 
   return { start, marked: true }
 }
 
-function withoutSignature(lines: readonly string[], name: string | null): string[] {
+function withoutSignature(lines: readonly string[], name: string | null, keepsClosing = false): string[] {
   const written = lines.map(line => line.trim())
   const signed = written.findIndex(line => SIGNATURE_LINE.test(line) || (name !== null && line.toLowerCase().replace(/[,.]$/, '') === name.toLowerCase()))
   const kept = (signed < 0 ? written : written.slice(0, signed)).filter(line => line && !DEVICE.test(line) && !PICTURE.test(line))
-  if (signed < 0) return kept
+  if (signed < 0 || keepsClosing) return kept
   while (CLOSING.test(kept.at(-1) ?? '')) kept.pop()
   return kept
 }
@@ -73,17 +73,20 @@ function subjectIsTheirs(mail: Written, lines: readonly string[]): boolean {
   return !lines.some(line => HEADER_LINE.test(line) && line.replace(/^[^:：]*[:：]\*?/, '').trim() === subject)
 }
 
-function wordsIn(mail: Written, from: RegExp): string[] {
+function wordsIn(mail: Written, from: RegExp, keepsClosing = false): string[] {
   const lines = mail.text.split(/\r?\n/)
   const quote = quoteIn(lines, from)
   const above = quote ? lines.slice(0, quote.start) : lines
   const below = quote?.marked ? lines.slice(lines.findIndex(line => MARKED.test(line))).filter(line => !MARKED.test(line)) : []
-  return [...(subjectIsTheirs(mail, lines) ? [mail.subject.trim()] : []), ...withoutSignature(above, mail.name), ...withoutSignature(below, mail.name)]
+  return [...(subjectIsTheirs(mail, lines) ? [mail.subject.trim()] : []), ...withoutSignature(above, mail.name, keepsClosing), ...withoutSignature(below, mail.name, keepsClosing)]
 }
 
 export const saysSomething = (mail: Written): boolean => wordsIn(mail, HEADER_FROM).length > 0
 
-export const ownWords = (mail: Written): string[] => wordsIn(mail, ANY_HEADER_FROM)
+export function ownWords(mail: Written): string[] {
+  const words = wordsIn(mail, ANY_HEADER_FROM)
+  return words.length ? words : wordsIn(mail, ANY_HEADER_FROM, true)
+}
 
 export function aboveQuote(text: string): string {
   const lines = text.split('\n')

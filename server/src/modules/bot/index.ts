@@ -9,7 +9,7 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
-import { commandIn, createCommands, isAnswering, isStopAlone, stopsOne, WHAT_STOP_DOES, type StopWork } from './commands.ts'
+import { commandIn, createCommands, isAnswering, stopsOne, WHAT_STOP_DOES, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
@@ -29,6 +29,7 @@ import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
 import { agreedTitle, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { isStopAlone, shortReply, type ShortReply } from './shortReplies.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -58,6 +59,7 @@ export type BotHandle = {
   isOn(accountId: AccountId): boolean
   openAmong(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>>
   route(accountId: AccountId, typed: string, repliesTo?: readonly string[], heard?: HeardIn | null): Promise<Route>
+  shortReply(text: string): ShortReply | null
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
@@ -197,6 +199,7 @@ export const bot: Module<BotHandle> = {
         if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
+      shortReply,
       lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         await lockConversation(tx, accountId)

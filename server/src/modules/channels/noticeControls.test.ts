@@ -774,7 +774,7 @@ test('with reading off, an issue whose notice the person answered is named with 
     return run.prompt
   }
   assert.doesNotMatch(await asked('What is new?'), /Client memo|Fire the accountant/)
-  await write('Thanks', { reply_to_message: { message_id: 4242 } })
+  await write('Add the date', { reply_to_message: { message_id: 4242 } })
   await computer.finish(await claimed(), 'Ready.')
   await drain()
   const prompt = await asked('And now?')

@@ -6,6 +6,7 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, NewestItem, Placement, Standard } from './channel.ts'
 import { ANSWERED_WITHIN_MS, isAllThere, type Queue, type InboundClaim } from './queue.ts'
+import { createShortReplies, type Settled } from './shortReply.ts'
 import { isWorking, NOT_STARTED, type Attached, type Steps } from './steps.ts'
 import { recentThreadsInChat, saveThread } from './store.ts'
 import { inputPaths, titleAgreed, titleFrom, whyTooLarge } from './text.ts'
@@ -25,7 +26,7 @@ export type Joined = 'reply' | 'newest'
 
 export type Notice = { again?: string; accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; tooLarge?: true; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle' | 'shortReply'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
 type Message = Standard<unknown>
 
@@ -73,6 +74,7 @@ function creationTime(value: unknown): number {
 export function createProcessor({ platform, conversation, records, stored, work, queue, channels, steps }: Deps) {
   const { db, log } = platform
   const origin = 'server:channels'
+  const shortReplies = createShortReplies({ conversation, channels, work })
 
   async function liveIssue(accountId: AccountId, id: string, tx?: Tx): Promise<boolean> {
     return (await records.issue(accountId, id, { tx })) !== null
@@ -228,7 +230,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     log.info('channels.repeat', { inboundId: claim.id, workItemId: itemId, accountId: claim.accountId })
   }
 
-  type Placed = { itemId: string; joined: Joined | null; instead: string | null; created: boolean; bare: boolean; quiet: boolean; hasWordsBeside: boolean }
+  type Placed = { itemId: string; joined: Joined | null; instead: string | null; created: boolean; bare: boolean; quiet: boolean; hasWordsBeside: boolean; settled: Settled | null }
 
   async function place(claim: InboundClaim, message: Message, continued: string | null, attached: Attached[], tx: Tx): Promise<Placed | null> {
     const { adapter, descriptor } = channels.of(claim.channel)
@@ -257,14 +259,15 @@ export function createProcessor({ platform, conversation, records, stored, work,
     )
     const isAgain = !there.begun && retry
     const created = !itemId
+    const settled = itemId ? await shortReplies.settle(tx, claim, m, itemId) : null
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached, tx)
     if (isAgain) await ownWords(claim, m, itemId, tx)
     await saveThread(tx, claim.accountId, itemId, m.channel, adapter.columns(m.thread), claim.receivedAt)
     if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside:${itemId}`, id: itemId }, { tx })
     if (!created) await addMessage(claim, m, itemId, attached, isAgain, tx)
-    await steps.wait(claim.id, itemId, Boolean(m.bare), tx)
+    if (!settled) await steps.wait(claim.id, itemId, Boolean(m.bare), tx)
     const quiet = beside === 'words' || (beside === 'question' && (await steps.isAskedAbout(claim.accountId, itemId, claim.id, tx)))
-    return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet, hasWordsBeside: beside === 'words' || beside === 'work' }
+    return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet, hasWordsBeside: beside === 'words' || beside === 'work', settled }
   }
 
   const oneAtATime = <T>(chat: string | null, act: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
@@ -295,14 +298,20 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { tooLarge } = m
     const regular = adapter.repeats === 'always' || m.attachments.length > 0
     const repeat = !tooLarge && (regular || (continued && adapter.repliesByMessage)) ? await repeatOf(claim, m, continued, !regular) : null
-    if (repeat) return finishRepeat(claim, repeat)
+    if (repeat && shortReplies.meantBy(claim, m) !== 'thanks') return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
     if (!placed || (!placed.bare && !(await db.tx(tx => isAllThere(platform, tx, claim))))) {
       log.info('channels.taken_up_again', { inboundId: claim.id, accountId: claim.accountId })
       return
     }
-    const { itemId, joined, instead, created, bare, quiet } = placed
+    const { itemId, joined, instead, created, bare, quiet, settled } = placed
+    if (settled) {
+      if (settled.is === 'how_far') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: true, blockedBy: settled.run, created, quiet: true }, notes)
+      else await queue.finishInbound(claim, itemId)
+      log.info('channels.short_reply', { inboundId: claim.id, workItemId: itemId, is: settled.is, accountId: claim.accountId })
+      return
+    }
     const { run, busy, blockedBy, isPrivate, alone, again } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, ...(again && { again }), busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: !tooLarge && (quiet || alone === true) }), ...(tooLarge && { tooLarge: true }), ...(isPrivate && { isPrivate }) }
     const isGoingOn = tooLarge && !created && ['queued', 'running'].includes(String((await work.latestForIssue(claim.accountId, itemId))?.state))
