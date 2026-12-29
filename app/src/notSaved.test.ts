@@ -98,10 +98,11 @@ const CHANGES: [string, Record<string, unknown>, string][] = [
   ['issues', { dueDate: '2027-01-08' }, 'Your change to the issue “Fix the door” wasn’t saved.'],
   ['projects', { targetDate: '2027-01-08' }, 'Your change to the project “Harbour” wasn’t saved.'],
   ['documents', { project: 'p1' }, 'Your change to the document “Plan” wasn’t saved.'],
+  ['projects', { comments: [{ id: 'c1', who: 'mv', text: 'On time' }] }, 'Your change to the project “Harbour” wasn’t saved.'],
 ]
 
 for (const [collection, fields, words] of CHANGES) {
-  test(`${collection}: a refused change goes back and the person is told once`, async () => {
+  test(`${collection} ${Object.keys(fields)}: a refused change goes back and the person is told once`, async () => {
     for (const refusal of [{ reason: 'invalid_mutation' }, { status: 400 }, { status: 403 }, { status: 404 }, { status: 409 }, { status: 413 }]) {
       const page = await opened(refusal)
       await page.change(collection, rows => rows.map(row => ({ ...row, ...fields })))
