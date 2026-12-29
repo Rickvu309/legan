@@ -425,8 +425,8 @@ function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting
 }
 
 const STARTER = 'coalesce(started_by, account_id) as started_by'
-type Placed = Pick<RunRow, 'id' | 'session_id' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'machine_id' | 'state' | 'claimed_by' | 'claimed_at' | 'queued_cause' | 'mode' | 'started_by'>
-const PLACED = `id, session_id, kind, work, factory, document_id, bound, machine_id, state, claimed_by, claimed_at, queued_cause, mode, ${STARTER}`
+type Placed = Pick<RunRow, 'id' | 'session_id' | 'agent' | 'kind' | 'work' | 'factory' | 'document_id' | 'bound' | 'machine_id' | 'state' | 'claimed_by' | 'claimed_at' | 'queued_cause' | 'mode' | 'started_by'>
+const PLACED = `id, session_id, agent, kind, work, factory, document_id, bound, machine_id, state, claimed_by, claimed_at, queued_cause, mode, ${STARTER}`
 const TAKES_NO_PLACE: ReadonlySet<WorkKind> = new Set(['delivery', 'thread'])
 
 const homeOf = (work: WorkSpec | null, { places }: Known): string | null =>
@@ -438,6 +438,7 @@ const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_
 }
 
 function placedAt(row: Placed, known: Known): string | null {
+  if (!isAgent(row.agent)) return null
   if (row.bound) {
     const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row) })
     return look.waits || known.held(look.machine, row.work) ? null : look.machine
@@ -2977,6 +2978,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await endWithoutRunner(tx, row, removed)
           continue
         }
+        if (!isAgent(row.agent)) {
+          await requeue(tx, row)
+          continue
+        }
         const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding(ended, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
@@ -2989,7 +2994,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await requeue(tx, row)
           continue
         }
-        if ((needsModes(row) || !isAgent(row.agent)) && !mayTake(row, caller, triesWindows(poll.accountId))) {
+        if (needsModes(row) && !mayTake(row, caller, triesWindows(poll.accountId))) {
           await requeue(tx, row)
           continue
         }

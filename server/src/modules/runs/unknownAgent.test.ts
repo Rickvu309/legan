@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
-import { AGENTS, bench, REPO } from './testing/router.ts'
+import { AGENTS, bench, REPO, RUNNER } from './testing/router.ts'
 
 const LATER = 'later-agent'
 const PROGRAMS = [...AGENTS, { id: LATER, name: 'Later Agent', version: '3.0.0' }]
@@ -15,6 +15,14 @@ async function storedFor(s: Bench, id: string, more = '') {
     [id, LATER],
   )
 }
+
+function alsoSignedIn(s: Bench, more: object = {}) {
+  const signIns = s.machines.signIns
+  s.machines.signIns = (async (...asked: Parameters<typeof signIns>) =>
+    (await signIns(...asked)).flatMap(one => (one.agent === 'claude' ? [one, { ...one, id: `${one.id}x`, agent: LATER, mark: 'f'.repeat(64), ...more }] : [one]))) as typeof signIns
+}
+
+const UNKNOWN = 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.'
 
 const polled = async (s: Bench, on: Awaited<ReturnType<Bench['computer']>>, running: string[] = []) =>
   (await s.poll(on, undefined, running, PROGRAMS)).flatMap(command => (command.type === 'run' ? [command.run] : []))
@@ -37,7 +45,7 @@ for (const router of [true, false]) {
     const kept = await s.run(waiting.id)
     assert.equal(kept.state, 'queued')
     assert.equal(kept.agent, LATER)
-    assert.equal(kept.queuedReason, 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.')
+    assert.equal(kept.queuedReason, UNKNOWN)
     const shown = await s.record(s.person.accountId, 'agentRuns', waiting.id)
     assert.equal(shown?.['agent'], LATER)
     assert.equal(shown?.['state'], 'queued')
@@ -46,8 +54,7 @@ for (const router of [true, false]) {
   test(`${said}, a whole poll goes on when one of two runs is for an agent the server doesn’t know and is signed in there`, async () => {
     const s = await bench({ router })
     const laptop = await s.computer('laptop')
-    const signIns = s.machines.signIns
-    s.machines.signIns = (async (...asked: Parameters<typeof signIns>) => (await signIns(...asked)).flatMap(one => (one.agent === 'claude' ? [one, { ...one, id: `${one.id}x`, agent: LATER, mark: 'f'.repeat(64) }] : [one]))) as typeof signIns
+    alsoSignedIn(s)
     const first = await s.start()
     await storedFor(s, first.id)
     await s.platform.db.query('update runs_runs set bound = null where id = $1', [first.id])
@@ -55,6 +62,60 @@ for (const router of [true, false]) {
 
     assert.deepEqual((await polled(s, laptop)).map(run => run.id), [second.id])
     assert.equal((await s.run(first.id)).state, 'queued')
+  })
+
+  for (const [which, columns] of [['no computer', 'bound = null, machine_id = null'], ['this computer', 'bound = null, machine_id = $2']] as const) {
+    test(`${said}, a computer gets its other work after six runs that name ${which}, for an agent it is signed in to and the server doesn’t know`, async () => {
+      const s = await bench({ router })
+      const laptop = await s.computer('laptop')
+      alsoSignedIn(s)
+      const waiting: string[] = []
+      for (let i = 0; i < 6; i++) {
+        const { id } = await s.start()
+        await storedFor(s, id)
+        await s.platform.db.query(`update runs_runs set ${columns} where id = $1`, columns.includes('$2') ? [id, laptop.machineId] : [id])
+        waiting.push(id)
+      }
+      const other = await s.start()
+
+      assert.deepEqual((await polled(s, laptop)).map(run => run.id), [other.id])
+      await s.settled()
+      const { rows } = await s.platform.db.query<{ state: string; agent: string }>('select distinct state, agent from runs_runs where id = any($1)', [waiting])
+      assert.deepEqual(rows, [{ state: 'queued', agent: LATER }])
+    })
+  }
+
+  test(`${said}, a run given just before for an agent the server doesn’t know waits and says so when its sign-in has ended`, async () => {
+    const s = await bench({ router })
+    const laptop = await s.computer('laptop')
+    const given = await s.start()
+    assert.deepEqual((await polled(s, laptop)).map(run => run.id), [given.id])
+    await storedFor(s, given.id)
+    alsoSignedIn(s, { refusal: 'account_signed_out' })
+    s.platform.clock.advance(60_000)
+
+    assert.deepEqual((await polled(s, laptop)).map(run => run.id), [])
+    await s.settled()
+    const kept = await s.run(given.id)
+    assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', LATER, UNKNOWN])
+  })
+
+  test(`${said}, a build given just before for an agent the server doesn’t know never says that Legan is too old`, async () => {
+    const s = await bench({ router })
+    const laptop = await s.computer('laptop')
+    const { id: account, source } = await s.keyOf(laptop, 'claude')
+    const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account, proxy: null } as unknown as WorkSpec
+    const build = await s.start({ sessionId: 'wo-1', prompt: 'Build it.', ...(router && { pick: { source, machine: laptop.machineId } }), machineId: laptop.machineId, work })
+    assert.deepEqual((await polled(s, laptop)).map(run => run.id), [build.id])
+    await storedFor(s, build.id)
+    s.platform.clock.advance(60_000)
+
+    const repos = [{ ...RUNNER.repos[0], checks: [{ name: 'online', command: 'check', online: true }] }]
+    assert.deepEqual((await s.poll(laptop, undefined, [], PROGRAMS, { version: '0.2.100', repos })).filter(command => command.type === 'run'), [])
+    assert.doesNotMatch(String((await s.run(build.id)).queuedReason), /too old/)
+    await s.settled()
+    const kept = await s.run(build.id)
+    assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', LATER, UNKNOWN])
   })
 
   test(`${said}, a run given to a computer just before isn’t given again when the server doesn’t know its agent`, async () => {
