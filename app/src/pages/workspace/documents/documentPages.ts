@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import type { Block, Doc, PictureBlock } from '../../../../../shared/index.ts'
 import { documentLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { chartInLanguage, columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { chartInLanguage, columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, nextNumber, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { GRID_INSET, letterhead } from './letterhead.ts'
 import type { Grid } from './letterhead.ts'
 import { layoutOf, pageLook, pageSetup, px } from './pageLook.ts'
@@ -54,7 +54,7 @@ export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, i
   let docTitles: Map<string, string> | undefined, issueTitles: Map<string, string> | undefined
   const body = doc.body || []
   const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...body].map((b): ContentBlock => {
-    n = b.type === 'ol' ? n + 1 : 0
+    n = nextNumber(n, b)
     if (b.type === 'ol') return { ...b, type: 'li', mark: n + '.' }
     if (b.type === 'doc') {
       docTitles ??= linkedTitles(body, 'doc', documents)

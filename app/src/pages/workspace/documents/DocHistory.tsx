@@ -15,6 +15,7 @@ import { keptHere, type AnySlide } from './anySlide.ts'
 import { versionsOf } from './deckSlides.ts'
 import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, rowOf, versionName, versionTitle, type HistoryEntry as Row } from './historyRows.ts'
 import { diffSlides } from './runChanges.ts'
+import { numbersOf } from './revisionCompare.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
 import { authorOf, contentOf, newestApplied, refusalText } from './versionHistory.ts'
@@ -74,11 +75,6 @@ function useBody(doc: Doc, v: Row | undefined, local: boolean, kind: Kind): Body
   if (!local) return { ...loaded, body: loaded.status === 'ready' ? contentOf(kind, loaded.version) : null }
   if (kind === 'deck') return { status: 'ready', body: versionsOf(doc).find(r => r.n === v.n)?.slides ?? NOTHING }
   return { status: 'ready', body: doc.revisions?.find(r => r.n === v.n)?.body ?? NOTHING }
-}
-
-function orderedNumbers(entries: readonly Entry[]) {
-  let count = 0
-  return entries.map(e => ('block' in e && e.block.type === 'ol' && e.kind !== 'removed' ? ++count : (count = 0)))
 }
 
 type DocHistoryDialogProps = { doc: Doc; onClose: () => void; initialFocus?: RefObject<HTMLElement | null>; children: ReactNode }
@@ -249,7 +245,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
       ))}
     </HistoryRail>
   )
-  const numbers = orderedNumbers(entries)
+  const numbers = deck ? [] : numbersOf(entries as readonly BlockEntry[])
   return (
     <DocHistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">

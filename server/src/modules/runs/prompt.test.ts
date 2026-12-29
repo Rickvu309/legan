@@ -219,3 +219,11 @@ test('the text of a document says where a picture stands and what it shows, and 
   const picture = { id: 'pic', type: 'picture', file: 'file_1', alt: ' The harbour\nat night ', width: 4, height: 3 }
   assert.deepEqual(blockLines([{ id: 'a', type: 'p', text: 'Before' }, picture, { ...picture, alt: '' }]), ['Before', '[Picture: The harbour at night]', '[Picture]'])
 })
+
+const step = (text: string, start?: number) => ({ id: text, type: 'ol', text, ...(start && { start }) })
+
+test('the text of a document numbers its steps from the number a list starts at', () => {
+  const between = { id: 'p', type: 'p', text: 'Between' }
+  assert.deepEqual(blockLines([step('One'), between, step('Two', 2), step('Three')]), ['1. One', 'Between', '2. Two', '3. Three'])
+  assert.deepEqual(blockLines([step('One'), between, step('One again')]), ['1. One', 'Between', '1. One again'])
+})
