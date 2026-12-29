@@ -141,8 +141,8 @@ type Told = z.output<ReturnType<typeof pollBody>>
 
 const notByChoice = (agent: string): boolean => !listed(agent)?.byChoice
 
-const namesByChoice = ({ agents, agentsHeld = [], accounts, sources, left }: Told): boolean =>
-  ![...agents.map(({ id }) => id), ...agentsHeld, ...[...accounts ?? [], ...sources ?? [], ...left].map(({ agent }) => agent)].every(notByChoice)
+const namesByChoice = ({ agents, agentsHeld = [], accounts, sources, left }: Told, stored: readonly string[]): boolean =>
+  ![...stored, ...agents.map(({ id }) => id), ...agentsHeld, ...[...accounts ?? [], ...sources ?? [], ...left].map(({ agent }) => agent)].every(notByChoice)
 
 function reportFor({ agents, accounts, sources, left }: Told, os: string, open: Report['open']): Pick<Report, 'agents' | 'missing' | 'accounts' | 'sources' | 'left' | 'open'> {
   const shown = agents.filter(({ id }) => open(id))
@@ -301,13 +301,13 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os }
+      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os, stored: machine.stored }
     }
 
     async function poll(c: Context<Env>) {
-      const { machineId, accountId, owner, os } = await requireMachine(c)
+      const { machineId, accountId, owner, os, stored } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      const body = { ...told, ...reportFor(told, os, namesByChoice(told) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
+      const body = { ...told, ...reportFor(told, os, namesByChoice(told, stored) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {

@@ -99,7 +99,7 @@ for (const grokBuild of [undefined, 'open'] as const) test(`a computer that name
   assert.deepEqual((await s.stored())[0], grokBuild ? ['claude', 'grok'] : ['claude'])
 })
 
-test('the server looks up what is open to an owner only for a poll that names an agent a person has to choose', async t => {
+test('the server looks up what is open to an owner only for an agent a person has to choose, named by the poll or stored for the computer', async t => {
   const s = await connected(t, { grokBuild: 'open' })
   const { openAgents } = s.platform.config
   let asked = 0
@@ -109,6 +109,7 @@ test('the server looks up what is open to an owner only for a poll that names an
   for (const [more, times] of [
     [{}, 0], [{ accounts: [account('claude')], sources: [source], agentsHeld: ['codex', 'somebody'] }, 0],
     [{ agents: [grok] }, 1], [{ agentsHeld: ['grok'] }, 1], [{ accounts: [account('grok')] }, 1], [{ left: [{ agent: 'grok', window: 'week', used: 5, resetsAt: null, agoMs: 0 }] }, 1],
+    [{ accounts: [account('claude')] }, 1],
   ] as const) {
     asked = 0
     await s.poll(more)

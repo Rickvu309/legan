@@ -59,7 +59,7 @@ export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
-  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string } | null>
+  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -215,13 +215,15 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return { token, machineId, ...paired }
     },
 
-    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string } | null> {
-      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; owner: AccountId; name: string; os: string }>(
-        'select id, account_id, coalesce(owner_id, account_id) as owner, name, os from machines_computers where token_hash = $1 and revoked_at is null',
+    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null> {
+      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; owner: AccountId; name: string; os: string; stored: string[] }>(
+        `select id, account_id, coalesce(owner_id, account_id) as owner, name, os,
+           array(select agent from machines_accounts where machine_id = c.id union select agent from machines_sources where machine_id = c.id and gone_at is null) as stored
+         from machines_computers c where token_hash = $1 and revoked_at is null`,
         [sha256(token)],
       )
       const row = rows[0]
-      return row ? { machineId: row.id, accountId: row.account_id, owner: row.owner, name: row.name, os: row.os } : null
+      return row ? { machineId: row.id, accountId: row.account_id, owner: row.owner, name: row.name, os: row.os, stored: row.stored } : null
     },
 
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
