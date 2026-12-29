@@ -14,6 +14,8 @@ export const shown = (chars: string): string => withoutMarks(chars.replace(SIGNE
 export const asWritten = (chars: string): string =>
   withoutMarks(chars) === null ? chars : doom.textToMarkdown({ chars, spans: [], paras: chars.split('\n').map(() => ({})), style: 'body', resize: 'fixed', alignV: 'top' } as Text)
 
+export const afterNumber = (chars: string): string => asWritten(`0${chars}`).slice(1)
+
 export function everyText(value: unknown, change: (chars: string) => string): unknown {
   if (typeof value === 'string') return change(value)
   if (Array.isArray(value)) return value.map(each => everyText(each, change))

@@ -1,7 +1,7 @@
 import * as doom from '@airdesign/doom'
 import { block, BlockPropertyError, problemRules } from '@airdesign/taste'
 import type { SourceSlide } from './engine.js'
-import { asWritten, everyText } from './marks.js'
+import { afterNumber, asWritten, everyText } from './marks.js'
 import { isWhole } from './whole.js'
 
 type Box = { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -111,7 +111,7 @@ function columnPart(setting: Setting, column: { readonly heading: string; readon
 
 function built(setting: Setting, name: string, props: object, box: Box): doom.TreeNode | null {
   try {
-    const tree = block(name, everyText(props, asWritten) as object, { theme: setting.theme, size: PAGE, room: { w: box.w, ...(name === 'column' && { h: box.h }) } })
+    const tree = block(name, props, { theme: setting.theme, size: PAGE, room: { w: box.w, ...(name === 'column' && { h: box.h }) } })
     const given = tree.props as { readonly box: object }
     const node = { ...tree, props: { ...given, box: { ...given.box, ...box } } } as doom.TreeNode
     const { doom: fold, slides } = doom.doomFromTree({ theme: setting.theme, size: PAGE, slides: [{ children: [node] }] })
@@ -143,7 +143,7 @@ function runPart<T>(items: readonly T[], most: number, guess: number, what: stri
 }
 
 function tablePart(setting: Setting, { columns, rows }: NonNullable<SourceSlide['table']>): Part {
-  return runPart(rows, ROWS_MOST, FIRST_ROWS, 'This table', (part, box) => built(setting, 'table', { title: '', rows: [columns, ...(part.length ? part : [columns.map(() => '')])], focus: '', source: '' }, box))
+  return runPart(rows, ROWS_MOST, FIRST_ROWS, 'This table', (part, box) => built(setting, 'table', { title: '', rows: everyText([columns, ...(part.length ? part : [columns.map(() => '')])], asWritten), focus: '', source: '' }, box))
 }
 
 const keyPoint = (points: readonly { readonly label: string; readonly value: number }[]) =>
@@ -164,12 +164,12 @@ function chartPart(setting: Setting, { label, unit, series }: NonNullable<Source
     }
   }
   const said = unit.trim()
-  const suffix = !said || ATTACHED.test(said) ? said : `\u00a0${said}`
+  const suffix = afterNumber(!said || ATTACHED.test(said) ? said : `\u00a0${said}`)
   const focus = keyPoint(series)
   return runPart(series, POINTS_MOST, POINTS_MOST, 'This chart', (part, box) => {
     let blanks = 0
     const rows = part.map(point => [blank(point.label) ? BLANK.repeat(++blanks) : point.label, point.value])
-    return built(setting, 'column', { title: '', subtitle: label, rows, focus: part.some(point => point.label === focus) ? focus : '', suffix, source: '' }, box)
+    return built(setting, 'column', { title: '', subtitle: asWritten(label), rows: everyText(rows, asWritten), focus: part.some(point => point.label === focus) ? asWritten(focus) : '', suffix, source: '' }, box)
   })
 }
 
