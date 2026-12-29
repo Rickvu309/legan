@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { devNull } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { capture } from './checks.mjs'
 import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
+import { real } from './reach.mjs'
 
 const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
@@ -49,6 +50,28 @@ function freshFolder(root, id) {
     }
   }
   throw new Error('This run was given out too many times.')
+}
+
+function folderMark(dir) {
+  try {
+    const stat = lstatSync(dir, { bigint: true })
+    if (stat.isDirectory() && stat.ino && stat.birthtimeNs > 0n) return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+  } catch {}
+  return null
+}
+
+export function freshTestFolder({ id, home, log }) {
+  const root = home.work
+  const dir = freshFolder(root, validFolder(id) ? id : 'run')
+  const mark = folderMark(dir)
+  const release = async () => {
+    const base = real(home.home)
+    if (!mark || !base || root !== join(base, 'work') || real(root) !== root || dirname(dir) !== root ||
+      !/^run_[0-9A-HJKMNP-TV-Z]{26}(?:-[2-9]|-[1-4][0-9]|-50)?$/.test(basename(dir)) ||
+      isHeld(dir) || folderMark(dir) !== mark) return log('kept the test folder because its ownership is uncertain.')
+    await removeTree(dir).catch(() => log('kept the test folder because removal failed.'))
+  }
+  return { dir, kept: null, release }
 }
 
 const nameOf = ({ repository, order, key }) => createHash('sha256').update(JSON.stringify([repository, order ?? key])).digest('hex').slice(0, 20)

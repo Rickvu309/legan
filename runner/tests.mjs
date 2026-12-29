@@ -1,6 +1,6 @@
 import { AGENTS } from './agents.mjs'
 import { builtHere } from './git.mjs'
-import { claimFolder, removeTree } from './place.mjs'
+import { claimFolder, freshTestFolder, removeTree } from './place.mjs'
 import { redact } from './redact.mjs'
 import { unsupported } from './repos.mjs'
 import { splitReport } from './said.mjs'
@@ -70,18 +70,30 @@ async function freshCopy(commit, place, packages) {
   await place.showCommit(commit)
 }
 
+async function testCommand(command, log, place, context, timeout) {
+  try {
+    return await commandRun(command, log, place, false, context, timeout)
+  } catch (error) {
+    place.canRelease = false
+    throw error
+  }
+}
+
 async function startedItself(command, place, context) {
   const [word] = command.replace(SET_FIRST, '').split(' ')
   if (!PLAIN_WORDS.test(command) || /["']/.test(word)) return false
   const found = word.includes('/') ? `test -f ${word} && test -x ${word}` : `command -v ${word}`
-  const { status } = await commandRun(found, null, place, false, context, context.checkMs)
+  const { status } = await testCommand(found, null, place, context, context.checkMs)
   return status === 'passed'
 }
 
 async function whyBlocked({ status, exitCode, reason, needs, noSandbox }, { command, timeout }, place, context) {
   if (status === 'passed') return null
   const problem = noSandbox && await context.sandboxProblem()
-  if (problem) return place.gone = `The safety sandbox stopped working on this computer. ${problem}`
+  if (problem) {
+    if (!context.repo.install && !place.gone) context.log('kept the test folder because the sandbox stopped working.')
+    return place.gone = `The safety sandbox stopped working on this computer. ${problem}`
+  }
   if (status === 'timed_out') return `The command was still running after ${minutes(timeout)}, so Legan stopped it.`
   if (status !== 'failed') return reason ?? 'The command couldn’t start.'
   if (needs) return TRIED_ONLINE
@@ -96,12 +108,13 @@ async function ranOne({ command }, n, commit, place, packages, context, deadline
   try {
     await freshCopy(commit, place, packages)
   } catch (error) {
+    place.canRelease = false
     signal.throwIfAborted()
     return nothing(`Legan couldn’t prepare a fresh copy for this command. ${error.message}`)
   }
   const timeout = Math.min(checkMs, Math.max(1000, Math.ceil(deadline - performance.now())))
   let output
-  const ran = await commandRun(command, text => { output = new Blob([text]) }, place, false, context, timeout)
+  const ran = await testCommand(command, text => { output = new Blob([text]) }, place, context, timeout)
   signal.throwIfAborted()
   const blocked = await whyBlocked(ran, { command, timeout }, place, context)
   signal.throwIfAborted()
@@ -116,19 +129,24 @@ export async function testAttempt(job, context) {
   await mayBuild(job, context)
   if (blocked) throw new WorkError('sandbox_unavailable', `This computer can’t run commands safely, so the agent can’t test here. ${blocked}`)
   if (!await builtHere(repo.path, job.commit)) throw new WorkError('commit_missing', `The commit of attempt ${job.attempt} is no longer in ${repo.key} on this computer, so it can’t be tested.`)
-  const { dir, kept, release } = await claimFolder({ repository: job.repository, order: `test-${job.order}` }, context)
+  const { dir, kept, release } = repo.install
+    ? await claimFolder({ repository: job.repository, order: `test-${job.order}` }, context)
+    : freshTestFolder(context)
+  let place
   try {
     log(`tests ${job.key}, attempt ${job.attempt}, in ${dir}`)
-    const { base, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
+    const base = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
       const problem = await unsupported(repo.path, job.commit)
       if (problem) throw new WorkError('repo_unsupported', problem)
       const base = await must(['rev-parse', '--verify', `${job.commit}^1^{commit}`], { cwd: repo.path, signal }, 'Couldn’t find where the attempt started')
-      return { base, place: await checkout(repo, dir, { base, start: job.commit }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) }) }
+      place = await checkout(repo, dir, { base, start: job.commit }, repo.defaultBranch, { signal, contain: contained, reads: openedTools(repo, log) })
+      return base
     })
     const packages = await packagesFor({ from: null }, base, place, kept, context)
     await freshCopy(job.commit, place, packages)
     onAgent()
     const outcome = await talk({ agent, model, prompt, place, base: job.commit, reads: place.reads, names: [], packages: null, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs: Math.max(1000, Math.ceil(deadline - performance.now())), log })
+    place.canRelease = true
     const plan = readPlan(outcome.text, job.cases, { online: new Set(repo.checks.filter(check => check.online).map(check => check.command.trim())), secrets })
     onDone()
     await saved({ type: 'testPlan', plan: plan.map(({ item }) => item) })
@@ -142,6 +160,7 @@ export async function testAttempt(job, context) {
     }
     return { type: 'done', text: '', files: [], ...spentOf(outcome) }
   } finally {
-    await release(true)
+    if (repo.install || (place?.canRelease && !place.gone)) await release(true)
+    else if (!place?.gone) log('kept the test folder because a step did not finish normally.')
   }
 }
