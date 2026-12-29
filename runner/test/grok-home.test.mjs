@@ -157,9 +157,12 @@ test('what an ended Legan left of its runs goes at the next start, and the homes
   const { at, put, open } = computer(t)
   const ended = spawn(process.execPath, ['-e', ''])
   await new Promise(done => ended.on('close', done))
-  for (const name of [`${ended.pid}-a`, `${process.ppid}-b`, 'odd']) put(`legan/grok/runs/${name}/sessions/one`)
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => other.kill())
+  await new Promise((done, failed) => other.on('spawn', done).on('error', failed))
+  for (const name of [`${ended.pid}-a`, `${other.pid}-b`, 'odd']) put(`legan/grok/runs/${name}/sessions/one`)
   ;(await open()).close()
-  assert.deepEqual(records(at).sort(), [`runs/${process.ppid}-b`, 'runs/odd'].sort())
+  assert.deepEqual(records(at).sort(), [`runs/${other.pid}-b`, 'runs/odd'].sort())
 })
 
 test('an earlier run that closes late leaves the home of the next one', UNIX, async t => {

@@ -126,7 +126,7 @@ test('what the system shows of a running program is closed, also through a link 
   for (const [name, view] of Object.entries(views)) symlinkSync(view, at(`work/${name}`))
   symlinkSync('cwd', at('work/twice'))
   symlinkSync('cwd/a.txt', at('work/through.txt'))
-  const paths = ['/proc/self/environ', '/proc/thread-self/environ', '/proc/1/environ', `/proc/${process.pid}/environ`, '/dev/fd/0', '/dev/stdin', 'own/environ', 'cwd/a.txt', 'cwd/new.txt', 'thread/a.txt', 'number/a.txt', 'handles/0', 'stdin', 'twice/a.txt', 'through.txt']
+  const paths = ['/proc/self/environ', '/proc/thread-self/environ', '/proc/4194305/environ', `/proc/${process.pid}/environ`, '/dev/fd/0', '/dev/stdin', 'own/environ', 'cwd/a.txt', 'cwd/new.txt', 'thread/a.txt', 'number/a.txt', 'handles/0', 'stdin', 'twice/a.txt', 'through.txt']
   for (const [tool, of] of Object.entries(reaching)) for (const path of paths) refused(says(tool, of(path)), `${tool} ${path}`)
   const file = put('limits.json', JSON.stringify(limits))
   for (const [path, decision] of [['a.txt', 'allow'], ...['cwd/a.txt', 'thread/a.txt', 'twice/a.txt', 'through.txt', 'own/cwd/a.txt'].map(path => [path, 'deny'])]) {
