@@ -652,9 +652,11 @@ function toolTaken({ issueId, requestId, tool }: SentTool): void {
 
 type ToolAsk = { ask: string; files: unknown[]; sources: string[]; tool: WorkTool; touched: Touched | null }
 
-function startToolAgain([id, start]: [string, Start], next: StartInput): string {
+const isBuild = ({ message, tool }: { message?: string | null | undefined; tool?: WorkTool | null | undefined }): boolean => !message && !tool
+
+function startAgain([id, start]: [string, Start], next: StartInput): string {
   const before = inputOf(start)
-  const same = sameWork(before, next)
+  const same = sameWork(before, next) && before.agent === next.agent && before.model === next.model && before.machineId === next.machineId
   const input = same ? before : next
   const tried = same ? start.tried : [...(start.tried ?? []), { requestId: before.requestId, added: null }]
   if (getState().stoppedWork?.[id]) update(restartStart(id, now()))
@@ -682,7 +684,8 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     delegate(issue, existing.id)
     return existing.id
   }
-  const held = tool && issue ? heldStart(s, issue.id) : null
+  const found = issue ? heldStart(s, issue.id) : null
+  const held = found && (tool || isBuild({ message: ask, tool }) && isBuild(inputOf(found[1]))) ? found : null
   const id = held?.[0] ?? uid('ses')
   const title = issue ? issue.title : titleOf(ask)
   const pick = startPick(touched)
@@ -696,7 +699,7 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     ...(pick && { pick }),
   }
   if (touched && s.workView?.runWith) update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
-  if (held) return startToolAgain(held, input)
+  if (held) return startAgain(held, input)
   setPending(id, () => ({ input, at: now(), error: null }))
   toolSent(input)
   if (issue) delegate(issue, id)
