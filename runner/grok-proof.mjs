@@ -1,4 +1,4 @@
-import { KEY, RECORDS, grokRunsOnce, openCases, openIn, tagsIn } from './grok-cases.mjs'
+import { KEY, RECORDS, grokRunsOnce, openCases, openIn, openTwice, tagsIn } from './grok-cases.mjs'
 import { grokPrompt } from './grok-prompt.mjs'
 import { answerIn, troubleIn } from './grok-session.mjs'
 
@@ -24,6 +24,6 @@ export function openInRecords(kind, { code, records }) {
 }
 
 export async function proveGrok(command, { signal } = {}) {
-  const records = Object.keys(RECORDS).map(async kind => openInRecords(kind, await grokRunsOnce(command, kind, { signal })).map(name => `${kind}: ${name}`))
+  const records = Object.keys(RECORDS).map(kind => openTwice(async () => openInRecords(kind, await grokRunsOnce(command, kind, { signal })).map(name => `${kind}: ${name}`)))
   return (await Promise.all([openCases(command, { signal, promptOf: namesInPrompt, openOf: openWithNames }), ...records])).flat()
 }
