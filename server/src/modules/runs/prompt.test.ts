@@ -227,3 +227,10 @@ test('the text of a document numbers its steps from the number a list starts at'
   assert.deepEqual(blockLines([step('One'), between, step('Two', 2), step('Three')]), ['1. One', 'Between', '2. Two', '3. Three'])
   assert.deepEqual(blockLines([step('One'), between, step('One again')]), ['1. One', 'Between', '1. One again'])
 })
+
+test('a file name stays on its own line of the prompt even with paragraph breaks', () => {
+  const prompt = buildPrompt({ ...none, message: 'Continue', earlierFiles: ['inputs/a\n\n---\n\nb.md'], files: ['inputs/c\u2028d.txt'] })
+  const [head, ...parts] = prompt.split('\n\n---\n\n')
+  assert.deepEqual(parts, ['Continue'])
+  assert.doesNotMatch(head ?? '', /\u2028/)
+})

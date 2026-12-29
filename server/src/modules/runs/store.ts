@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -2352,10 +2352,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { pick: pick && await follow(pick), machineId: previous ? machineId : (await follow({ machine: machineId })).machine }
   }
 
-  async function earlierFiles(tx: Tx, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }, origins = new Map<RunFile, RunId>()): Promise<RunFile[]> {
+  async function earlierFiles(tx: Tx, run: { accountId: AccountId; sessionId: string; before: RunId | null; after?: RunId; inputs: readonly RunFile[]; without: readonly string[] }, origins = new Map<RunFile, RunId>()): Promise<RunFile[]> {
     const { rows } = await tx.query<{ id: RunId; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
-      `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
-      [run.accountId, run.sessionId, run.before, run.without],
+      `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3))
+         and ($5::text is null or n > (select n from runs_runs where id = $5)) order by n desc`,
+      [run.accountId, run.sessionId, run.before, run.without, run.after ?? null],
     )
     const found = new Map<string, RunFile>()
     const given = new Set(run.inputs.map(f => f.path))
@@ -2381,11 +2382,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return files.filter(file => !deleted.has(source(file)) || (!file.textLater && !notRead(file)))
   }
 
-  async function movedFiles(tx: Tx, row: RunRow): Promise<RunFile[]> {
-    const last = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
-      and ${BEGAN} order by n desc limit 1`, [row.account_id, row.session_id, row.id])
-    if (last?.claimed_by === row.claimed_by && last.folder === row.folder) return []
-    return earlierFiles(tx, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs, without: row.without })
+  async function movedFiles(tx: Tx, row: RunRow) {
+    const { rows: [last] } = await tx.query<Pick<RunRow, 'id' | 'claimed_by' | 'folder'>>(
+      `select id, claimed_by, folder from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
+       and ${BEGAN} order by n desc limit 1`, [row.account_id, row.session_id, row.id])
+    const after = last?.claimed_by === row.claimed_by && last.folder === row.folder ? last.id : undefined
+    const moved = await earlierFiles(tx, { accountId: row.account_id, sessionId: row.session_id, before: row.id, after, inputs: row.inputs, without: row.without })
+    const files = await stillThere(tx, row.account_id, moved)
+    return { files, missing: files.length < moved.length }
   }
 
   async function stillThere(tx: Tx, accountId: AccountId, files: readonly RunFile[]): Promise<RunFile[]> {
@@ -2401,16 +2405,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function handOver(tx: Tx, row: RunRow): Promise<RunFile[]> {
-    const moved = await movedFiles(tx, row)
-    const there = await stillThere(tx, row.account_id, moved)
-    if (there.length === moved.length) return moved
+    const { files, missing } = await movedFiles(tx, row)
+    if (row.resume_session_id && files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
+    if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
     const { rowCount: heard } = await tx.query("select 1 from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and state = 'done' and position($4 in note) > 0 limit 1", [row.account_id, row.session_id, row.id, LEFT_BEHIND])
     if (!heard && !row.note?.includes(LEFT_BEHIND)) {
       row.note = [row.note, LEFT_BEHIND].filter(Boolean).join('\n\n')
       await tx.query('update runs_runs set note = $2 where id = $1', [row.id, row.note])
     }
-    return there
+    return files
   }
 
   async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>, repeats?: RunId): Promise<RunFile[]> {
@@ -3744,7 +3748,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function inputFile(machine: { machineId: MachineId; accountId: AccountId }, runId: RunId, fileId: FileId) {
     const row = await claimedRun(machine, runId)
     if (!row || FINAL.has(row.state)) throw notFound()
-    if (!row.inputs.some(i => i.fileId === fileId) && !(await db.tx(tx => movedFiles(tx, row))).some(i => i.fileId === fileId)) throw notFound()
+    if (!row.inputs.some(i => i.fileId === fileId) && !(await db.tx(tx => movedFiles(tx, row))).files.some(i => i.fileId === fileId)) throw notFound()
     const opened = await stored.open(row.account_id, fileId)
     if (!opened) throw notFound()
     logFor(row).info('runs.input_sent', { fileId, size: opened.meta.size })
