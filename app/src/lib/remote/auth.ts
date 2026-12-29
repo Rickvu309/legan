@@ -114,13 +114,13 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     }
     const result = await call('GET', '/auth/workspaces', undefined, person ? { 'x-legan-account': person } : {})
     const places = result.ok && placesOf(result.data)
-    if (!places || (person && person !== places.person)) {
-      if (answer.ok && person && data?.workspace) {
-        showNotices(storage, person, different)
-        return different ? { ...answer, data: { ...data, missed: true } } : answer
-      }
-      return result.ok ? { ok: false, status: 0, code: 'network' } : result
+    if (!places) {
+      if (!answer.ok || !person) return result.ok ? { ok: false, status: 0, code: 'network' } : result
+      const missed = different && !!data?.workspace
+      showNotices(storage, person, missed)
+      return missed ? { ...answer, data: { ...data, missed } } : answer
     }
+    if (person && person !== places.person) return { ok: false, status: 0, code: 'network' }
     const { place, missed } = choosePlace(places, target, storage)
     await removeMissing(storage, globalThis.indexedDB, places)
     if (!place) {
