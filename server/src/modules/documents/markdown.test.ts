@@ -249,7 +249,7 @@ test('Markdown the editor cannot hold is flattened, as documented', () => {
     { type: 'li', text: 'inner' },
     { type: 'ol', text: 'deeper' },
     { type: 'li', text: 'second' },
-    { type: 'ol', text: 'starts at three' },
+    { type: 'ol', start: 3, text: 'starts at three' },
     { type: 'li', text: 'item with\ntwo paragraphs' },
     { type: 'quote', text: 'quote' },
     { type: 'quote', text: 'second paragraph' },
