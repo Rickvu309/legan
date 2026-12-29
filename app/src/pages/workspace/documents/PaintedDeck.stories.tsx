@@ -3,7 +3,10 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { ActionMenu, OverlayHost } from '../../../design-system/index.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { getDeck, setSlides } from './deckModel.ts'
+import { slideFrom } from './deckSlides.ts'
 import { downloadItems } from './documentMenu.ts'
+import { addDeck } from './storySetups.ts'
 import { addPaintedDeck, paintedDoc, paintedSample, paintedVersion, serve, serveDemoDeck } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
@@ -284,5 +287,39 @@ export const DemoDeck: Story = {
     await expect(await deck.findByText('Slide 1 of 9')).toBeVisible()
     await userEvent.click(await deck.findByRole('option', { name: /^Slide 4: Recurring EBITDA is 24,5 tỷ đồng/ }))
     await expect(await deck.findByText('Slide 4 of 9')).toBeVisible()
+  },
+}
+
+const dataDeck = () => {
+  addDeck()
+  const deck = getDeck('market-entry-deck')!
+  setSlides(deck.id, [
+    deck.slides![0]!,
+    slideFrom({ layout: 'chart', title: 'Sales grew every year', chart: { label: 'Sales', unit: '', series: [{ label: '2025', value: 40 }, { label: '2026', value: 55 }] } }, 'data-chart'),
+    slideFrom({ layout: 'table', title: 'The pilot beat its plan', table: { columns: ['Item', 'Plan'], rows: [['Cups', '1000']] } }, 'data-table'),
+    slideFrom({ layout: 'action', title: 'Open the second shop', body: 'The lease is ready' }, 'data-text'),
+  ])
+}
+
+export const DataLeavesWithItsSlide: Story = {
+  ...page('/document/market-entry-deck', { setup: dataDeck }),
+  name: 'The data under a chart or a table goes away with its slide',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const open = async (n: number) => userEvent.click(await canvas.findByRole('option', { name: new RegExp(`^Slide ${n},`) }))
+    const only = (name: string | null) => waitFor(() => expect(canvas.queryAllByRole('region', { name: /^(Chart data|Table)$/ }).map(one => one.querySelector('h2')!.textContent)).toEqual(name ? [name] : []))
+    await open(2)
+    await only('Chart data')
+    await open(4)
+    await canvas.findByRole('button', { name: 'Layout: Action title' })
+    await only(null)
+    await open(3)
+    await only('Table')
+    await open(2)
+    await only('Chart data')
+    await userEvent.click(canvas.getByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Action title' }))
+    await canvas.findByRole('button', { name: 'Layout: Action title' })
+    await only(null)
   },
 }
