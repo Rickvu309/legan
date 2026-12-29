@@ -875,7 +875,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const seen = shadow[key]
       shadow[key] = state[key]
       try {
-        for (const raw of changes(key, seen, state[key])) {
+        const made = changes(key, seen, state[key])
+        const inTurn = key === 'issues' ? [...made.filter(change => change.op !== 'patch'), ...made.filter(change => change.op === 'patch')] : made
+        for (const raw of inTurn) {
           const { change, fields, base } = hold(key, raw)
           if (fields) {
             const k = rk(raw.collection, raw.id)

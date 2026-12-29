@@ -136,3 +136,61 @@ test('an issue finished on Monday and again on Friday gets Friday back from its 
   await send('patch', { status: 'done', finishedAt: later })
   assert.equal((await times())[0], later)
 })
+
+const REFS = { label: { collection: 'labels', field: 'labels', on: ['tax', 'vat'], off: ['tax'] }, project: { collection: 'projects', field: 'project', on: 'vat', off: null }, parent: { collection: 'issues', field: 'parent', on: 'vat', off: null } } as const
+
+for (const [name, { collection, field, on, off }] of Object.entries(REFS)) {
+  const setUp = async (issues = 1) => {
+    const a = newId('acct')
+    let n = 0
+    const send = async (...changes: (readonly [collection: string, id: string, op: Mutation['op'], data?: Record<string, unknown>])[]) => {
+      platform.clock.advance(60_000)
+      const results = await ws.mutate(a, 'browser', changes.map(([into, one, op, data]) => ({ collection: into, id: one, op, ...(data && { data }), mutationId: `c:${++n}` }) as Mutation))
+      assert.deepEqual(results.filter(({ status }) => status !== 'applied'), [])
+      return platform.clock.now().toISOString()
+    }
+    const changed = async (one = 'A-1') => (await ws.get<string>(a, 'issues', one))?.data?.['changedAt']
+    await send([collection, 'vat', 'put', { ...ISSUE, name: 'VAT' }])
+    const ids = Array.from({ length: issues }, (_, i) => `A-${i + 1}`)
+    for (let at = 0; at < issues; at += 100) await send(...ids.slice(at, at + 100).map(one => ['issues', one, 'put', { ...ISSUE, [field]: on }] as const))
+    const first = await send(['issues', 'A-1', 'patch', { priority: 'high' }])
+    return { send, changed, first, ids }
+  }
+  const gone = [collection, 'vat', 'delete'] as const
+  const left = ['issues', 'A-1', 'patch', { [field]: off }] as const
+
+  test(`a ${name} that is deleted and goes away from an issue is no change to the issue`, async () => {
+    for (const batches of [[[gone, left]], [[left, gone]], [[gone], [left]]]) {
+      const { send, changed, first } = await setUp()
+      for (const batch of batches) await send(...batch)
+      assert.equal(await changed(), first)
+    }
+  })
+
+  test(`taking a ${name} off by hand is a change, also when it is deleted later, and so is any other change that comes with a deleted one`, async () => {
+    const { send, changed } = await setUp()
+    const byHand = await send(left)
+    await send(gone)
+    assert.equal(await changed(), byHand)
+    const other = await setUp()
+    const both = await other.send(gone, ['issues', 'A-1', 'patch', { [field]: off, title: 'VAT' }])
+    assert.equal(await other.changed(), both)
+  })
+
+  test(`a deleted ${name} goes away from more than 100 issues without a change to any of them`, async () => {
+    const { send, changed, first, ids } = await setUp(150)
+    await send(gone, ...ids.slice(0, 99).map(one => ['issues', one, 'patch', { [field]: off }] as const))
+    await send(...ids.slice(99).map(one => ['issues', one, 'patch', { [field]: off }] as const))
+    assert.deepEqual([await changed('A-1'), await changed('A-2'), await changed('A-150')], [first, undefined, undefined])
+  })
+}
+
+test('a label that never was, and another one put on in place of a deleted one, count as changes', async () => {
+  const { a, send, times } = account()
+  await send('put', { ...ISSUE, labels: ['tax', 'never', 'vat'] })
+  const changed = await send('patch', { labels: ['tax', 'vat'] })
+  assert.equal((await times())[1], changed)
+  await ws.mutate(a, 'browser', [{ collection: 'labels', id: 'vat', op: 'put', data: { name: 'VAT', color: 'blue' }, mutationId: 'l:1' }, { collection: 'labels', id: 'vat', op: 'delete', mutationId: 'l:2' }])
+  const swapped = await send('patch', { labels: ['tax', 'new'] })
+  assert.equal((await times())[1], swapped)
+})

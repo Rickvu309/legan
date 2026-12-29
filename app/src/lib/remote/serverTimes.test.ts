@@ -7,10 +7,11 @@ const isClosed = (issue: Data) => issue['status'] === 'done' || issue['status'] 
 
 type Answers = 'the answer is faster than the stream' | 'the stream is faster than the answer'
 
-async function page(t: TestContext, order: Answers) {
+async function page(t: TestContext, order: Answers, more: Data[] = []) {
   let hour = 0
   let seq = 2
-  const kept = new Map<string, { rev: number; data: Data }>(['A', 'B'].map(id => [id, { rev: 1, data: { id, title: id, status: 'todo', labels: [] } }]))
+  const kept = new Map<string, { rev: number; data: Data }>([...['A', 'B'].map(id => ({ id, title: id, status: 'todo', labels: [] })), ...more].map(data => [data.id as string, { rev: 1, data }]))
+  const sent: { collection: string; id: string; op: string; data: Data; mutationId: string }[] = []
   let hear: (change: Data) => void = () => {}
   class Stream {
     onerror = null
@@ -20,7 +21,7 @@ async function page(t: TestContext, order: Answers) {
     close() {}
   }
   const write = (id: string, data: Data, mutationId: string) => {
-    const old = kept.get(id)!
+    const old = kept.get(id) ?? { rev: 0, data: {} }
     const { finishedAt: _finishedAt, ...next } = { ...old.data, ...data }
     const now = new Date(Date.UTC(2026, 0, 1, ++hour)).toISOString()
     const record = { rev: old.rev + 1, data: { ...next, changedAt: now, ...(isClosed(next) && { finishedAt: isClosed(old.data) ? old.data['finishedAt'] : now }) } as Data }
@@ -29,7 +30,8 @@ async function page(t: TestContext, order: Answers) {
   }
   const fetch: ClientOptions['fetch'] = async (url, init) => {
     if (url.endsWith('/sync/snapshot')) return { status: 200, ok: true, json: async () => structuredClone({ seq, records: [...kept].map(([id, record]) => ({ collection: 'issues', id, ...record })) }) }
-    const { mutations } = JSON.parse(init.body as string) as { mutations: { id: string; data: Data; mutationId: string }[] }
+    const { mutations } = JSON.parse(init.body as string) as { mutations: typeof sent }
+    sent.push(...mutations)
     const written = mutations.map(m => write(m.id, m.data, m.mutationId))
     if (order === 'the stream is faster than the answer') written.forEach(hear)
     else setTimeout(() => written.forEach(hear), 1)
@@ -53,6 +55,7 @@ async function page(t: TestContext, order: Answers) {
   assert.ok(await client.start())
   const issues = () => state['issues'] as Data[]
   return {
+    sent, store, issues,
     shown: (id = 'A') => issues().find(issue => issue['id'] === id),
     saved: (id = 'A') => kept.get(id)!.data,
     edit: (fields: Data, id = 'A') => store.update({ issues: issues().map(issue => (issue['id'] === id ? { ...issue, ...fields } : issue)) }),
@@ -92,3 +95,12 @@ for (const order of ['the answer is faster than the stream', 'the stream is fast
     for (const id of ['A', 'B']) assert.deepEqual(tab.shown(id), tab.saved(id))
   })
 }
+
+test('an issue with more than 100 sub-issues is deleted before they are changed, and a new issue still goes out first', async t => {
+  const tab = await page(t, 'the answer is faster than the stream', Array.from({ length: 120 }, (_, i) => ({ id: `S${i}`, title: `S${i}`, status: 'todo', labels: [], parent: 'A' })))
+  tab.store.update({ issues: [{ id: 'N', title: 'New', status: 'todo', labels: [] }, ...tab.issues().filter(issue => issue['id'] !== 'A').map(issue => (issue['parent'] === 'A' ? { ...issue, parent: null } : issue))] })
+  await tab.settled()
+  const sent = tab.sent.filter(m => m.collection === 'issues')
+  assert.deepEqual(sent.slice(0, 3).map(m => [m.op, m.id]), [['put', 'N'], ['delete', 'A'], ['patch', 'S0']])
+  assert.equal(sent.length, 122)
+})
