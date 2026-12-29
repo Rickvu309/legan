@@ -93,6 +93,7 @@ function reachOf({ collection, id, data }: Read, subject: Subject): Reach {
   if (collection === 'projects') return places.projects.has(id) ? projectReach(id, subject) : strictest('owner', teamReach(data['team'], subject))
   if (collection === 'savedViews' || collection === 'orgViews') return viewReach(data, subject)
   if (places.role === 'Guest') return 'nobody'
+  if (collection === 'teamActivity') return teamLetsIn(id, subject) ? 'everyone' : 'nobody'
   if (collection === 'teams') return teamLetsIn(id, subject) ? 'everyone' : 'owner'
   if (collection === 'templates' || collection === 'automations') return namedTeamReach(data['team'], subject)
   if (collection === 'storeValues') return id === 'workspace' ? 'everyone' : 'owner'
@@ -108,8 +109,17 @@ export function dataFor(record: Read, reader: Reader, places: Places): Workspace
   const { collection, id, data } = record
   if (!data || !mayRead(record, reader, places)) return null
   const subject = { reader, places }
-  if (collection === 'teams') return teamLetsIn(id, subject) ? data : only(data, TEAM_OUTSIDE)
-  if (collection === 'people' && Array.isArray(data['teams'])) return { ...data, teams: data['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) }
+  if (collection === 'teams') {
+    if (!Object.hasOwn(data, 'members') || !teamLetsIn(id, subject)) return only(data, TEAM_OUTSIDE)
+    return { ...data, joined: places.teams.get(id)!.members.includes(reader.person) }
+  }
+  if (collection === 'people') {
+    if (personIn(reader.workspace, id) === reader.person) {
+      const teams = [...places.teams].flatMap(([team, place]) => place.members.includes(reader.person) ? [team] : [])
+      return { ...data, teams: teams.toSorted() }
+    }
+    if (Array.isArray(data['teams'])) return { ...data, teams: data['teams'].filter(team => typeof team === 'string' && teamLetsIn(team, subject)) }
+  }
   if (places.role === 'Owner') return data
   if (collection === 'automations') return only(data, AUTOMATION_NAMED)
   if (collection !== 'storeValues') return data

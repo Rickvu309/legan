@@ -69,7 +69,7 @@ test('an owner outside a private team sees that it exists and not who is in it',
   assert.deepEqual(read(person, 'Owner'), outside)
   assert.deepEqual(read(person, 'Owner', 'private', { name: 'Board', members: [other] }), { name: 'Board' })
   assert.deepEqual(read(person, 'Owner', 'gone', { name: 'Board', members: 'unreadable' }), { name: 'Board' })
-  assert.deepEqual([read(other, 'Owner'), read(other, 'Member')], [team, team])
+  assert.deepEqual([read(other, 'Owner'), read(other, 'Member')], [{ ...team, joined: true }, { ...team, joined: true }])
   assert.deepEqual([read(person, 'Owner', 'open'), read(person, 'Member', 'open')], [team, team])
   assert.deepEqual([read(person, 'Admin'), read(person, 'Member'), read(person, 'Guest'), read(person, 'Owner', 'private', null)], [null, null, null, null])
   const issue = { collection: 'issues', id: 'i', data: { team: 'joined', title: 'Pay' } }

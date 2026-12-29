@@ -183,7 +183,7 @@ test('people, templates, automations, views and the workspace go by their kind a
     assert.deepEqual(records.map(({ id }) => id).toSorted(), ids)
     const data = (id: string) => records.find(record => record.id === id)?.data
     if (person === guest) continue
-    assert.deepEqual(data('mv')?.['teams'], person === member ? ['open', 'closed'] : ['open'])
+    assert.deepEqual(data('mv')?.['teams'], person === owner ? [] : person === member ? ['open', 'closed'] : ['open'])
     assert.deepEqual(Object.keys(data('digest') ?? {}), person === owner ? ['name', 'team', 'instructions'] : ['name'])
     assert.deepEqual(Object.keys(data('workspace')?.['value'] ?? {}).toSorted(), person === owner ? ['color', 'description', 'homeSections', 'name', 'slug'] : ['color', 'name', 'slug'])
   }
@@ -275,4 +275,34 @@ test('a team nobody can read keeps its issues closed until its owner mends it', 
   assert.deepEqual([await open(owner), await open(admin), await open(member)], [[['open', false]], [], []])
   assert.deepEqual(await advanced(() => write(['patch', 'teams', 'open', { members: ['mv'], access: 'invite' }])), ['admin', 'guest', 'member', 'owner'])
   assert.deepEqual([await open(owner), await open(admin), await open(member)], [[['A-1', false], ['free', true], ['open', true]], [], []])
+})
+
+test('a change of team members refreshes the feed, issues and profile together', async t => {
+  const { owner, member, write, sync, shown, pages } = await setup(t)
+  await write(
+    ['put', 'people', member, { name: 'Sam', teams: ['closed'] }],
+    ['put', 'teamActivity', 'closed', { value: [{ id: 'one', who: member, text: 'Joined' }] }],
+    ['put', 'issues', 'A-1', { title: 'Plan', team: 'closed' }],
+  )
+  const page = sync(member)
+  const before = await page.snapshot()
+  assert.ok(before)
+  const kinds = (rows: Awaited<ReturnType<typeof shown>>) => rows.filter(row => ['closed', 'A-1', 'inner'].includes(row.id)).map(row => row.collection).toSorted()
+  assert.deepEqual(kinds(before.value.records), ['issues', 'projects', 'teamActivity', 'teams'])
+  await write(['patch', 'teams', 'closed', { members: [owner], lead: null }])
+  assert.deepEqual(await page.changes(before.continuation, 9), { resync: true })
+  for (const read of [shown, pages]) {
+    const rows = await read(member)
+    assert.deepEqual(kinds(rows), [])
+    assert.deepEqual(rows.find(row => row.id === member)?.data?.['teams'], [])
+  }
+})
+
+test('a team summary keeps the same fields when read from an earlier page', async t => {
+  const { owner, member, write, pages } = await setup(t)
+  await write(['patch', 'teams', 'closed', { members: [member, owner] }])
+  await write(['patch', 'teams', 'closed', { members: [member] }])
+  const summaries = (await pages(owner)).filter(row => row.collection === 'teams' && row.id === 'closed')
+  assert.equal(summaries.length, 3)
+  for (const row of summaries) assert.deepEqual(row.data, { name: 'Board', key: 'BRD', access: 'invite' })
 })
