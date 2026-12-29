@@ -1,5 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
-import { can, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { can, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
@@ -17,9 +17,9 @@ export const AGENT_UNKNOWN = {
 export const waitsForUnknown = (agent: string): Said | null =>
   isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
 
-export const waitsUnnamed = (agent: AgentId, computer: string): Said => ({ cause: 'sign_in', text: `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
+export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} with a ${listed(agent)?.planSignIn.label}, not with an API key yet.` : `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
 
-export const saysChoose = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then send this again.` })
+export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${next}.` })
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 
@@ -81,7 +81,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '')
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
-  if (state === 'agent_not_ready' && unnamed) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer')
+  if (state === 'agent_not_ready' && unnamed) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)
   if (state === 'agent_not_ready' && unchecked) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} on ${computer ? `“${computer}”` : 'your computer'} isn’t ready yet. Legan is still checking it there, and then the work begins.` }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
@@ -93,7 +93,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   const offer = toChoose?.()
-  if (offer) return saysChoose(offer)
+  if (offer) return saysChoose(offer, builds ? 'build again' : 'stop this work and run it again')
   if (NEEDS[kind]) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
   return { cause: 'agent_not_ready', text: `None of your computers has ${nameOf(agent)} ready. Install it on one and sign in, and the work begins.` }
 }
