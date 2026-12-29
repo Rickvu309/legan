@@ -118,6 +118,27 @@ for (const router of [true, false]) {
     assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', LATER, UNKNOWN])
   })
 
+  test(`${said}, a waiting build that is bound to an agent the server doesn’t know says so before it says that Legan is too old`, async () => {
+    const s = await bench({ router })
+    const laptop = await s.computer('laptop')
+    const { id: account, source } = await s.keyOf(laptop, 'claude')
+    const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account, proxy: null } as unknown as WorkSpec
+    const build = await s.start({ sessionId: 'wo-1', prompt: 'Build it.', ...(router && { pick: { source, machine: laptop.machineId } }), machineId: laptop.machineId, work })
+    const bound = { agent: 'claude', source, only: laptop.machineId, prefer: null, repository: REPO, lent: false }
+    await s.platform.db.query('update runs_runs set bound = $2 where id = $1', [build.id, JSON.stringify(bound)])
+    const repos = [{ ...RUNNER.repos[0], checks: [{ name: 'online', command: 'check', online: true }] }]
+    const old = () => s.poll(laptop, undefined, [], PROGRAMS, { version: '0.2.100', repos })
+
+    await old()
+    await s.settled()
+    assert.match((await s.run(build.id)).queuedReason ?? '', /too old to build/, 'this Legan is too old for the build')
+    await storedFor(s, build.id)
+    await old()
+    await s.settled()
+    const kept = await s.run(build.id)
+    assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', LATER, UNKNOWN])
+  })
+
   test(`${said}, a run given to a computer just before isn’t given again when the server doesn’t know its agent`, async () => {
     const s = await bench({ router })
     const laptop = await s.computer('laptop')

@@ -417,7 +417,7 @@ function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting
   const computer = known.computers.find(c => c.id === row.machine_id)
   const held = computer?.state === 'ready' ? known.held(computer.id, row.work) : null
   const behind = held === null ? null : tooOldFor(row.work, held)
-  const waiting = behind ?? look.waiting ?? turn ?? (row.queued_cause === 'still_held' ? { cause: row.queued_cause, text: row.queued_reason ?? '' } : null)
+  const waiting = waitsForUnknown(row.agent) ?? behind ?? look.waiting ?? turn ?? (row.queued_cause === 'still_held' ? { cause: row.queued_cause, text: row.queued_reason ?? '' } : null)
   const removed = row.machine_id !== null && !known.computers.some(c => c.id === row.machine_id)
   const same = !removed && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause && look.source === row.source
   const heldThere = row.queued_cause === 'still_held' && look.machine === row.claimed_by
