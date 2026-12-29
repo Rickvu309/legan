@@ -59,7 +59,7 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Rec
   hub_off: (computer, _name, guest) => guest ? `${computer}’s hub answers` : `the hub on ${computer} answers`,
   hub_limit: computer => `your limit on ${computer}’s hub starts again`,
   source_removed: () => 'you choose another AI for the conversation in Router. The AI address it used is gone',
-  source_off: computer => `you turn on the AI address on ${computer} in Settings, Computers`,
+  source_off: computer => `you turn on the AI address on ${computer} in Router`,
   sources_off: () => 'you choose another AI for the conversation in Router. Legan isn’t using AI addresses of your own at the moment',
   key_refused: computer => `you change the key of the AI address on ${computer}, because it was refused`,
   company_settings: () => 'you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses',

@@ -116,7 +116,7 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     },
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
     openLink: (token: string) => callWithData('POST', '/auth/link', { token }),
-    async verify(proof: { token: string } | { email: string; code: string }) {
+    async verify(proof: { token: string } | { email: string; code: string }, mode?: 'once') {
       const attempt = ++latest
       const identity = JSON.stringify('token' in proof ? [proof.token] : [proof.email, proof.code])
       const secret = retry?.proof === identity ? retry.secret : pageSecret()
@@ -132,7 +132,10 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
         }
       }
       const first = await send(silentMs)
-      if (!isLost(first)) return first
+      if (!isLost(first) || mode === 'once') {
+        if (attempt === latest && isLost(first)) retry = { proof: identity, secret }
+        return first
+      }
       await new Promise(resolve => setTimeout(resolve, pauseMs))
       const second = await send(2 * silentMs)
       if (attempt === latest && isLost(second)) retry = { proof: identity, secret }

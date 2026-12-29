@@ -55,7 +55,7 @@ test('an account or address whose agent can’t build is never chosen by itself,
 test('what a build needs names it as a thing to fix, and leads to another account', () => {
   const both = facts([GROK, FIRST])
   const choice = choose('a-grok')
-  const row = readinessOf({ facts: both, repository: REPO, choice, state: readTarget(both, REPO, choice) }).rows.find(({ id }) => id === 'account')
+  const row = readinessOf({ facts: both, repository: REPO, choice, state: readTarget(both, REPO, choice) }, true).rows.find(({ id }) => id === 'account')
   assert.deepEqual(row, { id: 'account', label: 'Agent account', state: 'fix', value: 'Can’t build work orders yet', fix: { verb: 'Choose another', does: 'choose_account', machine: 'studio', at: undefined } })
 })
 

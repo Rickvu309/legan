@@ -6,7 +6,7 @@ import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
-import { useMayBuild } from '../target/mayBuild.ts'
+import { useBuildAnswer } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
@@ -44,7 +44,8 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const review = useReviewOf(latest)
   const runs = useRuns(latest)
   const target = useTarget(order, picks)
-  const mayBuild = useMayBuild()
+  const access = useBuildAnswer()
+  const mayBuild = access ?? true
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
@@ -96,7 +97,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
-    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={mayBuild} build={button} /></>)
+    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={access} build={button} /></>)
   }
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'

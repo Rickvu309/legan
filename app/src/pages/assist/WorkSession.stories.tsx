@@ -661,6 +661,15 @@ export const SessionReadTheCode: Story = {
   },
 }
 
+export const PausedRepository: Story = {
+  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'paused', computer: 'Studio Mac' }) }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Answered without the code. kestrel/portal is on “Studio Mac”, which is paused. Resume it in Router, then ask again.')).toBeVisible()
+  },
+}
+
+export const PausedRepositoryDark: Story = { ...PausedRepository, globals: { theme: 'dark' } }
+
 export const SessionWithoutTheCode: Story = {
   ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'signed_out', computer: 'Studio Mac' }) }),
   name: 'Session without the code says why and what to do',

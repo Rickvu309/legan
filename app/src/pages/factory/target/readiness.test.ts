@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
+import { createAsks } from './asks.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -12,7 +13,7 @@ const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1',
 const CHOSEN: Choice = { machine: 'm1', account: 'a1', model: null }
 const NOTHING: Choice = { machine: null, account: null, model: null }
 
-type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean }
+type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean | null }
 
 function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true }: Case) {
   const refused = (side: WorkBlock['about']) => ({ block: block && about === side ? { reason: block, about: side, text: 'No.' } : null, warning: null })
@@ -187,4 +188,46 @@ test('a Grok Build account can’t build yet, whatever its sign-in says, and the
     }
   }
   for (const agent of ['claude', 'codex'] as const) assert.equal(at({ agent }).states['account'], 'good')
+})
+
+test('Ready to build requires permission and every setup row to be ready', () => {
+  const computer: Partial<Computer> = { github: { host: 'github.com', state: 'signed_in' } }
+  const incomplete: Case[] = [
+    { facts: { computers: [], accounts: [] }, choice: NOTHING },
+    { computer, facts: { answer: null } },
+    { computer, facts: { failed: true } },
+    { computer, mayBuild: null },
+    { computer, mayBuild: false },
+    { computer, block: 'machine_paused' },
+    { computer: { ...computer, repos: [held({ checks: [] })] } },
+    { computer: { ...computer, commands: null } },
+    {},
+  ]
+  for (const setup of incomplete) assert.equal(read(setup).title, 'Build setup', JSON.stringify(setup))
+  assert.equal(read({ computer }).title, 'Ready to build')
+  assert.equal(read({ computer: { repos: [held({ host: 'other' })] } }).title, 'Ready to build')
+})
+
+test('Ready to build stays while the same setup is checked again', async () => {
+  const computers = [studio({ github: { host: 'github.com', state: 'signed_in' } })]
+  const answers: Array<(answer: WorkTargets) => void> = []
+  const asks = createAsks(() => new Promise(resolve => answers.push(resolve)))
+  const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', block: null, warning: null, accounts: { a1: { block: null, warning: null } } }], accounts: { a1: { block: null, warning: null } } }
+  const title = (checkedAt: string) => {
+    const accounts = [account({ checkedAt })]
+    asks.ask(REPO, JSON.stringify([computers, accounts]))
+    const { answer: known, failed } = asks.read(REPO)
+    const facts: Facts = { computers, accounts, answer: known, failed }
+    return readinessOf({ facts, repository: REPO, choice: CHOSEN, state: readTarget(facts, REPO, CHOSEN) }, true).title
+  }
+  const [first, later] = ['2026-12-29T09:00:00.000Z', '2026-12-29T09:05:00.000Z'] as const
+  assert.equal(title(first), 'Build setup')
+  answers[0]!(answer)
+  await Promise.resolve()
+  assert.equal(title(first), 'Ready to build')
+  assert.equal(title(later), 'Ready to build')
+  assert.equal(answers.length, 2)
+  answers[1]!(answer)
+  await Promise.resolve()
+  assert.equal(title(later), 'Ready to build')
 })

@@ -302,3 +302,29 @@ export const CopyOfAnIssuesDocument: Story = {
     }
   },
 }
+
+export const HomeStartRefresh: Story = {
+  ...start('/workspace', { setup: () => {
+    asked.mockRejectedValueOnce(new Error('Legan can’t be reached right now.'))
+  } }),
+  name: 'Home, a command while offline',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await expect(await t.findByRole('button', { name: 'Try again' }, { timeout: 3000 })).toBeVisible()
+    await expect(t.queryByRole('button', { name: /^Copy command/ })).toBeNull()
+    await expect(t.getByText('Waiting for a command')).toBeVisible()
+  },
+}
+export const HomeStartRefreshDark: Story = { ...HomeStartRefresh, name: 'Home, a command while offline, dark', globals: { theme: 'dark' } }
+
+export const HomeStartReconnected: Story = {
+  ...HomeStartRefresh,
+  name: 'Home, a command when the connection returns',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await t.findByRole('button', { name: 'Try again' })
+    window.dispatchEvent(new Event('online'))
+    await expect(await t.findByRole('button', { name: /^Copy command/ })).toBeVisible()
+    await expect(asked).toHaveBeenCalledTimes(2)
+  },
+}
