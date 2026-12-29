@@ -16,11 +16,8 @@ export const choosing = (router: boolean) => (router ? { pick: { agent: GROK, ..
 
 type Bench = Awaited<ReturnType<typeof bench>>
 
-const untilTheMigration = (db: Db) => db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
-
 export async function grokBench(options: Parameters<typeof bench>[0] = {}) {
   const s = await bench({ grokBuild: 'open', ...options })
-  await untilTheMigration(s.platform.db)
   const poll: typeof s.poll = (on, accounts, running, agents, more = {}) =>
     s.poll(on, accounts, running, agents, { ...(agents?.some(agent => (agent as { id?: unknown }).id === GROK) && { version: LIST.grok.runsFrom }), ...more })
   return { ...s, poll }
