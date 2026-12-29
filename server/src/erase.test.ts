@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { identity, testSignIn } from './modules/identity/index.ts'
 import { modules } from './modules.ts'
 import { createApp, migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
-import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
+import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, outboxMessages, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
 
 const planted = (table: string, where: string): Module => ({ name: 'planted', migrations: NO_MIGRATIONS, start: () => ({ erase: { rows: { [table]: where } } }) })
 
@@ -178,7 +178,20 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
 
   const left = async () => Promise.all(tables.map(async table => [table, await rowsNaming(copy, table, stays)]))
   const before = await left()
-  assert.equal((await runErase(modules, env, ['rehearse', third])).outcome, 'erased')
+  const mail = handles.find(handle => handle.erase?.files)?.erase?.files
+  assert.ok(mail)
+  const inboundId = newId('inb')
+  const key = 'channels/email/letter.eml'
+  await live.files.put(key, Buffer.from('Letter'))
+  await copy.db.tx(async tx => {
+    await tx.query("set local session_replication_role = 'replica'")
+    await tx.query(`update ${mail.table} set id = $1, ${mail.column} = $2 where account_id = $3`, [inboundId, key, third])
+  })
+  const result = await runErase(modules, { ...env, FILES_DIR: live.config.filesDir }, ['rehearse', third])
+  assert.equal(result.outcome, 'erased')
+  assert.equal(result.rawMails, 1)
+  assert.equal(existsSync(join(live.config.filesDir, key)), true)
+  assert.equal((await outboxMessages(copy)).some(message => message.key === inboundId), false)
   assert.deepEqual(await left(), before, 'a correct rehearsal leaves the other account whole')
 })
 
