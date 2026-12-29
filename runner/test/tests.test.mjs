@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readPlan } from '../tests.mjs'
 import { TOKENS, UNIX, builder, editOnly, plainly } from './builder.mjs'
-import { commit, run } from './git-fixture.mjs'
+import { commit, ownFacts, run } from './git-fixture.mjs'
 import { eventually, withEnv } from './harness.mjs'
 
 const files = { '.gitignore': 'deps/\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
@@ -264,3 +264,61 @@ test('an end that holds nothing to keep fails without naming a place, and nothin
   assert.equal(b.events(task, 'testResult').length, 1)
   assert.equal(existsSync(join(b.home.home, 'unsent')), false)
 })
+
+const copyParts = dir => ['code', 'git', 'home', 'tmp'].filter(name => existsSync(join(dir, name)))
+const copies = work => existsSync(work) ? readdirSync(work).map(name => join(work, name)).filter(dir => copyParts(dir).length) : []
+const marker = (dir, label) => join(dir, 'code', label)
+async function runningCopy(b, label) {
+  const find = () => copies(b.home.work).find(one => existsSync(marker(one, label)))
+  await eventually(find, 'the copy in use', 10000)
+  const dir = find()
+  assert.equal(readFileSync(marker(dir, label), 'utf8').trim(), label)
+  assert.equal(copyParts(dir).length, 4)
+  return dir
+}
+
+for (const install of [undefined, 'mkdir -p deps']) {
+  const mode = install ? 'with install' : 'without install'
+  test(`a test job needs a sandbox before it gets a copy (${mode})`, UNIX, async t => {
+    const b = await testing(t, { install, sandbox: editOnly })
+    const { last } = await b.testAll(['true'])
+    assert.equal(last.reason, 'sandbox_unavailable')
+    assert.deepEqual(copies(b.home.work), [])
+  })
+
+  for (const ending of ['done', 'failed', 'stopped']) test(`[expected red] a test job releases its copy when it ends (${ending}, ${mode})`, UNIX, async t => {
+    const b = await testing(t, { install })
+    const before = ownFacts(b.folder)
+    const gate = join(b.dir, 'finish')
+    const prompt = ending === 'failed'
+      ? `fs.writeFileSync('mark', 'mark'); const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(gate)})) { clearInterval(timer); done('No plan.') } }, 25)`
+      : said([`echo mark > mark; until test -f '${gate}'; do sleep 0.1; done`])
+    const task = b.ask(prompt)
+    const dir = await runningCopy(b, 'mark')
+    if (ending === 'stopped') b.backend.askStop(task.id)
+    else writeFileSync(gate, '')
+    const last = await b.last(task)
+    assert.equal(last.type, ending)
+    if (ending === 'failed') assert.equal(last.reason, 'report_unreadable')
+    if (ending === 'done') assert.deepEqual(b.events(task, 'testResult').map(({ result }) => short(result)), [['c1', 0, null]])
+    assert.deepEqual(ownFacts(b.folder), before)
+    assert.deepEqual(copyParts(dir), [])
+  })
+
+  test(`[expected red] simultaneous test jobs of one order release only their own copies (${mode})`, UNIX, async t => {
+    const b = await testing(t, { install })
+    const launch = label => b.ask(said([`echo ${label} > ${label}; sleep 60`]), { testRun: label }, { folder: label })
+    const first = launch('first')
+    const one = await runningCopy(b, 'first')
+    const second = launch('second')
+    const two = await runningCopy(b, 'second')
+    assert.notEqual(one, two)
+    b.backend.askStop(second.id)
+    assert.equal((await b.last(second)).type, 'stopped')
+    assert.equal(readFileSync(marker(one, 'first'), 'utf8'), 'first\n')
+    const released = copyParts(two)
+    b.backend.askStop(first.id)
+    assert.equal((await b.last(first)).type, 'stopped')
+    assert.deepEqual([released, copyParts(one)], [[], []])
+  })
+}
