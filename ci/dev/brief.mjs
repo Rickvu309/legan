@@ -121,7 +121,7 @@ export function brief(root, paths) {
   const picked = changes(paths)
   section('CI lanes these files select (ci/changes.mjs)', [
     `${picked.lanes.length ? picked.lanes.join(', ') : 'none'}${picked.stories ? `, stories: ${picked.stories}` : ''}.${picked.reason ? ` Every lane runs because ${picked.reason}.` : ''}`,
-    '`node ci/run.mjs changed` runs the light lanes here and names the heavy ones; run a heavy one before a PR with `node ci/dev.mjs remote <lane>`, or push and read CI.',
+    '`node ci/run.mjs quick` is the local check; run a heavy lane before a PR with `node ci/dev.mjs remote <lane>`, or push and read CI.',
   ])
 
   const packs = [...new Set(paths.map(path => packOf(root, path)).filter(Boolean))]

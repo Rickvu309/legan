@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, AgentSession, PaintedDeck, SessionActivity } from '../../../../../shared/index.ts'
+import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
-import { addPaintedDeck, loadDemoDeck, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
+import { addPaintedDeck, paintedSample, paintedVersion, serve } from '../../../lib/remote/testing/paintedDeck.ts'
 
 export default {
   title: 'Pages/Deck being made',
@@ -19,7 +19,8 @@ const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOStri
 
 let ready = 0
 let failing = false
-let nine: PaintedDeck | null = null
+
+const nineSlides = Array.from({ length: 9 }, (_, i) => ({ ...paintedSample.slides[i % paintedSample.slides.length]!, id: `slide-${i + 1}` }))
 
 const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: number; planned?: boolean; held?: number } = {}) => {
   const session = 'story-' + name, run = 'run-' + name, id = 'deck-' + run
@@ -64,11 +65,10 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
           } satisfies AgentSession, ...s.agentSessions],
         }))
       },
-      beforeEach: async () => {
-        nine = held ? await loadDemoDeck() : null
+      beforeEach: () => {
         localStorage.removeItem('legan.split.work-session')
         const server = serve({
-          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? (nine ?? paintedSample).slides.map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
+          [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? (held ? nineSlides : paintedSample.slides).map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
           [`/documents/${id}/slides`]: () => ({ body: had ? { ...paintedSample, slides: paintedSample.slides.slice(0, had) } : paintedSample, wait: new Promise(done => setTimeout(done, 300)) }),
         })
         return server.restore

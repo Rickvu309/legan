@@ -29,7 +29,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | --- | --- |
 | The computer doesn't have the repository added | Run `~/.legan/bin/legan repo add .` in its folder on that computer |
 | It isn't a repository Legan can build | Read the reason on the page. Legan can't build repositories with submodules or Git LFS, or partial clones |
-| The repository can't be used | Fix the reason on the page, then select **Check setup** and **Check again**. `~/.legan/bin/legan repo list` on that computer shows whether it's fixed |
+| The repository can't be used | Fix the reason on the page. Then select **Check setup**, **How to fix** and **Check again**. `~/.legan/bin/legan repo list` on that computer shows whether it's fixed |
 | The install command failed | Read its output on the page. Correct the command with `--install` on that computer, or fix the default branch, then build again |
 | Legan couldn't get the latest version of the branch | Check that `git fetch` works in the folder without asking for a password |
 
@@ -80,7 +80,7 @@ Checks run in a clean copy, without the internet and without your secrets. Open 
 </Accordion>
 
 <Accordion title="Every check says Not run">
-The computer can't start its sandbox. Run `~/.legan/bin/legan status` on it and follow what it prints. See [Set up the safety sandbox](/software-factory/get-a-computer-ready#set-up-the-safety-sandbox).
+Read the reason beside each check. If they wait for the internet, select **Run the online checks** in the review. If the computer can't start its sandbox, run `~/.legan/bin/legan status` on it and follow what it prints. See [Set up the safety sandbox](/software-factory/get-a-computer-ready#set-up-the-safety-sandbox).
 </Accordion>
 
 <Accordion title="A check timed out">
