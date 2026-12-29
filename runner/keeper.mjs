@@ -17,7 +17,6 @@ let began = 0
 let over = false
 let stopping = false
 let looking = null
-let using = false
 
 async function look() {
   await kept.look()
@@ -32,7 +31,7 @@ async function finish(result) {
   const left = kept ? await kept.end() : 0
   if (left && child?.pid && child.exitCode === null && child.signalCode === null) signalTo(child.pid, 'SIGKILL')
   if (WINDOWS && child?.pid) await (await import('./launch.mjs')).killTree(child.pid)
-  if (using && !left) dropUse(order.use, order.mark)
+  if (order?.use && !left) dropUse(order.use, order.mark)
   if (runner.destroyed && order?.receipt) writeReceipt(order.receipt, { mark: order.mark, left })
   say({ ended: { code: null, signal: null, ms, left, ...result } })
   if (runner.destroyed) process.exit(0)
@@ -53,7 +52,6 @@ async function takes({ use, mark }) {
   try {
     const busy = await takeUse(use, mark, () => over)
     if (over && !busy) dropUse(use, mark)
-    using = !busy
     if (busy) finish({ busy })
   } catch {
     finish({ busy: 'unknown' })
