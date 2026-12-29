@@ -964,6 +964,8 @@ test('allow offers only the person’s own devices, and says why another can’t
     assert.equal(keyOf(said), undefined)
   }
   assert.deepEqual(here.store.callers(), [])
+  assert.equal((await here.run(['allow', 'phone', '--for', 'An'])).code, 0)
+  assert.deepEqual(here.store.guests().map(({ name, computer }) => [name, computer]), [['An', 'phone']])
   const { code, said } = await here.run(['allow', 'Laptop'])
   assert.equal(code, 0, said)
   const key = keyOf(said)
