@@ -9,15 +9,17 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { grokState } from '../grok-account.mjs'
+import { grokNamed, watchGrok } from '../grok-mark.mjs'
 import { eventually } from './harness.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
-const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK', concurrency: 4 }
+const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK', concurrency: 1 }
 const MODELS = { object: 'list', data: [{ id: 'one', object: 'model' }] }
+const ofTeam = sub => ({ sub, team_id: 'made-up-team', principal_id: sub, principal_type: 'User' })
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 async function signInService(t) {
-  const has = { renewals: 0, asked: 0, waitMs: 0, down: false, used: new Set() }
+  const has = { renewals: 0, asked: 0, waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk }).on('end', async () => {
@@ -38,8 +40,8 @@ async function signInService(t) {
         await has.held
         has.renewals++
       }
-      const [now, life] = [Math.floor(Date.now() / 1000), renews ? 3600 : 1]
-      const token = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: me, sub: 'made-up', aud: 'made-up', email: 'a@b.example', iat: now, exp: now + life })}.c2ln`
+      const [now, life] = [Math.floor(Date.now() / 1000), renews ? 3600 : has.life]
+      const token = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: me, ...has.who, aud: 'made-up', email: 'a@b.example', iat: now, exp: now + life })}.c2ln`
       say({ access_token: token, id_token: token, refresh_token: `made-up-${has.renewals}`, token_type: 'Bearer', expires_in: life })
     })
   })
@@ -49,10 +51,11 @@ async function signInService(t) {
   return Object.assign(has, { address: `http://127.0.0.1:${server.address().port}` })
 }
 
-async function ended(t) {
+async function ended(t, { who, life } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-renewal-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const service = await signInService(t)
+  Object.assign(service, who && { who }, life && { life })
   const signIn = join(dir, 'sign-in', 'auth.json')
   mkdirSync(join(dir, 'sign-in'))
   mkdirSync(join(dir, 'home'))
@@ -61,11 +64,12 @@ async function ended(t) {
   const command = join(dir, 'grok')
   writeFileSync(command, `#!/bin/sh\n${Object.entries(own).map(([name, value]) => `export ${name}='${value}'`).join('\n')}\nexec '${REAL}' "$@"\n`, { mode: 0o755 })
   const start = args => spawn(command, args, { cwd: dir, env: { PATH: process.env.PATH, HOME: join(dir, 'home'), GROK_HOME: join(dir, 'own') }, stdio: 'ignore' })
-  const [code] = await once(start(['login', '--device-auth']), 'close')
-  assert.equal(code, 0)
-  await sleep(1200)
+  const login = async () => assert.equal((await once(start(['login', '--device-auth']), 'close'))[0], 0)
+  await login()
+  if (!life) await sleep(1200)
   const file = () => Object.values(JSON.parse(readFileSync(signIn, 'utf8')))[0]
-  return { service, start, command, scratch: join(dir, 'one'), signIn, file, state: (scratch, more) => grokState({ command, scratch: join(dir, scratch), ...more }) }
+  const mark = (more = {}) => { process.env.GROK_AUTH_PATH = signIn; return grokNamed({ command, scratch: join(dir, 'mark'), seal: String, ...more }) }
+  return { mark, login, service, start, command, scratch: join(dir, 'one'), signIn, file, state: (scratch, more) => grokState({ command, scratch: join(dir, scratch), ...more }) }
 }
 
 test('a sign-in with a real Grok Build', NEEDS, async t => {
@@ -132,4 +136,45 @@ process.stdin.destroy()`
       assert.equal((await g.state('one', { answerMs: 40_000 })).state, 'signed_out')
     }),
   ])
+})
+
+test('a real Grok Build names its account', NEEDS, async t => {
+  const before = process.env.GROK_AUTH_PATH
+  t.after(() => { if (before === undefined) delete process.env.GROK_AUTH_PATH; else process.env.GROK_AUTH_PATH = before })
+  await t.test('the same before and after a renewal, and a check renews nothing that still counts', async t => {
+    const g = await ended(t)
+    const first = await g.mark()
+    assert.deepEqual([first.mark, g.service.renewals], [JSON.stringify(['grok', 'made-up', 'made-up-team']), 1])
+    assert.equal((await g.mark()).mark, first.mark)
+    assert.deepEqual([g.service.renewals, (await g.mark()).look], [1, first.look])
+  })
+  await t.test('and beside other work the question alone renews a sign-in that has ended', async t => {
+    const g = await ended(t)
+    const { mark } = await g.mark({ working: true })
+    assert.deepEqual([mark, g.service.renewals, g.file().refresh_token], [JSON.stringify(['grok', 'made-up', 'made-up-team']), 1, 'made-up-1'])
+    const later = await ended(t)
+    later.service.down = true
+    const found = await later.mark({ working: true, limitMs: 6000 })
+    t.diagnostic(`while the service is down it is: ${found.state}`)
+  })
+  await t.test('also when it has no team', async t => {
+    const g = await ended(t, { who: { sub: 'made-up' }, life: 3600 })
+    assert.deepEqual([(await g.mark()).mark, g.service.asked], [JSON.stringify(['grok', 'made-up', null]), 0])
+  })
+  await t.test('and work ends soon after another account signed in, not when the same one did', async t => {
+    const g = await ended(t, { life: 3600 })
+    const kept = await g.mark()
+    const found = []
+    const stop = watchGrok({ kept, named: signal => g.mark({ signal, working: true }), onChanged: now => found.push([now.mark, performance.now()]) })
+    t.after(stop)
+    await g.login()
+    await sleep(4000)
+    assert.deepEqual(found, [])
+    g.service.who = ofTeam('another')
+    await g.login()
+    const began = performance.now()
+    await eventually(() => found.length, 'the end')
+    t.diagnostic(`it took ${Math.round(found[0][1] - began)} ms`)
+    assert.deepEqual([found.length, found[0][0]], [1, JSON.stringify(['grok', 'another', 'made-up-team'])])
+  })
 })

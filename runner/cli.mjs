@@ -9,7 +9,7 @@ import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
 import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
-import { OLDEST_GROK } from './grok-account.mjs'
+import { OLDEST_GROK, grokChecking, grokSettled } from './grok-account.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { hubLog } from './hub-log.mjs'
@@ -221,14 +221,16 @@ async function start(home, log) {
   }
 }
 
+export const waitsForGrok = runner => ({ close: () => runner.close(), busy: () => [...runner.busy(), ...(grokChecking() ? ['the check of the Grok Build sign-in'] : [])] })
+
 async function work(home, config, log, held = {}) {
   const { updater } = held
   const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, notTaken: restarts(home, VERSION).notTaken, log, onNewest: updater?.hear })
-  updater?.watch(runner)
+  updater?.watch(waitsForGrok(runner))
   let quitting = null
   const quit = () => {
     log('Stopping. Runs cut off now are reported as failed when the runner starts again.')
-    quitting = runner.close().catch(() => {}).then(() => process.exit(130))
+    quitting = Promise.all([runner.close().catch(() => {}), grokSettled()]).then(() => process.exit(130))
   }
   process.once('SIGINT', quit)
   process.once('SIGTERM', quit)
@@ -281,7 +283,7 @@ async function serve(home, log, held) {
   const working = work(home, config, log, held)
   if (held.runner) restarts(home, VERSION).forgetOnce(held.runner)
   const reason = await working
-  await leave(held.runner)
+  await Promise.all([leave(held.runner), grokSettled()])
   if (held.updater?.switched()) return UPDATE_EXIT
   if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
@@ -299,7 +301,7 @@ function takesLock(home) {
 
 async function comeBack(home, log, { runner, updater }) {
   updater?.stop()
-  await leave(runner)
+  await Promise.all([leave(runner), grokSettled()])
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
   if (!takesLock(home)) {
     log(`It waits ${REFUSED_MS / 1000} seconds before it starts again.`)
@@ -398,7 +400,7 @@ async function status(home) {
       code = error instanceof Revoked ? 2 : 1
     }
   }
-  const agents = await probeAgents(commands(), home.tasks)
+  const agents = await probeAgents(commands(), home.tasks, { whole: true })
   for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))

@@ -1,29 +1,33 @@
-import { spawn } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { createInterface } from 'node:readline'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { resolveCommand } from './launch.mjs'
+import { keep, resolveCommand } from './launch.mjs'
 import { grokLimits, limitFields, limitOf } from './limits.mjs'
 import { grokSignIn, openEnv } from './reach.mjs'
 import { newer } from './update.mjs'
 
 export const OLDEST_GROK = '1.0.121'
-const ANSWER_MS = 10_000
+const VERSION_MS = 10_000
+const ANSWER_MS = 40_000
+const SOON_MS = 3000
 const LAST_MS = 5 * 60_000
+const WAIT_MS = 5000
+const SETTLE_MS = 10_000
 const CLOSED = 'http://127.0.0.1:9'
 const PROXIES = ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY'].flatMap(name => [name, name.toLowerCase()])
 const OWN_NAMES = /^(?:XAI_|GROK_(?:AUTH|OAUTH2|OIDC|CODE_XAI|CLI_CHAT_PROXY|MODELS|XAI|DEPLOYMENT|MANAGED_CONFIG|FEEDBACK_BASE|TRACE_UPLOAD|WS_|DISABLE_API_KEY))/i
 const isProxy = name => PROXIES.includes(name)
-const GREETING = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } }
+export const GROK_GREETING = { protocolVersion: 1, clientCapabilities: {} }
+const GREETING = { jsonrpc: '2.0', id: 1, method: 'initialize', params: GROK_GREETING }
 const SAID = [
   ['signed_in', /^You are logged in with grok\.com\.$/m],
   ['key', /^You are using XAI_API_KEY\.$/m],
   ['signed_out', /^You are not authenticated\.$/m],
 ]
 
-function checkEnv(scratch) {
-  const own = join(scratch, '.grok-check')
+export function grokCheckEnv(scratch) {
+  const own = join(scratch, 'check')
   const home = join(own, 'home')
   mkdirSync(home, { recursive: true, mode: 0o700 })
   return {
@@ -32,40 +36,64 @@ function checkEnv(scratch) {
   }
 }
 
-const running = new Map()
+const placeOf = path => {
+  try { return realpathSync(path) } catch {}
+  try { return join(realpathSync(dirname(path)), basename(path)) } catch { return resolve(path) }
+}
 
-function saidBy(command, args, scratch, lastMs, { input, until = () => false } = {}) {
+export const grokUse = (kind = 'run', waitMs = WAIT_MS) => ({
+  kind, waitMs, folder: join(homedir(), '.legan', 'grok', 'in-use', createHash('sha256').update(`legan ${placeOf(grokSignIn())}`).digest('hex').slice(0, 32)),
+})
+
+export function grokEmptyFolder(scratch) {
+  const empty = join(scratch, 'check', 'empty')
+  mkdirSync(empty, { recursive: true, mode: 0o700 })
+  return empty
+}
+
+const running = new Map()
+const checks = new Map()
+let leaving = false
+
+export const grokChecking = () => checks.size > 0
+export const grokLeaves = () => leaving
+
+export async function grokSettled(ms = SETTLE_MS) {
+  leaving = true
+  for (const leave of checks.values()) leave()
+  if (checks.size) await within(ms, null, Promise.all(checks.keys()))
+}
+
+const programOf = file => file.includes('/') ? existsSync(file) && file : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, file)).find(path => existsSync(path))
+
+function stampOf(path) {
+  const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true })
+  return [path, dev, ino, size, mtimeNs].join('|')
+}
+
+export function grokLook(path = grokSignIn()) {
+  try { return stampOf(path) } catch { return null }
+}
+
+let asked = 0
+export const grokAgain = () => { asked++ }
+
+export function grokStamp(command) {
+  const look = grokLook()
+  try { return look && JSON.stringify([asked, stampOf(programOf(resolveCommand(command).file)), look]) } catch { return null }
+}
+
+async function saidBy(command, args, scratch, { use, ...alone }) {
+  if (leaving) return null
   const key = JSON.stringify([command, args, scratch, grokSignIn()])
   const known = running.get(key)
   if (known) return known
   const found = resolveCommand(command)
-  if (!found) return null
-  const said = new Promise(answer => {
-    const child = spawn(found.file, [...found.prefix, ...args], { cwd: scratch, env: checkEnv(scratch), stdio: ['pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true })
-    for (const held of [child, child.stdin, child.stdout]) held?.unref()
-    let text = ''
-    const over = result => {
-      clearTimeout(last)
-      if (running.get(key) === said) running.delete(key)
-      answer(result)
-    }
-    const last = setTimeout(() => {
-      try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
-      child.stdout.destroy()
-      over(null)
-    }, lastMs)
-    last.unref()
-    child.stdin.on('error', () => {})
-    createInterface({ input: child.stdout }).on('line', line => {
-      text += `${line}\n`
-      if (until(line)) child.stdin.end()
-    })
-    child.once('error', () => over(null))
-    child.once('close', () => over(text))
-    if (input) child.stdin.write(`${JSON.stringify(input)}\n`)
-    else child.stdin.end()
-  })
+  if (!found || !programOf(found.file)) return null
+  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: grokCheckEnv(scratch), use, alone })
+  const said = ended.finally(() => { running.delete(key); checks.delete(said) })
   running.set(key, said)
+  if (use) checks.set(said, leave)
   return said
 }
 
@@ -84,40 +112,70 @@ export function grokSaid(text) {
   return { state, models }
 }
 
-async function holdsSignIn(command, scratch, lastMs) {
-  const text = await saidBy(command, ['agent', 'stdio'], scratch, lastMs, { input: GREETING, until: line => parsed(line)?.id === GREETING.id })
-  const methods = (text ?? '').split('\n').map(parsed).find(said => said?.id === GREETING.id)?.result?.authMethods
-  return Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null
+async function holdsSignIn(command, scratch, alone) {
+  const { said, busy } = await saidBy(command, ['agent', 'stdio'], scratch, { ...alone, input: GREETING }) ?? {}
+  const methods = (said ?? '').split('\n').map(parsed).find(one => one?.id === GREETING.id)?.result?.authMethods
+  return { busy, holds: Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null }
 }
 
-async function look(command, scratch, lastMs) {
-  let said
+const lists = new Map()
+const unknown = busy => ({ state: 'unknown', models: [], ...(busy && { busy }) })
+
+async function look(command, scratch, alone) {
+  const place = JSON.stringify([command, grokSignIn()])
+  let found
   for (let tries = 0; tries < 2; tries++) {
-    said = grokSaid(await saidBy(command, ['models'], scratch, lastMs))
-    if (said.state !== 'signed_out') return said
+    const { said, busy } = await saidBy(command, ['models'], scratch, alone) ?? {}
+    if (busy) return { ...unknown(busy), models: lists.get(place) ?? [] }
+    found = grokSaid(said)
+    if (found.state !== 'signed_out') {
+      if (found.models.length) lists.set(place, found.models)
+      return found
+    }
   }
-  return await holdsSignIn(command, scratch, lastMs) === false ? said : { state: 'unknown', models: [] }
+  const { holds, busy } = await holdsSignIn(command, scratch, alone)
+  if (holds !== false) return unknown(busy)
+  lists.delete(place)
+  return found
 }
 
-export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS, lastMs = LAST_MS }) {
-  if (process.platform === 'win32') return { state: 'unknown', models: [] }
-  mkdirSync(scratch, { recursive: true })
-  return await within(answerMs, signal, look(command, scratch, lastMs)) ?? { state: 'unknown', models: [] }
+export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS, lastMs = LAST_MS, waitMs = WAIT_MS }) {
+  if (process.platform === 'win32') return unknown()
+  return await within(answerMs, signal, look(command, scratch, { lastMs, use: grokUse('check', waitMs) }).catch(() => null)) ?? unknown()
 }
 
 export async function grokVersion(command, scratch) {
   if (process.platform === 'win32') return null
-  mkdirSync(scratch, { recursive: true })
-  return /^grok (\d+\.\d+\.\d+)\b/m.exec(await within(ANSWER_MS, null, saidBy(command, ['--version'], scratch, LAST_MS)) ?? '')?.[1] ?? null
+  return /^grok (\d+\.\d+\.\d+)\b/m.exec((await within(VERSION_MS, null, saidBy(command, ['--version'], scratch, { lastMs: LAST_MS }).catch(() => null)))?.said ?? '')?.[1] ?? null
 }
 
-export async function probeGrok({ command, scratch }) {
+const looks = new Map()
+
+async function lookAt(command, scratch, stamp) {
   const version = await grokVersion(command, scratch)
   if (!version) return null
   if (newer(OLDEST_GROK, version)) return { version, problem: 'outdated' }
   const { state, models } = await grokState({ command, scratch })
-  return { version, ...(state === 'signed_out' && { problem: 'signed_out' }), ...(models.length && { models }) }
+  const found = { version, ...(state === 'signed_out' && { problem: 'signed_out' }), ...(models.length && { models }) }
+  if (state === 'signed_in' && stamp) looks.get(command).healthy = { stamp: grokStamp(command), found }
+  return found
 }
+
+export function probeGrok({ command, scratch }) {
+  const known = looks.get(command) ?? {}
+  looks.set(command, known)
+  const stamp = grokStamp(command)
+  if (stamp && known.healthy?.stamp === stamp) return known.healthy.found
+  known.looking ??= lookAt(command, scratch, stamp).catch(() => null).then(found => { known.last = found; return found }).finally(() => { known.looking = null })
+  return known.looking
+}
+
+export async function probeGrokSoon({ command, scratch, soonMs = SOON_MS }) {
+  const found = await within(soonMs, null, Promise.resolve(probeGrok({ command, scratch })).then(one => ({ one })))
+  return found ? found.one : looks.get(command).last ?? null
+}
+
+export const grokStillLooks = command => !!looks.get(command)?.looking
 
 const bareHost = address => new URL(address).hostname.replace(/^\[|\]$/g, '').toLowerCase()
 
@@ -143,6 +201,9 @@ export function grokAddressEnv({ address, key }, { own, signIn, past = [] }) {
 
 const REFUSED = /^(?:Error: )?Not signed in\b|\bUnauthorized \(401\)|\bstatus 401\b|"http_status": ?401\b/m
 const KEY_REFUSED = new RegExp(`${REFUSED.source}|\\bstatus 403\\b|"http_status": ?403\\b`, 'm')
+const TOO_OLD = /\bstatus 426\b|"http_status": ?426\b/
+const PRIVACY = /WKE=privacy-mode:legacy/
+const FORBIDDEN = /\bstatus 403\b|"http_status": ?403\b/
 const NO_MODEL = /unknown model id|\bstatus 404\b|"http_status": ?404\b/
 const UNLISTED = /unknown model id/
 const TOO_LONG = /maximum (?:context|prompt) length|context_length_exceeded|too large to compact|\bstatus 413\b|"http_status": ?413\b/
@@ -164,9 +225,12 @@ export function grokRefusesKey(line) {
 export function grokReason(text, { source = false } = {}) {
   if (typeof text !== 'string') return null
   if (source && grokKeyRefused(text)) return { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' }
+  if (!source && TOO_OLD.test(text)) return { error: 'This version of Grok Build is too old for its service. Update Grok Build on this computer, then try again.', reason: 'agent_outdated' }
+  if (!source && PRIVACY.test(text)) return { error: 'The privacy setting of this Grok Build account doesn’t allow this work. Change it in the settings of the account, or choose another account, then try again.' }
   if (grokRefused(text)) return { error: EXPIRED, reason: 'account_expired' }
   const limit = limitOf(grokLimits(text))
   if (limit) return { error: source ? 'The AI address has reached a limit. Try again later, or choose another account.' : 'Grok Build has reached a limit of its account. Try again later, or choose another account.', ...limitFields(limit) }
+  if (!source && FORBIDDEN.test(text)) return { error: 'The service of Grok Build doesn’t allow this work with the account on this computer. Check the account there, or choose another one, then try again.' }
   if (TOO_LONG.test(text)) return { error: 'This work is too long for the model. Start again with fewer or shorter files.', reason: 'conversation_too_long' }
   if (source && NOT_REACHED.test(text)) return { error: 'Grok Build couldn’t use the AI address. It doesn’t answer, or it passes requests on to another address, which Legan doesn’t allow. Check the address on that computer, then try again.', reason: 'source_unreachable' }
   if (source && UNLISTED.test(text)) return { error: 'The AI address didn’t offer this model, or didn’t answer. Check the address, its key and the model on that computer, then try again.' }
