@@ -26,8 +26,10 @@ type Effect = (tx: Tx, inboundId: InboundId) => Promise<void>
 
 const STRANGER_EVERY_MS = 24 * 60 * 60_000
 
-function mayAnswer(fields: readonly HeaderField[], parsed: ParsedEmail, domain: string): boolean {
-  if (parsed.automatic.length || !namesRecipient(fields, `task@${domain}`)) return false
+const STRANGERS_A_DAY = 5
+
+function mayAnswer(fields: readonly HeaderField[], parsed: ParsedEmail, to: string, domain: string): boolean {
+  if (parsed.automatic.length || !namesRecipient(fields, to)) return false
   if (fields.some(field => field.name.startsWith('list-'))) return false
   const returnPath = fields.find(field => field.name === 'return-path')?.value.trim()
   if (returnPath === '<>' || returnPath === '') return false
@@ -40,14 +42,31 @@ async function ownerOf(tx: Tx, lookup: AccountLookup, address: string): Promise<
   return allowed.rows[0]?.account_id ?? (await lookup.accountByEmail(address, tx))?.id ?? null
 }
 
+async function isFirstToday(tx: Tx, address: string, now: Date): Promise<boolean> {
+  const { rowCount } = await tx.query(
+    `insert into channels_stranger_replies (address, replied_at) values ($1, $2)
+     on conflict (address) do update set replied_at = excluded.replied_at where channels_stranger_replies.replied_at <= $3`,
+    [address, now, new Date(now.getTime() - STRANGER_EVERY_MS)],
+  )
+  return rowCount > 0
+}
+
+function tellOwner(platform: Platform, accountId: AccountId, address: string, now: Date): Effect {
+  return async (tx, inboundId) => {
+    await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:strangers:${accountId}`])
+    const { rowCount } = await tx.query(
+      `select 1 from channels_stranger_replies r where r.replied_at > $2 and r.address <> $3 and exists (
+         select 1 from channels_inbound i where i.account_id = $1 and i.channel = 'email' and i.status = 'held' and i.reason = 'unknown_sender' and i.received_at > $2
+           and i.payload#>>'{parsed,from,address}' = r.address) order by r.address limit $4`,
+      [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), address, STRANGERS_A_DAY],
+    )
+    if (rowCount < STRANGERS_A_DAY && (await isFirstToday(tx, address, now))) await platform.outbox.add(tx, TELL_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId, what: 'not_taken' } satisfies Tell)
+  }
+}
+
 function answerStranger(platform: Platform, address: string, now: Date): Effect {
   return async tx => {
-    const { rowCount } = await tx.query(
-      `insert into channels_stranger_replies (address, replied_at) values ($1, $2)
-       on conflict (address) do update set replied_at = excluded.replied_at where channels_stranger_replies.replied_at <= $3`,
-      [address, now, new Date(now.getTime() - STRANGER_EVERY_MS)],
-    )
-    if (rowCount) await platform.outbox.add(tx, STRANGER_TOPIC, newId('stranger', now.getTime()), { address } satisfies Stranger)
+    if (await isFirstToday(tx, address, now)) await platform.outbox.add(tx, STRANGER_TOPIC, newId('stranger', now.getTime()), { address } satisfies Stranger)
   }
 }
 
@@ -91,8 +110,8 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
     if (owner && (await seedSigninAddress(tx, owner.id, owner.email, now))) accountId = owner.id
   }
   if (!accountId) {
-    const stranger = to.kind === 'task' && mayAnswer(fields, parsed, domain)
-    return { decision: held('unknown_sender', tokenOwner), ...(stranger ? { effect: answerStranger(platform, fromAddress, now) } : {}) }
+    const isAnswered = (to.kind === 'task' || tokenOwner !== null) && mayAnswer(fields, parsed, to.kind === 'task' ? `task@${domain}` : envelope.to.trim().toLowerCase(), domain)
+    return { decision: held('unknown_sender', tokenOwner), ...(isAnswered ? { effect: tokenOwner ? tellOwner(platform, tokenOwner, fromAddress, now) : answerStranger(platform, fromAddress, now) } : {}) }
   }
   if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
 

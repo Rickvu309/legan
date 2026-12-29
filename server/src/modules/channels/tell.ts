@@ -2,18 +2,36 @@ import type { AccountId, InboundId, Platform } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { tellKey } from './keys.ts'
+import { createSender } from './send.ts'
 import { recordOnce } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
 
-export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' }
+export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' | 'not_taken' }
 
 export function tellPeople(platform: Platform, channels: Channels, conversation: BotHandle): void {
   const { db, clock, log } = platform
   const { perHour: { work }, taskEmailDomain } = platform.config.channels
 
+  const sender = createSender(platform, conversation, channels)
+
+  async function tellOwner(accountId: AccountId, inboundId: InboundId): Promise<void> {
+    const { rows } = await db.query<{ from: string | null }>("select payload#>>'{parsed,from,address}' as \"from\" from channels_inbound where id = $1 and account_id = $2 and text_deleted_at is null", [inboundId, accountId])
+    const from = rows[0]?.from
+    if (!from) return
+    const ways = await Promise.all(channels.all().map(async ([channel, { adapter }]) => ({ channel, adapter, address: await adapter.noticeAddress(accountId) })))
+    const known = ways.map(way => (way.address === null ? null : way.adapter.columns(way.address).emailTo)).find(Boolean)
+    const way = ways.toSorted((a, b) => Number(b.adapter.chats) - Number(a.adapter.chats)).find(one => one.address !== null)
+    if (!way) return
+    const again = known ? `Send it again from ${known}, or allow the address in Settings → Email.` : 'Allow the address in Settings → Email, then send it again.'
+    const text = `A reply from ${from} wasn’t taken, because Legan doesn’t know this address. Nothing has started. ${again}`
+    const result = await sender.send(tellKey(inboundId, 'not_taken'), { accountId, workItemId: null, channel: way.channel, address: way.address }, { text, files: [] }, 'outside', inboundId)
+    log.info('channels.told', { inboundId, what: 'not_taken', result, accountId })
+  }
+
   platform.outbox.on<Tell>(TELL_TOPIC, async message => {
     const { accountId, inboundId, what } = message.payload
+    if (what === 'not_taken') return tellOwner(accountId, inboundId)
     const { rows } = await db.query<{ channel: string; payload: unknown }>(
       'select channel, payload from channels_inbound where account_id = $2 and (id = $1 or joined_to = $1) and text_deleted_at is null order by (id = $1) desc, seq',
       [inboundId, accountId],
