@@ -9,6 +9,8 @@ export const isPainted = (slide: AnySlide): slide is PaintedSlide => 'html' in s
 
 export const keptHere = (doc: Pick<Doc, 'design'> | null | undefined) => available('localDocuments') && !doc?.design
 
+export const prebuiltDeck = (doc: Pick<Doc, 'design'> | null | undefined) => (available('localDocuments') ? (doc?.design?.fold as { prebuilt?: string } | undefined)?.prebuilt : undefined)
+
 export function paintedText({ title, html }: Pick<PaintedSlide, 'title' | 'html'>) {
   const parts = new Map<Element | null, string[]>()
   for (const line of new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[data-line]')) {

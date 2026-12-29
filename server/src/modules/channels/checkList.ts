@@ -31,19 +31,19 @@ function pointOf(check: VersionCheck): string | null {
 const more = (left: number) => (left ? `\n…and ${left} more in Legan.` : '')
 
 export function checkList(checks: VersionChecks | null, { unchecked, room }: { unchecked: boolean; room: number }): string {
-  if (!checks || (unchecked && !(checks.ran && checks.entries.length))) return ''
-  if (!checks.ran) return '\n\nThe check didn’t run. Compare the file with your sources before sending.'
-  const { entries } = checks
-  if (!entries.length) return '\n\nThe check found nothing to flag.'
+  const entries = checks?.entries ?? []
+  if (!checks || (unchecked && !entries.length)) return ''
+  const missed = checks.ran || unchecked ? '' : '\n\nThe check didn’t run. Compare the file with your sources before sending.'
+  if (!entries.length) return missed || '\n\nThe check found nothing to flag.'
   let shown = ''
   let count = 0
   for (const point of entries.slice(0, POINTS).map(pointOf)) {
     if (!point) continue
     const next = `\n\nCheck before sending:${shown}${point}${more(entries.length - count - 1)}`
-    if (next.length > room) break
+    if (missed.length + next.length > room) break
     shown += point
     count++
   }
-  if (count) return `\n\nCheck before sending:${shown}${more(entries.length - count)}`
-  return `\n\nCheck before sending: ${entries.length} ${entries.length === 1 ? 'point' : 'points'} in Legan.`
+  if (count) return `${missed}\n\nCheck before sending:${shown}${more(entries.length - count)}`
+  return `${missed}\n\nCheck before sending: ${entries.length} ${entries.length === 1 ? 'point' : 'points'} in Legan.`
 }

@@ -27,12 +27,7 @@ export function cleanFiles(root, name, version) {
   return { clean, previous, save }
 }
 
-export function localScans(root, env = process.env) {
-  if (env.CI || env.LEGAN_REUSE_SCANS !== '1') return null
-  const requireApp = createRequire(new URL('../app/package.json', import.meta.url))
-  const parser = requireApp('oxc-parser/package.json').version
-  const version = hash('sha256', JSON.stringify([process.versions, process.platform, process.arch, parser, readFileSync(import.meta.filename, 'utf8')]))
-  const { previous, clean, save } = cleanFiles(root, 'legan-scans.json', version)
+export function scanCache(previous = new Set(), clean = new Set()) {
   function wrap(path, scan) {
     const rule = hash('sha256', JSON.stringify([path, scan.name, readFileSync(path, 'utf8')]))
     return (file, source) => {
@@ -46,5 +41,15 @@ export function localScans(root, env = process.env) {
       return problems
     }
   }
-  return { wrap, save }
+  return { wrap, clean, previous }
+}
+
+export function localScans(root, env = process.env, { name = 'legan-scans.json', extra = [] } = {}) {
+  if (env.CI || env.LEGAN_REUSE_SCANS !== '1') return null
+  const requireApp = createRequire(new URL('../app/package.json', import.meta.url))
+  const parser = requireApp('oxc-parser/package.json').version
+  const version = hash('sha256', JSON.stringify([process.versions, process.platform, process.arch, parser, readFileSync(import.meta.filename, 'utf8'), ...extra]))
+  const { previous, clean, save } = cleanFiles(root, name, version)
+  const { wrap } = scanCache(previous, clean)
+  return { wrap, clean, previous, save }
 }

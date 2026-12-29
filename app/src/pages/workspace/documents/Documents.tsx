@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPr
 import type { DeletedDocument, Doc, DocumentSort, HomeDocumentView } from '../../../../../shared/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import {
-  copyWithToast, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
+  copyWithToast, findsIn, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
@@ -113,7 +113,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const people = useStore(s => s.people)
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const isLibrary = path === '/library'
   const queryTab = query['tab']
   const tab: Tab = isLibrary ? 'library' : (listTab(queryTab) ? queryTab : 'recent')
@@ -131,7 +131,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const filter = usePopover<HTMLButtonElement>()
   const display = usePopover<HTMLButtonElement>()
 
-  const base = useMemo(() => documentsForTab({ documents, library, projects, me }, tab), [documents, library, projects, me, tab])
+  const base = useMemo(() => documentsForTab({ documents, library, projects, session }, tab), [documents, library, projects, session, tab])
   const fields = useDocumentFields(base)
   const whereOf = useMemo(() => documentLocations(projects, teams), [projects, teams])
   const peopleById = useMemo(() => {
@@ -143,7 +143,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const ownerFor = useMemo(() => (d: Pick<Doc, 'owner' | 'createdBy'>) => ownerIdOf(d) === LEGAN.id ? LEGAN : (d.owner ? peopleById.get(d.owner) : undefined), [peopleById])
   const { rows, context, sections } = useMemo(() => {
     const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
-    const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
+    const matched = filters.length ? filterDocuments(inView, filters, fields, findsIn) : inView
     const { rows, context } = filters.length && parents ? withParents(matched, inView) : { rows: matched, context: new Set() }
 
     const getters = {
@@ -165,7 +165,7 @@ export function Documents({ query, path }: DocumentsProps) {
   let rowIndex = 2
   const firstRow = sections.map(s => { if (s.id) rowIndex++; const first = rowIndex; rowIndex += s.items.length; return first })
   const tracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
-  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
+  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => (c === 'owner' ? 'fit-content(180px)' : 'auto')), '8px'].join(' ')
 
   useEffect(() => {
     setSelected(new Set())
@@ -246,7 +246,7 @@ export function Documents({ query, path }: DocumentsProps) {
 
   const shared = filterProps(fields, filters, set)
   const advanced = () => { if (!filters.some(f => f.id === 'title')) set({ filters: [...filters, { id: 'title', values: [''] }] }) }
-  const pinned = documents.filter(d => d.pinned && documentRole(d, me))
+  const pinned = documents.filter(d => d.pinned && documentRole(d, session))
 
   const tools = (
     <>
@@ -330,7 +330,7 @@ export function Documents({ query, path }: DocumentsProps) {
   if (pinned.length) lastPinned.current = pinned
   const pins = pinnable && (
     <Collapse open={pinned.length > 0}>
-      <DocumentCardGrid className="ws-dgrid">{lastPinned.current.map(d => <PinnedCard key={d.id} doc={d} me={me} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
+      <DocumentCardGrid className="ws-dgrid">{lastPinned.current.map(d => <PinnedCard key={d.id} doc={d} session={session} data-doc={d.id} onKeyDown={e => showContextMenu(e, d)} onContextMenu={e => onCtx(e, d)} />)}</DocumentCardGrid>
     </Collapse>
   )
   const span = columns.length + 2

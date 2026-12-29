@@ -1,11 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { checkTitle } from './title.mjs'
 
 export const DESCRIPTION_JOBS = ['title', 'pr-body']
 const RED = ['failure', 'cancelled', 'timed_out']
-const WAIT_MS = 30000
-const WAIT_ROUNDS = 40
 
 const failedHard = job => job.conclusion === 'failure' || job.conclusion === 'timed_out'
 const stopped = job => RED.includes(job.conclusion)
@@ -40,6 +37,10 @@ export function settled(run, jobs) {
   return null
 }
 
+export function pending(run, edits) {
+  return edits.some(edit => edit.created_at >= run.run_started_at && (!run.updated_at || edit.created_at <= run.updated_at) && edit.job !== 'skipped')
+}
+
 const api = (...args) => {
   const r = spawnSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 2 ** 26 })
   if (r.status !== 0) throw new Error(`gh api ${args.join(' ')} failed: ${r.stderr.trim()}`)
@@ -50,18 +51,21 @@ const pullRequest = pr => api(`repos/{owner}/{repo}/pulls/${pr}`)
 export const runForPull = (runs, pr) => runs.find(run => (run.pull_requests ?? []).some(pull => pull.number === Number(pr))) ?? null
 const newestRun = (sha, pr) => runForPull(api(`repos/{owner}/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${sha}&per_page=30`).workflow_runs ?? [], pr)
 const jobsOf = run => api(`repos/{owner}/{repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`).jobs
+const pullsOf = sha => api(`repos/{owner}/{repo}/commits/${sha}/pulls`)
+const editsOf = (run, sha) => api(`repos/{owner}/{repo}/actions/workflows/description.yml/runs?event=pull_request&head_sha=${sha}&created=>=${run.run_started_at}&per_page=100`).workflow_runs.map(edit => {
+  const listed = jobsOf(edit)
+  const job = listed.find(item => item.name === 'recheck')
+  return { created_at: edit.created_at, job: job?.conclusion ?? (edit.conclusion === 'skipped' ? 'skipped' : job?.status ?? edit.status) }
+})
 
-export async function recheck(sha, { pr, current = pullRequest, read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), rerunAll = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun`), wait = () => sleep(WAIT_MS), rounds = WAIT_ROUNDS, out = console.log } = {}) {
-  let run = read(sha, pr)
-  for (let round = 0; run && run.status !== 'completed' && round < rounds; round += 1) {
+export async function recheck(sha, { pr, current = pullRequest, read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), rerunAll = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun`), out = console.log } = {}) {
+  const run = read(sha, pr)
+  if (run && run.status !== 'completed') {
     const early = settled(run, jobs(run))
     if (early) {
       out(early.line)
       return early
     }
-    out(`ci run ${run.id} is still running; checking again in ${WAIT_MS / 1000}s.`)
-    await wait()
-    run = read(sha, pr)
   }
   let verdict = decide(run, run?.status === 'completed' ? jobs(run) : [])
   if (verdict.rerun) {
@@ -77,11 +81,32 @@ export async function recheck(sha, { pr, current = pullRequest, read = newestRun
   return verdict
 }
 
+export async function follow(sha, { pr, current = pullRequest, read = newestRun, jobs = jobsOf, rerun, rerunAll, edited = (run, head) => pending(run, editsOf(run, head)), out = console.log } = {}) {
+  const run = read(sha, pr)
+  if (run && run.status === 'completed' && !edited(run, sha)) {
+    const verdict = { rerun: false, line: `ci run ${run.id} finished, and this pull request had no title or body edit while it ran.` }
+    out(verdict.line)
+    return verdict
+  }
+  return recheck(sha, { pr, current, read: () => run, jobs, rerun, rerunAll, out })
+}
+
 if (import.meta.main) {
-  const { HEAD_SHA: sha, PR: pr } = process.env
-  if (!sha || !pr) {
+  const event = process.env.EVENT
+  let { HEAD_SHA: sha, PR: pr } = process.env
+  if (!sha || (event !== 'workflow_run' && !pr)) {
     console.log('::error::Set PR and HEAD_SHA to the pull request number and head commit.')
     process.exit(2)
   }
-  await recheck(sha, { pr })
+  if (event === 'workflow_run') {
+    if (!pr) {
+      const pulls = pullsOf(sha)
+      pr = pulls.find(pull => pull.state === 'open')?.number ?? pulls[0]?.number
+    }
+    if (!pr) {
+      console.log('This ci run has no pull request, so the title and body stay as they are.')
+      process.exit(0)
+    }
+    await follow(sha, { pr })
+  } else await recheck(sha, { pr })
 }

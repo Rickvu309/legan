@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import type { AuditEntry, SecuritySettings } from '../../../../shared/index.ts'
 import { useStore, getState } from '../../lib/store.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
-import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, Avatar, LeganLogo, Dialog, openDialog, toast } from '../../design-system/index.ts'
+import { IconButton, Input, Toggle, Select, SettingsSection, SettingsCard, SettingsRow, Button, EmptyState, Icon, Avatar, LeganLogo, Dialog, openDialog, toast, findsIn } from '../../design-system/index.ts'
 import { Page, Go, Val, MenuRow, MetaGap, setIn, logAudit, download, csvCell, nameOf, me } from './kit.tsx'
 import { auditTitles } from './auditTitles.ts'
 import { SOURCES } from './agents.tsx'
@@ -103,12 +103,12 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
   const searching = !!q.trim()
   const titles = useMemo(() => searching ? auditTitles(log, issues) : null, [searching, log, issues])
   const rows = useMemo(() => {
-    const t = q.trim().toLowerCase()
+    const t = q.trim(), finds = findsIn(t)
     return log.filter(e => {
       if (actor !== 'all' && e.actor !== actor) return false
       if (!t) return true
       const title = e.issue == null ? '' : titles?.get(e.issue) ?? ''
-      return [e.time, e.date, nameOf(e.actor, people), e.event, e.issue ?? '', title].some(x => x.toLowerCase().includes(t))
+      return [e.time, e.date, nameOf(e.actor, people), e.event, e.issue ?? '', title].some(finds)
     })
   }, [log, q, actor, titles, people])
   const actors = useMemo(() => [{ value: 'all', label: 'All actors' }, ...[...new Set(log.map(e => e.actor))].map(a => ({ value: a, label: nameOf(a, people) }))], [log, people])
