@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
+import { advanceReaders, memberships } from './memberships.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
@@ -38,7 +39,8 @@ export type IdentityHandle = {
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
   holdAccount(tx: Tx, person: AccountId): Promise<boolean>
-  advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
+  advanceReaders: typeof advanceReaders
+  memberships: typeof memberships
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -622,15 +624,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     async holdAccount(tx, person) {
       return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
     },
-    async advanceReaders(tx, workspace, people) {
-      await tx.query(
-        `with raised as materialized (select gen_random_uuid() as revision)
-         insert into identity_reader_revisions (account_id, person_id, revision)
-         select $1, person, raised.revision from raised cross join unnest($2::text[]) as person
-         on conflict (account_id, person_id) do update set revision = excluded.revision`,
-        [workspace, people],
-      )
-    },
+    advanceReaders,
+    memberships,
     connection: rules.connection,
     testSignIn,
     account: accountById,

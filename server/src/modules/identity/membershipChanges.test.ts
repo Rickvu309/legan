@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readdir, readFile } from 'node:fs/promises'
 import { test, type TestContext } from 'node:test'
 import type { AccountId, Tx } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { testApp, untilWaiting } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from './index.ts'
 import { revisionLocks } from './testing/locks.ts'
 import { membersFor } from './testing/members.ts'
@@ -19,9 +20,30 @@ async function studio(t: TestContext) {
   const members = membersFor(db, owner)
   await members.allowSeveral()
   const read = (id: AccountId) => db.tx(tx => service.membershipIn(tx, { workspace: owner, person: id }))
-  const join = (tx?: Tx) => members.join(person, 'Member', tx)
-  const promote = () => members.setRole(person, 'Admin')
-  const leave = () => members.leave(person)
+  const actor = { workspace: owner, person: owner }
+  const woke: AccountId[] = []
+  const seen: string[] = []
+  const lockWorkspace = async (tx: Tx) => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [owner])
+  }
+  const changes = service.memberships({
+    lockWorkspace,
+    membershipWrite(by, target, role) {
+      if (!by.role) return { kind: 'refused', as: 'missing' }
+      if (by.role === 'Member' && !(by.person === target?.person && !role)) return { kind: 'refused', as: 'forbidden' }
+      return { kind: 'allowed' }
+    },
+    async joined(_tx, reader, role) { seen.push(reader.person, role) },
+    async leaving(_tx, reader, self) { seen.push(reader.person, self ? 'left' : 'removed') },
+    wake(workspace) { woke.push(workspace) },
+  })
+  const apply = (work: (tx: Tx) => Promise<{ kind: string }>, tx?: Tx) => {
+    const run = async (q: Tx) => assert.equal((await work(q)).kind, 'allowed')
+    return tx ? run(tx) : db.tx(run)
+  }
+  const join = (tx?: Tx) => apply(q => changes.join(q, actor, person, 'Member'), tx)
+  const promote = (tx?: Tx) => apply(q => changes.setRole(q, actor, person, 'Admin'), tx)
+  const leave = (tx?: Tx) => apply(q => changes.leave(q, actor, person), tx)
   const changed = async (work: () => Promise<unknown>, people: AccountId[]) => {
     const before = await members.revisions()
     await work()
@@ -31,7 +53,7 @@ async function studio(t: TestContext) {
       assert.notEqual(after.get(id), before.get(id))
     }
   }
-  return { db, platform, members, owner, person, other, read, join, promote, leave, changed }
+  return { changes, actor, lockWorkspace, woke, seen, db, platform, members, owner, person, other, read, join, promote, leave, changed }
 }
 
 test('joining gives the newcomer and every current member a fresh revision', async t => {
@@ -94,4 +116,89 @@ test('all three membership changes lock people in order before the workspace and
   await promote()
   await leave()
   assert.deepEqual(finish().filter(one => one.kinds.length).map(one => one.kinds), Array.from({ length: 3 }, () => ['people', 'workspace', 'revisions']))
+})
+
+test('each change runs its effects for the right person and wakes the workspace only on commit', async t => {
+  const { owner, person, join, promote, leave, db, woke, seen, read } = await studio(t)
+  for (const work of [join, promote, leave]) {
+    const before = await read(person)
+    await assert.rejects(db.tx(async tx => {
+      await work(tx)
+      throw new Error('Roll back')
+    }), /Roll back/)
+    assert.deepEqual(await read(person), before)
+    assert.deepEqual(woke, [])
+    seen.length = 0
+    await db.tx(async tx => {
+      await work(tx)
+      assert.deepEqual(woke, [])
+    })
+    assert.deepEqual(woke.splice(0), [owner])
+    assert.deepEqual(seen, work === join ? [person, 'Member'] : work === leave ? [person, 'removed'] : [])
+  }
+})
+
+test('the Owner stays and a Member may leave but cannot grant a role', async t => {
+  const { owner, person, other, actor, changes, members, join, db, seen, woke } = await studio(t)
+  await join()
+  const reader = { workspace: owner, person }
+  const before = await members.revisions()
+  await db.tx(async tx => {
+    for (const decision of [
+      await changes.leave(tx, actor, owner),
+      await changes.setRole(tx, actor, owner, 'Admin'),
+      await changes.setRole(tx, actor, person, 'Owner'),
+      await changes.join(tx, actor, other, 'Guest'),
+      await changes.join(tx, actor, other, 'Owner'),
+      await changes.join(tx, reader, other, 'Member'),
+      await changes.setRole(tx, reader, person, 'Admin'),
+    ]) assert.equal(decision.kind, 'refused')
+  })
+  assert.deepEqual(await members.revisions(), before)
+  assert.deepEqual(woke, [owner])
+  assert.equal((await db.tx(tx => changes.leave(tx, reader, person))).kind, 'allowed')
+  assert.deepEqual(seen, [person, 'Member', person, 'left'])
+})
+
+test('a save reads membership under the workspace lock on either side of every change', async t => {
+  for (const first of [true, false]) {
+    const { db, platform, owner, person, join, promote, leave, lockWorkspace } = await studio(t)
+    const save = async (tx: Tx) => {
+      await lockWorkspace(tx)
+      return (await tx.query<{ role: string }>('select role from identity_members where account_id = $1 and person_id = $2', [owner, person])).rows[0]?.role
+    }
+    for (const [work, before, after] of [[join, undefined, 'Member'], [promote, 'Member', 'Admin'], [leave, 'Admin', undefined]] as const) {
+      let blocked: Promise<unknown> | undefined
+      await db.tx(async tx => {
+        if (first) {
+          await work(tx)
+          blocked = db.tx(save)
+        } else {
+          await lockWorkspace(tx)
+          blocked = work()
+        }
+        await untilWaiting(platform, 1)
+        if (!first) assert.equal(await save(tx), before)
+      })
+      const answer = await blocked
+      if (first) assert.equal(answer, after)
+      assert.equal(await db.tx(save), after)
+    }
+  }
+})
+
+test('only workspace creation and the membership functions write members in product code', async () => {
+  const root = new URL('../../', import.meta.url)
+  const writes: string[] = []
+  for (const path of await readdir(root, { recursive: true })) {
+    if (!path.endsWith('.ts') || path.endsWith('.test.ts') || path.includes('testing/')) continue
+    const source = await readFile(new URL(path, root), 'utf8')
+    for (const match of source.matchAll(/\b(insert\s+into|delete\s+from|update|merge\s+into|truncate)\s+identity_members\b/gi)) writes.push(path + ' ' + match[1])
+  }
+  assert.deepEqual(writes.toSorted(), [
+    'modules/identity/index.ts insert into',
+    'modules/identity/memberships.ts delete from',
+    'modules/identity/memberships.ts insert into',
+    'modules/identity/memberships.ts update',
+  ])
 })
