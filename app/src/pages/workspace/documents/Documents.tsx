@@ -227,7 +227,7 @@ export function Documents({ query, path }: DocumentsProps) {
   useHotkey('enter', () => { const d = visible.find(x => x.id === focusId); if (d) open(d) }, { enabled: live && !!focusId })
   useHotkey('x', () => { const id = target(); if (id && ids.includes(id)) select(null, id) }, { enabled: live })
   useHotkey('mod+a', () => setSelected(new Set(ids)), { enabled: live && ids.length > 0 })
-  useHotkey('escape', unfocus, { enabled: !!focusId && !selected.size })
+  useHotkey('escape', unfocus, { enabled: (!!focusId || !!placeRef.current) && !selected.size })
   useHotkey('f', filter.show, { enabled: base.length > 0 })
 
   const showContextMenu = (e: KeyboardEvent<HTMLElement>, doc: Doc) => {

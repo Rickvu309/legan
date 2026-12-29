@@ -46,3 +46,21 @@ test('in the documents J and K go on from the place of a document that has left 
   page.press('j')
   assert.equal(here(), second)
 })
+
+test('Escape in the documents forgets the place of a document that has left the list, and J starts at the top', () => {
+  const { me } = emptyWorkspace()
+  const documents = Array.from({ length: 9 }, (_, i): Doc => ({ id: `d${i + 1}`, title: `Kế hoạch ${i + 1}`, owner: me, access: [{ person: me, role: 'Owner' }] }))
+  update({ documents })
+  navigate('/documents?tab=mine')
+  const page = drive(Documents, { query: { tab: 'mine' }, path: '/documents' })
+  const here = () => [...items(page.shown())].map(item => item.props).find(props => props?.['renderItem'])?.['activeKey']
+  page.press('j')
+  const first = here()
+  for (let i = 0; i < 4; i++) page.press('j')
+  const gone = here()
+  update({ documents: documents.filter(d => d.id !== gone) })
+  assert.equal(here(), null)
+  page.press('Escape')
+  page.press('j')
+  assert.equal(here(), first)
+})
