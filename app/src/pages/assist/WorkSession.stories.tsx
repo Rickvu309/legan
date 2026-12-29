@@ -462,6 +462,21 @@ export const SessionRerun: Story = {
   },
 }
 
+const TOO_LONG = 'Legan left one or more documents out of this work, because there was too much text.'
+export const SessionRerunLeftOut: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, rerun: true })
+    answerEnds('run-story-2', TOO_LONG)
+    return to
+  } }),
+  name: 'Session ran again and says that documents were left out',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
+
 export const SessionRerunRefused: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: true }) }),
   name: 'Session run again refused',
