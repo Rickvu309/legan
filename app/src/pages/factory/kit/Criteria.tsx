@@ -3,7 +3,8 @@ import type { Criterion } from '../../../../../shared/index.ts'
 import { Icon, IconButton, Textarea, toast } from '../../../design-system/index.ts'
 import { same } from '../../../lib/remote/index.ts'
 import { uid } from '../../../lib/store.ts'
-import { linesOf, moved, pasted, rowBelow, withLastEmpty, written } from './criteria.ts'
+import { moved, pasted, rowBelow, withLastEmpty, written } from './criteria.ts'
+import { pastedLines } from '../../../lib/pastedLines/pastedLines.ts'
 import './kit.css'
 
 const newId = () => uid('crt')
@@ -72,7 +73,7 @@ function EditableRows({ value, onChange, end }: { value: readonly Criterion[]; o
     })
   }
   const paste = (e: ClipboardEvent<HTMLTextAreaElement>, row: Criterion) => {
-    const lines = linesOf(e.clipboardData.getData('text'))
+    const lines = pastedLines(e.clipboardData.getData('text'))
     if (lines.length < 2) return
     e.preventDefault()
     const next = pasted(rows, row.id, lines, newId)
