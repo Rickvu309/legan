@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
+import { OverlayHost } from '../../design-system/index.ts'
 import { atClock, STORY_NOW } from '../../design-system/testing/clock.ts'
 import { reset } from '../../lib/store.ts'
 import { standInChannels } from '../../lib/remote/testing/channels.ts'
@@ -27,7 +28,7 @@ const stepsPage = (bot: object | null): Story => ({
     reset()
     return standInChannels({ address: 'requests@in.example.test', telegram: { available: true, bot } })
   }],
-  render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteTelegram /></div>,
+  render: () => <OverlayHost><div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteTelegram /></div></OverlayHost>,
 })
 
 const copiesLink = (step: string, opens: string, link: string): NonNullable<Story['play']> => async ({ canvasElement }) => {
