@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { Issue, OrgView, Project, SavedView, ViewsView } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
-import { DataTable, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
+import { DataTable, CellText, copyWithToast, Button, IconButton, Icon, Avatar, Collection, IssueRow, Row, GroupHead, Collapse, EmptyState, Kbd, Menu, Popover, DisplayPopover, Chip, toast, usePopover, useHotkey, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore, update } from '../../lib/store.ts'
 import { keptView } from '../workspace/kit/listView.ts'
@@ -84,8 +84,8 @@ const viewColumns: ComponentProps<typeof DataTable<ListedView>>['columns'] = [
     <span className="oview-name">
       <Icon name="orgLayers" size={16} />
       <span className="oview-text">
-        <b>{view.name}{view.favorite && <Icon name="star" className="oview-star" />}</b>
-        <span>{view.description || view.filters.join(', ')}</span>
+        <span className="oview-title"><b><CellText>{view.name}</CellText></b>{view.favorite && <><Icon name="star" className="oview-star" /><span className="sr-only">Favorite</span></>}</span>
+        <span className="oview-about">{view.description || view.filters.join(', ')}</span>
       </span>
     </span>
   ) },
@@ -146,7 +146,7 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
           text={kind === 'projects' ? 'Saved project filters show up here.' : 'Saved issue filters show up here.'}
           action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
-        <DataTable label="Saved views" className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
+        <DataTable stackOnNarrow label="Saved views" minWidth={690} className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
           rows={shown} rowKey={view => view.src + view.id} onRowClick={open} rowActions={viewActions} />
       )}
     </Collection>

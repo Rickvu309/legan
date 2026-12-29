@@ -1,4 +1,5 @@
 import type { Issue, IssueFilter } from '../../../../shared/index.ts'
+import { findsIn } from '../../design-system/index.ts'
 import { todayDay, todayISO, weekEnd, type reviewIndex } from '../../lib/issueFields.ts'
 
 export type ReviewIndex = ReturnType<typeof reviewIndex>
@@ -39,7 +40,7 @@ function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry | undefined, 
     case 'labels': return (i.labels || []).some(l => v.includes(l))
     case 'project': return v.includes(i.project ?? 'none')
     case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) || (v.includes('month') && i.dueSort != null && i.dueSort >= bounds.monthStart && i.dueSort <= bounds.monthEnd) }
-    case 'text': return v.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
+    case 'text': return v.every(t => t === '' || findsIn(String(t))(i.id + ' ' + i.title))
     default: return true
   }
 }
