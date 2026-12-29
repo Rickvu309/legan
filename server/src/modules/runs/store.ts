@@ -35,7 +35,7 @@ import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { afterSearch, buildsSlides, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForClosed, waitsForUnknown, waitsUnnamed } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -427,7 +427,7 @@ const choiceColumns = (chosen: Choice | null) =>
 const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'build', checks: 'run these checks', test: 'test', compare: 'compare' }
 const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
 
-const barredBy = (row: RunRow, closed: ReadonlySet<string>): Waiting | null => waitsForUnknown(row.agent) ?? (closed.has(row.id) ? waitsForClosed(row.agent, kindOf(row)) : null)
+const barredBy = (row: RunRow, closed: ReadonlySet<string>): Waiting | null => (closed.has(row.id) ? waitsForClosed(row.agent, kindOf(row)) : waitsForAgent(row.agent, kindOf(row)))
 
 function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting | null, barred: Waiting | null) {
   const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row), outside: needsClaude(row), label: row.source_label })
@@ -455,7 +455,7 @@ const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_
 }
 
 function placedAt(row: Placed, known: Known): string | null {
-  if (!isAgent(row.agent)) return null
+  if (waitsForAgent(row.agent, kindOf(row))) return null
   if (row.bound) {
     const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row) })
     return look.waits || known.held(look.machine, row.work) ? null : look.machine
@@ -3113,7 +3113,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         for (const row of rows) if (await heldHere(row) !== null) waits.add(row.id)
         const closed = await closedOf(tx, poll.accountId, rows)
         const placed = rows.filter(row => {
-          if (!isAgent(row.agent) || others.has(row.id) || (row.work && !builds) || waits.has(row.id) || closed.has(row.id)) return false
+          if (waitsForAgent(row.agent, kindOf(row)) || others.has(row.id) || (row.work && !builds) || waits.has(row.id) || closed.has(row.id)) return false
           const look = looks.get(row.id)
           if (look) return !look.waits && look.machine === poll.machineId
           return !row.bound && (!!row.work || signedIn.includes(row.agent) || !!through(row))
@@ -3152,7 +3152,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await endWithoutRunner(tx, row, removed)
           continue
         }
-        if (!isAgent(row.agent) || shut) {
+        if (waitsForAgent(row.agent, kindOf(row)) || shut) {
           await requeue(tx, row)
           continue
         }

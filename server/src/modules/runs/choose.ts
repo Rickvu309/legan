@@ -7,7 +7,7 @@ import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_UNKNOWN, isAddress, saysWaiting, waitsForUnknown, type ToChoose } from './waits.ts'
+import { AGENT_UNKNOWN, isAddress, notForBuilds, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -75,8 +75,8 @@ const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 const unpicked = ({ agent, prefer, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, before: Bound, starter: string, given: Known, { modes = false, outside = false, label = null }: { modes?: boolean; outside?: boolean; label?: string | null } = {}): Look {
-  const unknown = waitsForUnknown(before.agent)
-  if (unknown) return { source: before.source, label, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null }, bound: before, hubEnded: false, waiting: unknown }
+  const barred = waitsForAgent(before.agent, kind)
+  if (barred) return { source: before.source, label, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null }, bound: before, hubEnded: false, waiting: barred }
   const known = visibleTo(kind, starter, given)
   const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const bound = ended ? unpicked(before) : before
@@ -86,7 +86,7 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
 }
 
 function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Known) {
-  if (refused === 'agent_not_for_builds') return { reason: refused, text: `Legan can’t build with ${nameOf(named ?? '')} yet. Choose an account of another agent.`, machine: null, account: null }
+  if (refused === 'agent_not_for_builds') return { reason: refused, text: notForBuilds(named ?? ''), machine: null, account: null }
   const hub = hubRefusal(asked.pick?.source)
   if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)

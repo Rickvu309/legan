@@ -17,6 +17,11 @@ export const AGENT_UNKNOWN = {
 export const waitsForUnknown = (agent: string): Said | null =>
   isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
 
+export const notForBuilds = (agent: string): string => `Legan can’t build with ${nameOf(agent)} yet. Choose an account of another agent.`
+
+export const waitsForAgent = (agent: string, kind: WorkKind): Said | null =>
+  waitsForUnknown(agent) ?? (kind === 'build' && !can(agent, 'builds') ? { cause: 'agent_not_ready', text: notForBuilds(agent) } : null)
+
 export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
   cause: 'agent_not_ready',
   text: `${nameOf(agent)} isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${buildsAgain(kind) ? 'stop this work, choose another agent, then start it again' : 'send this again with another agent'}.`,

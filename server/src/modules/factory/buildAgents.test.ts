@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { ListedAgent, SourceAnswer, WorkAttempt } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
+import type { RunId } from '../../platform/index.ts'
 import { sessionOfOrder } from './attempts.ts'
 import { evidence, REPO } from './testing/builds.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -57,7 +58,11 @@ async function setupAgents() {
     assert.equal(attempt?.state, 'failed')
     return attempt
   }
-  return { ...s, beat, accounts, build, chosen, fails }
+  const reasonOf = async (run: string | undefined) => {
+    for (let i = 0; i < 5; i++) await s.settle(s.runs.sweep())
+    return (await s.runs.get(s.person.accountId, run as RunId))?.queuedReason
+  }
+  return { ...s, beat, accounts, build, chosen, fails, reasonOf }
 }
 
 test('a build with Claude Code or Codex answers with the same words in every state of its computer', async () => {
@@ -213,6 +218,46 @@ test('a build waits at the claim for a Legan that can build with its agent, and 
   assert.equal((await s.build(s.chosen('claude'))).status, 200)
   assert.deepEqual((await s.beat()).map(run => run.agent), ['claude'])
   assert.deepEqual((await s.beat({ version: '9.0.1' })).map(run => run.agent), ['codex'])
+})
+
+test('a queued build waits and says why while its agent can’t build, and goes out once the agent can', async t => {
+  const s = await setupAgents()
+  const { id, body: { attempt } } = await s.build(s.chosen('codex'))
+  assert.equal(await s.reasonOf(attempt?.run), null)
+  changesCodex(t, { builds: false })
+  assert.equal((await s.build(s.chosen('claude'))).status, 200)
+  const [other, ...more] = await s.beat()
+  assert.deepEqual([other?.agent, more], ['claude', []])
+  assert.equal(await s.done(other!), 200)
+  assert.deepEqual(await s.beat(), [])
+  assert.equal(await s.reasonOf(attempt?.run), NOT_FOR_BUILDS.message)
+  assert.deepEqual(await s.beat(), [])
+  assert.deepEqual([(await s.attemptOf(id))?.state, (await s.attemptOf(id))?.target.agent], ['queued', 'codex'])
+  AGENTS.codex.can.builds = true
+  const [given, ...rest] = await s.beat()
+  assert.deepEqual([given?.id, given?.agent, rest], [attempt?.run, 'codex', []])
+  assert.equal(await s.done(given!), 200)
+  assert.equal((await s.attemptOf(id))?.state, 'done')
+})
+
+test('a queued build says that its agent can’t build before it says that Legan is too old', async t => {
+  const s = await setupAgents()
+  const { body: { attempt } } = await s.build(s.chosen('codex'))
+  changesCodex(t, {}, { buildsFrom: '9.0.1' })
+  assert.match(await s.reasonOf(attempt?.run) ?? '', /too old to build/)
+  AGENTS.codex.can.builds = false
+  assert.equal(await s.reasonOf(attempt?.run), NOT_FOR_BUILDS.message)
+})
+
+test('a build that its computer never took goes back in line when its agent can’t build any more', async t => {
+  const s = await setupAgents()
+  const { body: { attempt } } = await s.build(s.chosen('codex'))
+  assert.equal((await s.beat()).length, 1)
+  changesCodex(t, { builds: false })
+  s.platform.clock.advance(60_000)
+  assert.deepEqual(await s.beat(), [])
+  assert.equal(await s.reasonOf(attempt?.run), NOT_FOR_BUILDS.message)
+  assert.equal((await s.runs.get(s.person.accountId, attempt?.run as RunId))?.state, 'queued')
 })
 
 test('a build that runs goes on when its agent can’t build any more', async t => {
