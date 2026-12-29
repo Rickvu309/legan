@@ -99,7 +99,7 @@ export type Store = {
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; behind?: string[] }): Promise<Commit>
   writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
   save(reader: Reader, documentId: string, input: SaveInput): Promise<SaveResult>
-  restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
+  restore(reader: Reader, documentId: string, n: number, requestId: string): Promise<RestoreResult>
 }
 
 export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, files: FilesHandle): Store {
@@ -210,19 +210,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  const restore: Store['restore'] = async (accountId, documentId, n, by, requestId) => {
-    const key = `restore:${requestId}`
+  const restore: Store['restore'] = async (reader, documentId, n, requestId) => {
+    const { workspace: accountId, person: by } = reader
+    const key = `restore:${records.replayKey(reader, requestId)}`
     const first = await remembered<RestoreResult>(db, accountId, key)
-    if (first) return first
+    if (first) return sameDocument(first, documentId)
     const origin = await versions.origin(db, accountId, documentId, n)
     const written = origin ? (origin.outside ?? (await wroteOutside(accountId, origin.run))) : false
     const made = await behind(accountId, origin?.run ?? null)
     const wanted = contentOf(await versions.one(db, accountId, documentId, n))
     const before = await read(accountId, documentId)
     const { content, outside: shown } = await pictures.settle(accountId, wanted, wanted)
-    return locked(accountId, documentId, async tx => {
+    return writing(reader, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
-      if (again) return again
+      if (again) return sameDocument(again, documentId)
       const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()

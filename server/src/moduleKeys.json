@@ -56,7 +56,7 @@
   "documents/store.ts": {
     "`documents:${randomUUID()}`": [],
     "`save:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`restore:${requestId}`": ["requestId"]
+    "`restore:${records.replayKey(reader, requestId)}`": ["requestId"]
   },
   "documents/versions.ts": {
     "`documents:${randomUUID()}`": []

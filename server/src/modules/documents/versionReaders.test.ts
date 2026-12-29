@@ -285,7 +285,7 @@ test('a picture that only an older version holds is named with that version and 
   assert.deepEqual([await asks(viewer), await asks(s.owner)], [false, false])
 })
 
-test('the run and the checks of a version are shown to an Owner who is alone, and its accepted issue to every reader', async () => {
+test('the run and the checks of a version are shown to an Owner who is alone, and only readers of the issue see its accepted proposal', async () => {
   const s = await setup()
   const checks = { ran: true, entries: [] }
   const proposals = [{ id: 'p1', title: 'Call the landlord', description: '', owner: '', date: '', decision: { kind: 'accepted', issue: 'ISS-7' } }]
@@ -298,7 +298,14 @@ test('the run and the checks of a version are shown to an Owner who is alone, an
   assert.deepEqual(await given(s.owner), [['run_walnut', checks, proposals], ['run_walnut', checks, proposals]])
   const viewer = await s.joins('Member')
   await s.share({ who: viewer, role: 'Can view' })
-  for (const who of [s.owner, viewer]) assert.deepEqual(await given(who), [[null, null, proposals], [null, null, proposals]])
+  for (const who of [s.owner, viewer]) assert.deepEqual(await given(who), [[null, null, null], [null, null, null]])
+  await s.share({ who: viewer, role: 'Can edit' })
+  const path = `${NOTE_PATHS[1]}/proposals/p1`
+  for (const decision of ['decline', 'reopen', 'accept']) assert.equal((await s.call(viewer, 'POST', path, { decision, person: 'mv' })).status, 404)
+  await s.write({ collection: 'issues', id: 'ISS-7', op: 'put', data: { title: 'Rent', team: null, project: null, creator: viewer.accountId } })
+  assert.deepEqual(await given(viewer), [[null, null, proposals], [null, null, proposals]])
+  await s.write({ collection: 'issues', id: 'ISS-7', op: 'delete' })
+  assert.deepEqual(await given(viewer), [[null, null, null], [null, null, null]])
 })
 
 const longest = '0' + 'Aa9_.:-'.repeat(14) + 'zZ'
@@ -391,6 +398,27 @@ test('two writers edit a slide with the same key and the slide stays closed if a
   assert.equal((await edit(who, 'April', 'May')).status, 404)
 })
 
+test('restores belong to the writer and a viewer cannot replay a restore or decide a proposal', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  const restore = (writer: TestSignIn) => s.call(writer, 'POST', `${NOTE_PATHS[1]}/restore`, { requestId: longest })
+  await s.share({ who, role: 'Can edit' })
+  for (const writer of [s.owner, who]) {
+    const result = await restore(writer)
+    assert.equal(result.status, 200)
+    const body = await result.json() as { version: { by: string } }
+    assert.equal(body.version.by, writer.accountId)
+    assert.deepEqual(await (await restore(writer)).json(), body)
+  }
+  const decide = () => s.call(who, 'POST', `${NOTE_PATHS[1]}/proposals/p1`, { decision: 'decline', person: 'mv' })
+  await s.share({ who, role: 'Can view' })
+  assert.equal((await restore(who)).status, 403)
+  assert.equal((await decide()).status, 403)
+  await s.share()
+  assert.equal((await restore(who)).status, 404)
+  assert.equal((await decide()).status, 404)
+})
+
 test('a picture opens only through the version that names it and only while that version stays open', async () => {
   const s = await setup()
   const path = `${NOTE_PATHS[1]}/files/${s.picture.id}`
@@ -399,8 +427,11 @@ test('a picture opens only through the version that names it and only while that
   const who = await s.joins('Member')
   await s.share({ who, role: 'Can view' })
   assert.deepEqual(await s.opens(who, path), raw)
-  for (const wrong of [path.replace('/1/', '/2/'), path.replace('/1/', '/99/'), path.replace(s.picture.id, 'file_other')]) await s.isMissing(who, wrong)
   const { open } = s.stored
+  let tried = false
+  s.stored.open = async () => { tried = true; return null }
+  for (const wrong of [path.replace('/1/', '/2/'), path.replace('/1/', '/99/'), path.replace(s.picture.id, 'file_other')]) await s.isMissing(who, wrong)
+  assert.equal(tried, false)
   s.stored.open = async (...args) => {
     const file = await open(...args)
     await s.share()
@@ -408,4 +439,71 @@ test('a picture opens only through the version that names it and only while that
   }
   await s.isMissing(who, path)
   await s.isMissing(who, path)
+})
+
+test('a repeated key for another document cannot bring back the first document’s title', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  assert.equal((await s.call(who, 'POST', savePath, change)).status, 200)
+  await s.patch(NOTE, { access: [] })
+  const other = await s.call(who, 'POST', `/documents/${DECK}/save`, { requestId: longest, baseRev: 1, title: 'Other' })
+  assert.equal(other.status, 404)
+  assert.doesNotMatch(await other.text(), /Walnut/)
+})
+
+test('a new picture must still be open after measurement and an existing one needs no new grant', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const pic = await s.stored.put(s.home, { name: 'hill.png', body: png(40, 40), source: 'upload', uploader: who.accountId })
+  const { open, openIn } = s.stored
+  s.stored.open = async (...args) => {
+    s.stored.openIn = async () => new Set()
+    return open(...args)
+  }
+  const save = () => s.call(who, 'POST', savePath, { ...change, body: [{ ...s.oldBody[1], file: pic.id }] })
+  assert.equal((await save()).status, 400)
+  s.stored.openIn = openIn
+  s.stored.open = open
+  const restore = await s.call(who, 'POST', `${NOTE_PATHS[1]}/restore`, { requestId: longest })
+  assert.equal(restore.status, 200)
+  const { rev } = await restore.json() as { rev: number }
+  s.stored.openIn = async () => new Set()
+  const saved = await s.call(who, 'POST', savePath, { ...change, baseRev: rev, body: s.oldBody })
+  assert.equal(saved.status, 200)
+})
+
+test('a closed picture is refused before the server opens it to learn its size', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  let opened = false
+  s.stored.open = async () => { opened = true; return null }
+  const answer = await s.call(who, 'POST', savePath, { ...change, body: s.oldBody })
+  assert.equal(answer.status, 400)
+  assert.equal(opened, false)
+})
+
+test('all request id lengths and characters for saves, restores and slide edits have replay keys', async () => {
+  const s = await setup()
+  const other = await s.joins('Member')
+  const first = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const rest = first + '_.:-'
+  for (const id of [...first, ...Array.from({ length: 101 }, (_, n) => '0' + rest.repeat(2).slice(0, n))]) {
+    assert.equal(s.records.replayKey({ workspace: s.home, person: s.home }, id), id)
+    assert.notEqual(s.records.replayKey({ workspace: s.home, person: other.accountId }, id), id)
+  }
+})
+
+test('a saved answer loses private checks, the run and a closed accepted proposal when the writer shares', async () => {
+  const s = await setup()
+  const save = () => s.call(s.owner, 'POST', savePath, change)
+  const first = await (await save()).json() as { version: Record<string, unknown> }
+  const privateFields = { checks: { ran: true, entries: [] }, run: 'run_old', proposals: [{ id: 'p1', decision: { kind: 'accepted', issue: 'ISS-7' } }] }
+  const kept = { ...first, version: { ...first.version, ...privateFields } }
+  await s.db.query('update documents_requests set response = $1 where account_id = $2 and key = $3', [JSON.stringify(kept), s.home, `save:${longest}`])
+  assert.deepEqual(await (await save()).json(), kept)
+  await s.joins('Member')
+  assert.deepEqual(await (await save()).json(), first)
 })

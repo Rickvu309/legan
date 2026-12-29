@@ -13,7 +13,7 @@ import { replayKey } from './replay.ts'
 import { readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
@@ -81,6 +81,7 @@ type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
+  openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
   documentWriter(tx: Tx, reader: Reader, id: string): Promise<DocAccessRole | null>
   mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
@@ -160,6 +161,11 @@ export const workspace: Module<WorkspaceHandle> = {
     const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
       replayKey: (reader, id) => replayKey(reader, id).key,
+      async openIssues(tx, reader, ids) {
+        const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })
+        const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
+        return new Set(visible.map(row => row.id))
+      },
       async documentWriter(tx, reader, id) {
         await lockForWrite(tx, reader.workspace)
         const doc = await readOne(tx, reader.workspace, 'documents', id)

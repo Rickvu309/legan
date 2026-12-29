@@ -142,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, people: h.identity, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -1262,4 +1262,30 @@ test('in a conversation without a work item, the sentence that says why a docume
     assert.match(said[0]!, why)
     assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
   }
+})
+
+test('an Owner outside the private team of the source cannot accept its proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.patch('teams', 'ops', { access: 'private', members: [], joined: true })
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted' })
+  on.people.membershipIn = async () => ({ role: 'Owner', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
+  await on.patch('teams', 'ops', { members: ['mv'] })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept', { person: 'someone' })), { kind: 'accepted', issue: 'OPS-2' })
+  assert.equal((await on.issues()).find(one => one.id === 'OPS-2')?.data?.['creator'], on.accountId)
+})
+
+test('a deleted source team gives the Owner a closed team and a Member a missing source', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('documents', id, { owner: 'mv', visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  await on.put('teams', 'ops', null)
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'team_closed', /team/)
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.equal((await on.issues()).length, 1)
 })

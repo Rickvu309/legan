@@ -58,14 +58,14 @@ async function changesNothing(t: TestContext, piece: string, people: readonly Pe
   })
 }
 
-test('D1 a person who can view a document changes nothing in it', async t => {
+test('D1 a person who can view a document changes nothing in it', async () => {
   const id = 'to-view'
   await document(member, id, { visibility: 'Restricted', access: [entry(colleague, 'Can view')] })
   assert.deepEqual(await whatChanges(member, member, 'documents', id, WRITES.slice(0, 2)), WRITES.slice(0, 2).map(([name]) => `${member.name}: ${name}`))
-  await changesNothing(t, '3a, 4a', [colleague], member, 'documents', id, WRITES)
+  assert.deepEqual(await whatChanges(colleague, member, 'documents', id, WRITES), [])
 })
 
-test('D2 a write to a closed document is answered like one to a document that does not exist', async t => {
+test('D2 a write to a closed document is answered like one to a document that does not exist', async () => {
   const asks: readonly Try[] = [...WRITES, ['saves a form that is not whole', 'POST', one => ({ path: `/documents/${one}/save`, body: { requestId: fresh() } })], DELETES]
   const told = async (who: Person) => {
     const id = `closed-to-${who.name}`
@@ -79,7 +79,7 @@ test('D2 a write to a closed document is answered like one to a document that do
   }
   assert.deepEqual(await told(stranger), [])
   assert.deepEqual(await whatChanges(member, member, 'documents', `closed-to-${stranger.name}`, WRITES.slice(1, 2)), [`${member.name}: saves`])
-  await waitsFor(t, '3a', async () => assert.deepEqual([...await told(admin), ...await told(owner), ...await told(guest)], []))
+  assert.deepEqual([...await told(admin), ...await told(owner), ...await told(guest)], [])
 })
 
 test('D3 a person who can edit a document adds people who can edit at most', async () => {
