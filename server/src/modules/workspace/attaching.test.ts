@@ -37,7 +37,8 @@ test('a change that leaves the files alone asks nothing, also where one of them 
   const before = { title: 'One', files: [{ name: 'No id' }] }
   assert.deepEqual(await asked('patch', 'issues', before, { title: 'Two' }, { isOpen: false }), ['goes on', []])
   assert.deepEqual(await asked('put', 'issues', before, { ...before, title: 'Two' }, { isOpen: false }), ['goes on', []])
-  assert.deepEqual(await asked('patch', 'issues', before, { files: [file('one'), { name: 'No id' }] }), ['forbidden', []])
+  assert.deepEqual(await asked('patch', 'issues', { files: [file('one')] }, { files: [file('one'), { name: 'No id' }] }), ['forbidden', []])
+  assert.deepEqual(await asked('patch', 'issues', before, { files: [...before.files, file('one')] }), ['goes on', [{ target: { kind: 'issue', id: 'r' }, previous: [], next: ['one'] }]])
   assert.deepEqual(await asked('patch', 'teams', null, { files: [file('one')] }, { isOpen: false }), ['goes on', []])
 })
 

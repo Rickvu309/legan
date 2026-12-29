@@ -43,8 +43,8 @@ export function filesOf(collection: string, data: Data | null): { ids: string[],
 export function recordFiles(collection: string, id: string, before: Data | null, after: Data | null): Links | false | null {
   if (!keeps(collection)) return null
   const { ids: next, isWhole } = filesOf(collection, after)
-  if (!isWhole) return false
-  const { ids: previous } = filesOf(collection, before)
+  const { ids: previous, isWhole: wasWhole } = filesOf(collection, before)
+  if (!isWhole && wasWhole) return false
   if (!previous.length && !next.length) return null
   if (collection === 'activity') {
     const issue = next.length ? after?.['issue'] : before?.['issue']

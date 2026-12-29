@@ -21,7 +21,7 @@ test('a file that nothing holds opens for nobody when the person who sent it is 
   assert.deepEqual(await readers(draft), [])
 })
 
-const PLACES:[string, (file: string, member: string) => Change[]][] = [
+const PLACES: [string, (file: string, member: string) => Change[]][] = [
   ['a work item of a private team', file => [['put', 'issues', 'i', { title: 'Inside', team: 'quiet', project: null, files: [link(file)] }]]],
   ['a comment on such a work item', file => [['put', 'issues', 'i', { title: 'Inside', team: 'quiet', project: null }], ['put', 'activity', 'a', { kind: 'comment', issue: 'i', attach: [link(file)] }]]],
   ['a reply under such a comment', file => [['put', 'issues', 'i', { title: 'Inside', team: 'quiet', project: null }], ['put', 'activity', 'a', { kind: 'comment', issue: 'i', attach: [], replies: [{ attach: ['name', link(file)] }] }]]],
