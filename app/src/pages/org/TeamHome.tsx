@@ -19,8 +19,6 @@ type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>,
 
 type TeamHomeProps = { params: { id: string }; path: string; query: { tab?: string | undefined } }
 
-const TEAM_MENU_WIDTH = 'max-content' as unknown as number
-
 const orgTeamItems = (team: Team) => actions.teamItems?.(team) as MenuItem[]
 
 function TeamOptions({ team }: { team: Team }) {
@@ -31,7 +29,7 @@ function TeamOptions({ team }: { team: Team }) {
     {team.joined ? <IconButton icon="star" className="oicon-btn-star" pressed={favorite} keys="⌥ F"
       label={favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => actions.toggleTeamFavorite?.(team)} />
       : <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
-    <ActionMenu label="Team options" size="md" align="start" width={TEAM_MENU_WIDTH}
+    <ActionMenu label="Team options" size="md" align="start" width={200}
       items={() => team.joined && actions.teamItems ? orgTeamItems(team) : [
         { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
         { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) },
