@@ -55,7 +55,26 @@ export function watchPairing(
 
 type Paired = Pick<Computer, 'id' | 'os' | 'lastSeenAt'>
 
-export function firstComputers<C extends Paired>(paired: readonly C[]): { ready: C | undefined; windows: C | undefined; waiting: C[] } {
+const JOIN_MS = 60_000
+
+export type Arrivals = ReadonlyMap<string, number>
+
+export const alreadyThere = (listed: readonly Pick<Computer, 'id'>[]): Arrivals => new Map(listed.map(({ id }) => [id, -Infinity]))
+
+export function noticeNew(known: Arrivals, listed: readonly Pick<Computer, 'id'>[], now: number): Arrivals {
+  const fresh = listed.filter(({ id }) => !known.has(id))
+  return fresh.length ? new Map([...known, ...fresh.map(({ id }) => [id, now] as const)]) : known
+}
+
+export const joinEnds = (arrivals: Arrivals): string[] => [...arrivals.values()].filter(Number.isFinite).map(at => new Date(at + JOIN_MS).toISOString())
+
+export function firstComputers<C extends Paired>(paired: readonly C[], arrivals: Arrivals, now: number): { ready: C | undefined; joining: C | undefined; windows: C | undefined; waiting: C[] } {
   const seen = paired.filter(one => one.lastSeenAt)
-  return { ready: seen.find(one => !isWindows(one)), windows: seen.find(isWindows), waiting: paired.filter(one => !one.lastSeenAt) }
+  const starting = paired.filter(one => !one.lastSeenAt && now - (arrivals.get(one.id) ?? -Infinity) < JOIN_MS)
+  return {
+    ready: seen.find(one => !isWindows(one)),
+    joining: starting.findLast(one => !isWindows(one)),
+    windows: seen.find(isWindows) ?? starting.findLast(isWindows),
+    waiting: paired.filter(one => !one.lastSeenAt && !starting.includes(one)),
+  }
 }
