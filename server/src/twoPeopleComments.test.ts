@@ -325,7 +325,7 @@ for (const { name, send } of s.ways) {
       rev++
       if (write.op !== 'delete') assert.equal(row?.rev, rev)
       const record = { collection: 'activity', id, data: row?.data ?? null, rev, deleted: write.op === 'delete' }
-      const first = { status: 'applied', seq: 0, record }
+      const first = { status: 'applied', ...(name !== 'through the address' && { seq: 0 }), record }
       assert.deepEqual(answer, { mutationId: write.mutationId, ...first })
       assert.deepEqual(await send(member, [write]), [{ mutationId: write.mutationId, status: 'duplicate', first }])
     }

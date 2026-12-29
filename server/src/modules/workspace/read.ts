@@ -38,8 +38,7 @@ export async function readLatestSeq(q: Queryable, accountId: AccountId, person?:
 export async function readSnapshot(db: Db, accountId: AccountId, person?: AccountId): Promise<Snapshot> {
   return db.tx(async tx => {
     await tx.query('set transaction isolation level repeatable read, read only')
-    const seq = await readLatestSeq(tx, accountId, person)
-    const snapshot = await snapshotIn(tx, accountId, seq, person)
+    const snapshot = await snapshotIn(tx, accountId, person)
     return { ...snapshot, records: snapshot.records.map(plainId) }
   })
 }
@@ -53,17 +52,20 @@ async function liveRecords(tx: Tx, accountId: AccountId, person?: AccountId) {
   return rows.map(row => toRecord(row))
 }
 
-async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: AccountId): Promise<Snapshot> {
-  const records = await liveRecords(tx, accountId, person)
-  const numbers = await tx.query<{ key: string; last: string }>(
-    `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
-     from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1`,
-    [accountId, ISSUES_COLLECTION],
+async function snapshotIn(tx: Tx, accountId: AccountId, person?: AccountId): Promise<Snapshot> {
+  const params: unknown[] = [accountId, ISSUES_COLLECTION]
+  const latest = latestSql(person ? rowsSql(params, person) : '')
+  const { rows } = await tx.query<{ seq: string; key: string | null; last: string }>(
+    `select head.seq, numbers.* from (${latest}) head left join (
+       select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
+       from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1
+     ) numbers on true`,
+    params,
   )
   return {
-    seq,
-    records,
-    numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
+    seq: Number(rows[0]!.seq),
+    records: await liveRecords(tx, accountId, person),
+    numbers: Object.fromEntries(rows.flatMap(row => row.key === null ? [] : [[row.key, Number(row.last)]])),
   }
 }
 
@@ -175,11 +177,12 @@ async function checkedChanges({ tx, gate, reader }: SyncView, records: Workspace
 
 const scanSize = 128
 
-async function snapshotFor({ tx, reader, gate }: SyncView, place: number): Promise<Omit<Snapshot, 'seq'>> {
+async function snapshotFor({ tx, reader, gate }: SyncView): Promise<Snapshot> {
   if (soleOwner(gate.membership)) {
-    const { records, numbers } = await snapshotIn(tx, reader.workspace, place, reader.person)
-    return { records: (await completed(gate, records)).map(plainId), numbers }
+    const { seq, records, numbers } = await snapshotIn(tx, reader.workspace, reader.person)
+    return { seq, records: (await completed(gate, records)).map(plainId), numbers }
   }
+  const seq = await readLatestSeq(tx, reader.workspace)
   const records = await liveRecords(tx, reader.workspace, reader.person)
   const visible = (await checkedRows(gate, reader, records)).map(item => plainId(item.record))
   const numbers: Record<string, number> = Object.create(null)
@@ -188,7 +191,7 @@ async function snapshotFor({ tx, reader, gate }: SyncView, place: number): Promi
     const match = /^(.+)-([0-9]{1,15})$/.exec(row.id)
     if (match) numbers[match[1]!] = Math.max(numbers[match[1]!] ?? 0, Number(match[2]))
   }
-  return { records: visible, numbers: gate.numbers(numbers, records) }
+  return { seq, records: visible, numbers: gate.numbers(numbers, records) }
 }
 
 async function changesFor(view: SyncView, after: number, limit: number, visibleSeq = false): Promise<ChangesSince> {
@@ -219,6 +222,7 @@ async function changesFor(view: SyncView, after: number, limit: number, visibleS
 }
 
 const processKey = randomBytes(32)
+const tokenLength = 91
 
 function cursors(secret: string | undefined, { workspace, person }: Reader, { role, sole, rightsRevision }: Gate['membership']) {
   const key = secret ? createHmac('sha256', secret).update('legan.workspace.cursor.v1').digest() : processKey
@@ -232,7 +236,7 @@ function cursors(secret: string | undefined, { workspace, person }: Reader, { ro
       return Buffer.concat([iv, cipher.update(scope), cipher.update(seq), cipher.final(), cipher.getAuthTag()]).toString('base64url')
     },
     open(value: unknown) {
-      if (typeof value !== 'string' || value.length !== 91) return null
+      if (typeof value !== 'string' || value.length !== tokenLength) return null
       const bytes = Buffer.from(value, 'base64url')
       if (bytes.toString('base64url') !== value) return null
       try {
@@ -253,20 +257,13 @@ export function syncRead(db: Db, identity: Membership, reader: Reader, sourcesIn
     const gate = await gateIn(tx, reader, identity.membershipIn, sourcesIn, whenRead)
     return gate ? load({ tx, reader, gate }) : null
   })
-  const snapshot = (unchanged?: (seq: number) => boolean) => read(async view => {
-    const { membership } = view.gate
-    const alone = soleOwner(membership)
-    const seq = await readLatestSeq(view.tx, reader.workspace, alone ? reader.person : undefined)
-    if (alone && unchanged?.(seq)) return { unchanged: true as const, seq }
-    const value = await snapshotFor(view, seq)
-    return { unchanged: false as const, membership, value, seq, continuation: cursors(secret, reader, membership).seal(seq) }
-  })
   return {
     async snapshot() {
-      const result = await snapshot()
-      if (!result || result.unchanged) return null
-      const { membership, value, continuation } = result
-      return { membership, value, continuation }
+      return read(async view => {
+        const { membership } = view.gate
+        const { seq, ...value } = await snapshotFor(view)
+        return { membership, value, continuation: cursors(secret, reader, membership).seal(seq) }
+      })
     },
     async changes(start: string | null, limit: number) {
       const result = await read(async view => {
@@ -280,11 +277,21 @@ export function syncRead(db: Db, identity: Membership, reader: Reader, sourcesIn
       })
       return result ?? { resync: true as const }
     },
-    async page(unchanged: (seq: number) => boolean) {
-      const result = await snapshot(unchanged)
-      if (!result || result.unchanged) return result
-      const seq = soleOwner(result.membership) ? result.seq : result.continuation
-      return { unchanged: false as const, body: { seq, ...result.value } }
+    async page(unchanged?: (seq: number) => boolean) {
+      return read(async view => {
+        const { membership } = view.gate
+        if (soleOwner(membership)) {
+          if (unchanged && unchanged(await readLatestSeq(view.tx, reader.workspace, reader.person))) return { unchanged: true as const }
+          return { unchanged: false as const, body: await snapshotFor(view) }
+        }
+        const body = await snapshotFor(view)
+        return { unchanged: false as const, body: { ...body, seq: cursors(secret, reader, membership).seal(body.seq) } }
+      })
+    },
+    async invalidNumber(value: string) {
+      if (value.length === tokenLength || reader.workspace !== reader.person) return false
+      const member = await db.tx(tx => identity.membershipIn(tx, reader))
+      return !!member && soleOwner(member)
     },
     async stream(start: string | number, visibleSeq: boolean) {
       const result = await read(async view => {

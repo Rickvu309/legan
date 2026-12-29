@@ -5,7 +5,7 @@ import { noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
-import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
+import { applyBatch, applyMutations, CHANNEL, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
@@ -97,6 +97,7 @@ export type WorkspaceHandle = {
   list<C extends string>(reader: AccountId | Reader, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
+  wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -218,6 +219,9 @@ export const workspace: Module<WorkspaceHandle> = {
         : readFor(platform.db, signedIn, reader, collection, options, whenRead),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
+      async wakeReaders(tx, accountId) {
+        await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
+      },
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {

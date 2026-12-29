@@ -526,3 +526,35 @@ test('a shared write and its duplicate give the record without a sequence', asyn
     assert.ok(!Object.hasOwn(first, 'seq'))
   }
 })
+
+test('a membership change can wake an open stream without a record change', async () => {
+  const before = await pageOf(colleague)
+  const another = await pageOf(colleague)
+  assert.notEqual(before.goesOn, another.goesOn)
+  const stop = new AbortController()
+  const response = await place.app.request('/api' + before.goesOn, { headers: colleague.headers, signal: stop.signal })
+  assert.equal(response.status, 200)
+  const stream = response.body!.getReader()
+  const decoder = new TextDecoder()
+  const timer = setTimeout(() => stop.abort(), 10_000)
+  let said = ''
+  const until = async (event: string) => {
+    while (!said.includes('event: ' + event)) {
+      const part = await stream.read()
+      assert.ok(!part.done, said)
+      said += decoder.decode(part.value)
+    }
+  }
+  try {
+    await until('ready')
+    await place.members.setRole(colleague.accountId, 'Guest')
+    await platform.db.tx(tx => place.records.wakeReaders(tx, owner.accountId))
+    await until('resync')
+    assert.doesNotMatch(said, /event: change/)
+  } finally {
+    clearTimeout(timer)
+    stop.abort()
+    await stream.cancel()
+    await place.members.setRole(colleague.accountId, 'Member')
+  }
+})

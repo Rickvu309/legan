@@ -9,7 +9,6 @@ import type { Mutation, MutationResult, Outcome, Reader, WorkspaceHandle } from 
 import { LIMITS } from './limits.ts'
 import type { WhenRead } from './policy.ts'
 import { syncRead } from './read.ts'
-import { soleOwner } from './reading.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -67,15 +66,18 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
     c.header('cache-control', 'no-store')
-    const result = await sync(reader).page(seq => {
+    const result = await sync(reader).page(afterParam || ifNoneMatch ? seq => {
       const after = afterParam ? cursor(afterParam) : null
       if (!key) return false
       const etag = etagOf(key, reader.workspace, reader.person, seq)
+      if (after !== seq && (!ifNoneMatch || !matchesEtag(ifNoneMatch, etag, seq))) return false
       c.header('etag', etag)
-      return after === seq || !!ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)
-    })
+      return true
+    } : undefined)
     if (!result) throw new HttpError(403, 'forbidden', 'You can’t read this workspace.')
-    return result.unchanged ? c.body(null, 304) : c.json(result.body)
+    if (result.unchanged) return c.body(null, 304)
+    if (key && typeof result.body.seq === 'number') c.header('etag', etagOf(key, reader.workspace, reader.person, result.body.seq))
+    return c.json(result.body)
   })
 
   app.get('/sync/project-history', async c => {
@@ -116,12 +118,10 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const reader = await requireReader(c)
     const raw = c.req.header('last-event-id') || c.req.query('after')
     const after = !raw || CURSOR.test(raw) ? cursor(raw) : raw
-    if (typeof after === 'string' && after.length !== 91 && reader.workspace === reader.person) {
-      const member = await platform.db.tx(tx => membershipIn(tx, reader))
-      if (member && soleOwner(member)) cursor(after)
-    }
+    const reads = sync(reader)
+    if (typeof after === 'string' && await reads.invalidNumber(after)) cursor(after)
     const { ended, close } = await connection(c)
-    const body = changeStream(ws.subscribe, reader.workspace, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), sync(reader).stream)
+    const body = changeStream(ws.subscribe, reader.workspace, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), reads.stream)
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }
