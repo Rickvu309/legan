@@ -186,7 +186,7 @@ test('a full device warns about a new edit and keeps the separate refused copy',
   await next.saver.restore()
   const write = storage.setItem
   storage.setItem = (k, value) => {
-    if (Object.keys(JSON.parse(value)).length > 1) throw new Error('QuotaExceededError')
+    if (Object.keys(JSON.parse(value)).length > 1) throw new DOMException('full', 'QuotaExceededError')
     return write(k, value)
   }
   next.edit({ body: body('New words') })
@@ -194,6 +194,18 @@ test('a full device warns about a new edit and keeps the separate refused copy',
   assert.equal(next.events.find(event => event.status === 'full')?.title, 'Plan')
   assert.deepEqual(next.shown(), body('New words'))
   assert.deepEqual(textLeft(storage, account).map(item => item.text), ['My longer draft'])
+})
+
+test('A denied document draft write does not claim the browser is full', async () => {
+  const storage = device()
+  storage.setItem = () => { throw new DOMException('Denied', 'SecurityError') }
+  const next = page(storage)
+  next.edit({ body: mine })
+  const closing = next.saver.hide()
+  assert.deepEqual(next.events.map(event => [event.status, event.title]), [['unkept', 'Plan']])
+  await closing
+  assert.deepEqual(next.calls.map(input => input.body), [mine])
+  assert.deepEqual(next.shown(), mine)
 })
 
 test('a late refusal leaves a newer edit free to save', async () => {

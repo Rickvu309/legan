@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { toast } from '../../../design-system/index.ts'
-import { showUnsaved, type UncopiedText } from './unsavedNotice.ts'
+import { notKeptText, showUnsaved, type UncopiedText } from './unsavedNotice.ts'
 
 type ToastOptions = NonNullable<Parameters<typeof toast>[1]>
 
@@ -83,4 +83,9 @@ test('text whose notice ended during a failed copy is still offered', async () =
   assert.deepEqual(page.offered.map(one => one.text), [text])
   page.offered[0]!.onClose()
   assert.deepEqual(page.shown, [])
+})
+
+test('only a full browser is called full, and both notices ask to keep the page open', () => {
+  assert.equal(notKeptText('full', 'Plan'), 'This browser’s storage is full. Keep this page open until “Plan” is saved.')
+  assert.equal(notKeptText('unkept', 'Plan'), 'Legan can’t keep your edits in this browser. Keep this page open until “Plan” is saved.')
 })

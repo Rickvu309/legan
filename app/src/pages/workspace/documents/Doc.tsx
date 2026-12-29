@@ -22,7 +22,7 @@ import { available } from '../../../lib/available.ts'
 import { DocumentWeb } from './DocumentWeb.tsx'
 import { KeptNote } from './KeptNote.tsx'
 import { offerText } from './UncopiedTextDialog.tsx'
-import { showUnsaved } from './unsavedNotice.ts'
+import { notKeptText, showUnsaved } from './unsavedNotice.ts'
 import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.tsx'
 import type { SurfaceHandle } from './DocumentSurface.tsx'
 import { downloadItems } from './documentMenu.ts'
@@ -72,7 +72,7 @@ onDocumentSave(e => {
     update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
     if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   }
-  else if (e.status === 'full') toast(`This browser’s storage is full. Keep this page open until “${title}” is saved.`, { tone: 'error', replaceKey: 'doc-full-' + e.id })
+  else if (e.status === 'full' || e.status === 'unkept') toast(notKeptText(e.status, title), { tone: 'error', replaceKey: 'doc-full-' + e.id })
   else if (e.status === 'error') {
     const { discard } = e
     if (discard) showUnsaved({ ...e, discard }, title, { toast, copyText, offerText })

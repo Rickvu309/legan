@@ -34,7 +34,7 @@ const timeout = { timeout: 8000 }
 const storageKey = 'legan.drafts.documents.acct_story'
 let server: ReturnType<typeof standInSync>
 
-type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; refuse?: boolean; why?: string }
+type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; denied?: boolean; refuse?: boolean; why?: string }
 
 function Page({ setup }: { setup: Setup }) {
   const [ready, setReady] = useState(false)
@@ -48,10 +48,10 @@ function Page({ setup }: { setup: Setup }) {
       const requestId = 'edit-' + at
       return [setup.own ? id : id + '\n' + requestId, { requestId, at: at + 1, baseRev: 1, base: [{ body: saved }], content: entry.content, refused: entry.reason ?? reason }]
     }))))
-    if (setup.full) {
+    if (setup.full || setup.denied) {
       const write = storage.setItem
       storage.setItem = (key, value) => {
-        if (key.startsWith(storageKey)) throw new DOMException('Full', 'QuotaExceededError')
+        if (key.startsWith(storageKey)) throw setup.denied ? new DOMException('Denied', 'SecurityError') : new DOMException('Full', 'QuotaExceededError')
         return write(key, value)
       }
     }
@@ -201,16 +201,19 @@ export const PictureAloneCanBeDiscarded: Story = {
   },
 }
 
-export const FullStorageNamesTheDocument: Story = {
-  render: page({ full: true }),
+const warnsUntilSaved = (setup: Setup, why: string): Story => ({
+  render: page(setup),
   play: async () => {
     await edit()
-    const warning = await notice(`This browser’s storage is full. Keep this page open until “${title}” is saved.`)
+    const warning = await notice(`${why} Keep this page open until “${title}” is saved.`)
     await userEvent.hover(warning)
     await waitFor(() => expect(server.record('documents', id)?.data?.['body']).toMatchObject([{ text: 'Open at seven!' }]), timeout)
     await seen(warning)
   },
-}
+})
+
+export const FullStorageNamesTheDocument = warnsUntilSaved({ full: true }, 'This browser’s storage is full.')
+export const DeniedStorageNamesTheDocument = warnsUntilSaved({ denied: true }, 'Legan can’t keep your edits in this browser.')
 
 export const KeyboardReturnsToText: Story = {
   render: page({ refuse: true }),

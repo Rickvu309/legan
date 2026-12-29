@@ -8,6 +8,8 @@ export type UncopiedText = { title: string; text: string; partial: boolean; disc
 
 type Ways = { toast: typeof toast; copyText: typeof copyText; offerText: (uncopied: UncopiedText) => void }
 
+export const notKeptText = (why: 'full' | 'unkept', title: string): string => `${why === 'full' ? 'This browser’s storage is full.' : 'Legan can’t keep your edits in this browser.'} Keep this page open until “${title}” is saved.`
+
 export function showUnsaved(e: SaveEvent & { discard: () => void }, title: string, { toast, copyText, offerText }: Ways): void {
   const reason = refusalText(e.error, 'save')
   const text = e.copyText
