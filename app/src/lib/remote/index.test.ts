@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
+import { anyAgent } from '../agent/computer.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
 import type { TabLocks } from './tabs.ts'
 
@@ -1247,7 +1248,9 @@ test('the agents an account may use go with its session, keep only known ones, a
     return getState().session.openAgents
   }
   assert.deepEqual(await open('acct_1', { openAgents: ['claude', 'codex', 'grok', 'quill'] }), ['claude', 'codex', 'grok'])
+  assert.equal(anyAgent(), 'Claude Code or Codex, or Grok Build on Linux')
   assert.equal(await open('acct_2', {}), undefined)
+  assert.equal(anyAgent(), 'Claude Code or Codex')
   for (const openAgents of [null, 'grok', { grok: true }, ['grok', 1]]) assert.equal(await open('acct_1', { openAgents }), undefined, JSON.stringify(openAgents))
   assert.ok(await open('acct_1', { openAgents: ['grok'] }))
   assert.equal(await open('', {}), undefined)

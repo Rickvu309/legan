@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
-import { startStore } from '../store.ts'
+import { startStore, update } from '../store.ts'
 import { AGENTS as LIST } from './agentList.ts'
 import { AGENTS, AGENT_IDS, anyAgent, emptyComputer, workTarget } from './computer.ts'
 import { agentIssue, sandboxRepair, sandboxSteps } from './fixes.ts'
@@ -43,7 +43,7 @@ test('names, makers, commands and oldest versions come from the list', () => {
   assert.deepEqual([old?.needs, old?.steps[0]?.command], ['0.156', 'npm install -g @openai/codex@latest'])
 })
 
-test('a sentence for everybody names Grok Build only once one of the person’s computers has it', () => {
+test('where the page isn’t told what is open, a sentence for everybody names Grok Build only once one of the person’s computers has it', () => {
   const withGrok = { ...LAPTOP, id: 'office', agents: [...LAPTOP.agents, { id: 'grok' as const, name: 'Grok Build', version: '1.0.121', model: null }] }
   for (const computers of [undefined, [], [LAPTOP]]) {
     opened(computers)
@@ -58,6 +58,27 @@ test('a sentence for everybody names Grok Build only once one of the person’s 
     assert.equal(anyAgent('factoryChat'), 'Claude Code')
   })
   whenAble('codex', 'factoryChat', () => assert.equal(anyAgent('factoryChat'), 'Claude Code or Codex'))
+})
+
+test('Grok Build is named once it is open to the account, for no computer yet or one with Linux, and never for a Mac, Windows or an unknown system', () => {
+  const TWO = 'Claude Code or Codex'
+  const THREE = 'Claude Code, Codex or Grok Build'
+  const NONE = 'Claude Code or Codex, or Grok Build on Linux'
+  const on = (os: string): Computer => ({ ...LAPTOP, id: os || 'unknown', os })
+  const own = [undefined, [], [LAPTOP], [on('Debian 13')], [LAPTOP, on('Debian 13')], [on('Windows 11')], [on('')]]
+  for (const computers of own) {
+    opened(computers)
+    assert.deepEqual([anyAgent(), anyAgent({ ability: 'documents', onlyChoice: true }), anyAgent(on('Debian 13'))], [TWO, '', TWO])
+  }
+  const said = own.map(computers => {
+    opened(computers)
+    update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } }))
+    assert.equal(anyAgent({ ability: 'documents', onlyChoice: true }), 'Grok Build')
+    for (const work of ['builds', 'outsideText', 'factoryChat', 'botConversation'] as const) assert.doesNotMatch(anyAgent(work), /Grok/)
+    assert.deepEqual(['Debian 13', 'Ubuntu 24.04', 'macOS 16.2', 'darwin', 'Windows 11', '', ' '].map(os => anyAgent(on(os))), [THREE, THREE, TWO, TWO, TWO, TWO, TWO])
+    return anyAgent()
+  })
+  assert.deepEqual(said, [NONE, NONE, TWO, THREE, THREE, TWO, TWO])
 })
 
 test('the steps for commands name the agent that can build and can’t build without them', () => {
