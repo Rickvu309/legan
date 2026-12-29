@@ -1467,7 +1467,7 @@ function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) 
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
 
-const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started'))"
+const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce((late->>'seq')::int > 0 or late ? 'end', false))"
 
 type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
 
