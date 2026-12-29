@@ -36,7 +36,7 @@ test('a shaky story the pull request did not touch passes with a loud mark', () 
   assert.deepEqual(judged, { own: [], known: [], unrelated: [story], unread: false, listError: null })
   const result = verdict(passing(), shakyReport(judged))
   assert.equal(result.error, null)
-  assert.deepEqual(result.notes, ['Shaky, not this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more. First failure: color-contrast (1) at .toast'])
+  assert.deepEqual(result.notes, ['Shaky, not this PR: a11y pages--toast-inside-agent-panel failed, then passed when run once more. First failure: `color-contrast (1) at .toast`'])
 })
 
 test('on main every shaky entry passes with the mark, so it opens no main is red issue', () => {
@@ -131,7 +131,7 @@ test('the issue counts each name across runs, skips a run it has seen and drops 
   assert.deepEqual(Object.keys(data.entries), ['a11y pages--toast-inside-agent-panel'])
   assert.deepEqual(Object.keys(data.seen).sort(), ['1', '2'])
   const body = render(data)
-  assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| color-contrast \(1\) at \.toast \|/)
+  assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| `color-contrast \(1\) at \.toast` \|/)
   assert.equal(render(dataOf(body)), body)
   assert.deepEqual(dataOf('no data here'), { entries: {}, seen: {} })
 })
@@ -147,6 +147,18 @@ test('an entry that names a test which never failed leaves the list, and a run t
   assert.deepEqual(Object.values(list.entries).map(entry => entry.name), [real.name])
   const again = merge(list, [{ artifact: 9, at, run: { url, pr: 6, at, records: [never, real].map(record => ({ ...record, own: false })) } }], now)
   assert.deepEqual(Object.values(again.entries).map(({ name, times }) => [name, times.length]), [[real.name, 2]])
+})
+
+test('what a test compared stands as code in the public list and in the notes, so it names nobody and links nothing', () => {
+  const error = "Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> `code` a|b'"
+  const at = '2026-12-28T20:42:00.000Z'
+  const entries = { 'server mail': { lane: 'server', name: 'mail', times: [{ at, url: 'https://github.com/o/r/actions/runs/7', pr: null, own: false, error }] } }
+  const shown = "`Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> 'code' a|b'`"
+  assert.equal(render({ entries, seen: {} }).split('\n').find(line => line.startsWith('| `mail`')).split(' UTC | ')[1], `[run](https://github.com/o/r/actions/runs/7) | ${shown.replace('|', '\\|')} |`)
+  for (const changed of [['server/a.test.mjs'], ['docs/a.md']]) {
+    const { notes } = shakyReport(judge([{ lane: 'server', name: 'mail', files: ['server/a.test.mjs'], error }], { event: 'pull_request', changed }))
+    assert.ok(notes[0].endsWith(`First failure: ${shown}`), notes[0])
+  }
 })
 
 test('a merge group is judged by the pull request its queue ref names, like that pull request', () => {
@@ -227,7 +239,7 @@ test('#667: a story shaky on main in stories and parity before is known shaky, n
   assert.equal(judged.known[0].sighting.url, runUrl(50505622752))
   const report = shakyReport(judged)
   assert.equal(report.error, null)
-  assert.deepEqual(report.notes, [`Known shaky, not this PR: a11y pages--agent-panel-issue-suggestions failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in parity on main at 2026-12-19 15:38 UTC, in a run that did not touch it: ${runUrl(50505622752)}. First failure: expected <div class="ap-start"> to be null`])
+  assert.deepEqual(report.notes, [`Known shaky, not this PR: a11y pages--agent-panel-issue-suggestions failed, then passed when run once more. This PR changed it or a file in its folder, but it was already shaky in parity on main at 2026-12-19 15:38 UTC, in a run that did not touch it: ${runUrl(50505622752)}. First failure: \`expected <div class="ap-start"> to be null\``])
   assert.deepEqual(runRecord({ GITHUB_RUN_ID: '1', GITHUB_EVENT_NAME: 'pull_request', PR: '667' }, judged).records.map(r => r.own), [false])
 })
 

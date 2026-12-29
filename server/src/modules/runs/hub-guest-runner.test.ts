@@ -336,7 +336,6 @@ test('the counts of a teammate hold for a month and for a hub that was cut off, 
     await desktop.again()
     return false
   }, 'the owner’s account to have the request whose hub was killed, as not counted')
-  await until(async () => (await guest())?.id === mark, 'the owner to see the teammate again, now that the hub is back')
 
   let times = 1
   const using = () => JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string; address: string }
@@ -344,6 +343,11 @@ test('the counts of a teammate hold for a month and for a hub that was cut off, 
     const { join: old } = using()
     await desktop.rest()
     if (act) {
+      while ((await guest())?.id !== old) {
+        desktop.begin()
+        await until(async () => (await guest())?.id === old, 'the owner to see the teammate whom the hub lists')
+        await desktop.rest()
+      }
       const res = await act(old)
       assert.equal(res.status, 204, await res.text())
     }
