@@ -7,7 +7,7 @@ const marked = ({ text, start, end }: { text: string; start: number; end: number
 
 function shifted(from: string, outdent = false) {
   const caret = from.indexOf('|')
-  if (caret >= 0) return marked(indentLines(from.replace('|', ''), caret, caret, outdent))
+  if (caret >= 0) return marked(indentLines(from.slice(0, caret) + from.slice(caret + 1), caret, caret, outdent))
   const start = from.indexOf('['), end = from.indexOf(']') - 1
   return marked(indentLines(from.replace(/[[\]]/g, ''), start, end, outdent))
 }
