@@ -76,6 +76,7 @@ export const WideLines: Story = {
     const box = c.getByTestId('box')
     box.style.width = '1200px'
     await waitFor(() => expect(lines).not.toHaveAttribute('tabindex'))
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     box.style.width = '280px'
     await waitFor(() => expect(lines).toHaveAttribute('tabindex', '0'))
   },
