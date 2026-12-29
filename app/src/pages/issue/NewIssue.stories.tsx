@@ -524,3 +524,26 @@ export const NewIssueChatReopened: Story = {
     await expect(await fieldOf(await compose(canvasElement), 'Chat')).toHaveValue(ASKED)
   },
 }
+
+const noComputer = () => {
+  const { canStartWork } = actions
+  actions.canStartWork = () => false
+  return () => { actions.canStartWork = canStartWork }
+}
+export const NewIssueChatNoComputer: Story = {
+  ...page('/team/mkt/issues', { beforeEach: noComputer }),
+  name: 'New issue, a chat no computer can take keeps the window with its text and files',
+  play: async ({ canvasElement }) => {
+    let dialog = await compose(canvasElement)
+    await write(dialog, 'Chat')
+    await userEvent.upload(dialog.getByLabelText('Attach files'), new File(['Row 14'], 'Offers.xlsx'))
+    await dialog.findByRole('button', { name: 'Remove Offers.xlsx' })
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await expect(getState().agentPanel, 'nothing was sent').toBeNull()
+    await expect(dialog.getByRole('textbox', { name: FIELD.Chat })).toHaveValue(ASKED)
+    await expect(dialog.getByRole('button', { name: 'Remove Offers.xlsx' })).toBeVisible()
+    await closeBeside()
+    dialog = await openAt('chat')
+    await expect(await dialog.findByRole('textbox', { name: FIELD.Chat })).toHaveValue(ASKED)
+  },
+}
