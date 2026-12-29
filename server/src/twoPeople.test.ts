@@ -153,37 +153,38 @@ test('B9 a page of a person taken off the list starts over without the document'
 
 const ifNew = (headers: Record<string, string>) => colleague.ask('GET', { path: '/sync/snapshot', headers })
 
-test('B10 a page with a copy from before a change of rights is sent a new one', async t => {
+test('B10 a page with a copy from before a change of rights is sent a new one', async () => {
   const words = await document(member, 'copied', { visibility: 'Restricted', access: listed })
   const copy = await ifNew({})
-  const { resume } = JSON.parse(copy.text) as { resume?: string }
-  const held: Record<string, string> = resume ? { 'x-legan-resume': resume } : { 'if-none-match': copy.headers['etag'] ?? '' }
-  assert.ok(words.every(word => copy.text.includes(word)))
-  assert.equal((await ifNew(held)).status, 304)
+  const held = { 'if-none-match': 'W/"' + JSON.parse(copy.text).seq + '"' }
+  const current = await ifNew(held)
+  assert.equal(current.status, 200)
+  assert.equal(current.headers['etag'], undefined)
+  assert.ok(words.every(word => current.text.includes(word)))
   await member.patch('documents', 'copied', { access: [] })
   const next = await ifNew(held)
-  await waitsFor(t, '2c routes', async () => assert.deepEqual([next.status, words.filter(word => next.text.includes(word))], [200, []]))
+  assert.deepEqual([next.status, next.headers['etag'], words.filter(word => next.text.includes(word))], [200, undefined, []])
 })
 
 const numbersOf = async (who: Person) => JSON.stringify((await who.ok<{ numbers: object }>('GET', '/sync/snapshot')).numbers)
 
-test('B12 the counts of issues do not name a team whose issues a person may not read', async t => {
+test('B12 the counts of issues do not name a team whose issues a person may not read', async () => {
   for (const who of [stranger, member]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
   assert.deepEqual(await whoFinds([stranger], ['QUI'], numbersOf), eachFinds([stranger], ['QUI']))
-  await waitsFor(t, '2c routes', async () => assert.deepEqual(await whoFinds([admin, guest], ['QUI'], numbersOf), []))
+  assert.deepEqual(await whoFinds([admin, guest], ['QUI'], numbersOf), [])
 })
 
 const pageWithout = async (who: Person) => {
-  const { resume: _resume, ...page } = JSON.parse((await pageOf(who)).text) as Record<string, unknown>
-  return JSON.stringify(page)
+  const { resume: _resume, seq, ...page } = JSON.parse((await pageOf(who)).text) as Record<string, unknown>
+  return JSON.stringify(typeof seq === 'string' ? page : { seq, ...page })
 }
 
-test('B12 the page of a person is the same before and after a write they may not read', async t => {
+test('B12 the page of a person is the same before and after a write they may not read', async () => {
   const before = [await pageWithout(member), await pageWithout(colleague)]
   await document(member, 'uncounted', { visibility: 'Restricted' })
   const after = [await pageWithout(member), await pageWithout(colleague)]
   assert.notEqual(after[0], before[0])
-  await waitsFor(t, '2c routes', async () => assert.equal(after[1], before[1]))
+  assert.equal(after[1], before[1])
 })
 
 test('B14 a document kept from a removed project is restricted and has no team', async t => {
@@ -444,11 +445,14 @@ test('a saved answer belongs to the person who read it', async () => {
   const copy = await member.ask('GET', { path: '/sync/snapshot' })
   assert.equal(copy.status, 200)
   assert.ok(words.every(word => copy.text.includes(word)))
-  const { resume } = JSON.parse(copy.text) as { resume?: string }
-  const held: Record<string, string> = resume ? { 'x-legan-resume': resume } : { 'if-none-match': copy.headers['etag'] ?? '' }
-  assert.equal((await member.ask('GET', { path: '/sync/snapshot', headers: held })).status, 304)
+  const held = { 'if-none-match': '*' }
+  const same = await member.ask('GET', { path: '/sync/snapshot', headers: held })
+  assert.equal(same.status, 200)
+  assert.ok(words.every(word => same.text.includes(word)))
+  for (const answer of [copy, same]) assert.equal(answer.headers['etag'], undefined)
   const other = await ifNew(held)
   assert.equal(other.status, 200)
+  assert.equal(other.headers['etag'], undefined)
   assert.deepEqual(words.filter(word => other.text.includes(word)), [])
 })
 
@@ -462,5 +466,63 @@ test('an inbox entry without a source is absent from the snapshot and the stream
   for (const answer of [said, snapshot]) {
     assert.match(answer, /Title after-inbox\./)
     assert.doesNotMatch(answer, /Kilmory/)
+  }
+})
+
+test('a conditional request sees a change of role between reads of the same records', async () => {
+  const words = await document(member, 'same-revision', { visibility: 'Workspace' })
+  const before = await ifNew({})
+  assert.ok(words.every(word => before.text.includes(word)))
+  const held = { 'if-none-match': 'W/"' + JSON.parse(before.text).seq + '"' }
+  await place.members.setRole(colleague.accountId, 'Guest')
+  try {
+    const next = await ifNew(held)
+    assert.equal(next.status, 200)
+    assert.equal(next.headers['etag'], undefined)
+    assert.deepEqual(words.filter(word => next.text.includes(word)), [])
+  } finally {
+    await place.members.setRole(colleague.accountId, 'Member')
+  }
+})
+
+test('the visible change after private work has only its own event and a text cursor', async () => {
+  const before = await pageOf(colleague)
+  const seq = JSON.parse(before.text).seq
+  const said = await listening(place, colleague, before.goesOn, async () => {
+    await document(member, 'only-mine', { visibility: 'Only you' })
+    await document(member, 'next-shared', { visibility: 'Workspace' })
+  }, 'Title next-shared.')
+  const events = said.split('\n\n').filter(block => block.includes('event: change'))
+  assert.equal(events.length, 1)
+  assert.doesNotMatch(said, /only-mine/)
+  assert.equal(typeof seq, 'string')
+  for (const block of said.split('\n\n').filter(part => /event: (change|ready)/.test(part))) {
+    const cursor = JSON.parse(block.split('data: ')[1]!).seq
+    assert.equal(typeof cursor, 'string')
+    assert.equal(cursor.length, seq.length)
+    if (block.includes('event: change')) assert.equal(block.split('\n')[0], 'id: ' + cursor)
+  }
+})
+
+test('an item outside the reader’s team does not advance a visible prefix', async () => {
+  await owner.put('teams', 'prefix', { id: 'prefix', name: 'Public', key: 'PUB', access: 'open', members: [owner.accountId] })
+  await member.put('issues', 'PUB-5', issue({ title: 'Shown', team: 'prefix' }))
+  const before = await numbersOf(admin)
+  assert.equal(JSON.parse(before).PUB, 5)
+  await member.put('issues', 'PUB-99', issue({ title: 'Private', team: 'quiet' }))
+  assert.equal(await numbersOf(admin), before)
+})
+
+test('a shared write and its duplicate give the record without a sequence', async () => {
+  for (const who of [owner, admin, member]) {
+    const id = fresh()
+    const mutations = [{ mutationId: fresh(), op: 'put', collection: 'issues', id, data: issue({ title: 'Note' }) }]
+    const post = async () => (await who.ok<{ results: Record<string, unknown>[] }>('POST', '/sync/mutations', { mutations })).results[0]!
+    const first = await post()
+    const again = await post()
+    assert.equal(first['status'], 'applied')
+    assert.equal(again['status'], 'duplicate')
+    assert.deepEqual(again['first'], { status: 'applied', record: first['record'] })
+    assert.ok(!Object.hasOwn(first, 'seq'))
   }
 })
