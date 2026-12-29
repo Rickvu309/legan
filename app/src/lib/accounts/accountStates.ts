@@ -262,11 +262,12 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   const { name } = computer
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }
   if (computer.status !== 'online') return { line: `${name} is offline. Wake it, or start Legan on it again, and its accounts show here.`, agents: [] }
-  const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(id => ({ id, help: accountView(computer, id, null).help }))
+  const helped = (id: AgentId) => ({ id, help: accountView(computer, id, null).help })
+  const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(helped)
   if (agents.every(a => a.help === 'fix_agent')) {
     const optional = computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice && !can(id, 'documents'))
     const names = anyAgent({ ability: 'documents', computer, withoutChoice: optional ? 'an agent' : undefined })
-    return { line: `Get ${names} working on ${name}, then sign in there.`, agents }
+    return { line: `Get ${names} working on ${name}, then sign in there.`, agents: [...agents, ...AGENT_IDS.filter(id => !ids.includes(id) && can(id, 'documents') && AGENTS[id].on(computer).installable).map(helped)] }
   }
   if (computer.updateAvailable) return { line: outOfDate(computer), agents: [] }
   return { line: signInThere(computer), agents }

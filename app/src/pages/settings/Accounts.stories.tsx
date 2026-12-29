@@ -194,10 +194,14 @@ export const NoAccounts: Story = {
 
 export const NoAgentsOnLinux: Story = {
   ...shown([], { name: 'Linux desktop', os: 'Ubuntu 24.04', runnerVersion: '0.3.0', agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }] }),
-  name: 'Account setup names all three agents on Linux',
+  name: 'Account setup on Linux says how to install each of the three agents',
   play: async ({ canvasElement }) => {
     const row = rowOf(canvasElement, /^No account found$/)
     await expect(row.getByText('Get Claude Code, Codex or Grok Build working on Linux desktop, then sign in there.')).toBeVisible()
+    for (const name of ['Claude Code', 'Codex']) await expect(row.getByRole('link', { name: `How to install ${name}` })).toBeVisible()
+    await expect(row.getByText(/^Grok Build is not installed\. To install it, run on that computer:/)).toBeVisible()
+    await expect(row.getByRole('button', { name: 'Copy curl -fsSL https://x.ai/cli/install.sh | bash' })).toBeVisible()
+    await stacked(canvasElement)
   },
 }
 

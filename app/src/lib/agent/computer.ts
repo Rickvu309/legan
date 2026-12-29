@@ -13,7 +13,8 @@ function supportFor(id: string, label: string) {
     const agent = computer.agents?.find(one => one.id === id)
     const unsupported = isWindows(computer) && !can(id, 'windows') ? 'not_on_windows'
       : (problem ?? agent?.problem) === 'not_on_mac' ? 'not_on_mac' : null
-    return { unsupported, reported: !!agent && !unsupported } as const
+    const reported = !!agent && !unsupported
+    return { unsupported, reported, installable: reported && !(id === 'grok' && /^(mac|darwin)/i.test(computer.os ?? '')) } as const
   }
   return { sandboxTitle, on, onlyOnLinux: `Legan works with ${label} only on Linux.` }
 }
@@ -82,7 +83,7 @@ export function anyAgent(forWork: AgentAbility | Report | AgentNames = 'document
   const setup = ability === 'builds' || (typeof forWork !== 'string' && 'ability' in forWork)
   const ids = AGENT_IDS.filter(id => {
     if (mayPick(id, ability)) return !onlyChoice
-    return can(id, ability) && computers.some(one => AGENTS[id].on(one).reported && !(setup && id === 'grok' && /^(mac|darwin)/i.test(one.os ?? '')))
+    return can(id, ability) && computers.some(one => AGENTS[id].on(one)[setup ? 'installable' : 'reported'])
   })
   if (withoutChoice !== undefined && !ids.some(id => LIST[id].byChoice)) return withoutChoice
   return EITHER.format(ids.map(id => LIST[id].name))
