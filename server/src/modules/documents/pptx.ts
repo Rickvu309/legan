@@ -325,7 +325,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
   },
 }
 
-const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
+const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, align: 'left' as const, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
 
 function build(deck: ExportableDeck, language: DocumentLanguage): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()

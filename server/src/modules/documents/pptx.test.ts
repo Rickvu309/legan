@@ -29,6 +29,15 @@ const chartOf = (parts: Parts, slide: number) => {
   return target ? `ppt/charts/${target}` : null
 }
 
+test('the title of every slide and of its layout stands on the left', async () => {
+  const { parts } = await exported('Báo cáo', SAMPLE.slides)
+  const aligned = (folder: string) => [...parts].filter(([path]) => new RegExp(`^ppt/${folder}/[^/]+\\.xml$`).test(path))
+    .flatMap(([, xml]) => (xml.match(/<p:sp>.*?<\/p:sp>/gs) ?? []).filter(shape => /<p:ph [^>]*type="title"/.test(shape)))
+    .map(shape => [...shape.matchAll(/<a:pPr\b[^>]*>/g)].map(([properties]) => /algn="(\w+)"/.exec(properties)?.[1]))
+  assert.deepEqual(aligned('slides'), SAMPLE.slides.map(() => ['l']))
+  assert.deepEqual(aligned('slideLayouts'), Array.from({ length: 6 }, () => ['l']))
+})
+
 test('every layout exports as editable PowerPoint objects', async () => {
   const { file, parts } = await exported('Báo cáo: thẩm định / Phúc An', SAMPLE.slides)
   assert.equal(file.fileName, 'Báo cáo- thẩm định - Phúc An.pptx')
