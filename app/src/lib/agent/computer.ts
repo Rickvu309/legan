@@ -5,7 +5,20 @@ import { remoteMode } from '../mode.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
-type AgentSpec = Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[] }
+type Report = { os?: string | null | undefined; agents?: Computer['agents'] | undefined }
+
+function supportFor(id: string, label: string) {
+  const sandboxTitle = `${label} can’t ${id === 'grok' ? 'start' : 'write files'} on this computer`
+  const on = (computer: Report, problem?: string) => {
+    const agent = computer.agents?.find(one => one.id === id)
+    const unsupported = isWindows(computer) && !can(id, 'windows') ? 'not_on_windows'
+      : (problem ?? agent?.problem) === 'not_on_mac' ? 'not_on_mac' : null
+    return { unsupported, reported: !!agent && !unsupported } as const
+  }
+  return { sandboxTitle, on }
+}
+
+type AgentSpec = ReturnType<typeof supportFor> & Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[] }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -52,20 +65,26 @@ const APP: Record<AgentId, Pick<AgentSpec, 'version' | 'install' | 'signIn' | 'i
 const shortVersion = (version: string): string => version.replace(/\.0$/, '')
 const specOf = (id: AgentId): AgentSpec => {
   const { name, maker, byChoice, needsFingerprint, protocol, planSignIn, models, command, oldest, oldestOnMac, updateCommand } = LIST[id]
-  return { ...APP[id], label: name, maker, byChoice, needsFingerprint, protocol, planSignIn, reports: models === 'reported', command, min: shortVersion(oldest), minOnMac: shortVersion(oldestOnMac), update: updateCommand }
+  return { ...APP[id], ...supportFor(id, name), label: name, maker, byChoice, needsFingerprint, protocol, planSignIn, reports: models === 'reported', command, min: shortVersion(oldest), minOnMac: shortVersion(oldestOnMac), update: updateCommand }
 }
 const KNOWN = Object.fromEntries(AGENT_IDS.map(id => [id, specOf(id)])) as Record<AgentId, AgentSpec>
 export { AGENT_IDS, can, firstAble, mayPick }
 export const knowsAgent: (id: string | null | undefined) => id is AgentId = isAgent
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
-export const anyAgent = (ability: AgentAbility = 'documents'): string => EITHER.format(AGENT_IDS.filter(id => mayPick(id, ability) || (can(id, ability) && getState()?.computers?.some(({ agents }) => agents?.some(agent => agent.id === id)))).map(id => LIST[id].name))
+export function anyAgent(forWork: AgentAbility | Report = 'documents'): string {
+  const ability = typeof forWork === 'string' ? forWork : 'documents'
+  const computers = typeof forWork === 'string' ? getState()?.computers ?? [] : [forWork]
+  const ids = AGENT_IDS.filter(id => mayPick(id, ability) || (can(id, ability) && computers.some(computer => AGENTS[id].on(computer).reported)))
+  return EITHER.format(ids.map(id => LIST[id].name))
+}
+
 function agentNamed(id: string | null | undefined): string | null {
   if (knowsAgent(id)) return KNOWN[id].label
   return getState()?.computers?.flatMap(computer => computer.agents ?? []).find(agent => agent.id === id && agent.name.trim())?.name ?? null
 }
 const NO_NAME = 'Another agent'
-const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, maker: '', byChoice: false, needsFingerprint: false, protocol: null, planSignIn: null, reports: false, version: '', min: '0', minOnMac: '0', install: '', update: '', command: '', signIn: '', installUrl: '', folder: null, models: [] })
+const unknownAgent = (id: string, label = agentNamed(id) ?? NO_NAME): AgentSpec => ({ ...supportFor(id, label), label, maker: '', byChoice: false, needsFingerprint: false, protocol: null, planSignIn: null, reports: false, version: '', min: '0', minOnMac: '0', install: '', update: '', command: '', signIn: '', installUrl: '', folder: null, models: [] })
 export const AGENTS: Record<AgentId, AgentSpec> = new Proxy(KNOWN, { get: (known, id) => typeof id === 'symbol' ? undefined : knowsAgent(id) ? known[id] : unknownAgent(id) })
 export const said = (text: string): string => text
   .replace(/\b(?:the |an? |its |your own )?another agent( (?:sign-in|account|settings|default))?/gi, (_, owns: string | undefined) => `another agent${owns ? `’s${owns}` : ''}`)
@@ -122,7 +141,7 @@ export const chosenComputer = (c: Pick<ThisComputer, 'machine'> | null | undefin
   list.find(x => x.id === c?.machine) ?? list.find(startsWork) ?? list.find(x => x.status === 'online') ?? list[0] ?? null
 export const recordAgents = (record: Pick<ComputerEntry, 'agents'> | null | undefined): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => {
   const a = record?.agents?.find(x => x.id === id)
-  return [id, a ? { version: a.version, state: a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
+  return [id, a ? { version: a.version, state: a.problem === 'ready' ? 'unknown' : a.problem ?? 'ready', model: a.model ?? null, ...(a.models && { models: a.models }) } : { version: null, state: 'missing' }]
 }))
 
 type WillRun = { agent?: AgentId | null; model?: string | null; machine?: string | null; address?: boolean; hubPicks?: AgentId | null }
@@ -148,7 +167,7 @@ export function workTarget(setting: ThisComputer, listed: Computer[] | undefined
   const chosen = chosenComputer(computer, list)
   const target: ComputerView = synced ? pickedByHub({ ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) }, answer) : computer
   const ready = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
-  const agentIds = target.agent && !knowsAgent(target.agent) && chosen?.agents?.some(({ id }) => id === target.agent) ? [...ready, target.agent] : ready
+  const agentIds = target.agent && !knowsAgent(target.agent) && chosen?.agents?.some(({ id, problem }) => id === target.agent && !problem) ? [...ready, target.agent] : ready
   return { synced, list, chosen, target, agentIds }
 }
 

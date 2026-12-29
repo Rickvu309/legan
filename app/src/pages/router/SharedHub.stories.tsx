@@ -701,7 +701,8 @@ export const FirstGrokBuild: Story = {
   play: async ({ canvasElement }) => {
     await pressGrokBuild(canvasElement)
     const dialog = await question('Use Grok Build?')
-    await expect(dialog).toHaveTextContent('Under your own account, Grok Build sends xAI what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.')
+    await expect(dialog).toHaveTextContent('Grok Build writes documents and works in chats.')
+    await expect(dialog).toHaveTextContent('Under your own account, Grok Build sends xAI what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.')
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use Grok Build' })).toBeVisible())
     await expect(picks).toEqual([])
   },

@@ -12,7 +12,7 @@ const DESIGN_SYSTEM = `
     seen.titles.push(title)
     return seen.agrees
   }`
-const AGENTS = `data:text/javascript,${encodeURIComponent("export const AGENTS = { quill: { label: 'Quill', maker: 'Inkwell', byChoice: true } }")}`
+const AGENTS = `data:text/javascript,${encodeURIComponent("export const AGENTS = { quill: { label: 'Quill', maker: 'Inkwell', byChoice: true } }, anyAgent = () => AGENTS.quill.label")}`
 
 registerHooks({
   resolve: (specifier, context, nextResolve) =>

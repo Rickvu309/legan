@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentAccount, Computer, Hub, HubUse } from '../../../../shared/index.ts'
+import { update } from '../../lib/store.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { headlineOf } from './headline.ts'
 
@@ -62,4 +63,14 @@ test('the heading says nothing about a sign-in that Legan can’t use, whatever 
     const heading = (state: AgentAccount['state']) => says([], [laptop], [{ ...own, agent, method: 'api_key', state }])[0]
     assert.deepEqual([heading('changed'), heading('expired')], ['Check your new sign-in', `Replace a key for ${agent === 'claude' ? 'Claude Code' : 'Codex'}`])
   }
+})
+
+test('Router asks for a Grok Build sign-in only when a computer supports it', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const mac = { ...LAPTOP, agents: [{ ...grok, problem: 'not_on_mac' }] }
+  const linux = { ...HOME, os: 'Debian', agents: [{ ...grok, problem: 'signed_out' }] }
+  update({ computers: [mac] })
+  assert.deepEqual(says([], [mac]), SIGN_IN)
+  update({ computers: [mac, linux] })
+  assert.equal(says([], [mac, linux])[1], 'Sign in to Claude Code, Codex or Grok Build to start work.')
 })
