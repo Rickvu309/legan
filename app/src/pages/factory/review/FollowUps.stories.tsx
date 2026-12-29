@@ -51,6 +51,7 @@ export const LessonAgain: Story = {
     standIn.reachable = true
     await userEvent.click(follow.getByRole('button', { name: 'Keep' }))
     await waitFor(() => expect(getState().guidanceNotes?.[0]?.state).toBe('kept'))
-    await expect(follow.getByRole('alert')).toBeEmptyDOMElement()
+    await waitFor(() => expect(follow.getByText('Lesson kept')).toBeVisible())
+    await expect(follow.queryByRole('alert')).toBeNull()
   },
 }
