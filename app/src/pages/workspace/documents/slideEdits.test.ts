@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PaintedDeck, SlideEdit } from '../../../../../shared/index.ts'
-import { ApiError } from '../../../lib/remote/index.ts'
-import { createSlideEdits, NOT_A_NUMBER, type OpenEdit, type SendEdit } from './slideEdits.ts'
+import { ApiError, createApi } from '../../../lib/remote/index.ts'
+import { createSlideEdits, NOT_A_NUMBER, saidOr, type OpenEdit, type SendEdit } from './slideEdits.ts'
 
 const deckOf = (text: string, rev = 1, values: (number | null)[] = [1, 2]): PaintedDeck => ({
   rev, width: 1920, height: 1080,
@@ -85,6 +85,18 @@ test('a save refused without a sentence of the server says what was not saved', 
     await edits.save('a')
     assert.deepEqual(edits.entries().map(e => [e.reason, e.edit]), [['Couldn’t save this text. Try again in a moment.', textEdit('Old', 'New')]])
   }
+})
+
+test('a save or an undo that the server refuses with a code and no sentence says what failed', async () => {
+  const { request } = createApi({ fetch: async () => Response.json({ error: { code: 'unavailable' } }, { status: 503 }) })
+  const { edits } = setUp(async () => request('POST', '/slides'))
+  edits.open('s1', textEdit('Old'))
+  edits.write('a', textEdit('Old', 'New'))
+  await edits.save('a')
+  assert.deepEqual(edits.entries().map(e => [e.reason, e.edit]), [['Couldn’t save this text. Try again in a moment.', textEdit('Old', 'New')]])
+  const error = await edits.undo(textEdit('New', 'Old'), 'undo-1').catch((refused: unknown) => refused)
+  assert.equal(saidOr(error, 'Couldn’t undo.'), 'Couldn’t undo.')
+  assert.equal(saidOr(new ApiError({ code: 'busy', message: 'Another save is running.', status: 409 }), 'Couldn’t undo.'), 'Another save is running.')
 })
 
 test('saves go one after another, and leaving sends open ones at once and reports what could not be kept', async () => {

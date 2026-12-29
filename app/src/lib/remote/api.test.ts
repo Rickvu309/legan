@@ -179,7 +179,9 @@ test('a refusal without a sentence gets a plain one, and keeps its code and stat
     const error = await refusedWith(status, () => new Response('', { status }))
     assert.deepEqual([error.message, error.code], [words, `http_${status}`])
     assert.equal((await refusedWith(status, () => new Response('<html>', { status }))).message, words)
-    assert.equal((await refusedWith(status, () => json(status, { error: { code: 'waits' } }))).message, words)
+    const named = await refusedWith(status, () => json(status, { error: { code: 'waits' } }))
+    assert.deepEqual([named.message, named.code, named.wordless, error.wordless], [words, 'waits', true, true])
+    assert.equal((await refusedWith(status, () => json(status, { error: { code: 'waits', message: 'It waits.' } }))).wordless, false)
   }
 })
 

@@ -19,4 +19,4 @@ export function refusalOf(error: unknown, look = ''): string {
   return look ? `${NO_ANSWER}. ${look}` : NO_ANSWER
 }
 
-export const loadProblem = (error: unknown): string => isRefusal(error) ? error.message : NOT_LOADED
+export const loadProblem = (error: unknown): string => isRefusal(error) && !error.wordless ? error.message : NOT_LOADED

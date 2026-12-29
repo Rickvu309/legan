@@ -54,9 +54,9 @@ const isStored = (edit: SlideEdit, deck: PaintedDeck) => {
   return !!now && sameValue(now.was, swapped(edit).was)
 }
 
-const reasonOf = (error: unknown, kind: SlideEdit['kind']) => {
+export const saidOr = (error: unknown, own: string): string => {
   const { message } = (error ?? {}) as { message?: unknown }
-  return typeof message === 'string' && message && !(error instanceof ApiError && error.wordless) ? message : FALLBACK[kind]
+  return typeof message === 'string' && message && !(error instanceof ApiError && error.wordless) ? message : own
 }
 
 export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {
@@ -110,7 +110,7 @@ export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {
       if (unchanged(mine)) return close(node)
       stick(node, { edit: mine, status: 'changed' })
     } catch (error) {
-      stick(node, { status: 'failed', reason: reasonOf(error, edit.kind) })
+      stick(node, { status: 'failed', reason: saidOr(error, FALLBACK[edit.kind]) })
     }
   }
 

@@ -33,17 +33,20 @@ export interface ApiErrorFields {
   code: string
   message?: string
   status: number
+  wordless?: boolean
 }
 
 export class ApiError extends Error {
   code: string
   status: number
+  wordless: boolean
 
-  constructor({ code, message, status }: ApiErrorFields) {
+  constructor({ code, message, status, wordless = !message || cameWithoutWords(code) }: ApiErrorFields) {
     super(message || code)
     this.name = 'ApiError'
     this.code = code
     this.status = status
+    this.wordless = wordless
   }
 
   get network(): boolean {
@@ -52,10 +55,6 @@ export class ApiError extends Error {
 
   get signedOut(): boolean {
     return this.status === 401
-  }
-
-  get wordless(): boolean {
-    return cameWithoutWords(this.code)
   }
 
   get forNow(): boolean {
@@ -160,7 +159,7 @@ export function createApi({
     const error = errorOf(body)
     const code = typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`
     const said = typeof error?.message === 'string' && !cameWithoutWords(error.code) ? error.message : ''
-    return new ApiError({ code, message: said || wordsFor(status), status })
+    return new ApiError({ code, message: said || wordsFor(status), status, wordless: !said })
   }
 
   const unreachable = () => new ApiError({ code: 'network', message: UNREACHABLE, status: 0 })

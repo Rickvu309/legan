@@ -62,4 +62,5 @@ test('a text that didn’t load says so, or what the server said', () => {
   assert.equal(loadProblem(new ApiError({ code: 'network', message: '', status: 0 })), 'Couldn’t load this.')
   assert.equal(loadProblem(new ApiError({ code: 'internal', message: 'Broken', status: 500 })), 'Couldn’t load this.')
   assert.equal(loadProblem(new ApiError({ code: 'not_found', message: 'Nothing is here.', status: 404 })), 'Nothing is here.')
+  assert.equal(loadProblem(new ApiError({ code: 'invalid_request', message: 'That didn’t work.', status: 400 })), 'Couldn’t load this.')
 })
