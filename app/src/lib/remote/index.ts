@@ -8,7 +8,7 @@ import { LOGIN, workspaceAddress } from '../address.ts'
 import { nameFromAddress } from '../names/index.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
-import { createApi, refusedForNow } from './api.ts'
+import { cameWithoutWords, createApi, refusedForNow } from './api.ts'
 import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
@@ -316,7 +316,7 @@ export async function startRemote({
     if (!out.ok) {
       if (out.status === 401) sessionOver?.(loginAddress(here()))
       const error = (body as RefusalBody | null)?.error ?? {}
-      return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
+      return { ok: false, code: error.code ?? `http_${out.status}`, message: cameWithoutWords(error.code) ? '' : error.message ?? '', suggestion: error.suggestion ?? null }
     }
     const next = (body as { workspace: { slug: string, name: string } }).workspace
     const initials = next.name === workspace!.name ? workspace!.initials : initialsOf(next.name)

@@ -44,7 +44,7 @@ export function startMessage(result: Refusal): string {
 }
 
 export function verifyMessage(result: Refusal): string {
-  if (result.code === 'auth_code_invalid') return 'The code is wrong or has expired. Try again.'
+  if (result.code === 'auth_code_invalid') return 'The code is wrong or has expired. Check it, or resend the code.'
   if (result.code === 'auth_too_many_tries') return 'Too many wrong codes. Open the link in the email, or resend the code.'
   if (result.code === 'invalid_request') return COPY.codeShort
   return UNREACHABLE

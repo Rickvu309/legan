@@ -538,6 +538,19 @@ test('saveWorkspace changes the slug on the server, then the store and the addre
   clientOf(result).stop()
 })
 
+test('saveWorkspace keeps the server’s check of a request to itself, so Settings says it in its own words', async () => {
+  fresh()
+  let answer = response(400, { error: { code: 'invalid_request', message: 'name: Too big: expected string to have <=64 characters' } })
+  const server = backend({ patch: () => answer })
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, ...at('/linh-law') })
+  assert.deepEqual(await saveWorkspace({ name: 'Linh Law' }), { ok: false, code: 'invalid_request', message: '', suggestion: null })
+  answer = response(400, { error: { code: 'invalid_json', message: 'The request body is not valid JSON.' } })
+  assert.deepEqual(await saveWorkspace({ name: 'Linh Law' }), { ok: false, code: 'invalid_json', message: '', suggestion: null })
+  answer = response(503, { error: { code: 'database_busy', message: 'Legan is taking too long to answer. Try again in a minute.' } })
+  assert.deepEqual(await saveWorkspace({ name: 'Linh Law' }), { ok: false, code: 'database_busy', message: 'Legan is taking too long to answer. Try again in a minute.', suggestion: null })
+  clientOf(result).stop()
+})
+
 test('after start, every request the page makes names the account it was opened for, the stream address included', async () => {
   fresh()
   const server = backend({ patch: body => response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: { ...LINH, ...body } }) })
