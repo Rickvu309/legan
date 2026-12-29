@@ -58,7 +58,6 @@ async function page(t: TestContext, collection: string, initial: Data, saved: Da
 
 for (const [answer, saved] of [
   ['all fields match', { lead: 'second', name: 'One' }],
-  ['only an unsent field differs', { lead: 'second', name: 'Other' }],
   ['a cleared field is null', { lead: null, name: 'One' }],
   ['a cleared field is absent', { name: 'One' }],
 ] as const) {
@@ -69,3 +68,8 @@ for (const [answer, saved] of [
     assert.equal(tab.reads(), 0)
   })
 }
+
+test('the page takes over a field the server changed on its own in the answer', async t => {
+  const tab = await page(t, 'teams', { lead: 'first', name: 'One' }, { lead: 'second', name: 'Other' })
+  assert.deepEqual(await tab.patch({ lead: 'second' }), { id: 'one', lead: 'second', name: 'Other' })
+})
