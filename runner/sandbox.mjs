@@ -160,12 +160,12 @@ function aroundMissing(hidden, room) {
   return { args }
 }
 
-function linuxArgs({ folder, temp, ownHome, reads, writes, kept, hidden, online }) {
+function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
   const system = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL', ...systemFolders()]
   const rest = [
     ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
     '--bind', temp, '/tmp', '--bind', temp, '/var/tmp', '--bind', ownHome, realpathSync(homedir()),
-    ...reads.flatMap(path => ['--ro-bind', real(path), path]), ...writes.flatMap(path => ['--bind', path, path]), ...kept.flatMap(path => ['--ro-bind', path, path]), '--bind', folder, folder, '--chdir', folder,
+    ...reads.flatMap(path => ['--ro-bind', real(path), path]), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
   ]
   const { problem, args } = aroundMissing(hidden, MOST_ARGS - system.length - rest.length)
   if (problem) throw new NotArranged(problem)
@@ -184,7 +184,7 @@ const onThisMac = ports => ports
   ? ['(deny network*)', ...ports.map(port => `(allow network-outbound (remote ip "localhost:${port}"))`)]
   : ['(deny network*)', '(allow network-bind (local ip "localhost:*"))', '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))']
 
-export function macProfile({ folder, temp, ownHome, reads, writes, kept = [], hidden, online, ports = null }) {
+export function macProfile({ folder, temp, ownHome, reads, writes, hidden, online, ports = null }) {
   const ours = [folder, temp, ownHome, ...writes]
   const open = [...ours, ...reads.flatMap(path => [path, real(path)])]
   const devices = ['/dev/null', '/dev/zero', '/dev/tty', '/dev/stdout', '/dev/stderr', '/dev/dtracehelper']
@@ -192,7 +192,7 @@ export function macProfile({ folder, temp, ownHome, reads, writes, kept = [], hi
     '(version 1)', '(allow default)', '(deny job-creation)', '(deny appleevent-send)', '(deny mach-lookup)', `(allow mach-lookup ${all('global-name', online ? [...SERVICES, ...ONLINE_SERVICES] : SERVICES)})`,
     '(deny signal)', '(allow signal (target same-sandbox))', '(deny process-info*)', '(allow process-info* (target same-sandbox))',
     `(deny file-read* ${all('subpath', [...HIDDEN_ON_MAC, ...hidden])})`, `(allow file-read-metadata ${all('literal', [...new Set(open.flatMap(above))])})`, `(allow file-read* ${all('subpath', open)})`,
-    '(deny file-write*)', `(allow file-write* ${all('subpath', ours)} ${all('literal', devices)} (subpath "/dev/fd"))`, ...(kept.length ? [`(deny file-write* ${all('subpath', kept)})`] : []),
+    '(deny file-write*)', `(allow file-write* ${all('subpath', ours)} ${all('literal', devices)} (subpath "/dev/fd"))`,
     ...(online
       ? ['(deny network-outbound (remote unix-socket))', '(allow network-outbound (literal "/private/var/run/mDNSResponder"))']
       : onThisMac(ports)),
@@ -200,10 +200,10 @@ export function macProfile({ folder, temp, ownHome, reads, writes, kept = [], hi
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], kept = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {} }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {} }) {
   const refused = folderProblem()
   if (refused) throw new Error(refused.error)
-  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), kept: kept.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports }
+  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports }
   const mac = process.platform === 'darwin'
   const closed = closedWithin()
   place.hidden = mac ? [...place.hidden, ...closed.filter(path => !place.hidden.some(known => holds(known, path)))] : closed
