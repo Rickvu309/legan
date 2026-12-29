@@ -267,6 +267,38 @@ export const SettingsMemberChangedMeanwhile: Story = {
   },
 }
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
+const showImportError = async (canvasElement: HTMLElement) => {
+  const card = within(await within(canvasElement).findByRole('region', { name: 'Import from' }))
+  const input = card.getByLabelText('Choose a CSV file')
+  const choose = card.getByRole('button', { name: 'Choose file' })
+  await expect(choose).not.toHaveAttribute('aria-describedby')
+  await userEvent.upload(input, new File([new Uint8Array([0xea])], 'bad.csv', { type: 'text/csv' }))
+  const error = await card.findByRole('alert')
+  await expect(error).toBeVisible()
+  await expect(error).toHaveTextContent(/Legan can’t read the letters.*CSV UTF-8.*choose the new file[.]$/)
+  await expect(choose).toHaveAttribute('aria-describedby', error.id)
+  await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  return input
+}
+
+export const SettingsImportEncodingError: Story = {
+  ...page('/settings/import'),
+  name: 'Import, the file has unreadable letters',
+  play: async ({ canvasElement }) => { await showImportError(canvasElement) },
+}
+
+export const SettingsImportRetry: Story = {
+  ...page('/settings/import'),
+  name: 'Import, choosing a readable file clears the error',
+  play: async ({ canvasElement }) => {
+    const input = await showImportError(canvasElement)
+    await userEvent.upload(input, new File(['Title,Team\nWrite a brief,ADV'], 'good.csv', { type: 'text/csv' }))
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Start import' })
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+
 export const SettingsImportCreationDates: Story = {
   ...page('/settings/import/map', {
     setup: () => {

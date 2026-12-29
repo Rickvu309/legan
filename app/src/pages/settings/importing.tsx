@@ -8,7 +8,7 @@ import { ImportEncodingError, parseCsv, guessAll, mapRows, importedIssues, needs
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
-import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
+import { FieldError, Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
 const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Creation date', 'Priority']
 const FIELDS: string[] = [...IMPORT_FIELDS, 'Skip column']
@@ -79,23 +79,21 @@ export function ImportPage() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
   const fileRef = useRef<HTMLInputElement>(null)
-  const dismissError = useRef<ReturnType<typeof toast>>(undefined)
-  useEffect(() => () => dismissError.current?.(), [])
+  const [fileError, setFileError] = useState('')
   const teamName = teamLabel(teams, job?.team)
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
-    dismissError.current?.()
+    setFileError('')
     let rows
     try {
       rows = parseCsv(new Uint8Array(await f.arrayBuffer()))
     } catch (err) {
       if (!fileRef.current?.isConnected) return
-      if (err instanceof ImportEncodingError) {
-        dismissError.current = toast(err.message, { tone: 'error', duration: Infinity, replaceKey: fileRef })
-      } else toast(errorText(err))
+      if (err instanceof ImportEncodingError) setFileError(err.message)
+      else toast(errorText(err))
       return
     }
     if (!fileRef.current?.isConnected) return
@@ -132,7 +130,14 @@ export function ImportPage() {
 
       <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
-          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
+          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date." style={fileError ? { paddingBottom: 0 } : undefined}>
+            <Button style={{ width: 100 }} disabled={running} aria-describedby={fileError ? 'import-file-error' : undefined} onClick={() => fileRef.current?.click()}>Choose file</Button>
+          </SettingsRow>
+          {fileError && (
+            <div style={{ marginInline: 'var(--space-4)', paddingBottom: 'var(--space-4)', overflowWrap: 'anywhere', boxShadow: '0 1px 0 var(--hairline)' }}>
+              <FieldError id="import-file-error">{fileError}</FieldError>
+            </div>
+          )}
           {available('integrations') && <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>}
           {available('localWorkspace') && <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>}
         </SettingsCard>
