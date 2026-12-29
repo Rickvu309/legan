@@ -1,5 +1,10 @@
 import type { ProjectCounts, ProjectDay, ProjectHistory } from '../../../../shared/index.ts'
-import type { AccountId, Queryable } from '../../platform/index.ts'
+import type { AccountId, Db, Tx } from '../../platform/index.ts'
+import type { Reader, WorkspaceRecord } from './index.ts'
+import { readLastData } from './read.ts'
+import { soleOwner } from './reading.ts'
+import { PLACE_FIELDS } from './recordAccess.ts'
+import { fieldsSql, gateIn } from './visible.ts'
 import { countedAs } from './countedAs.ts'
 
 export type IssueStep = { id: string; project: string | null; status: string | null; at: Date }
@@ -66,7 +71,7 @@ export function foldHistory(steps: readonly IssueStep[], dayOf: (at: Date) => st
   return Object.fromEntries(history)
 }
 
-export async function readHistory(q: Queryable, accountId: AccountId, dayOf: (at: Date) => string): Promise<ProjectHistory> {
+async function issueSteps(q: Tx, accountId: AccountId): Promise<IssueStep[]> {
   const { rows } = await q.query<IssueStep>(
     `with states as materialized (
        select seq, id, created_at, data->>'project' as project, data->>'status' as status
@@ -84,5 +89,40 @@ export async function readHistory(q: Queryable, accountId: AccountId, dayOf: (at
      order by seq`,
     [accountId],
   )
-  return foldHistory(rows, dayOf)
+  return rows
+}
+
+async function placesIn(tx: Tx, workspace: AccountId) {
+  const { rows } = await tx.query<Omit<WorkspaceRecord, 'rev'> & { rev: string }>(
+    `select collection, id, rev, deleted, ${fieldsSql(2)} as data from workspace_records
+     where account_id = $1 and (collection = 'issues' or (collection = 'projects' and not deleted))`,
+    [workspace, PLACE_FIELDS],
+  )
+  const last = await readLastData(tx, workspace, 'issues', rows.filter(row => row.deleted).map(row => row.id))
+  const gone = new Set<WorkspaceRecord>()
+  const records = rows.map(row => {
+    const record = { collection: row.collection, id: row.id, rev: Number(row.rev), deleted: false, data: row.deleted ? last.get(row.id) ?? {} : row.data }
+    if (row.deleted) gone.add(record)
+    return record
+  })
+  return { records, gone }
+}
+
+export async function readHistory(db: Db, reader: Reader, membershipIn: Parameters<typeof gateIn>[2], dayOf: (at: Date) => string): Promise<ProjectHistory> {
+  return db.tx(async tx => {
+    await tx.query('set transaction isolation level repeatable read, read only')
+    const gate = await gateIn(tx, reader, membershipIn)
+    if (!gate) return {}
+    const steps = await issueSteps(tx, reader.workspace)
+    if (soleOwner(gate.membership)) return foldHistory(steps, dayOf)
+    const { records, gone } = await placesIn(tx, reader.workspace)
+    const issues = new Set<string>()
+    const projects = new Set<string>()
+    for (const { record } of await gate.filter(records, gone)) {
+      if (record.collection === 'issues') issues.add(record.id)
+      else projects.add(record.id)
+    }
+    const history = foldHistory(steps.filter(step => issues.has(step.id)), dayOf)
+    return Object.fromEntries(Object.entries(history).filter(([project]) => projects.has(project)))
+  })
 }
