@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { Button, Icon, Menu, Tooltip, useCut, usePopover } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -19,7 +19,7 @@ type StoredRun = NonNullable<AppState['agentRuns']>[number]
 type FetchedRun = { issueId?: string | null; documentId?: string | null; sources?: string[]; inputs?: Parameters<typeof sentFiles>[0] }
 type RunsWithGet = NonNullable<ReturnType<typeof hostedRuns>> & { get?: (runId: string) => Promise<FetchedRun | null | undefined> }
 type SentDoc = { id: string; title: string; kind?: string }
-type Sent = { issue: { id: string; title: string } | null; docs: SentDoc[]; files: ReturnType<typeof sentFiles> }
+type Sent = { notes?: string[]; issue: { id: string; title: string } | null; docs: SentDoc[]; files: ReturnType<typeof sentFiles> }
 
 const openFile = (fileId: string) => window.open(api().files.downloadUrl(fileId), '_blank', 'noopener')
 
@@ -144,6 +144,7 @@ function SentRow({ sent, label, menuLabel, lead = false }: { sent: Sent; label: 
     <div className="ses-sent ses-sent-before" role="group" aria-labelledby={id}>
       <span id={id} className="ses-sent-lead">{label}</span>
       <div className="ses-sent-chips">{chips}</div>
+      {sent.notes?.map(note => <span key={note} className="ses-sent-note">{note}</span>)}
     </div>
   )
 }
@@ -154,9 +155,9 @@ export function SentWith({ session, run }: { session: SentSession; run: SentRun 
   return <SentRow sent={sent} label="Sent with" menuLabel="Files sent with this message" />
 }
 
-export function BuildSends({ issueId }: { issueId: string }) {
+export const BuildSends = memo(function BuildSends({ issueId }: { issueId: string }) {
   const json = useStore(s => JSON.stringify(buildSends(s, issueId)))
   const sent = useMemo((): Sent | null => JSON.parse(json), [json])
   if (!sent) return null
   return <SentRow sent={sent} label="Build sends" menuLabel="Files Build sends" lead />
-}
+})
