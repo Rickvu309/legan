@@ -3,8 +3,6 @@ import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { defaultAgent, settingFor } from './setting.ts'
 
-export type MarkedPick = SourcePick & { chosen?: true }
-
 type Person = { accountId: AccountId; person: AccountId; settings: unknown }
 
 export const NOT_CHOSEN = 'agent_not_chosen'
@@ -22,7 +20,7 @@ async function workedWith(q: Queryable, accountId: AccountId, person: AccountId,
   return rowCount !== 0
 }
 
-export async function asksFirst(q: Queryable, { accountId, person, settings }: Person, agent: AgentId | null, pick: MarkedPick | null): Promise<{ reason: typeof NOT_CHOSEN; text: string } | null> {
+export async function asksFirst(q: Queryable, { accountId, person, settings }: Person, agent: AgentId | null, pick: SourcePick | null): Promise<{ reason: typeof NOT_CHOSEN; text: string } | null> {
   if (!agent || !listed(agent)?.byChoice || pick?.chosen) return null
   if (person === accountId && savedFor(settings, agent)) return null
   if (await workedWith(q, accountId, person, agent)) return null
@@ -30,7 +28,7 @@ export async function asksFirst(q: Queryable, { accountId, person, settings }: P
   return { reason: NOT_CHOSEN, text: `${name} works only for people who chose it themselves. Choose ${name} to use it here, or choose another agent.` }
 }
 
-export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: MarkedPick | null): Promise<SourceAnswer> {
+export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: SourcePick | null): Promise<SourceAnswer> {
   if (!answer.chosen) return answer
   const { agent, machine, account } = answer.chosen
   const first = await asksFirst(q, who, agent, pick)

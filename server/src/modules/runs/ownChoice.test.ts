@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AgentId } from '../../../../shared/index.ts'
+import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
-import { asksFirst, type MarkedPick } from './ownChoice.ts'
+import { asksFirst } from './ownChoice.ts'
 import { bench } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
-const TAKEN: MarkedPick = { agent: 'codex' }
-const CLICKED: MarkedPick = { ...TAKEN, chosen: true }
+const TAKEN: SourcePick = { agent: 'codex' }
+const CLICKED: SourcePick = { ...TAKEN, chosen: true }
 const [me, colleague] = [newAccount(), newAccount()]
 const unread: Queryable = { query: () => assert.fail('nothing has to be read for this') }
 const nothing = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Queryable
@@ -18,7 +18,7 @@ function codexByChoice(t: TestContext) {
   Object.assign(LIST.codex, { byChoice: true })
 }
 
-const reasonOf = async (q: Queryable, person: AccountId, settings: unknown, pick: MarkedPick | null, agent: AgentId | null = 'codex') =>
+const reasonOf = async (q: Queryable, person: AccountId, settings: unknown, pick: SourcePick | null, agent: AgentId | null = 'codex') =>
   (await asksFirst(q, { accountId: me, person, settings }, agent, pick))?.reason ?? null
 
 test('an agent that nobody has to choose first, and one Legan does not know, are never asked about, and nothing is read', async () => {
