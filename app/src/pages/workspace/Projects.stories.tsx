@@ -527,3 +527,72 @@ export const UpdateLinkChoices: Story = {
     await expect(composer.queryByText('Tax alert brief')).toBeNull()
   },
 }
+
+const newProject = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
+  return within(await screen.findByRole('dialog', { name: 'New project' }))
+}
+const noNewProject = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull())
+const discardAsked = async () => {
+  const question = within(await screen.findByRole('alertdialog', { name: 'Discard this new project?' }))
+  await waitFor(() => expect(question.getByText('Everything you wrote and added here is removed. This can’t be undone.')).toBeVisible())
+  await waitFor(() => expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return question
+}
+const noDiscardQuestion = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+export const NewProjectDiscard: Story = {
+  ...page('/projects'), name: 'New project, discarding asks and then closes the form',
+  play: async ({ canvasElement }) => {
+    let form = await newProject(canvasElement)
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    await noNewProject()
+    await expect(screen.queryByRole('alertdialog'), 'an empty form closes without a question').toBeNull()
+    form = await newProject(canvasElement)
+    const before = getState().projects.length
+    await userEvent.click(form.getByRole('button', { name: 'Add' }))
+    await userEvent.type(await form.findByRole('textbox', { name: 'Milestone name' }), 'Venue booked')
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    const question = await discardAsked()
+    await userEvent.click(question.getByRole('button', { name: 'Discard project' }))
+    await noDiscardQuestion()
+    await noNewProject()
+    await expect(getState().projects).toHaveLength(before)
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'New project' })).toHaveFocus())
+  },
+}
+
+export const NewProjectDiscardCanceled: Story = {
+  ...page('/projects'), name: 'New project, Escape asks and a second Escape keeps the form',
+  play: async ({ canvasElement }) => {
+    const form = await newProject(canvasElement)
+    const name = form.getByRole('textbox', { name: 'Project name' })
+    await userEvent.type(name, 'Spring campaign')
+    await userEvent.keyboard('{Escape}')
+    await discardAsked()
+    await userEvent.keyboard('{Escape}')
+    await noDiscardQuestion()
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('Spring campaign')
+    await waitFor(() => expect(name).toHaveFocus())
+    await userEvent.click(document.querySelector('.scrim')!)
+    await discardAsked()
+    await userEvent.keyboard('{Escape}')
+    await noDiscardQuestion()
+    await expect(name).toHaveValue('Spring campaign')
+    await userEvent.click(form.getByRole('button', { name: 'Create project' }))
+    await noNewProject()
+    await expect(screen.queryByRole('alertdialog'), 'creating never asks').toBeNull()
+    await expect(getState().projects.some(p => p.name === 'Spring campaign')).toBe(true)
+  },
+}
+
+export const NewProjectDiscardAsks: Story = {
+  ...page('/projects'), name: 'New project, the question before the form is discarded',
+  play: async ({ canvasElement }) => {
+    const form = await newProject(canvasElement)
+    await userEvent.type(form.getByRole('textbox', { name: 'Project name' }), 'Spring campaign')
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    await discardAsked()
+  },
+}

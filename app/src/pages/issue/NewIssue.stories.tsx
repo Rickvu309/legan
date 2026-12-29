@@ -347,3 +347,56 @@ export const NewIssueTitleTooLong: Story = {
     await expect(sub).toHaveAccessibleDescription(TOO_LONG)
   },
 }
+
+const CLEAR_WORDS = 'Everything you wrote and added here is removed. This can’t be undone.'
+const clearForm = async (dialog: Awaited<ReturnType<typeof compose>>) => {
+  await userEvent.click(dialog.getByRole('button', { name: 'More options' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Clear form' }))
+}
+const writtenIssue = async (canvasElement: HTMLElement) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Book the launch venue')
+  await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}')
+  await userEvent.type(await dialog.findByRole('textbox', { name: 'Sub-issue 1 title' }), 'Ask about parking')
+  await clearForm(dialog)
+  const question = within(await screen.findByRole('alertdialog', { name: 'Clear this form?' }))
+  await waitFor(() => expect(question.getByText(CLEAR_WORDS)).toBeVisible())
+  await waitFor(() => expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return { dialog, question }
+}
+const noClearQuestion = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+export const NewIssueClearForm: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form asks and then clears everything',
+  play: async ({ canvasElement }) => {
+    const { dialog, question } = await writtenIssue(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Clear form' }))
+    await noClearQuestion()
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('')
+    await expect(dialog.queryByRole('textbox', { name: 'Sub-issue 1 title' })).toBeNull()
+    await waitFor(() => expect(getState().issueDrafts).toEqual({}))
+    await clearForm(dialog)
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Clear form' })).toBeNull())
+    await expect(screen.queryByRole('alertdialog'), 'an empty form clears without a question').toBeNull()
+  },
+}
+
+export const NewIssueClearFormCanceled: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form canceled keeps what was written',
+  play: async ({ canvasElement }) => {
+    const { dialog, question } = await writtenIssue(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
+    await noClearQuestion()
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Book the launch venue')
+    await expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveValue('Ask about parking')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'More options' })).toHaveFocus())
+  },
+}
+
+export const NewIssueClearFormAsks: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, the question before the form is cleared',
+  play: async ({ canvasElement }) => { await writtenIssue(canvasElement) },
+}
