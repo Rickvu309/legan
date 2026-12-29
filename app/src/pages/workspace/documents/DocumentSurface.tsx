@@ -17,6 +17,7 @@ import { availableTeam } from '../../../lib/teamState.ts'
 import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
+import { leavesField } from './oneLineKeys.ts'
 import { Editor, newBlock } from './Editor.tsx'
 import { createLiveHeadings } from './liveHeadings.ts'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
@@ -937,7 +938,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }
 
   const leaveField = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !((e.target as HTMLElement).isContentEditable || (e.target as HTMLElement).matches('textarea, input'))) return
+    if (!leavesField(e) || !((e.target as HTMLElement).isContentEditable || (e.target as HTMLElement).matches('textarea, input'))) return
     e.preventDefault()
     ;(e.target as HTMLElement).blur()
   }
