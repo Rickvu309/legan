@@ -367,6 +367,7 @@ export const StopJob: Story = {
       await expect(await computers.findByText('Stopping…')).toBeVisible()
       await expect(asked).toEqual(['run-catalogue'])
       await expect(computers.queryByRole('button', { name: 'Stop Spring catalogue' })).toBeNull()
+      await waitFor(() => expect(computers.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
     })
   },
 }
@@ -563,6 +564,7 @@ export const StopFromHistory: Story = {
       await expect(asked).toEqual([])
       await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
       await expect(await past.findByText('Stopped')).toBeVisible()
+      await waitFor(() => expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
       await expect(asked).toEqual(['run-catalogue'])
     })
   },
