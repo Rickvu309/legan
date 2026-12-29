@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { repo } from './checks/fixtures/repo.mjs'
 import { check } from './checks/safe-browser.mjs'
-import { localScans } from './clean-files.mjs'
+import { localScans, scanCache } from './clean-files.mjs'
 
 const enabled = { LEGAN_REUSE_SCANS: '1' }
 
@@ -69,4 +69,26 @@ test('CI and fresh checks bypass reuse, and editing an unchanged path reruns the
   assert.deepEqual(run(), expected)
   files.write(file, 'export const n = 2')
   assert.deepEqual(run(), [])
+})
+
+test('separate cache files, extra version inputs, and worker scanCache merging stay isolated', t => {
+  const files = repo({ 'rule.mjs': 'v1' })
+  t.after(files.cleanup)
+  const rule = join(files.root, 'rule.mjs')
+  let calls = 0
+  function visit() {
+    calls++
+    return []
+  }
+  const first = localScans(files.root, enabled, { name: 'legan-custom.json', extra: ['v1'] })
+  const worker = scanCache(first.previous)
+  worker.wrap(rule, visit)('a.ts', 'ok')
+  for (const key of worker.clean) first.clean.add(key)
+  first.save()
+  const second = localScans(files.root, enabled, { name: 'legan-custom.json', extra: ['v1'] })
+  second.wrap(rule, visit)('a.ts', 'ok')
+  assert.equal(calls, 1)
+  const changedExtra = localScans(files.root, enabled, { name: 'legan-custom.json', extra: ['v2'] })
+  changedExtra.wrap(rule, visit)('a.ts', 'ok')
+  assert.equal(calls, 2)
 })

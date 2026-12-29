@@ -55,9 +55,9 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   const { resultsOf } = actions
   const results = useMemo(() => resultsOf?.(issues.filter(i => i.project === p.id).map(i => i.id), { activity, documents, documentVersions, session }), [resultsOf, issues, p.id, activity, documents, documentVersions, session])
   const { deliverables: made, work, sources, reads } = useMemo(() => engagement(p, recentlyEdited(documents), issues, {
-    canSee: d => !!documentRole(d, me),
+    canSee: d => !!documentRole(d, session),
     agentReads: d => agentDocument({ settings, people, session, teams, projects }, d),
-  }, results), [p, documents, issues, results, me, settings, people, session, teams, projects])
+  }, results), [p, documents, issues, results, settings, people, session, teams, projects])
   const newItems = useNewDocumentItems({ project: p.id })
   const [madeOpen, setMadeOpen] = useState(true)
   const [allMade, setAllMade] = useState(false)

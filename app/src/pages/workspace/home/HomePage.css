@@ -50,7 +50,7 @@
 .home-section h2 { margin: 0 auto 0 -11px; min-width: 0; }
 .home-section h2 button { min-height: var(--control-md); display: flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1-5) 0 11px; border-radius: var(--r-pill); text-align: left; color: inherit; font: inherit; }
 .home-section h2 button:hover { background: var(--hover-control); }
-.home-caret { display: grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); color: var(--idle); transition: transform var(--duration-medium) var(--ease-out); }
+.home-caret { display: grid; place-items: center; flex: none; width: var(--space-4); height: var(--space-4); color: var(--caption); transition: transform var(--duration-medium) var(--ease-out); }
 .home-caret.shut { transform: rotate(-90deg); }
 [data-input=key] .home-caret { transition: none; }
 .home-section header > .btn, .home-pins-head .btn { color: var(--muted); }

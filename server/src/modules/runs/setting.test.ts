@@ -23,12 +23,20 @@ test('work that only Claude Code does keeps the person’s Claude model when the
 })
 
 test('a record that is missing, old or wrong gives Claude Code with its own model, and one bad route spoils no other', () => {
-  for (const settings of [null, undefined, 'x', {}, { agent: 'gemini', models: 'all' }, { agent: 'claude', models: { claude: '--model' } }]) {
+  for (const settings of [null, undefined, 'x', {}, { agent: 7, models: 'all' }, { agent: 'Not an id' }, { agent: 'claude', models: { claude: '--model' } }]) {
     assert.deepEqual(settingFor('message', settings), { agent: 'claude', source: null, model: null }, JSON.stringify(settings))
   }
-  const settings = { agent: 'codex', models: {}, routes: { chat: { agent: 'gemini', source: SOURCE }, message: { agent: 'codex', source: SOURCE, model: ' -x' } } }
+  const settings = { agent: 'codex', models: {}, routes: { chat: { agent: 7, source: SOURCE }, message: { agent: 'codex', source: SOURCE, model: ' -x' } } }
   assert.deepEqual(settingFor('chat', settings), { agent: 'codex', source: null, model: null })
   assert.deepEqual(settingFor('message', settings), { agent: 'codex', source: SOURCE, model: null })
+})
+
+test('an agent the server doesn’t know stays the agent of a setting, so nobody is sent to Claude Code instead', () => {
+  const later = { agent: 'later-agent', source: 'later-agent/mark/one', model: null }
+  assert.deepEqual(settingFor('message', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'later-agent', source: null, model: null })
+  assert.deepEqual(settingFor('message', { agent: 'later-agent' }, true), { agent: 'later-agent', source: null, model: null }, 'also for text from someone else')
+  assert.deepEqual(settingFor('chat', { agent: 'codex', routes: { chat: later } }), later)
+  assert.deepEqual(settingFor('thread', { agent: 'later-agent', models: { claude: 'opus' } }), { agent: 'claude', source: null, model: 'opus' }, 'work that only Claude Code does stays with it')
 })
 
 test('a setting and a pick take the same model names, also with a slash, and never one that starts with a dash', () => {

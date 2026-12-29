@@ -155,6 +155,43 @@ test('the server refusal becomes one typed error with code, message and status',
   assert.equal(opaque.status, 502)
 })
 
+const REFUSED_WORDS = {
+  400: 'That didn’t work.',
+  403: 'Legan didn’t allow this.',
+  404: 'Legan couldn’t find this. It may be gone.',
+  408: 'That didn’t work. Try again.',
+  409: 'This changed in the meantime. Look at it again, then try once more.',
+  413: 'This is too large to send. Make it smaller, then try again.',
+  429: 'Too many tries right now. Wait a minute, then try again.',
+  500: 'Something went wrong on our side. Try again.',
+  502: 'Something went wrong on our side. Try again.',
+}
+
+const refusedWith = async (status: number, reply: () => Response) => {
+  const error = await caught(createApi({ fetch: async () => reply() }).runs.rerun('run_1', { requestId: 'r1' }))
+  assert.equal(error.status, status)
+  return error
+}
+
+test('a refusal without a sentence gets a plain one, and keeps its code and status', async () => {
+  for (const [key, words] of Object.entries(REFUSED_WORDS)) {
+    const status = Number(key)
+    const error = await refusedWith(status, () => new Response('', { status }))
+    assert.deepEqual([error.message, error.code], [words, `http_${status}`])
+    assert.equal((await refusedWith(status, () => new Response('<html>', { status }))).message, words)
+    const named = await refusedWith(status, () => json(status, { error: { code: 'waits' } }))
+    assert.deepEqual([named.message, named.code, named.wordless, error.wordless], [words, 'waits', true, true])
+    assert.equal((await refusedWith(status, () => json(status, { error: { code: 'waits', message: 'It waits.' } }))).wordless, false)
+  }
+})
+
+test('a text about the form of a request is not shown to a person', async () => {
+  for (const [code, message] of [['invalid_request', 'body: Expected string'], ['invalid_json', 'The request body is not valid JSON.']]) {
+    const error = await refusedWith(400, () => json(400, { error: { code, message } }))
+    assert.deepEqual([error.message, error.code], [REFUSED_WORDS[400], code])
+  }
+})
+
 test('a network failure is its own named case and never a redirect', async () => {
   let left = 0
   const api = createApi({ fetch: async () => { throw new TypeError('Failed to fetch') }, onSignedOut: () => left++ })
