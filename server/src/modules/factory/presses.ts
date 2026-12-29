@@ -70,7 +70,7 @@ const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: s
 }
 
 export function createOrderPresses(factory: Factory) {
-  const { requireAccount, platform, records, runs, store, orders, buildGate, starts, holds } = factory
+  const { requireReader, platform, records, runs, store, orders, buildGate, starts, holds } = factory
   const { db, clock, log } = platform
   const joined = createJoined()
 
@@ -298,32 +298,35 @@ export function createOrderPresses(factory: Factory) {
     press, prepareAll,
     routes(app: Parameters<Lane['routes']>[0]) {
       app.post('/factory/presses', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const input = pressBody.parse(await c.req.json())
         const pick = runs.readPick(input.pick)
-        const key = `order-press:${input.requestId}`
+        const key = `order-press:${records.replayKey(reader, input.requestId)}`
         return c.json({
           press: await joined(accountId, key, async () => {
             const prepared = await prepareAll(accountId, input)
-            return store.once(accountId, key, tx => press(tx, accountId, accountId, input, pick, prepared))
+            return store.once(accountId, key, tx => press(tx, accountId, reader.person, input, pick, prepared))
           }),
         })
       })
 
       app.post('/factory/projects/:id/stop-all', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const project = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        const { stopped, removed, runs: stopping } = await store.once(accountId, `stop-all:${project}:${request}`, tx => stopAll(tx, accountId, project), { whileOff: true })
+        const { stopped, removed, runs: stopping } = await store.once(accountId, `stop-all:${project}:${records.replayKey(reader, request)}`, tx => stopAll(tx, accountId, project), { whileOff: true })
         for (const run of stopping) await runs.stop(accountId, run)
         return c.json({ stopped, removed })
       })
 
       app.post('/factory/work-orders/:id/leave-line', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const { requestId: request } = actionBody.parse(await c.req.json())
-        return c.json({ workOrder: await store.once(accountId, `leave-line:${id}:${request}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
+        return c.json({ workOrder: await store.once(accountId, `leave-line:${id}:${records.replayKey(reader, request)}`, tx => orders.line(tx, accountId, id, null), { whileOff: true }) })
       })
     },
   }

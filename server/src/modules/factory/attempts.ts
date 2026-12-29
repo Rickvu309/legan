@@ -213,7 +213,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
   return { read, write, prepare, start }
 }
 
-export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
+export function createAttempts({ requireAccount, requireReader, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
   const joined = createJoined()
 
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
@@ -237,13 +237,14 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
     },
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
-        const key = `attempt:${id}:${input.requestId}`
+        const key = `attempt:${id}:${records.replayKey(reader, input.requestId)}`
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
+          return store.once(accountId, key, tx => starts.start(tx, accountId, reader.person, id, input, prepared))
         }
         return c.json({
           attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {
