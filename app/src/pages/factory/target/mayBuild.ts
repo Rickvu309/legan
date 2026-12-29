@@ -1,34 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { remote } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 import type { Access } from '../calls.ts'
 
 type Answer = Pick<Access, 'mayBuild' | 'mayTest'>
 
-let asked: Promise<Answer> | null = null
-let known: Answer | null = null
+export function createAccess(send: () => Promise<Answer>, connection: EventTarget = globalThis) {
+  const readers = new Set<() => void>()
+  let known: Answer | null = null
+  let asking = false
 
-function ask(): Promise<Answer> {
-  if (remote() && asked) return asked
-  const answer = factoryApi().access().catch((): Answer => {
-    asked = null
-    return {}
-  }).then(may => {
-    known = may
-    return may
-  })
-  asked = answer
-  return answer
+  const ask = () => {
+    if (known || asking) return
+    asking = true
+    send().then(answer => {
+      asking = false
+      known = answer
+      for (const tell of readers) tell()
+    }, () => { asking = false })
+  }
+
+  return {
+    read: () => known,
+    subscribe(tell: () => void) {
+      readers.add(tell)
+      if (readers.size === 1) connection.addEventListener('online', ask)
+      ask()
+      return () => {
+        readers.delete(tell)
+        if (!readers.size) connection.removeEventListener('online', ask)
+      }
+    },
+  }
 }
 
+const request = () => factoryApi().access()
+const shared = createAccess(request)
+
 function useAnswer(): Answer | null {
-  const [may, setMay] = useState(() => (remote() ? known : null))
-  useEffect(() => {
-    let here = true
-    void ask().then(answer => { if (here) setMay(answer) })
-    return () => { here = false }
-  }, [])
-  return may
+  const [access] = useState(() => remote() ? shared : createAccess(request))
+  return useSyncExternalStore(access.subscribe, access.read)
 }
 
 export function useBuildAnswer(): boolean | null {
