@@ -5,6 +5,7 @@ import { useStore } from '../../../lib/store.ts'
 import { may } from '../../../lib/rights/rights.ts'
 import { actions } from '../../../shell/actions.ts'
 import { matches } from '../tests/view.ts'
+import { isOffered } from '../frame/offered.ts'
 import { SettingsFrame } from './SettingsFrame.tsx'
 import { labelUses } from './places.ts'
 
@@ -17,6 +18,7 @@ export function Labels({ project }: { project: Project }) {
   const feedback = useStore(s => s.feedback) ?? NONE
   const themes = useStore(s => s.feedbackThemes) ?? NONE
   const changes = useStore(s => may('labels', 'change', s))
+  const said = useStore(s => isOffered('feedback', s))
   const [find, setFind] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const all = useMemo(() => labelUses(labels, { orders, tests, feedback, themes }, project.id), [labels, orders, tests, feedback, themes, project.id])
@@ -36,7 +38,7 @@ export function Labels({ project }: { project: Project }) {
               {words}{changes && <Icon name="chevronRight" className="fac-set-go" />}
             </SettingsRow>
           ))}
-          {!all.length && <EmptyState variant="compact" title="No labels yet" text="Labels group work orders, tests and feedback." />}
+          {!all.length && <EmptyState variant="compact" title="No labels yet" text={said ? 'Labels group work orders, tests and feedback.' : 'Labels group work orders and tests.'} />}
           {all.length > 0 && !shown.length && <EmptyState variant="compact" title={`No labels match “${find.trim()}”`} action={<Button onClick={clear}>Clear</Button>} />}
         </SettingsCard>
         <p className="sr-only" role="status">{find.trim() ? `${shown.length} ${shown.length === 1 ? 'label' : 'labels'}` : ''}</p>

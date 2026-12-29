@@ -8,6 +8,7 @@ const spec = { project: 'a', body: [], criteria: [], requirements: [], revision:
 const state = {
   projects: [{ id: 'a', name: 'Client portal', status: 'active' }, { id: 'b', name: 'Payroll', status: 'active' }, { id: 'c', name: 'Old site', status: 'completed' }],
   settings: {},
+  workspace: { isShared: false, role: 'Owner' },
   requirements: [{ ...spec, id: 'r1', key: 'REQ-1', title: 'Nhắc hạn thanh toán' }, { ...spec, id: 'r2', key: 'REQ-2', title: 'Gone', archivedAt: at }, { ...spec, id: 'r3', key: 'REQ-3', title: 'Orphan', project: 'deleted' }],
   workOrders: [{ ...spec, id: 'w1', key: 'WO-1', title: ' ', stage: 'failed', latestAttempt: 't1', assignee: 'mv' }],
   workAttempts: [{ id: 't1', state: 'lost' }],
@@ -80,4 +81,16 @@ test('shortcut help follows the project order and keeps each module’s letter',
   const projects = state.projects.map(project => project.id === 'a' ? { ...project, factoryModules } : project)
   const found = find({ ...state, projects }, '/factory/a')!
   assert.deepEqual(found.shortcuts.filter(one => one.keys.startsWith('G then')).map(one => one.keys), ['G then H', 'G then W', 'G then R'])
+})
+
+test('beside others only the Owner finds feedback, its list, its keys and its create actions', () => {
+  const said = [...modules, { id: 'feedback' as const, label: 'Feedback', icon: 'facFeedback', key: 'g f', create: { label: 'New feedback', shortcut: 'n f', run: () => {} }, sections: { themes: { label: 'New theme', run: () => {} } } }]
+  const here = (isShared: boolean, role: string) => {
+    const found = finding(said, stage => stage)({ ...state, workspace: { isShared, role }, feedback: [{ ...spec, id: 'f1', key: 'FB-1', title: 'Too slow', status: 'new' }] } as unknown as AppState, '/factory/a')!
+    return [...found.records.map(one => one.key), ...found.commands.map(one => one.label), ...found.shortcuts.map(one => one.label)].filter(one => /FB-|feedback|theme/i.test(one))
+  }
+  const all = ['FB-1', 'Go to Feedback', 'New feedback', 'New theme', 'Go to feedback', 'New feedback']
+  assert.deepEqual(here(false, 'Owner'), all)
+  assert.deepEqual(here(true, 'Owner'), all)
+  for (const role of ['Admin', 'Member', 'Guest']) assert.deepEqual(here(true, role), [])
 })

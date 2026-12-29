@@ -4,6 +4,7 @@ import { confirmDialog, Icon, SettingsCard, toast, Toggle, useFlip } from '../..
 import { getState, patch } from '../../../lib/store.ts'
 import { moduleOrder } from '../frame/moduleOrder.ts'
 import { MODULES, type FactoryModule } from '../frame/modules.ts'
+import { offered, useOffered } from '../frame/offered.ts'
 import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { moved } from './phases.ts'
@@ -11,7 +12,7 @@ import { SettingsFrame } from './SettingsFrame.tsx'
 import { Grip, useReorder } from './useReorder.tsx'
 
 export function Modules({ project }: { project: Project }) {
-  const { movable, off } = moduleOrder(MODULES, project.factoryModules)
+  const { movable, off } = moduleOrder(useOffered(MODULES), project.factoryModules)
   const waiting = waitingIn(needsYou(useFacts(project.id)))
   const [said, setSaid] = useState('')
   const { list, drag, move } = useReorder(movable.length, place)
@@ -22,7 +23,7 @@ export function Modules({ project }: { project: Project }) {
   function change(order?: FactoryModule[], toggle?: { id: string; show: boolean }) {
     const current = () => getState().projects.find(one => one.id === project.id)?.factoryModules
     const before = current() ?? null
-    const { movable, off, save } = moduleOrder(MODULES, before)
+    const { movable, off, save } = moduleOrder(offered(MODULES, getState()), before)
     if (toggle?.show) off.delete(toggle.id)
     else if (toggle) off.add(toggle.id)
     const factoryModules = save((order ?? movable).map(one => one.id), [...off])

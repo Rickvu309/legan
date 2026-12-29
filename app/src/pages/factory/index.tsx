@@ -12,6 +12,7 @@ import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
 import { finding } from './frame/finding.ts'
 import { MODULES } from './frame/modules.ts'
+import { isOffered } from './frame/offered.ts'
 import './frame/look.css'
 import { Start } from './frame/Start.tsx'
 import { DeliverySlot } from './delivery/DeliverySlot.tsx'
@@ -82,12 +83,13 @@ actions.factoryAgent = factoryAgent
 
 export function Host() {
   const enabled = useStore(factoryOn)
+  const feedback = useStore(s => isOffered('feedback', s))
   useEditSaving()
   useResultSending()
   useHotkey('n r', () => compose.requirement?.(), { enabled })
   useHotkey('n b', () => compose.blueprint?.(), { enabled: enabled && !!compose.blueprint })
   useHotkey('n w', () => compose.workOrder?.(), { enabled: enabled && !!compose.workOrder })
   useHotkey('n t', () => compose.testCase?.(), { enabled })
-  useHotkey('n f', () => compose.feedback?.(), { enabled })
+  useHotkey('n f', () => compose.feedback?.(), { enabled: enabled && feedback })
   return null
 }
