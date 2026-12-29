@@ -207,6 +207,19 @@ export const ReplyListOnPhone = workStory('Reply, a list typed on a phone keeps 
   await settled(document)
 })
 
+export const PointAskAfterScroll = workStory('Point and ask, the button is back after a finger scrolls the text', {}, async () => {
+  const { p, editor } = await paneEditor()
+  const field = block(editor, /Revenue grew/)
+  select(field, 'Revenue grew 12% in March')
+  await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible())
+  const finger = { pointerId: 7, pointerType: 'touch', isPrimary: true }
+  fireEvent.pointerDown(field, finger)
+  fireEvent.pointerCancel(field, finger)
+  await expect(getSelection()!.toString()).toBe('Revenue grew 12% in March')
+  await waitFor(() => expect(p.getByRole('button', { name: 'Ask Legan' })).toBeVisible())
+  await settled(document)
+})
+
 const SENT = '> **Sales by month**\n> Revenue grew 12% in March, mostly from the new riverside kiosk.\n\nMake this shorter'
 
 export const PointAskSentStill: Story = {
