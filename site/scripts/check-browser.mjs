@@ -630,8 +630,20 @@ async function withLateFont(check) {
 async function checkAutoplay(where) {
   await cdp.evaluate("document.querySelector('.stage--inbox').scrollIntoView({ block: 'center', behavior: 'instant' })")
   const selected = id => `document.getElementById('${id}').getAttribute('aria-selected') === 'true'`
-  await until(where, selected('v1'))
-  await cdp.evaluate("document.getElementById('v1').focus({ preventScroll: true })")
+  const focused = await cdp.evaluate(`new Promise(done => {
+    const version = document.getElementById('v1')
+    const take = () => {
+      if (version.getAttribute('aria-selected') !== 'true') return
+      version.focus({ preventScroll: true })
+      watch.disconnect()
+      done(true)
+    }
+    const watch = new MutationObserver(take)
+    watch.observe(version, { attributeFilter: ['aria-selected'] })
+    setTimeout(() => { watch.disconnect(); done(false) }, 15000)
+    take()
+  })`)
+  if (!focused) return fail(where, 'Drafts did not show its first version')
   await until(where, selected('email'))
   if (!await cdp.evaluate(selected('v1'))) fail(where, 'Drafts changed while a version had keyboard focus')
   if (await cdp.evaluate("document.querySelector('.task').hasAttribute('aria-busy')")) fail(where, 'an offscreen run started')
