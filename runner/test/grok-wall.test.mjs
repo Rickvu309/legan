@@ -97,7 +97,7 @@ test('a name that leads to an address of this computer or its network is refused
   for (const found of [[], [{ address: '127.0.0.1' }], [{ address: '1.1.1.1' }, { address: '192.168.1.1' }]]) {
     const { ask, trouble } = await doorOf(t, { resolve: async () => found })
     assert.equal((await ask(TARGET)).status, 502)
-    assert.match(trouble(), /Check the connection, then try again/)
+    assert.match(trouble(), /Check that the computer is connected to the internet, then try again/)
   }
 })
 

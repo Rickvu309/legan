@@ -5,6 +5,7 @@ import { request as secureRequest } from 'node:https'
 import { BlockList, connect, createServer as createRelay, isIP } from 'node:net'
 
 export const HOSTS = ['cli-chat-proxy.grok.com']
+export const UNREACHED = 'Grok Build couldn’t reach its service from this computer. Check that the computer is connected to the internet, then try again. If it is, wait a few minutes first.'
 const RENEWAL = 'auth.x.ai'
 const PORT = 443
 const CONNECT_MS = 20000
@@ -117,7 +118,7 @@ export async function openGrokDoor({ folder, ports = [], serves = true, env = pr
     }
     let service
     try { service = await onward(asked) } catch {
-      trouble = proxies.get(asked) ? 'Grok Build couldn’t reach its service through the proxy that this computer is set to use. Check that proxy, then try again.' : 'Grok Build couldn’t reach its service from this computer. Check the connection, then try again.'
+      trouble = proxies.get(asked) ? 'Grok Build couldn’t reach its service through the proxy that this computer is set to use. Check that proxy, then try again.' : UNREACHED
       return socket.end(FAILED)
     }
     hold(service)

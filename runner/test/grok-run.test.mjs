@@ -9,10 +9,12 @@ import { fileURLToPath } from 'node:url'
 import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { UNUSED_DAYS, grokHome, removeUnused } from '../grok-home.mjs'
+import { UNREACHED } from '../grok-door.mjs'
 import { openGrokWall } from '../grok-wall.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { fakeGrok as account } from './fake-grok.mjs'
+import { stands, through } from './open-wall.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, sleep, types, withEnv } from './harness.mjs'
 
@@ -621,6 +623,74 @@ test('a limit that the program tells only in what it keeps is reported as a limi
   const { queued, events } = await run({ prompt: '[limited]', folder: 'm1' })
   assert.deepEqual([queued.status, events.at(-1).reason, events.at(-1).limit], ['failed', 'plan_limit', {}])
   assert.match(events.at(-1).error, /reached a limit/)
+})
+
+for (const [work, spec] of [['document', {}], ['chat', { mode: 'chat' }]]) test(`a lost connection ends the work on a ${work} with what to check, and what came before stays`, UNIX, async t => {
+  const { start, run, machine } = await withGrok(t)
+  start()
+  for (const [prompt, folder] of [['[lost]', 'n1'], ['[lost half]', 'n2']]) {
+    const { queued, events } = await run({ ...spec, prompt, folder })
+    assert.deepEqual([queued.status, events.at(-1).reason, events.at(-1).error], ['failed', 'source_unreachable', UNREACHED])
+    assert.equal(events.some(({ type, text }) => type.startsWith('text') && !!text?.includes('Half an')), prompt === '[lost half]')
+    assert.doesNotMatch(JSON.stringify(events), /ai\.example/)
+  }
+  assert.ok(!machine().accounts?.some(({ refused }) => refused))
+})
+
+test('a limit or a refused sign-in between lost connections stays what it is, and a deadline alone names no cause', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  for (const [prompt, folder, reason] of [['[lost silent]', 'n3', undefined], ['[lost limit]', 'n4', 'plan_limit'], ['[lost refused]', 'n5', 'account_expired']]) {
+    const { queued, events } = await run({ prompt, folder })
+    assert.deepEqual([queued.status, events.at(-1).reason], ['failed', reason], prompt)
+    assert.notEqual(events.at(-1).error, UNREACHED)
+  }
+})
+
+test('a service that fails each time until the deadline is named as the service, not as the connection', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  for (const [prompt, folder] of [['[lost failing]', 'n9'], ['[lost away]', 'n10']]) {
+    const { queued, events } = await run({ prompt, folder })
+    assert.deepEqual([queued.status, events.at(-1).reason], ['failed', undefined])
+    assert.match(events.at(-1).error, /^Grok Build’s service had a problem, so this work ended\./, prompt)
+  }
+})
+
+test('a turn that fails says nothing of a connection that an earlier turn lost', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const first = await run({ prompt: '[lost]', folder: 'n6' })
+  assert.equal(first.events.at(-1).reason, 'source_unreachable')
+  const { queued, events } = await run({ prompt: '[lost silent]', folder: 'n6', resumeSessionId: first.events[0].sessionId })
+  assert.equal(queued.status, 'failed')
+  assert.equal(events.at(-1).reason, undefined)
+  assert.notEqual(events.at(-1).error, UNREACHED)
+})
+
+test('what the way out says of a proxy stands, and the reason is still the lost connection', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  const words = 'Check that proxy, then try again.'
+  start({ wall: async given => ({ ...await through(given), trouble: () => words }), wallProblem: stands })
+  for (const [prompt, folder, reason, stays] of [['[lost]', 'n7', 'source_unreachable', true], ['[lost limit]', 'n8', 'plan_limit', false]]) {
+    const { events } = await run({ prompt, folder })
+    assert.deepEqual([events.at(-1).reason, events.at(-1).error === words], [reason, stays])
+  }
+})
+
+test('behind the deadline the last cause of the latest tries counts, and a limit or a refusal among them before a lost connection', () => {
+  const GONE = 'error sending request for url (http://127.0.0.1:1/)'
+  const END = 'The model did not answer within 300s, the headless retry deadline.'
+  const reads = (...notes) => troubleIn(notes.map(([type, reason, attempt], at) => `${JSON.stringify({ timestamp_us: (at + 1) * 1000, params: { update: { sessionUpdate: 'retry_state', type, reason, attempt } } })}\n`).join(''), 0)
+  const end = ['exhausted', END]
+  assert.equal(reads(['retrying', GONE, 1], end), GONE)
+  assert.equal(reads(['retrying', 'status 429', 1], ['retrying', GONE, 2], end), 'status 429')
+  assert.equal(reads(['retrying', 'status 401', 1], ['retrying', GONE, 2], ['failed', GONE]), 'status 401')
+  assert.equal(reads(['retrying', 'status 429', 1], ['retrying', GONE, 1], end), GONE)
+  assert.equal(reads(['retrying', GONE, 1], ['retrying', 'status 503', 2], end), 'status 503')
+  assert.equal(reads(['retrying', 'Re-authenticated after 401; retrying request', 1], ['retrying', GONE, 2], end), GONE)
+  assert.equal(reads(['retrying', GONE, 1], ['failed', 'status 404']), 'status 404')
+  assert.equal(reads(end), END)
 })
 
 test('the kept trouble is the last one of this run', () => {

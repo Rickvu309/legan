@@ -17,7 +17,7 @@ import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
-import { createGrokParser, grokTrouble } from './grok-json.mjs'
+import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
@@ -139,7 +139,10 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
     Object.assign(outcome, { text: withoutNoQuestion(text) })
     return text
   }
-  if (outcome?.type === 'failed' && !outcome.reason) Object.assign(outcome, grokReason(keptTrouble(home, sessionId, since), { source }))
+  if (outcome?.type === 'failed' && (!outcome.reason || outcome.reason === 'source_unreachable')) {
+    const cause = keptTrouble(home, sessionId, since)
+    Object.assign(outcome, grokReason(cause, { source }) ?? (grokServiceFailed(cause) && { error: grokTrouble(cause, source) }))
+  }
   return null
 }
 

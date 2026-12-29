@@ -63,12 +63,16 @@ const mayBeWritten = (path, folder) => !grokRefusal({ tool: 'write', input: { fi
 
 function statusOf(message) {
   try {
-    return JSON.parse(message.slice(message.indexOf('{'))).http_status
+    const { http_status: status } = JSON.parse(message.slice(message.indexOf('{')))
+    if (status) return status
   } catch {}
+  return Number(/\bAPI error \(status (\d{3})\b/.exec(message)?.[1])
 }
 
+export const grokServiceFailed = message => statusOf(message) >= 500
+
 export function grokTrouble(message, source = false) {
-  if (!(statusOf(message) >= 500)) return `${NAME} stopped with an error that Legan doesn’t know. If it changed files, they were not sent. Start the work again. If it happens again, choose another agent.`
+  if (!grokServiceFailed(message)) return `${NAME} stopped with an error that Legan doesn’t know. If it changed files, they were not sent. Start the work again. If it happens again, choose another agent.`
   return source ? 'The AI address had a problem, so this work ended. If it changed files, they were not sent. Start the work again in a few minutes, or choose another account.' : `${NAME}’s service had a problem, so this work ended. If it changed files, they were not sent. Start the work again in a few minutes.`
 }
 

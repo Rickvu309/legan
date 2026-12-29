@@ -345,12 +345,25 @@ test('errors of the program become reasons that Legan has, and an unknown one st
     [status(404, 'Not Found'), 'model', 'model'],
     [status(429, 'Too Many Requests'), 'plan_limit', 'plan_limit'],
     ['Internal error: "compact failed: API error (status 400 Bad Request): This model\'s maximum context length is 100 tokens."', 'conversation_too_long', 'conversation_too_long'],
-    ['Internal error: "reqwest error stream: error sending request for url (http://127.0.0.1:1/v1/chat/completions)"', null, 'source_unreachable'],
+    ['Internal error: "reqwest error stream: error sending request for url (http://127.0.0.1:1/v1/chat/completions)"', 'source_unreachable', 'source_unreachable'],
+    ['Internal error: "reqwest error stream: Transport error: error decoding response body"', 'source_unreachable', 'source_unreachable'],
+    ['The model did not answer within 300s, the headless retry deadline.', null, null],
     ['Couldn\'t set model \'x\': Invalid params: "unknown model id".', 'model', 'sentence'],
     ['made up refusal', null, null], ['the file has 429 lines', null, null], [undefined, null, null],
   ]) assert.deepEqual([reasons(text, false), reasons(text, true)], [own, address], text)
   assert.deepEqual(grokReason(status(429, 'Too Many Requests')).limit, {}, 'no time is made up')
   for (const text of [unauthorized, status(404, 'Not Found')]) assert.doesNotMatch(grokReason(text, { source: true }).error, /sign/i)
+})
+
+test('a lost connection to the service says what to check, names no address and asks for no new sign-in', () => {
+  for (const text of ['request error: error sending request for url (http://127.0.0.1:1/v1/chat/completions): client error (Connect): dns error', 'reqwest error stream: Transport error: error decoding response body']) {
+    const { error, reason } = grokReason(text)
+    assert.equal(reason, 'source_unreachable')
+    assert.equal(error, 'Grok Build couldn’t reach its service from this computer. Check that the computer is connected to the internet, then try again. If it is, wait a few minutes first.')
+    assert.doesNotMatch(error, /sign.?in|http|127/i)
+    assert.equal(grokRefused(text), false)
+    assert.match(grokReason(text, { source: true }).error, /AI address/)
+  }
 })
 
 test('a program that is too old, a privacy setting and a refusal of the account each say what to do, and none is a missing sign-in', () => {

@@ -472,6 +472,22 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[cancelled]')) { step('c1', 'write', { file_path: 'note.md', content: 'x' }, 'failed'); console.error('permission required: Write was not run'); return end('cancelled') }
   if (prompt.includes('[broken]')) { if (given('--tools') !== 'todo_write') write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }
   if (prompt.includes('[unkept]')) { write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { unkept: true }) }
+  const lost = /\\[lost(?: ([a-z]+))?\\]/.exec(prompt)
+  if (lost) {
+    const file = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+    const gone = 'request error: error sending request for url (https://ai.example/v1/chat/completions): client error (Connect): tcp connect error'
+    const broken = 'reqwest error stream: Transport error: error decoding response body'
+    const deadline = 'The model did not answer within 300s, the headless retry deadline.'
+    const busy = { failing: '500 Internal Server Error', away: '503 Service Unavailable' }[lost[1]]
+    const between = { limit: 'API error (status 429 Too Many Requests): Slow down please', refused: 'Unauthorized (401) from https://ai.example/v1/chat/completions: made up' }[lost[1]] ?? gone
+    const half = lost[1] === 'half'
+    const tries = lost[1] === 'silent' ? [] : half ? [broken, broken] : busy ? Array(3).fill('API error (status ' + busy + '): made up') : [gone, between, gone]
+    const notes = [...tries.map((reason, at) => ({ type: 'retrying', attempt: at + 1, max_retries: 15, reason })), half ? { type: 'failed', error_type: 'http', message: broken } : { type: 'exhausted', attempts: 0, reason: deadline }]
+    fs.mkdirSync(file, { recursive: true })
+    fs.appendFileSync(file + '/updates.jsonl', notes.map(note => JSON.stringify({ timestamp_us: Date.now() * 1000, method: '_x.ai/session/update', params: { sessionId: session, update: { sessionUpdate: 'retry_state', ...note } } }) + '\\n').join(''))
+    if (half) say('Half an ')
+    out({ type: 'error', message: 'Internal error: ' + JSON.stringify(half ? broken : { message: deadline, error_kind: 'retry_deadline' }) }); process.exitCode = 1; return
+  }
   if (prompt.includes('[limited]')) {
     const file = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
     fs.mkdirSync(file, { recursive: true })

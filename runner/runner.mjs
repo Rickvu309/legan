@@ -973,7 +973,7 @@ export function createRunner({
       const raw = parse.trouble?.() ?? (saidAtLast && !outcome && last ? last : null)
       if (raw && limit === undefined) log(`run ${run.id}: ${name} ended with an error: ${errorLine(raw, { secrets, home: home.home })}`)
       const shown = !outcome && raw && saidAtLast(raw, !!source)
-      const error = (!outcome?.reason && outer?.trouble?.()) || (outcome?.error ?? (shown?.error || last || `${name} exited with code ${code} before it finished.`))
+      const error = ((!outcome?.reason || outcome.reason === 'source_unreachable') && outer?.trouble?.()) || (outcome?.error ?? (shown?.error || last || `${name} exited with code ${code} before it finished.`))
       const refused = agentEnded(run, raw ?? error, source)
       if (run.draft) return deliverDraft(run)
       run.gone = conversationGone(run.resumeSessionId, `${raw ?? outcome?.error ?? ''}\n${stderr}`)

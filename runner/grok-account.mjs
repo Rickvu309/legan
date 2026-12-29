@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
+import { UNREACHED } from './grok-door.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { grokLimits, limitFields, limitOf } from './limits.mjs'
 import { grokSignIn, openEnv } from './reach.mjs'
@@ -253,13 +254,15 @@ const FORBIDDEN = /\bstatus 403\b|"http_status": ?403\b/
 const NO_MODEL = /unknown model id|\bstatus 404\b|"http_status": ?404\b/
 const UNLISTED = /unknown model id/
 const TOO_LONG = /maximum (?:context|prompt) length|context_length_exceeded|too large to compact|\bstatus 413\b|"http_status": ?413\b/
-const NOT_REACHED = /error sending request for url/
+const NOT_REACHED = /error sending request for url|error decoding response body/
 
 const EXPIRED = 'Your Grok Build sign-in on this computer has expired. Sign in again there, then try again.'
 const OTHER_MODEL = 'Grok Build doesn’t offer this model on this computer. Choose another model, then try again.'
 
 export const grokRefused = text => typeof text === 'string' && (text === EXPIRED || REFUSED.test(text))
 export const grokKeyRefused = text => typeof text === 'string' && KEY_REFUSED.test(text)
+export const grokNotReached = text => typeof text === 'string' && NOT_REACHED.test(text)
+export const grokTurnedAway = text => grokKeyRefused(text) || (typeof text === 'string' && grokLimits(text).reached)
 export const grokModelUnknown = text => typeof text === 'string' && (text === OTHER_MODEL || NO_MODEL.test(text))
 
 export function grokRefusesKey(line) {
@@ -279,6 +282,7 @@ export function grokReason(text, { source = false } = {}) {
   if (!source && FORBIDDEN.test(text)) return { error: 'The service of Grok Build doesn’t allow this work with the account on this computer. Check the account there, or choose another one, then try again.' }
   if (TOO_LONG.test(text)) return { error: 'This work is too long for the model. Start again with fewer or shorter files.', reason: 'conversation_too_long' }
   if (source && NOT_REACHED.test(text)) return { error: 'Grok Build couldn’t use the AI address. It doesn’t answer, or it passes requests on to another address, which Legan doesn’t allow. Check the address on that computer, then try again.', reason: 'source_unreachable' }
+  if (!source && NOT_REACHED.test(text)) return { error: UNREACHED, reason: 'source_unreachable' }
   if (source && UNLISTED.test(text)) return { error: 'The AI address didn’t offer this model, or didn’t answer. Check the address, its key and the model on that computer, then try again.' }
   if (NO_MODEL.test(text)) return { error: source ? 'The AI address doesn’t have this model. Choose another model, then try again.' : OTHER_MODEL, reason: 'model' }
   return null
