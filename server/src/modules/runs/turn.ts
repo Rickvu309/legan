@@ -9,7 +9,7 @@ export type TurnOutcome = { state: 'done' | 'asked'; text: string } | { state: '
 
 export type TurnKeeper = {
   begin(tx: Tx, accountId: AccountId, turn: string): Promise<string | null>
-  ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome, agent: AgentId, usedWeb?: boolean): Promise<boolean>
+  ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome, agent: AgentId, usedWeb?: boolean | null): Promise<boolean>
   cleaner?(accountId: AccountId, turn: string, written: string): Promise<Clean | null>
 }
 

@@ -3052,7 +3052,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await save(tx, row)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
     await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, row.id])
-    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome, row.agent, row.used_web === true)) ?? false
+    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome, row.agent, row.used_web)) ?? false
     logFor(row).info('runs.turn_ended', { turn, state: row.state, heard, ...(row.reason && { reason: row.reason }) })
   }
 

@@ -1374,3 +1374,28 @@ for (const old of [true, false]) test(`a question ${old ? 'from an answer still 
     assert.equal(c.taken.length, 1)
   }
 })
+
+for (const [said, stored, isShort] of [['nothing', null, false], ['no', false, false], ['yes', true, true]] as const) test(`an answer keeps what its computer said about the web: ${said}`, async t => {
+  const c = await proposing(t)
+  const marks = async () => (await c.db.query<{ used_web: boolean | null }>('select used_web from bot_turns where account_id = $1 order by id', [c.accountId])).rows.map(row => row.used_web)
+  const first = await c.turn('Cut the memo. Ask me first.')
+  assert.deepEqual(await marks(), [false])
+  assert.equal(await c.computer.report(first.run, [{ type: 'started' }, { type: 'done', text: `${CUTS}\nLEGAN_ASKS: Is that fine?`, files: [], ...(stored !== null && { usedWeb: stored }) }]), 200)
+  await c.said()
+  c.at(1000)
+  assert.deepEqual(await marks(), [stored])
+  assert.match(await (await c.turn('Yes')).start(), isShort ? SHORT : /goes with it/)
+})
+
+test('an answer that read something from the web keeps that mark when its computer says no or nothing', async t => {
+  for (const said of [undefined, false]) {
+    const c = await proposing(t)
+    const first = await c.turn('Cut the memo. Ask me first.')
+    await c.db.query('update bot_turns set used_web = true where account_id = $1', [c.accountId])
+    assert.equal(await c.computer.report(first.run, [{ type: 'started' }, { type: 'done', text: `${CUTS}\nLEGAN_ASKS: Is that fine?`, files: [], ...(said !== undefined && { usedWeb: said }) }]), 200)
+    await c.said()
+    c.at(1000)
+    assert.deepEqual((await c.db.query('select used_web from bot_turns where account_id = $1', [c.accountId])).rows, [{ used_web: true }])
+    assert.match(await (await c.turn('Yes')).start(), SHORT)
+  }
+})

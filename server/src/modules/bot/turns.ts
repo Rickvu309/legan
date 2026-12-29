@@ -57,7 +57,7 @@ export type Turns = {
   decide: Decide
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
-  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId, usedWeb?: boolean): Promise<boolean>
+  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId, usedWeb?: boolean | null): Promise<boolean>
   cleaner(accountId: AccountId, turnId: string, written: string): Promise<((text: string, isOpen: boolean, asks?: boolean) => string) | null>
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
@@ -105,8 +105,8 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     return turn.id
   }
 
-  async function end(tx: Tx, turnId: string, state: Outcome['state'], usedWeb = false): Promise<void> {
-    const { rows } = await tx.query<{ account_id: AccountId }>('update bot_turns set state = $2, ended_at = $3, used_web = used_web or $4, held_by = null, now = null, now_at = null, tools_hash = null, marks = array[]::text[] where id = $1 returning account_id', [turnId, state, clock.now(), usedWeb])
+  async function end(tx: Tx, turnId: string, state: Outcome['state'], usedWeb: boolean | null = null): Promise<void> {
+    const { rows } = await tx.query<{ account_id: AccountId }>('update bot_turns set state = $2, ended_at = $3, used_web = case when used_web or $4::boolean then true when not $4 then used_web end, held_by = null, now = null, now_at = null, tools_hash = null, marks = array[]::text[] where id = $1 returning account_id', [turnId, state, clock.now(), usedWeb])
     if (rows[0]) await over(tx, rows[0].account_id)
   }
 
@@ -420,7 +420,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       return prompt
     },
 
-    async ended(tx, accountId, turnId, outcome, agent, usedWeb = false) {
+    async ended(tx, accountId, turnId, outcome, agent, usedWeb = null) {
       const { rows } = await tx.query<{ channel: string; outside: boolean; outside_read: boolean; used_web: boolean | null; own_only: boolean | null; behind: string[] | null; given: string[]; marks: string[] }>(
         `select channel, outside, outside_read, used_web, own_only, behind, given, marks from bot_turns where id = $1 and account_id = $2 and (state = 'running' or (state = 'waiting' and $3 in ('failed', 'stopped'))) for update`,
         [turnId, accountId, outcome.state],
