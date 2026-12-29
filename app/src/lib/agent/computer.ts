@@ -36,7 +36,7 @@ export const emptyComputer = (): ThisComputer => ({
 
 const OWN_DEFAULT: AgentModel = { value: 'default', short: 'Codex default', label: 'Codex default', description: 'The model Codex picks for your account' }
 
-export const AGENTS: Record<AgentId, AgentSpec> = {
+const KNOWN: Record<AgentId, AgentSpec> = {
   claude: {
     label: 'Claude Code', version: '2.1.347', min: '2.1.319', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
     models: [
@@ -50,7 +50,18 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
     models: [OWN_DEFAULT],
   },
 }
-export const AGENT_IDS: AgentId[] = ['claude', 'codex']
+export const AGENT_IDS = Object.keys(KNOWN) as AgentId[]
+export const knowsAgent = (id: string | null | undefined): id is AgentId => typeof id === 'string' && Object.hasOwn(KNOWN, id)
+function agentNamed(id: string | null | undefined): string | null {
+  if (knowsAgent(id)) return KNOWN[id].label
+  return getState()?.computers?.flatMap(computer => computer.agents ?? []).find(agent => agent.id === id && agent.name.trim())?.name ?? null
+}
+const NO_NAME = 'Another agent'
+const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, version: '', min: '0', install: '', command: '', signIn: '', installUrl: '', models: [] })
+export const AGENTS: Record<AgentId, AgentSpec> = new Proxy(KNOWN, { get: (known, id) => typeof id === 'symbol' ? undefined : knowsAgent(id) ? known[id] : unknownAgent(id) })
+export const said = (text: string): string => text
+  .replace(/\b(?:the |an? |its |your own )?another agent( (?:sign-in|account|settings|default))?/gi, (_, owns: string | undefined) => `another agent${owns ? `’s${owns}` : ''}`)
+  .replace(/(^|[.!?] )another agent/g, '$1Another agent')
 const EVERY_MODEL = AGENT_IDS.flatMap(id => AGENTS[id].models)
 const LONGEST_FIRST = [...EVERY_MODEL].sort((a, b) => b.value.length - a.value.length)
 function modelEntry(value: unknown): AgentModel | null {
@@ -67,7 +78,7 @@ function codexModel(value: string): AgentModel | null {
 }
 export const modelName = (value: unknown): string | null => modelEntry(value)?.label ?? null
 export const modelShortName = (value: unknown): string | null => modelEntry(value)?.short ?? null
-export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck => c.agents?.[id] ?? { version: null, state: 'unknown' }
+export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck => (c.agents && Object.hasOwn(c.agents, id) && c.agents[id]) || { version: null, state: 'unknown' }
 export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
   const { only } = agentOf(c, id)
   if (only !== undefined) return [{ value: only ?? OWN_DEFAULT.value, short: only ?? `${AGENTS[id].label} default`, label: only ?? `${AGENTS[id].label} default`, description: '' }]
@@ -75,10 +86,11 @@ export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
   return [...AGENTS[id].models, ...reported.map(value => ({ ...(codexModel(value) ?? { short: value, label: value, description: '' }), value }))]
 }
 export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id: AgentId): ModelChoice {
-  const value = c.models?.[id] ?? agentOf(c, id).model
+  const saved = c.models && Object.hasOwn(c.models, id) ? c.models[id] : null
+  const value = saved ?? agentOf(c, id).model
   return modelsOf(c, id).find(m => m.value === value)
     ?? (id === 'codex' ? OWN_DEFAULT : null)
-    ?? { value: value ?? 'default', label: value ?? `${AGENTS[id].label} default`, description: 'Used until you pick one.' }
+    ?? { value: value ?? 'default', label: value ?? said(`${AGENTS[id].label} default`), description: 'Used until you pick one.' }
 }
 
 export function computersOf(state: { computers?: Computer[] | undefined; computer?: ThisComputer | undefined }): { synced: boolean; list: ComputerEntry[] } {
@@ -104,7 +116,7 @@ const withAnswer = (computer: ThisComputer, { agent, model, machine }: WillRun):
 })
 
 const atAddress = (agents: ThisComputer['agents'], { agent, model = null, address }: WillRun): ThisComputer['agents'] => {
-  const check = agent && agents[agent]
+  const check = knowsAgent(agent) && agents[agent]
   return address && check ? { ...agents, [agent]: { ...check, only: model, state: check.state === 'signed_out' ? 'ready' : check.state } } : agents
 }
 
@@ -117,12 +129,13 @@ export function workTarget(setting: ThisComputer, listed: Computer[] | undefined
   const { synced, list } = computersOf({ computers: listed, computer })
   const chosen = chosenComputer(computer, list)
   const target: ComputerView = synced ? pickedByHub({ ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) }, answer) : computer
-  const agentIds = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
+  const ready = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
+  const agentIds = chosen && target.agent && !knowsAgent(target.agent) ? [...ready, target.agent] : ready
   return { synced, list, chosen, target, agentIds }
 }
 
 export const setComputer = (changes: Partial<ThisComputer>): void => update(s => ({ computer: { ...s.computer, ...changes } }))
-export const computerOf = (): ThisComputer => getState().computer
+const computerOf = (): ThisComputer => getState().computer
 
 const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
 const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
@@ -142,7 +155,7 @@ const namedModel = (c: Partial<AgentFields>, id: AgentId, value: string | undefi
   value !== OWN_DEFAULT.value && modelsOf(c, id).some(m => m.value === value) ? value : undefined
 
 export function agentChoice(c: ComputerView, requested: string | null | undefined, sessionModel?: string): { agent: AgentId; model: string | undefined } | null {
-  const usable = (id: string | null | undefined): id is AgentId => !!(id && AGENTS[id as AgentId] && isEnabled(c, id as AgentId) && agentOf(c, id as AgentId).state === 'ready')
+  const usable = (id: string | null | undefined): id is AgentId => knowsAgent(id) && isEnabled(c, id) && agentOf(c, id).state === 'ready'
   const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
   if (!agent) return null
   return { agent, model: sessionModel === OWN_DEFAULT.value ? undefined : namedModel(c, agent, sessionModel) ?? namedModel(c, agent, c.models?.[agent]) }
