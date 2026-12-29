@@ -167,7 +167,7 @@ test('send again: with Codex as a new default that nobody has to choose first, t
   assert.equal((await again(id)).agent, 'claude')
 })
 
-test('send again, with ROUTER=off: the agent stays, because nothing says whether it was picked by hand', async t => {
+test('send again, with ROUTER=off: the agent stays', async t => {
   codexByChoice(t)
   const { stopped, again, set } = await desk(false)
   const [usual, byHand] = [await stopped(), await stopped({ agent: 'claude' })]
