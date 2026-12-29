@@ -32,7 +32,7 @@ const keyOf = ({ collection, id }: Pick<Mutation, 'collection' | 'id'>) => `${co
 const outcomeOf = (result: MutationResult): Outcome => (result.status === 'duplicate' ? result.first : result)
 const isAbout = (outcome: Outcome, ...reasons: readonly RefusalReason[]) => outcome.status === 'refused' && reasons.includes(outcome.reason)
 
-function inRuns(mutations: readonly Mutation[]): Mutation[][] {
+export function inRuns(mutations: readonly Mutation[]): Mutation[][] {
   const runs: Mutation[][] = []
   const written = new Set<string>()
   for (const m of mutations) {

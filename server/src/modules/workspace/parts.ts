@@ -4,6 +4,7 @@ import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { isTooDeep } from './mutate.ts'
 import { replayKey } from './replay.ts'
+import { inRuns } from './writing.ts'
 
 type Sizes = { known: ReadonlyMap<string, number>; conflicts: ReadonlyMap<string, string>; records: ReadonlyMap<string, number> }
 
@@ -71,6 +72,11 @@ async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutat
   }
 }
 
+function inTurns(part: readonly Mutation[]): Mutation[][] {
+  const runs = inRuns(part)
+  return Array.from({ length: Math.ceil(runs.length / LIMITS.partRuns) }, (_, at) => runs.slice(at * LIMITS.partRuns, (at + 1) * LIMITS.partRuns).flat())
+}
+
 export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, writer: AccountId | Reader, mutations: readonly Mutation[], apply: (part: readonly Mutation[]) => Promise<MutationResult[]>): Promise<MutationResult[] | null> {
   if (mutations.length * LIMITS.recordBytes <= LIMITS.partBytes) return apply(mutations)
   checkBatch('browser', mutations, rules, null)
@@ -78,7 +84,8 @@ export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, w
   const keyed = isAccount ? mutations : mutations.map(m => ({ ...m, mutationId: replayKey(writer, m.mutationId).key }))
   const sizes = await readSizes(db, isAccount ? writer : writer.workspace, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
   let at = 0
-  const parts = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules)).map(part => mutations.slice(at, at += part.length))
+  const bySize = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules)).map(part => mutations.slice(at, at += part.length))
+  const parts = isAccount || writer.person === writer.workspace ? bySize : bySize.flatMap(inTurns)
   let results: MutationResult[] | null = []
   let answered = 0
   for (const part of parts) {

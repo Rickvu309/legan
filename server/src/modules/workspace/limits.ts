@@ -18,6 +18,7 @@ export const LIMITS: {
   mutationsPerBatch: 500,
   requestBytes: 8_000_000,
   partBytes: 25_000_000,
+  partRuns: 10,
   answeredInFull: 100,
   answerBytes: 100_000_000,
   changesPerRead: 1000,
