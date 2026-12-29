@@ -361,6 +361,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
 export function fakeGrok(dir) {
   return fakeAgent(dir, 'grok', `const fs = require('node:fs')
 const args = process.argv.slice(2)
+fs.appendFileSync(${JSON.stringify(join(dir, 'grok.starts'))}, args.join(' ') + '\\n')
 if (args.includes('--version')) { console.log('grok 1.0.121 (0000000)'); process.exit(0) }
 if (args[0] === 'models') { console.log('You are logged in with grok.com.\\n\\nDefault model: grok-one\\n\\nAvailable models:\\n  * grok-one (default)'); process.exit(0) }
 if (args[0] === 'inspect') { console.log(JSON.stringify({ grokVersion: '1.0.121', hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }

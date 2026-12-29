@@ -354,9 +354,10 @@ export function agentFolderProblem(agent, command = agent) {
   return { problem: own ? 'own_folder' : 'system_folder', error: folderSaid(name, own ? agent : null, AGENTS[agent].name, 'a folder that holds too many other files') }
 }
 
-export async function probeAgents(commands, scratch) {
+export async function probeAgents(commands, scratch, { open = () => true } = {}) {
   const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe }]) => {
     if (!commands[id]) return null
+    if (!open(id)) return process.platform !== 'win32' && resolveCommand(commands[id]) ? { id, name, held: true } : null
     await mkdir(scratch, { recursive: true })
     if (probe) return ownProbe({ id, name, model: defaultModel }, await probe({ command: commands[id], scratch }))
     const [versionOut, sandbox, signedOut] = await Promise.all([

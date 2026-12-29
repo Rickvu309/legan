@@ -279,6 +279,22 @@ test('a server that knows Grok Build hears of it at once, and one that doesn’t
   assert.equal(done.status, 'done')
 })
 
+test('where the server leaves Grok Build out, no program of it starts and the others work as before, until an answer names it', UNIX, async t => {
+  const { dir, backend, start, run, machine } = await withGrok(t, { knownAgents: ['claude', 'codex'] })
+  const { lines } = start({ probeEveryMs: 150 })
+  await backend.until(() => machine().agentsHeld?.includes('grok') && machine().accounts?.length === 2, 15000, 'the agents and sign-ins of the others')
+  const polls = machine().polls
+  await sleep(1200)
+  assert.ok(machine().polls - polls <= 7, `${machine().polls - polls} polls in six pauses`)
+  for (const agent of ['claude', 'codex']) assert.equal((await run({ agent, prompt: 'write', folder: agent })).queued.status, 'done')
+  assert.equal(existsSync(join(dir, 'grok.starts')), false)
+  for (const told of machine().told) assert.ok(!told.includes('grok'), told)
+  assert.ok(lines.filter(line => /grok/i.test(line)).length <= 1)
+  backend.behave({ knownAgents: ['claude', 'codex', 'grok'] })
+  await backend.until(() => machine().agents.some(({ id }) => id === 'grok') && machine().accounts.some(({ agent }) => agent === 'grok'), 15000, 'the third agent')
+  assert.deepEqual([machine().agentsHeld, (await run({ prompt: 'write', folder: 'later' })).queued.status], [undefined, 'done'])
+})
+
 const MISSING = { claude: '/nowhere/claude', codex: '/nowhere/codex' }
 
 test('while the sign-ins are still being read, a server that doesn’t know Grok Build hears that they are not known yet, and not that there are none', UNIX, async t => {
