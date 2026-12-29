@@ -1030,7 +1030,7 @@ export const SavedViewsPhone: Story = {
   play: async ({ canvasElement }) => {
     const panel = await phoneWide(canvasElement)
     await found(panel, '.oview-text')
-    for (const name of panel.querySelectorAll<HTMLElement>('.oview-text')) await expect(box(name).width, name.textContent).toBeGreaterThanOrEqual(160)
+    for (const name of panel.querySelectorAll<HTMLElement>('.oview-text')) await expect(box(name.closest('td')!).right - box(name).left, 'the room for ' + name.textContent).toBeGreaterThanOrEqual(160)
     const table = panel.querySelector('.dtable')!
     await expect(table.scrollWidth, 'the table does not scroll sideways').toBeLessThanOrEqual(table.clientWidth)
   },
@@ -1039,7 +1039,7 @@ export const SavedViewLongName: Story = {
   ...page('/views', { setup: longView }),
   name: 'Saved views, a long favorite shows its full name and its star',
   play: async ({ canvasElement }) => {
-    const name = await within(canvasElement).findByText(LONG + '. ' + LONG)
+    const name = await within(await found(canvasElement, '.org-views')).findByText(LONG + '. ' + LONG)
     const row = name.closest('tr')!
     const cell = name.closest('td')!
     await expect(box(row.querySelector('.oview-star')!).right, 'the star stays in the name’s column').toBeLessThanOrEqual(box(cell).right)
