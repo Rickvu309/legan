@@ -27,10 +27,10 @@ jobs:
           NODE_ENV=production bun build src/modules/files/extract-process.ts --target=node --format=esm --splitting --external unpdf --external jszip --outdir=src/modules/files --entry-naming='[name].built.js' --chunk-naming='[name]-[hash].built.js'
           one() {
             head -1 /proc/stat > before; s=$(date +%s%N)
-            env "$@" node scripts/test.mjs --shard ${{ matrix.part }}/8 > out.txt 2>&1; code=$?
+            env "$@" node scripts/test.mjs --shard ${{ matrix.part }}/8 > out.txt 2>&1 && code=0 || code=$?
             e=$(date +%s%N); head -1 /proc/stat > after
             busy=$(paste -d' ' before after | awk '{print (($13-$2)+($15-$4))/100}')
             echo "PAIR ${{ matrix.part }} [$*] wall $(( (e-s)/1000000 )) busy $busy code $code $(grep -E '^ℹ (pass|fail|skipped)' out.txt | tr '\n' ' ')"
-            [ $code = 0 ] || grep -E "✖" out.txt | head -8
+            [ $code = 0 ] || { grep -E "✖" out.txt | sort -u | head -12; grep -A60 "failing tests" out.txt | head -120; }
           }
-          one LEGAN_BUILT_READER=0; one LEGAN_BUILT_READER=1; one LEGAN_BUILT_READER=0
+          one LEGAN_BUILT_READER=1; one LEGAN_BUILT_READER=0; one LEGAN_BUILT_READER=1
