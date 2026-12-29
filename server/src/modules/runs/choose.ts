@@ -65,8 +65,8 @@ function toChoose(kind: WorkKind, outside: boolean, known: Known, own: Known['co
   return ready[0] && ready.every(({ agent }) => waitsForChoice(agent, kind, outside)) ? { agent: ready[0].agent, computer: ready[0].machineName } : null
 }
 
-const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Visible, outside = false) =>
-  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), toChoose: () => toChoose(kind, outside, known, known.ownComputers) })
+const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Visible, { outside = false, unsent = false }: { outside?: boolean | undefined; unsent?: boolean } = {}) =>
+  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), toChoose: () => toChoose(kind, outside, known, known.ownComputers), unsent })
 
 export type Look = Placed & { bound: Bound; hubEnded: boolean; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
 
@@ -82,7 +82,7 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
   const bound = ended ? unpicked(before) : before
   const now = placeFor(bound, factsFor(kind, starter, known, modes))
   const placed = names(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
-  return { ...placed, bound, hubEnded: known.ended(placed.source), ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known, outside) }
+  return { ...placed, bound, hubEnded: known.ended(placed.source), ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known, { outside }) }
 }
 
 function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Known) {
@@ -156,7 +156,7 @@ export function choose(asked: Asked, given: Known): Choice {
     const { reason, text } = refusal(asked, decision, known)
     throw new HttpError(reason === 'cannot_start' || reason === AGENT_UNKNOWN.reason ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
-  return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known, asked.outside) }
+  return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known, { outside: asked.outside }) }
 }
 
 export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKind; pick?: SourcePick | null; agent?: Bound['agent'] | null }, settings: unknown, latest: (Pick<Earlier, 'source' | 'agent'> & { bound: Bound | null }) | null = null): boolean {
@@ -174,7 +174,7 @@ export function answerFor(asked: Asked, given: Known): SourceAnswer {
   const { agent, source, label, model, machine, reason, because, lender, bound, hubBecause } = decision
   return {
     chosen: { agent, source, label, model, machine, reason, because, account: signInAt(known, source, lender ?? machine), ...(hubBecause && { hubBecause }) },
-    waiting: bound && says(asked.kind, bound, decision, known, asked.outside),
+    waiting: bound && says(asked.kind, bound, decision, known, { outside: asked.outside, unsent: true }),
     refused: null,
   }
 }

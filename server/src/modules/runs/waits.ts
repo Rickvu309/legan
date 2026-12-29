@@ -6,7 +6,7 @@ import { updateStep } from './fold.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; toChoose?: () => ToChoose | null }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; toChoose?: () => ToChoose | null; unsent?: boolean }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -39,6 +39,10 @@ export const endsUnnamed = (unnamed: WaitsFor['unnamed'], program: string, what:
 export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label}.` : notOwnAccount(unnamed, `${nameOf(agent)} on ${computer}`, { next: 'or send this again with another agent' }) ?? `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
 
 export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${agent === 'grok' ? next : 'send this again'}.` })
+
+const saysChooseToSend = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it for this work, then send.` })
+
+const PICKS_ON_SENDING: ReadonlySet<WorkKind> = new Set(['chat', 'document'])
 
 const isOneAgent = (names: string): boolean => AGENT_IDS.some(id => nameOf(id) === names)
 
@@ -88,7 +92,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, unchecked, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose, unsent = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -118,6 +122,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   const offer = toChoose?.()
+  if (offer && unsent && PICKS_ON_SENDING.has(kind)) return saysChooseToSend(offer)
   if (offer && kind === 'message') return saysChoose(offer)
   if (offer) return saysChoose(offer, builds ? 'build again' : 'stop this work and run it again')
   const needs = NEEDS[kind]
