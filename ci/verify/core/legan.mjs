@@ -2,9 +2,9 @@ import { freePort, SECRETS, serverProcess, startPostgres, startTelegram } from '
 import { settingOf } from '../../products.mjs'
 import { startSite } from './site.mjs'
 
-export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB' }
+export const SWITCHES = { bot: 'BOT_THREAD', hub: 'HUB', grok: 'GROK_BUILD' }
 
-const switchedOn = switches => Object.fromEntries(switches.map(name => [SWITCHES[name], 'on']))
+const switchedOn = switches => Object.fromEntries(switches.flatMap(name => name === 'grok' ? [['GROK_BUILD', 'on'], ['GROK_BUILD_OPENS', '2020-01-01T00:00:00Z']] : [[SWITCHES[name], 'on']]))
 
 export async function startLegan({ root, worker, work, stops, assets, sitePort, passThrough = null, headers, persistent = false, watch = false, secrets = SECRETS, builders = process.env.FACTORY_BUILDERS ?? '', bots = '', twoAddresses = false, switches = [], say = () => {} }) {
   const pg = await startPostgres(work, { persistent })
