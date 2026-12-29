@@ -14,8 +14,8 @@ const PAGES: Partial<Record<string, Searchable>> = {
     rows: ['Default home view', 'Display names', 'First day of the week', 'Time format', 'Language', ['Show sources beside drafts', 'reviews']],
   },
   account: {
-    words: 'account profile avatar picture photo email name username sessions browsers devices logged in log out sign out',
-    rows: ['Avatar color', 'Full name', 'Username', 'Workspace access', 'Where you’re logged in'],
+    words: 'account profile avatar picture photo email name username sessions browsers devices logged in log out sign out delete account delete my account export my data privacy',
+    rows: ['Avatar color', 'Full name', 'Username', 'Workspace access', 'Where you’re logged in', 'Your data'],
   },
   notifications: {
     words: 'desktop alerts drafts agents',

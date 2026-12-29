@@ -67,6 +67,23 @@ export const SettingsAppearance: Story = {
   },
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
+export const SettingsAccountData: Story = {
+  ...page('/settings/account'),
+  name: 'Account, how to ask about your data',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    for (const words of ['delete my account', 'export my data']) {
+      await userEvent.clear(search)
+      await userEvent.type(search, words)
+      await expect(nav.getByRole('link', { name: 'Profile' })).toBeVisible()
+    }
+    await userEvent.clear(search)
+    await expect(c.getByText('Your data')).toBeVisible()
+    await expect(c.getByRole('link', { name: 'support@legan.app' })).toHaveAttribute('href', 'mailto:support@legan.app')
+  },
+}
 export const SettingsPictureWords: Story = {
   ...page('/settings/account'),
   name: 'Color and logo rows promise only what they offer',

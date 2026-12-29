@@ -79,6 +79,13 @@ export function Account() {
       </SettingsSection>
 
       <Sessions />
+
+      <SettingsSection>
+        <SettingsCard>
+          <SettingsRow label="Your data" description="Write to us from the address of your account. You can ask us what we store about you, and ask us to correct or delete it."
+            control={<a className="s-learn" href="mailto:support@legan.app">support@legan.app</a>} />
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }
