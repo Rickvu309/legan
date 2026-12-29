@@ -8,8 +8,8 @@ type EmailState = Unavailable | { available: true; address: string; senders: Rem
 type TelegramState = Unavailable | { available: true; bot: RemoteBot | null }
 export type ChannelsState = { email?: EmailState; telegram?: TelegramState }
 export type HeldMail = { id: string; from: { address?: string | null; name?: string | null } | null; subject?: string | null; at: string; reason: string }
-type Failure = { kind: 'signed_out' | 'unreachable' | 'refused'; code?: string | null; message: string }
-type Failing = { signedOut?: boolean; network?: boolean; code?: string | null; message?: string }
+type Failure = { kind: 'signed_out' | 'unreachable' | 'refused' | 'forbidden'; code?: string | null; message: string }
+type Failing = { status?: number; signedOut?: boolean; network?: boolean; code?: string | null; message?: string }
 type Learned = Record<string, { verifyAddress?: string | null | undefined; verifyExpiresAt?: string | null | undefined }>
 type SenderRow = { address: string; status: 'allowed' | 'pending' | 'expired'; verifyAddress?: string | null; expiresAt?: string | null }
 type Step = { label: string; description: string; href?: string; done: boolean }
@@ -82,6 +82,7 @@ export function failureOf(error: unknown): Failure | null {
   if (!error) return null
   const failing: Failing = error as Failing
   if (failing.signedOut) return { kind: 'signed_out', message: '' }
+  if (failing.status === 403 && failing.code === 'forbidden') return { kind: 'forbidden', message: failing.message || failing.code }
   if (failing.network) return { kind: 'unreachable', message: UNREACHABLE }
   return { kind: 'refused', code: failing.code ?? null, message: failing.message || 'Legan couldn’t do that. Try again.' }
 }
@@ -156,4 +157,68 @@ export function feedingKinds(state: ChannelsState | null | undefined, teams: Par
   if (triageTeam(null, teams)?.id !== teamId) return []
   const cards = channelCards(state)
   return Object.entries(cards).filter(([, card]) => card.connected).map(([kind]) => kind)
+}
+
+type ChannelCache = { scope: readonly unknown[]; state: ChannelsState | null; failure: Failure | null; learned: Learned }
+
+export function channelCache(scope: () => readonly unknown[]) {
+  const empty = (scope: readonly unknown[]): ChannelCache => ({ scope, state: null, failure: null, learned: {} })
+  let cache = empty([])
+  let latest = 0
+  let generation = 0
+  const listeners = new Set<() => void>()
+  const subscribe = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) }
+  function snapshot() {
+    const next = scope()
+    if (next.length !== cache.scope.length || next.some((value, i) => value !== cache.scope[i])) {
+      generation++
+      cache = empty(next)
+    }
+    return cache
+  }
+  function set(changes: Partial<ChannelCache>) {
+    cache = { ...snapshot(), ...changes }
+    for (const fn of listeners) fn()
+  }
+  function denied(error: unknown) {
+    if ((error as Failing | null)?.status !== 403) return false
+    generation++
+    set({ state: null, learned: {}, failure: failureOf(error) })
+    return true
+  }
+  async function load(read: () => Promise<ChannelsState>) {
+    const current = snapshot()
+    if (current.failure?.kind === 'forbidden') return
+    const id = ++latest
+    const started = generation
+    const active = () => snapshot().scope === current.scope && started === generation && id === latest
+    if (current.failure) set({ failure: null })
+    try {
+      const state = await read()
+      if (active()) set({ state, failure: null })
+    } catch (error) {
+      if (active() && !denied(error) && !cache.state) set({ failure: failureOf(error) })
+    }
+  }
+  async function request<T>(read: () => Promise<T>, apply?: (answer: T) => void) {
+    const current = snapshot()
+    const started = generation
+    const stale = () => snapshot().scope !== current.scope || started !== generation
+    const ignored = { signedOut: true }
+    if (!current.state) throw ignored
+    try {
+      const answer = await read()
+      if (!stale()) {
+        apply?.(answer)
+        return answer
+      }
+    } catch (error) {
+      if (!stale()) {
+        denied(error)
+        throw error
+      }
+    }
+    throw ignored
+  }
+  return { snapshot, subscribe, set, load, request }
 }
