@@ -1,7 +1,7 @@
-import type { WorkKind } from '../../../../../shared/index.ts'
+import type { AgentAbility, AgentId, WorkKind } from '../../../../../shared/index.ts'
 import { choicesFor, type Account } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, NEEDS, anyAgent, can } from '../../../lib/agent/computer.ts'
-import { computerSaid } from '../computerWords.ts'
+import { AGENTS, NEEDS, agentOf, anyAgent, can, knowsAgent, type workTarget } from '../../../lib/agent/computer.ts'
+import { ONLY_COMPUTER, computerSaid } from '../computerWords.ts'
 
 export const asksAgent = (reason: string | undefined): boolean => reason === 'agent_not_chosen'
 
@@ -76,4 +76,19 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (will?.refused?.reason === 'not_held') return { text: chooseBeforeSending(), action: 'outside', blocked: true }
   if (will?.refused) return { text: will.refused.text, action: asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
   return will?.waiting ? { text: will.waiting.text, blocked: false } : null
+}
+
+type Found = Pick<ReturnType<typeof workTarget>, 'chosen' | 'list' | 'target'> & { ready: readonly AgentId[] } & NonNullable<SendWork['will']>
+type Unready = { text: string; blocked: boolean; others: AgentId[] }
+
+export function unreadyAgent(agent: AgentId, { chosen, list, target, ready, waiting, refused }: Found, needs?: AgentAbility): Unready | null {
+  const answer = refused ?? waiting
+  if (!answer || !chosen || ready.includes(agent) || refused?.reason === 'not_held') return null
+  const missing = refused?.reason === 'machine_unknown' && chosen.lastSeenAt !== null && agentOf(target, agent).state === 'missing'
+  const said = computerSaid(chosen, list)
+  return {
+    text: missing ? `${AGENTS[agent].label} isn’t installed on ${said === ONLY_COMPUTER ? lower(said) : `“${said}”`}.` : answer.text,
+    blocked: !!refused,
+    others: chosen.status === 'online' ? ready.filter(id => knowsAgent(id) && (!needs || can(id, needs))) : [],
+  }
 }

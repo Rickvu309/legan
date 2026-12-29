@@ -1,12 +1,15 @@
 import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
+import type { Computer } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { expectNoEntranceOnLoad, watchEntrances } from '../../design-system/testing/motion.ts'
+import { scriptRuns } from './replies.ts'
+import { scriptWillRun } from './workTarget.ts'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.ts'
 
 export default {
@@ -818,6 +821,57 @@ export const AgentPanelChatModel: Story = {
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Haiku' }))
     await waitFor(() => expect(getState().agentModel).toBe('Claude Haiku'))
     expect(within(replyBox(root)).getByRole('button', { name: 'Model: Haiku' })).toBeInTheDocument()
+  },
+}
+
+const CLAUDE_THERE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null } as const
+const CODEX_THERE = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] }
+const computerWith = (id: string, name: string, ...agents: Computer['agents']): Computer => ({ id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-18T09:40:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents })
+let asked: string[] = []
+
+export const AgentPanelAgentNotThere: Story = {
+  ...page(PATH, {
+    setup: () => {
+      const computers = [computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE), computerWith('mach_desk', 'Office desktop', CLAUDE_THERE, CODEX_THERE)]
+      update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-6-luna', machine: 'mach_studio', pickedAgent: true } } }))
+      return openWith(PATH, {})()
+    },
+    beforeEach: () => {
+      asked = []
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: ({ agent }) => { asked.push(String(agent)); return pending() }, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => pick?.agent === 'codex'
+        ? { chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }
+        : { chosen: { agent: 'claude', source: null, label: null, model: null, machine: 'mach_studio', account: null, reason: 'picked', because: 'picked' }, waiting: null, refused: null })
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'Agent panel says that the picked computer doesn’t have the picked agent',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Codex isn’t installed on “Studio Mac”.')).toBeVisible())
+    await expect(root.getByRole('button', { name: 'Choose Claude Code' })).toBeVisible()
+  },
+}
+
+export const AgentPanelAgentNotThereDark: Story = { ...AgentPanelAgentNotThere, name: 'Agent panel, the picked agent is missing, dark', globals: { theme: 'dark' } }
+
+export const AgentPanelAnotherAgentThere: Story = {
+  ...AgentPanelAgentNotThere,
+  name: 'Agent panel sends with another agent only after it is chosen',
+  play: async () => {
+    const root = within(await panel())
+    const box = await root.findByRole('textbox', { name: 'Ask Legan' })
+    await root.findByRole('button', { name: 'Choose Claude Code' })
+    await userEvent.type(box, 'Summarize the client call{Enter}')
+    await expect(asked).toEqual([])
+    await expect(box).toHaveValue('Summarize the client call')
+    await userEvent.click(root.getByRole('button', { name: 'Choose Claude Code' }))
+    await waitFor(() => expect(root.queryByText('Codex isn’t installed on “Studio Mac”.')).toBeNull())
+    await expect(getState().workView?.runWith).toMatchObject({ agent: 'claude', machine: 'mach_studio', pickedAgent: true })
+    await waitFor(() => expect(box).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(asked).toEqual(['claude']))
   },
 }
 

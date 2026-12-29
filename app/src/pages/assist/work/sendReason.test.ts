@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sendReason } from './sendReason.ts'
+import type { Computer, ThisComputer } from '../../../../../shared/index.ts'
+import { workTarget } from '../../../lib/agent/computer.ts'
+import { sendReason, unreadyAgent } from './sendReason.ts'
 
 const STUDIO = { id: 'studio', name: 'Studio Mac', status: 'online' }
 const THINKPAD = { id: 'thinkpad', name: 'ThinkPad', status: 'offline' }
@@ -63,4 +65,43 @@ test('work with outside text stays blocked for an account choice instead of open
 test('a message with outside text that isn’t sent yet says to choose an agent and send it', () => {
   const refused = { reason: 'not_held', text: 'Choose Claude Code for this work, then run it again.' }
   assert.equal(hosted({ will: { waiting: null, refused } })?.text, 'This work includes a file or text from someone else, and Legan gives such work only to Claude Code for now. Choose Claude Code for this work, then send it.')
+})
+
+const CODEX_GONE = { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.' }
+const CODEX_WAITS = { text: 'Codex is signed out on “Studio Mac”. Run ~/.legan/bin/legan account login codex there, and the work begins.' }
+const studio = (agents: Computer['agents'], more: Partial<Computer> = {}) => ({ id: 'studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-29T08:00:00.000Z', agents, ...more }) as Computer
+const CLAUDE_THERE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null } as Computer['agents'][number]
+const GROK_THERE = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null } as Computer['agents'][number]
+const CODEX_SIGNED_OUT = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' } as Computer['agents'][number]
+const OTHER = studio([], { id: 'desk', name: 'Desk' })
+const beforeSend = (computer: Computer, will: Pick<Parameters<typeof unreadyAgent>[1], 'waiting' | 'refused'>, needs?: 'factoryChat', besides: Computer[] = [OTHER]) => {
+  const found = workTarget({ agent: 'claude', agents: {}, enabled: {}, models: {}, machine: computer.id } as unknown as ThisComputer, [computer, ...besides])
+  return unreadyAgent('codex', { ...found, ready: found.agentIds, ...will }, needs)
+}
+
+test('a chat for an agent the picked computer doesn’t have says so before Send and offers the agents that are ready there', () => {
+  assert.deepEqual(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: CODEX_GONE }), { text: 'Codex isn’t installed on “Studio Mac”.', blocked: true, others: ['claude'] })
+  assert.deepEqual(beforeSend(studio([CLAUDE_THERE, GROK_THERE]), { waiting: null, refused: CODEX_GONE })?.others, ['claude', 'grok'])
+  assert.deepEqual(beforeSend(studio([CLAUDE_THERE, GROK_THERE]), { waiting: null, refused: CODEX_GONE }, 'factoryChat')?.others, ['claude'])
+  assert.deepEqual(beforeSend(studio([]), { waiting: null, refused: CODEX_GONE }), { text: 'Codex isn’t installed on “Studio Mac”.', blocked: true, others: [] })
+  assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: CODEX_GONE }, undefined, [])?.text, 'Codex isn’t installed on your computer.')
+})
+
+test('a chat for an agent that is signed out there says what the server says and can still be sent', () => {
+  assert.deepEqual(beforeSend(studio([CLAUDE_THERE, CODEX_SIGNED_OUT]), { waiting: CODEX_WAITS, refused: null }), { text: CODEX_WAITS.text, blocked: false, others: ['claude'] })
+})
+
+test('a computer that hasn’t reported its agents yet is not said to lack one', () => {
+  assert.equal(beforeSend(studio([], { lastSeenAt: null }), { waiting: null, refused: CODEX_GONE })?.text, CODEX_GONE.text)
+})
+
+test('an offline computer offers no other agent, because none can start there', () => {
+  assert.deepEqual(beforeSend(studio([CLAUDE_THERE], { status: 'offline' }), { waiting: null, refused: CODEX_GONE })?.others, [])
+})
+
+test('nothing is said about the agent while it is ready, while nobody knows, or when the work itself is held back', () => {
+  const ready = studio([CLAUDE_THERE, { ...CODEX_SIGNED_OUT, problem: undefined } as Computer['agents'][number]])
+  assert.equal(beforeSend(ready, { waiting: { text: 'Waiting for “Studio Mac”.' }, refused: null }), null)
+  assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: null }), null)
+  assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: { reason: 'not_held', text: 'Choose Claude Code for this work, then run it again.' } }), null)
 })
