@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { AGENT_IDS, nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, listed, nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -68,7 +68,7 @@ export function untilItStarts(run: RunView | null): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
   if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') {
     const name = nameOf(run.agent)
-    const names = agentsWith('outsideText')
+    const names = listed(run.agent)?.byChoice ? agentsWith('outsideText') : name
     const step = names === name ? 'Set it up' : `Set up ${name}`
     return `${name} is not ready on any online computer. Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on a computer, and the work starts by itself.`
   }

@@ -553,7 +553,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (others[0] && others.every(one => waitsHere(one.agent)) && !online.some(c => c.agents.some(a => a.id === agent))) return saysChoose(others[0])
   if (!online.some(ready)) {
     const name = nameOf(agent)
-    const names = namesOf('outsideText')
+    const names = listedAgent(agent)?.byChoice ? namesOf('outsideText') : name
     const step = names === name ? 'Set it up' : `Set up ${name}`
     const next = only ? `Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on one, and the work begins.` : 'Install it on one, or run this with another agent.'
     return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. ${next}` }
