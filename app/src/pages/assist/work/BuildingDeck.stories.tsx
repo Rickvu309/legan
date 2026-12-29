@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
@@ -188,6 +188,52 @@ export const Finishing: Story = {
     await expect(slide.shadowRoot!.firstElementChild, 'the slide is not drawn again').toBe(painted)
     await expect(pane.getByText('Slide 4 of 4')).toBeVisible()
     await expect(canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect().top, 'the slide does not move').toBe(top)
+  },
+}
+
+const madeFromStart = async (deck: ReturnType<typeof deckRun>, canvasElement: HTMLElement) => {
+  await within(canvasElement).findByRole('button', { name: 'Chat details' })
+  deck.show(4)
+  const pane = await paneOf(canvasElement)
+  await waitFor(() => expect(pane.getByText('Slide 4 of 4')).toBeVisible())
+  deck.saving()
+  deck.finish()
+  await expect(await pane.findByRole('button', { name: 'Download' })).toBeVisible()
+  await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+  await expect(pane.getByText('Slide 4 of 4')).toBeVisible()
+  return pane
+}
+
+const presentsFrom = async (pane: Awaited<ReturnType<typeof paneOf>>, count: string) => {
+  await userEvent.click(pane.getByRole('button', { name: 'Present' }))
+  const show = await screen.findByRole('dialog', { name: 'Presenting' })
+  await expect(show.querySelector('.dk-present-count')).toHaveTextContent(count)
+}
+
+const presented = deckRun('deck-presented', { planned: true })
+
+export const PresentedOnceMade: Story = {
+  ...presented.story,
+  name: 'Present shows a deck from its first slide once Legan has made it',
+  play: async ({ canvasElement }) => {
+    await presentsFrom(await madeFromStart(presented, canvasElement), '1 / 4')
+  },
+}
+
+const chosen = deckRun('deck-chosen', { planned: true })
+
+export const PresentedFromChosenSlide: Story = {
+  ...chosen.story,
+  name: 'Present starts at the slide a person chose, also at the last one',
+  play: async ({ canvasElement }) => {
+    const pane = await madeFromStart(chosen, canvasElement)
+    for (const n of [3, 4]) {
+      await userEvent.click(pane.getByRole('option', { name: new RegExp(`^Slide ${n}: `) }))
+      await waitFor(() => expect(pane.getByText(`Slide ${n} of 4`)).toBeVisible())
+      await presentsFrom(pane, `${n} / 4`)
+      await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Presenting' })).toBeNull())
+    }
   },
 }
 
