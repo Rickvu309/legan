@@ -17,12 +17,17 @@ const TRUST = 'Whoever controls this computer holds these accounts and can read 
 
 function useMayHaveHub(asks: boolean): boolean {
   const [open, setOpen] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!asks) return
     let here = true
-    hubCalls.open().then(answer => { if (here) setOpen(answer) }, () => {})
-    return () => { here = false }
-  }, [asks])
+    const again = () => setTries(n => n + 1)
+    hubCalls.open().then(answer => { if (here) setOpen(answer) }, () => { if (here) window.addEventListener('online', again, { once: true }) })
+    return () => {
+      here = false
+      window.removeEventListener('online', again)
+    }
+  }, [asks, tries])
   return open
 }
 

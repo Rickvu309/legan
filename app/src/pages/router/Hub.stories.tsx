@@ -81,6 +81,20 @@ export const NoHub: Story = {
   },
 }
 
+let reached = false
+export const SetupAfterALostRequest: Story = {
+  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { open: async () => { if (!reached) throw new ApiError({ code: 'network', message: '', status: 0 }); return true } } }),
+  name: 'The hub setup shows once the connection is back',
+  play: async ({ canvasElement }) => {
+    reached = false
+    await within(canvasElement).findByRole('region', { name: 'My AI' })
+    reached = true
+    window.dispatchEvent(new Event('online'))
+    await expect(await within(canvasElement).findByRole('button', { name: 'Show setup' })).toBeVisible()
+    reached = false
+  },
+}
+
 export const NotOpen: Story = {
   ...shows([], { path: '/router', calls: { open: async () => false } }),
   name: 'A workspace without hubs sees nothing about them',
