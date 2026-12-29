@@ -123,6 +123,21 @@ test('stop with a file that was attached stays a request', async t => {
   assert.equal(await stateOf(c, run), 'running')
 })
 
+for (const words of ['Please stop', 'Stop now', 'Dừng lại nhé', 'Xin dừng lại', 'Stop\nThanks', '/stop', '/stop please']) test(`${JSON.stringify(words)} by mail stops the work`, async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  await c.post('m2', words, { to: await replyTo(c) })
+  assert.match(await stateOf(c, run), STOPS)
+})
+
+for (const words of ['Please stop', 'Stop now', 'Dừng lại nhé']) test(`${JSON.stringify(words)} in Telegram stops the work`, async t => {
+  const c = await mailing(t)
+  await c.write('Soạn hợp đồng thuê')
+  const run = await c.claimed()
+  await c.write(words)
+  assert.match(await stateOf(c, run), STOPS)
+})
+
 test('stop in answer to a question is the answer', async t => {
   const c = await mailing(t)
   await c.computer.ask(await c.started(), 'Mức cọc 10% được chưa?')

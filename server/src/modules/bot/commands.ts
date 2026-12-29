@@ -4,7 +4,7 @@ import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
 import { behindNeed, MOST_SHOWN, moreInLegan, nowText, type NeedsReader } from './needs.ts'
 import type { Notices } from './notices.ts'
-import { wordsIn } from './shortReplies.ts'
+import { endsStop, wordsIn } from './shortReplies.ts'
 import type { Dropped } from './steps.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
@@ -30,18 +30,11 @@ export function commandIn(text: string): Command | null {
   const [, name, rest] = /^\/(help|now|stop|pause)(?:@\w+)?(?:\s+(\S[\s\S]*))?$/i.exec(text.trim()) ?? []
   if (!name) return null
   const command = { name: name.toLowerCase() as Command['name'], rest: rest?.trim().toLowerCase() ?? '' }
-  if (command.name === 'stop') return meansStop(command.rest) ? command : null
+  if (command.name === 'stop') return endsStop(wordsIn(command.rest)) ? command : null
   return command.rest && command.name !== 'pause' ? null : command
 }
 
-const AFTER_STOP = new Set(['please', 'now', 'it', 'this', 'that', 'all', 'everything', 'work', 'đi', 'nhé', 'ngay', 'lại', 'hết'])
 const POINTS_AT_ONE = new Set(['it', 'this', 'that'])
-const MOST_AFTER_STOP = 3
-
-function meansStop(rest: string): boolean {
-  const words = wordsIn(rest)
-  return words.length <= MOST_AFTER_STOP && words.every(word => AFTER_STOP.has(word))
-}
 
 export const stopsOne = ({ name, rest }: Command): boolean => name === 'stop' && wordsIn(rest).some(word => POINTS_AT_ONE.has(word))
 

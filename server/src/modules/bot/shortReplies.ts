@@ -2,7 +2,11 @@ import { nfc } from '../../platform/whole.ts'
 
 export type ShortReply = 'stop' | 'thanks' | 'how_far'
 
-const STOP = ['stop', 'stop please', 'stop it', 'dừng', 'dừng lại', 'dung lai']
+const STOP = new Set(['stop', 'dừng'])
+const STOP_UNACCENTED = 'dung lai'
+const BEFORE_STOP = new Set(['please', 'xin'])
+const AFTER_STOP = new Set(['please', 'now', 'it', 'this', 'that', 'all', 'everything', 'work', 'đi', 'nhé', 'ngay', 'lại', 'hết'])
+const MOST_AFTER_STOP = 3
 
 const THANKS = [
   'thanks', 'thanks a lot', 'thanks so much', 'many thanks', 'thanks legan',
@@ -20,13 +24,25 @@ const HOW_FAR = [
 ]
 
 const MEANT = new Map<string, ShortReply>([...THANKS.map(said => [said, 'thanks'] as const), ...HOW_FAR.map(said => [said, 'how_far'] as const)])
-const STOPS = new Set(STOP)
+
+const SLASH = /^\/(?=stop(?:\s|$))/iu
+
+const meantAs = (text: string): ShortReply | null => MEANT.get((nfc(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')) ?? null
 
 export const wordsIn = (text: string): string[] => nfc(text).toLowerCase().split(/[\s,.!]+/).filter(Boolean)
 
-export const isStopAlone = (text: string): boolean => STOPS.has(wordsIn(text).join(' '))
+export const endsStop = (words: readonly string[]): boolean => words.length <= MOST_AFTER_STOP && words.every(word => AFTER_STOP.has(word))
+
+const isThanks = (line: string): boolean => meantAs(line) === 'thanks'
+
+export function isStopAlone(text: string): boolean {
+  const lines = text.split('\n').filter(line => line.trim())
+  while (lines.length > 1 && isThanks(lines.at(-1) ?? '')) lines.pop()
+  const said = wordsIn(lines.join(' '))
+  const [first = '', ...rest] = BEFORE_STOP.has(said[0] ?? '') ? said.slice(1) : said
+  return (STOP.has(first) && endsStop(rest)) || [first, ...rest].join(' ') === STOP_UNACCENTED
+}
 
 export function shortReply(text: string): ShortReply | null {
-  if (isStopAlone(text)) return 'stop'
-  return MEANT.get((nfc(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')) ?? null
+  return isStopAlone(text.trim().replace(SLASH, '')) ? 'stop' : meantAs(text)
 }
