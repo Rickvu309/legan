@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, fn, spyOn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, screen, spyOn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, PictureBlock } from '../../../../../shared/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
@@ -343,5 +343,27 @@ export const LeavingBeforeItIsKept: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(canvas.queryByRole('alert')).toBeNull())
     await waitFor(() => expect(asks(), 'the picture is kept').toBe(false))
+  },
+}
+
+export const PastedFromOutside: Story = {
+  name: 'Document picture, one inside text pasted from another program is named as left out',
+  args: { initial: [p('a', '')] },
+  play: async ({ canvasElement }) => {
+    const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
+    const paste = async (html: string, text: string) => {
+      const pasted = new DataTransfer()
+      pasted.setData('text/html', html)
+      pasted.setData('text/plain', text)
+      await fireEvent(line, new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasted }))
+    }
+    line.focus()
+    await paste('<p>Biên bản họp</p><p>Phòng họp tầng 3</p>', 'Biên bản họp\nPhòng họp tầng 3')
+    await waitFor(() => expect(types()).toEqual(['p', 'p']))
+    await expect(screen.queryByText('Pictures were left out')).toBeNull()
+    await paste(`<p>Sơ đồ phòng họp</p><p><img src="${drawn(320, 200)}" width="320" height="200"></p><p>Bàn đặt gần cửa sổ.</p>`, 'Sơ đồ phòng họp\nBàn đặt gần cửa sổ.')
+    await waitFor(() => expect(screen.getByText('Pictures were left out')).toBeVisible())
+    await expect(canvasElement.querySelector('.ed-picture')).toBeNull()
+    await expect(canvasElement).toHaveTextContent('Bàn đặt gần cửa sổ.')
   },
 }

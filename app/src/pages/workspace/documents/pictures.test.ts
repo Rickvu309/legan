@@ -7,7 +7,7 @@ import { documentContent } from './documentPages.ts'
 import { createEditHistory } from './editHistory.ts'
 import { kindOf, turnedJpeg } from './pictureFile.ts'
 import { boxOf, filled, isUnkept, sentOf, withWaiting } from './pictures.ts'
-import { htmlToBlocks, pictureHtml } from './richText.ts'
+import { holdsOtherPictures, htmlToBlocks, pictureHtml } from './richText.ts'
 
 const p = (id: string, text = id): Block => ({ id, type: 'p', text })
 const picture = (id: string, file = 'file_1', alt = 'The kitchen'): PictureBlock => ({ id, type: 'picture', file, alt, width: 400, height: 300 })
@@ -49,6 +49,12 @@ test('a copied picture comes back from the clipboard with its file, words and si
   assert.deepEqual(htmlToBlocks(`<p>Before</p><figure>${pictureHtml(shown)}</figure><p>After</p>`).map(b => b.type), ['p', 'picture', 'p'])
   assert.deepEqual(htmlToBlocks(`<table><tr><td>Cell${pictureHtml(shown)}</td></tr></table>`).map(b => b.type), ['table', 'picture'])
   assert.deepEqual(htmlToBlocks('<p>Text</p><img src="https://example.com/a.png" alt="x">').map(b => b.type), ['p'])
+})
+
+test('pasted text tells of pictures that can not come along, not of Legan’s own or of dots that count readers', () => {
+  const left = ['<p>Text</p><img src="https://example.com/a.png">', '<table><tr><td><img src="file:///C:/a.png" width="320"></td></tr></table>', '<svg><path/></svg><IMG src="cid:one">', '<img src="a.png" style="line-height:1;width:10px;height:2em">']
+  const none = ['', '<p>Text</p>', pictureHtml(picture('one')), '<img src="https://example.com/open.gif" width="1" height="1">', '<img src="a.gif" style="border:0; width:1px;height:1px">', '<img src="a.gif" style="display: none">', '<noscript><img src="https://example.com/a.png"></noscript>', '<p>&lt;img src="a.png"&gt;</p>']
+  assert.deepEqual([...left, ...none].filter(holdsOtherPictures), left)
 })
 
 test('a picture is unkept while it is on its way or can be tried again, not once it is stored, refused or removed', () => {

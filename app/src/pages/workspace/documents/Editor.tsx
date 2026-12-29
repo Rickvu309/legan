@@ -7,7 +7,7 @@ import { askBeforeClosing } from '../../../lib/closing/askBeforeClosing.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
-  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
+  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, holdsOtherPictures, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
 import { indentLines, replaceText } from './codeEdit.ts'
@@ -835,8 +835,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       return
     }
     const html = e.clipboardData.getData('text/html')
+    const blocksIn = html ? htmlToBlocks(html) : []
+    const goesIn = (p: PastedBlock) => p.type !== 'picture' || (b.type !== 'cell' && takesPictures && (!isLocal(p.file) || available('localFiles')))
+    if (holdsOtherPictures(html) || !blocksIn.every(goesIn)) toast('Pictures were left out')
     if (b.type === 'cell') {
-      const blocksIn = html ? htmlToBlocks(html) : []
       const only = blocksIn.length === 1 ? blocksIn[0]! : null
       const grid = only?.type === 'table' ? cellsOf(only) : blocksIn.length ? null : tabbedCells(plain)
       if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
@@ -854,14 +856,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       focus(b.id, sel.start + textOf(added).length)
       return
     }
-    let pasted = html ? htmlToBlocks(html) : []
+    let pasted = blocksIn
     if (!pasted.length) {
       if (!plain) return
       if (!plain.includes('\n') && !hasMarkdown(plain)) { document.execCommand('insertText', false, plain); return }
       pasted = markdownToBlocks(plain)
       if (!pasted.length) return
     }
-    pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
+    pasted = pasted.filter(goesIn)
     if (!pasted.length) return
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
