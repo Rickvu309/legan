@@ -11,15 +11,18 @@ export function conversationFiles(db: Queryable, records: Pick<WorkspaceHandle, 
   async function held(account: AccountId, entries: string[], file?: string) {
     const { rows } = await db.query<{ id: string; item_id: string | null; kept: boolean }>(
       `with asked as (
-         select distinct f->>'fileId' id, item_id from bot_entries e,
+         select distinct f->>'fileId' id, item_id,
+           bool_or(author = 'person' or item_id is null) over (partition by f->>'fileId') direct
+         from bot_entries e,
            jsonb_array_elements(case when jsonb_typeof(e.content->'files') = 'array' then e.content->'files' end) f
          where account_id = $1 and e.id = any($2) and f->>'fileId' is not null and ($3::text is null or f->>'fileId' = $3)
        )
-       select id, item_id, id in (
+       select id, item_id, case when direct then true else id in (
          select f->>'fileId' from bot_entries m,
            jsonb_array_elements(case when jsonb_typeof(m.content->'files') = 'array' then m.content->'files' end) f
          where m.account_id = $1 and (m.author = 'person' or m.item_id is null) and m.content ? 'files'
-       ) as kept from asked`,
+           and f->>'fileId' in (select id from asked where not direct)
+       ) end as kept from asked`,
       [account, entries, file ?? null],
     )
     const kept = new Set(rows.filter(row => row.kept).map(row => row.id))

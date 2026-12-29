@@ -36,7 +36,7 @@ async function example(t: TestContext) {
     assert.deepEqual(entry?.content['files'], opens ? [ref] : [{ name: ref.name }])
     await read(id, opens)
   }
-  return { issue, write, answer, send, read, check, ref, app, platform, headers, history }
+  return { db, handle, accountId, issue, write, answer, send, read, check, ref, app, platform, headers, history }
 }
 
 test('a file under an answer opens as long as its issue is there, and again after Undo', async t => {
@@ -130,4 +130,28 @@ test('an entry without a file or holding its own file needs no issue lookup', as
   })
   const sent = await s.history()
   assert.deepEqual(await attachments.visible(s.accountId, sent), sent)
+})
+
+test('a shared file stays visible from each answer when one has no issue', async t => {
+  const c = await example(t)
+  await c.issue()
+  await c.write('issues', 'ISS-1')
+  const separate = await c.send('legan', null)
+  await c.check(true)
+  await c.check(true, separate)
+})
+
+test('only a file reference in the same account keeps a file visible after issue deletion', async t => {
+  const c = await example(t)
+  await c.issue()
+  await c.write('issues', 'ISS-1')
+  const other = await testSignIn(c.app, c.platform, 'lin@example.invalid')
+  const plain = await c.send('person', null)
+  await c.db.query('update bot_entries set content = $2 where id = $1', [plain, { files: [c.ref.name, c.ref.fileId] }])
+  await c.handle.record(c.db, other.accountId, {
+    key: 'notes', channel: 'app', kind: 'message', author: 'person', origin: 'outside',
+    text: 'Notes', content: { files: [c.ref] }, at: c.platform.clock.now(),
+  })
+  await c.check(false)
+  assert.deepEqual((await c.history()).find(entry => entry.id === plain)?.content['files'], [c.ref.name, c.ref.fileId])
 })
