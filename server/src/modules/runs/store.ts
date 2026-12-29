@@ -3222,7 +3222,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   type Agreed = { text: string | null; given: string[] }
   type Left = { rewrites: Rewrite[]; unsure: RunRow[]; sessions: string[]; retryAt: number; paused?: boolean }
   type Heard = { knows: boolean; lost: boolean }
-  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { anew?: boolean }
+  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { decides?: boolean; anew?: boolean }
 
   async function agreedIn(tx: Tx, row: RunRow, ask: Material): Promise<Agreed & { own: boolean; held: boolean; alone: boolean }> {
     const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
@@ -3235,11 +3235,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function agreedFor(tx: Tx, row: RunRow, machineId: MachineId, ask: Material, heard: Heard): Promise<Begins> {
     const own = await agreedIn(tx, row, ask)
-    if (own.text !== null) return { ...own, agreed: 'own', agreed_from: null }
+    if (own.text !== null) return { ...own, agreed: 'own', agreed_from: null, decides: true }
     const asked: Begins = { text: null, given: [], agreed: 'asked', agreed_from: null }
     if (own.own) return asked
     const { before, read } = (await unfinishedBefore(tx, row, machineId)) ?? { before: null, read: false }
-    const without = { text: before?.agreed === 'asked' ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null }
+    const isUnknown = before?.agreed === 'asked'
+    const without = { text: isUnknown ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null, decides: isUnknown }
     if (own.alone) return { ...without, anew: heard.knows }
     if (read && before && knewWhat(before)) {
       const from = before.agreed === 'held' ? before.agreed_from : (before.repeats ?? before.id)
@@ -3264,18 +3265,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { knows: false, lost: agreements.some(({ open }) => open) }
   }
 
-  async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null } | null> {
-    if (row.work || row.turn || !rules.material) return { text: null }
+  async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null; decides: boolean } | null> {
+    if (row.work || row.turn || !rules.material) return { text: null, decides: false }
     await tx.query('savepoint material')
     try {
       const heard = await heardIn(tx, row, machineId)
-      const { text, given, agreed, agreed_from, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
+      const { text, given, agreed, agreed_from, decides = false, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
       if (!checking && given.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, await records.withOrigins(row.account_id, given, { tx })])
       if (!checking && anew) await startAnew(tx, records, row)
       await tx.query(checking || agreed === 'asked' ? 'rollback to savepoint material' : 'release savepoint material')
       unreadSince.delete(row.id)
       Object.assign(row, { agreed, agreed_from })
-      if (agreed !== 'asked') return { text }
+      if (agreed !== 'asked') return { text, decides }
       left.unsure.push(row)
       return null
     } catch (error) {
@@ -3497,7 +3498,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
-        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.text !== null), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+        commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
         logFor(row).info('runs.redelivered', {})
       }
       const stopping = await tx.query<{ id: RunId }>(
@@ -3598,7 +3599,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
           await notice(tx, row, `inbox-claim-${row.rev}`)
-          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.text !== null), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
+          commands.push({ type: 'run', run: spec(row, next.token, await handOver(tx, row, material.decides), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }

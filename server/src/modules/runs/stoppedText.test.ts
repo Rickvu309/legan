@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
+import { AGREED_UNKNOWN } from './prompt.ts'
 import { CLAUDE, newAccount, setup } from './testing/setup.ts'
 
 async function conversation(more: Partial<StartInput> = {}) {
@@ -457,3 +458,21 @@ for (const where of ['A', 'B']) test(`a yes to a proposal that also quotes a let
   assert.equal(run.prompt.split(go).length, 2, 'the sentence stands only in the person’s own words')
   assert.ok(run.prompt.endsWith(PROPOSAL))
 })
+
+for (const where of ['A', 'B']) {
+  test(`a cancelled request stays undone beside the order to ask on ${where}, when the unclear yes after it was deleted`, async () => {
+    const s = await conversation()
+    await s.begin()
+    await s.stop(change)
+    s.runs.material(async (_tx, run) => (run.requestId === 'channels:inb_9' ? 'gone' : null))
+    const yes = await s.send('Go ahead', { requestId: 'channels:inb_9' })
+    assert.deepEqual((await s.poll(s.a.token, [], [CLAUDE], { closes: true })).filter(command => command.type === 'run'), [])
+    assert.equal((await s.runs.get(s.account, yes.id))?.state, 'waiting_input')
+    s.runs.deletedMessages(async (_tx, _account, ids) => new Set(ids.filter(id => id === yes.id)))
+    const computer = where === 'A' ? s.a : s.b
+    await s.send('Continue', { machineId: computer.machineId })
+    const { prompt } = await s.take(computer)
+    assert.ok(prompt.endsWith(`\n> ${change}\n${leave}\n\nThe new request:\nContinue\n\n${AGREED_UNKNOWN}`), prompt)
+    assert.doesNotMatch(prompt, /do it now|Go ahead/)
+  })
+}
