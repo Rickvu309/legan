@@ -76,7 +76,7 @@ shot second-computer-reason of region Accounts on your other computers
 {local} click button ~Issues, chats and tools
 {local} click menuitemradio ~Claude Code, p
 {local} second-computer stop
-{local} jobs-started 0 here, 2 there
+{local} jobs-started 2 here, 0 there
 {local} go /workbench
 {local} drawn
 {local} click textbox Message Legan
@@ -89,7 +89,7 @@ shot second-computer-reason of region Accounts on your other computers
 {local} click menuitem ~Claude Code
 {local} wait run settled done
 {local} second-computer start
-{local} jobs-started 1 here, 2 there
+{local} jobs-started 3 here, 0 there
 {local} go /router
 {local} drawn
 {local} find region What happened
@@ -102,15 +102,15 @@ shot second-computer-reason of region Accounts on your other computers
 {local} type {stand-in:until-told} Count the paper lids
 {local} press Enter
 {local} url /workbench/
-{local} jobs-started 1 here, 3 there
+{local} jobs-started 3 here, 1 there
 {local} click button ~Stop
 {local} wait run settled stopped
 {local} click button Send to another account
 {local} click menuitem ~Claude Code
-{local} jobs-started 2 here, 3 there
+{local} jobs-started 4 here, 1 there
 {local} agent-finish
 {local} wait run settled done
-{local} jobs-started 2 here, 3 there
+{local} jobs-started 4 here, 1 there
 {local} go /router
 {local} drawn
 {local} find region What happened
