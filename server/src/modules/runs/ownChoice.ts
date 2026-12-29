@@ -1,9 +1,11 @@
 import type { AgentId, SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { closedTo, type Door } from './closedAgent.ts'
 import { defaultAgent, settingFor } from './setting.ts'
 
 type Person = { accountId: AccountId; person: AccountId; settings: unknown }
+type Asker = Person & { door: Door }
 
 export const NOT_CHOSEN = 'agent_not_chosen'
 
@@ -20,15 +22,18 @@ async function workedWith(q: Queryable, accountId: AccountId, person: AccountId,
   return rowCount !== 0
 }
 
-export async function asksFirst(q: Queryable, { accountId, person, settings }: Person, agent: AgentId | null, pick: SourcePick | null): Promise<{ reason: typeof NOT_CHOSEN; text: string } | null> {
-  if (!agent || !listed(agent)?.byChoice || pick?.chosen) return null
+export async function asksFirst(q: Queryable, who: Asker, agent: AgentId | null, pick: SourcePick | null): Promise<{ reason: typeof NOT_CHOSEN | 'agent_not_open'; text: string } | null> {
+  if (!agent || !listed(agent)?.byChoice) return null
+  const closed = await closedTo(q, who, agent)
+  if (closed || pick?.chosen) return closed
+  const { accountId, person, settings } = who
   if (person === accountId && savedFor(settings, agent)) return null
   if (await workedWith(q, accountId, person, agent)) return null
   const name = nameOf(agent)
   return { reason: NOT_CHOSEN, text: `${name} works only for people who chose it themselves. Choose ${name} to use it here, or choose another agent.` }
 }
 
-export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: SourcePick | null): Promise<SourceAnswer> {
+export async function askedFirst(q: Queryable, who: Asker, answer: SourceAnswer, pick: SourcePick | null): Promise<SourceAnswer> {
   if (!answer.chosen) return answer
   const { agent, machine, account } = answer.chosen
   const first = await asksFirst(q, who, agent, pick)

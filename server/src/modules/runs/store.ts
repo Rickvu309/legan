@@ -6,6 +6,7 @@ import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.t
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import { closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
@@ -1687,7 +1688,7 @@ async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joini
   return { busy: false }
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door): Store {
   const { db, clock } = platform
   const buildHolds = createHolds(platform, rules)
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
@@ -1732,6 +1733,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
+  const closedAnswer = async (q: Queryable, who: { accountId: AccountId; person: AccountId }, ask: Parameters<typeof namedAgent>[0], known: Known): Promise<SourceAnswer | null> => {
+    const closed = await closedTo(q, { ...who, door }, namedAgent(ask, known.settings, known.places))
+    return closed && { chosen: null, waiting: null, refused: { ...closed, machine: null, account: null } }
+  }
+
+  async function notClosed(tx: Tx, who: { accountId: AccountId; person: AccountId }, agent: string | null): Promise<void> {
+    const closed = await closedTo(tx, { ...who, door }, agent)
+    if (closed) throw new HttpError(409, closed.reason, closed.text)
+  }
+
   async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, ...about }: ResolveAsk, { tx, person = accountId }: { tx?: Tx; person?: AccountId } = {}): Promise<SourceAnswer> {
     if (!platform.config.router) return NO_CHOICE
     const builds = kind === 'build' || kind === 'test'
@@ -1742,10 +1753,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const latest = sessionId && kind !== 'test' ? await (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null
     const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { kind, latest, ...about })])
     if (judged?.refused) return { chosen: null, waiting: null, refused: { ...judged.refused, machine: null, account: null } }
+    const closed = await closedAnswer(tx ?? db, { accountId, person }, { kind: judged?.factory ? 'factory_chat' : kind, pick, earlier: latest && earlierOf(latest) }, known)
+    if (closed) return closed
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
     const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
     const agent = answer.chosen?.agent
-    return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : askedFirst(tx ?? db, { accountId, person, settings: settings.settings }, answer, pick ?? null)
+    return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : askedFirst(tx ?? db, { accountId, person, settings: settings.settings, door }, answer, pick ?? null)
   }
 
   async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
@@ -2412,6 +2425,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const owner = factory && read.find(record => record.collection === 'projects' && record.id === context.projectId)
       const repository = owner ? repositoryOf(owner.data) : null
       const known = platform.config.router || namesItsOwn({ ...input, kind }, settings.settings, latest) ? await chooserFacts(tx, accountId, computers, settings) : null
+      const picked = input.pick ?? (!known && input.agent ? { agent: input.agent } : null)
+      await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, pick: picked, earlier: known && latest && earlierOf(latest) }, settings.settings, known?.places))
       const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent })) throw notHeld()
       const own = factory ? { agent: firstAble('factoryChat'), model: null } : defaultAgent(settings.settings)
@@ -2420,7 +2435,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
       mustKnow(input.knows, agent)
-      const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent, chosen: true } : null))
+      const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings, door }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent, chosen: true } : null))
       if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const model = chosen ? chosen.model : named.model
       const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
@@ -2524,6 +2539,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     const pick = input.pick ? await looks.pick(input.pick, input.startedBy) : (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
     const known = platform.config.router || hub || kind === 'test' ? await looks.known() : null
+    if (known) await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, pick: answered ? null : pick, earlier: before && earlierOf(before) }, known.settings, known.places))
     const chosen = known && choose(
       { kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: answered || kind !== 'build' ? input.machineId : null },
       known,
@@ -2531,7 +2547,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     if (!isAgent(agent)) throw agentUnknown()
-    const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: known?.settings ?? null }, chosen?.agent ?? null, pick)
+    if (!known && hasAgent(input.work)) await notClosed(tx, { accountId, person: input.startedBy }, agent)
+    const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: known?.settings ?? null, door }, chosen?.agent ?? null, pick)
     if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
@@ -2623,10 +2640,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const known = await chooserFacts(tx, accountId, computers, settings)
       const kind = kindOf(row)
       const project = row.factory && row.project_id ? await records.get(accountId, 'projects', row.project_id, { tx }) : null
+      await notClosed(tx, { accountId, person }, namedAgent({ kind, pick }, settings.settings, known.places))
       const chosen = choose({ kind, starter: row.started_by, repository: repositoryOf(project?.data), pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
       const agent = chosen.agent ?? row.agent
       if (refusesOutside({ ...row, agent })) throw notHeld()
-      const unasked = await asksFirst(tx, { accountId, person, settings: settings.settings }, chosen.agent, pick)
+      const unasked = await asksFirst(tx, { accountId, person, settings: settings.settings, door }, chosen.agent, pick)
       if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const moved = (await one(
         tx,
@@ -2695,7 +2713,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             if (!platform.config.router) return NO_CHOICE
             const pick = ask.pick && entries.follow(ask.pick)
             const known = await looks.known()
-            return askedFirst(tx, { accountId, person, settings: known.settings }, choiceFor(person, { ...ask, pick }, await latestBuildOf(tx, accountId, ask.sessionId), known), pick)
+            const latest = await latestBuildOf(tx, accountId, ask.sessionId)
+            return await closedAnswer(tx, { accountId, person }, { kind: 'build', pick, earlier: latest && earlierOf(latest) }, known) ?? askedFirst(tx, { accountId, person, settings: known.settings, door }, choiceFor(person, { ...ask, pick }, latest, known), pick)
           },
           owns: async asked => {
             const { machine } = entries.follow({ machine: asked })
