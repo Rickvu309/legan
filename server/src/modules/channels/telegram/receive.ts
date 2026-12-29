@@ -70,7 +70,12 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
       effect: say(message.what, `${message.what}:${m.media_group_id ?? update.update_id}`, m.message_id),
     }
   }
-  if (message.kind === 'other' || message.kind === 'start') return { decision: { status: 'ignored', reason: 'empty', accountId, kind: message.kind, continuesItemId: null } }
+  if (message.kind === 'other' || message.kind === 'start') {
+    return {
+      decision: { status: 'ignored', reason: 'empty', accountId, kind: message.kind, continuesItemId: null },
+      ...(message.kind === 'start' && { effect: say('linked_already', `linked_already:${update.update_id}`) }),
+    }
+  }
 
   if (route === 'command') return { decision: { status: 'processed', reason: null, accountId, kind: 'command', continuesItemId: null } }
   if (route === 'question') return { decision: { status: 'processed', reason: null, accountId, kind: message.kind, continuesItemId: null } }

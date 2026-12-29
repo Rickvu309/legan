@@ -9,6 +9,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const binh: TelegramUser = { id: 7000000002, username: 'binh' }
 const NO_LONGER = 'This link no longer works. If this bot is yours, open Bot settings in Legan, choose Telegram and press Start in Telegram there.'
 const PRIVATE = 'This bot is private. It only works for the person who connected it to Legan.'
+const LINKED_ALREADY = 'This chat is linked. Write what you need, or send /now to see your work.'
 
 async function waiting(t: TestContext) {
   const s = await setup(t)
@@ -129,6 +130,14 @@ test('two chats that press the same link at the same moment: one is linked, the 
   assert.equal(await c.linkedTo(), linked)
   assert.equal(texts(c.s).filter(text => text.startsWith('Linked.')).length, 1)
   assert.equal(texts(c.s).filter(text => text === PRIVATE).length, 1)
+})
+
+test('the same person who presses Start twice stays linked and gets a calm answer', async t => {
+  const c = await waiting(t)
+  const code = await c.code()
+  await c.press(an, code)
+  assert.deepEqual(await c.press(an, code), { status: 200, said: [LINKED_ALREADY] })
+  assert.equal(await c.linkedTo(), 'an_vn')
 })
 
 test('a link of another bot, a link changed by one letter and a link from before this form link nobody', async t => {
