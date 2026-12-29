@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { watchPairing } from './pairing.ts'
+import { firstComputers, watchPairing } from './pairing.ts'
 
 test('Add computer offers a retry when the next command cannot be fetched', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
@@ -93,3 +93,19 @@ for (const event of ['visibilitychange', 'online']) {
     assert.equal(command, '3')
   })
 }
+
+test('a paired computer counts as connected only after its first check-in', () => {
+  const mac = { id: 'mac', os: 'macOS 15.2', lastSeenAt: null }
+  const desk = { id: 'desk', os: 'Windows 11', lastSeenAt: null }
+  const seen = { lastSeenAt: '2026-12-20T09:00:00.000Z' }
+  assert.deepEqual(firstComputers([mac]), { ready: undefined, windows: undefined, waiting: [mac] })
+  assert.deepEqual(firstComputers([desk]), { ready: undefined, windows: undefined, waiting: [desk] })
+  assert.deepEqual(firstComputers([{ ...mac, ...seen }]), { ready: { ...mac, ...seen }, windows: undefined, waiting: [] })
+  assert.deepEqual(firstComputers([mac, { ...desk, ...seen }]), { ready: undefined, windows: { ...desk, ...seen }, waiting: [mac] })
+})
+
+test('a computer that has checked in is ready while an earlier one still waits', () => {
+  const stopped = { id: 'stopped', os: 'macOS 15.2', lastSeenAt: null }
+  const works = { id: 'works', os: 'Ubuntu 24.04', lastSeenAt: '2026-12-20T09:00:00.000Z' }
+  assert.equal(firstComputers([stopped, works]).ready, works)
+})

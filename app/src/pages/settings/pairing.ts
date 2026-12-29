@@ -1,4 +1,6 @@
+import type { Computer } from '../../../../shared/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
+import { isWindows } from './computerFacts.ts'
 
 type PairingCode = { expiresAt: string; commands: Record<string, string> }
 
@@ -49,4 +51,11 @@ export function watchPairing(
     page.defaultView?.removeEventListener('online', ask)
     page.defaultView?.removeEventListener('pageshow', ask)
   }
+}
+
+type Paired = Pick<Computer, 'id' | 'os' | 'lastSeenAt'>
+
+export function firstComputers<C extends Paired>(paired: readonly C[]): { ready: C | undefined; windows: C | undefined; waiting: C[] } {
+  const seen = paired.filter(one => one.lastSeenAt)
+  return { ready: seen.find(one => !isWindows(one)), windows: seen.find(isWindows), waiting: paired.filter(one => !one.lastSeenAt) }
 }
