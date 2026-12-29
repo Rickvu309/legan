@@ -12,6 +12,7 @@ import {
 import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
+import { canOpen, documentRole, linkedName } from './documentState.ts'
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
@@ -272,7 +273,8 @@ type LinkBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined
 const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBlockProps) {
   const mark = { 'data-changed': changed ? '' : undefined, 'aria-description': changed ? CHANGED : undefined }
   const issues = useStore(s => s.issues)
-  const documents = useStore(s => s.documents)
+  const name = useStore(s => b.type === 'doc' ? linkedName(s, { type: 'doc', ref: b.ref! }) : '')
+  const readable = useStore(s => b.type === 'doc' && canOpen(s, b.ref!))
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
@@ -282,10 +284,9 @@ const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBloc
       </div>
     )
   }
-  const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
-      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      {readable ? <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{name}</span></a> : <span className="wx-gone"><Icon name="docRow" /><span>{name}</span></span>}
       {!readOnly && <IconButton size="xs" icon="close" aria-label="Remove link" onClick={() => on.remove(b.id)} />}
     </div>
   )
@@ -346,6 +347,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const slashId = useId()
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
+  const session = useStore(s => s.session)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
   const pictured = useRef(false)
@@ -949,7 +951,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
         <Menu anchor={refs.current[picker.id]} onClose={() => { setPicker(null); focus(picker.id, 'start') }} search placeholder={picker.kind === 'issue' ? 'Link an issue…' : 'Link a document…'} width={320}
           items={picker.kind === 'issue'
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
-            : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
+            : documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
       {!readOnly && takesPictures && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
       {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}

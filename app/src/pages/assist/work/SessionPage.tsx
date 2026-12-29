@@ -93,7 +93,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
   const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
   const last = dayAt(session.activities.at(-1)?.at, now)
   const record = useRunRecord(run?.id)
-  const model = run?.model ? modelRan(run, record) : modelName(session.model)
+  const model = run?.model ? modelRan(run, record) : modelName(session.model, run?.agent ?? session.agent)
   return (
     <div className="as-ses-side">
       <PropertyList>

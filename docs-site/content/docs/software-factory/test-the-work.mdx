@@ -56,7 +56,7 @@ Select a result, or press its number. **Passed** is saved at once and the next t
 | **Blocked** | <Kbd>3</Kbd> | Something stopped you from testing |
 | **Skipped** | <Kbd>4</Kbd> | You left it out on purpose |
 
-Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps every result with its reason and the names of its files, also after **Undo**. They can't be removed later.
+Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps a line for every result, also after **Undo**. Legan also keeps the reason and the names of the files, and they can't be removed later.
 
 When you are done, select **End run**. Results can't change after that, but you can reopen the run from its **⋯** menu. The same menu has **Export as CSV**. **Test the rest again** starts a new run with the test cases that didn't pass.
 
@@ -114,7 +114,7 @@ If the fix is canceled, or its pull request is closed without a merge, the faile
 
 ## Test it again
 
-When the pull request of the fix is merged and Legan has seen it, the test case shows **Ready to test again**, and **Tests** in the sidebar counts it. The result stays failed until someone tests it. Open the run and select **Test again**.
+When the pull request of the fix is merged and Legan has seen it, the test case shows **Ready to test again**, and **Tests** in the sidebar counts it. The result stays failed until someone tests it. Open the test case and select **Test again**, or **Start a test run** if none is open.
 
 <Callout tone="pending" title="Delivered isn't merged">
 While the pull request is open, the test case shows **Fix in #12**, with its number. After you merge it, select **Check GitHub** on the work order if Legan still shows it as open. Update the place where you test before you test again, or the same failure comes back.

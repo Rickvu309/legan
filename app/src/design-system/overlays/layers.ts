@@ -34,7 +34,7 @@ export function returnTarget(): FocusTarget | null {
   return active === document.body ? null : active
 }
 
-function stops(node: HTMLElement): HTMLElement[] {
+export function stops(node: HTMLElement): HTMLElement[] {
   return [...node.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [contenteditable=true], [tabindex]')]
     .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert], [aria-hidden=true]') &&
       el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')

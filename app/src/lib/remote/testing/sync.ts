@@ -1,6 +1,8 @@
 import type { startRemote } from '../index.ts'
 import type { Data } from '../records.ts'
 
+export { createClient, type ClientOptions } from '../client.ts'
+
 type Options = NonNullable<Parameters<typeof startRemote>[0]>
 
 type Mutation = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; baseRev?: number; data?: Data; from?: Data }

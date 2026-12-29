@@ -27,10 +27,12 @@
 .tri-page[data-empty] > .panel-head { grid-column: 1 / -1; }
 .tri-page[data-empty] .tri-list-pane { display: none; }
 .tri-page[data-empty] .tri-detail { grid-column: 1 / -1; grid-row: 2; border-left: 0; }
+.tri-page[data-no-match] { grid-template-rows: auto auto minmax(0, 1fr); }
 @container triage (max-width: 720px) {
   .tri-page > .panel-head, .tri-list-pane { grid-column: 1 / -1; }
   .tri-detail { display: none; }
   .tri-page[data-empty] .tri-detail { display: flex; }
+  .tri-page[data-no-match] .tri-detail { display: flex; grid-column: 1 / -1; grid-row: 3; border-left: 0; }
   .tri-page[data-picked] > .panel-head, .tri-page[data-picked] .tri-list-pane { display: none; }
   .tri-page[data-picked] .tri-detail { display: flex; grid-column: 1 / -1; grid-row: 1 / -1; border-left: 0; }
   .tri-back { display: inline-flex; }

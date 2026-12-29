@@ -163,10 +163,15 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
   const [scale, setScale] = useState(1)
   const [number, setNumber] = useState(1)
   const pane = () => scrollerOf(root.current)!
+  const seen = useRef<{ at: number; place: ReturnType<typeof rememberPosition> } | null>(null)
   useLayoutEffect(() => {
+    if (root.current!.childElementCount && !position.current) {
+      const read = seen.current?.at === scrollerOf(root.current)!.scrollTop ? seen.current.place : rememberPosition(root.current!, { keepGap: true })
+      if (!read.top && !read.end) position.current = read
+    }
     setPages(paginate(blocks, probe.current!, setup))
     probe.current!.textContent = ''
-  }, [blocks, setup, fontsIn])
+  }, [blocks, setup, fontsIn, root, position])
   useLayoutEffect(() => {
     const el = pane()
     const resize = () => {
@@ -191,6 +196,7 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
       const page = Math.floor((el.scrollTop + Math.min(pitch, el.clientHeight) / 2) / pitch) + 1
       const bottom = el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1
       setNumber(bottom ? pages.length : Math.min(page, pages.length))
+      seen.current = { at: el.scrollTop, place: rememberPosition(root.current!, { keepGap: true }) }
     }
     sync()
     el.addEventListener('scroll', sync)

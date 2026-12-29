@@ -1,15 +1,17 @@
-import type { AgentId, HubForm, HubReport, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
+import type { AgentId, AgentProtocol, HubForm, HubReport, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
+import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { HUB_KEY, hubIn } from './names.ts'
-import { placeState } from './sources.ts'
+import { placeState, uncheckedAt } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
 
 export { hubIn }
 
-const FORM_OF: Record<AgentId, HubForm> = { claude: 'anthropic', codex: 'responses' }
-const THROUGH_A_HUB: readonly AgentId[] = ['claude']
+const FORM_OF: Record<AgentProtocol, HubForm | null> = { 'anthropic-messages': 'anthropic', 'openai-responses': 'responses', 'openai-chat': null }
+const THROUGH_A_HUB = AGENT_IDS.filter(agent => can(agent, 'hub'))
+const serves = (forms: readonly string[], agent: AgentId): boolean => forms.some(form => form === FORM_OF[AGENTS[agent].protocol])
 
 const hubKey = (agent: AgentId, hub: string): HubSource => `${agent}/hub/${hub}`
 
@@ -50,12 +52,12 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
   const reaches = [...throughJoins(joins, computers), ...throughUses(uses.filter(use => !joins.some(({ caller }) => caller === use.machine_id)))]
   const knows = (reach: Reach, version: string | null) => [latest, version].some(one => !isBehind(one, needs(reach)))
   return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => reaches.filter(reach => reach.caller === computer.id && knows(reach, computer.runnerVersion ?? null)).flatMap(reach =>
-    THROUGH_A_HUB.filter(agent => reach.forms.includes(FORM_OF[agent])).map((agent): SourcePlace => {
+    THROUGH_A_HUB.filter(agent => serves(reach.forms, agent)).map((agent): SourcePlace => {
       const { hub, name, label, guest } = reach
       const source = hubKey(agent, hub)
       const state = hubState(computer, agent, reach)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, shares: false, hub: name, ...(guest && { guest }) }
+      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), shares: false, hub: name, ...(guest && { guest }) }
     })))
 }
 

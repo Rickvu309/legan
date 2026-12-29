@@ -6,7 +6,7 @@ import { teamMemberships } from './teamMemberships.ts'
 import { matchingRows } from './viewRules.ts'
 import { automationSources, sample, runAutomation, runStatus } from './automationModel.ts'
 
-const session = { me: 'me' }
+const session = { me: 'me', alone: false }
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
   { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, members: ['me', 'ln'] },

@@ -64,7 +64,7 @@
   --heading: #1D1918;
   --nav: #403E3D;
   --muted: #535251;
-  --caption: #706C6A;
+  --caption: #646160;
 }
 :root[data-look="factory"][data-theme="dark"] {
   color-scheme: dark;

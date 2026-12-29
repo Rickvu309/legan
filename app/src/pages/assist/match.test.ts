@@ -13,7 +13,7 @@ const { minutesSince, searchAll } = await import('./match.ts')
 hooks.deregister()
 
 const state = {
-  session: { me: 'me' }, people: [], teams: [{ id: 'a', name: 'Finance' }],
+  session: { me: 'me', alone: false }, people: [], teams: [{ id: 'a', name: 'Finance' }],
   issues: [
     { id: 'A-1', title: 'First report', team: 'b', project: 'p', updated: 'Jan 15' },
     { id: 'A-1', title: 'Second report', team: 'c', project: 'q', updated: 'Jan 12' },

@@ -82,7 +82,7 @@
 .ws-deleted { container: deleted-list / inline-size; list-style: none; margin: 0; padding: 0 var(--space-4) 0 0; }
 .ws-deleted li { display: flex; align-items: center; gap: var(--space-2); height: var(--space-12); padding: 0 22px 0 46px; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .ws-deleted-name { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: var(--shorten); }
-.ws-deleted-place { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; margin-left: var(--space-0-5); color: var(--muted); white-space: nowrap; }
+.ws-deleted-place { display: flex; flex: none; align-items: center; gap: var(--space-1-5); min-width: 0; max-width: 36cqi; margin-left: var(--space-0-5); color: var(--muted); white-space: nowrap; }
 .ws-deleted-place > span:first-child { margin-right: var(--space-0-5); }
 .ws-deleted-place > .ico { color: var(--body); }
 .ws-deleted-place > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
@@ -92,7 +92,7 @@
   .ws-deleted li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-content: center; row-gap: 0; padding-inline: var(--space-3) 0; }
   .ws-deleted li > .wx-ico { grid-area: 1 / 1; }
   .ws-deleted-name { grid-area: 1 / 2; }
-  .ws-deleted-place { grid-area: 2 / 2; margin-inline-start: 0; }
+  .ws-deleted-place { grid-area: 2 / 2; max-width: none; margin-inline-start: 0; }
   .ws-deleted li > .btn { grid-area: 1 / 3 / 3; }
   .ws-deleted-date { grid-area: 1 / 4 / 3; }
 }
@@ -555,6 +555,12 @@ input.ws-mname { font-weight: var(--weight-regular); }
 .ws-mrm { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-item); color: var(--caption); opacity: 0; }
 .ws-mrow:hover .ws-mrm, .ws-mrm:focus-visible { opacity: 1; }
 .ws-mrm:hover { color: var(--heading); }
+@media (hover: none) and (pointer: coarse) {
+  .ws-psec-add, .ws-pm .icon-btn, .ws-mrm { opacity: 1; }
+  .ws-lchip .icon-btn { display: inline-flex; }
+  .ws-mrm { position: relative; }
+  .ws-mrm::after { content: ""; position: absolute; inset: -6px -4px; }
+}
 
 .ws-legend { display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px 4px 10px; }
 .ws-legend > div { display: flex; flex-direction: column; gap: 4px; }

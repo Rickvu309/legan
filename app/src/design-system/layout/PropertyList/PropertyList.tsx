@@ -61,7 +61,7 @@ export function PropertyRow({ icon, label, children, placeholder, tip, trailing,
   const text = empty ? '' : tip || textOf(children)
   const body = (
     <>
-      {lead && <span className="proplist-icon">{lead}</span>}
+      {lead && <span className="proplist-icon" aria-hidden={label ? true : undefined}>{lead}</span>}
       {label && <span className="proplist-sr">{label}: </span>}
       <span ref={value} className={'proplist-value' + (empty ? ' placeholder' : '')}>{empty ? placeholder : children}</span>
       {trailing && <span className="proplist-trailing">{trailing}</span>}

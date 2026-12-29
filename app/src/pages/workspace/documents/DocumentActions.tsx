@@ -166,7 +166,7 @@ function addToItems(doc: Doc, { skip }: { skip?: Skip | undefined } = {}): MenuI
   const { pins, projects, teams, session } = getState()
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const linkable = canLinkFromHome(doc)
-  const home = (linkable && canEditDocument(doc, session.me)) || pins.includes(doc.id)
+  const home = (linkable && canEditDocument(doc, session)) || pins.includes(doc.id)
   const teamHome = team && linkable && skip !== 'team'
   return [
     ...(skip === 'documents' ? [] : [{ header: 'Your Documents page' }, { id: 'pinned', label: 'Pinned', icon: 'pin', checked: !!doc.pinned, onSelect: () => toggleDocumentPin(doc.id) }]),
@@ -207,7 +207,7 @@ function RenameDialog({ doc, close }: RenameProps) {
 
 export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | undefined; page?: PageActions | undefined } = {}): MenuItem[] {
   const state = getState()
-  const editable = canEditDocument(doc, state.session.me)
+  const editable = canEditDocument(doc, state.session)
   const features = state.settings.features?.documents
   const deck = isDeck(doc)
   const pinItem = team
