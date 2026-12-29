@@ -55,7 +55,7 @@ In Legan, open **Settings**, then **Router**, and select **Add computer**. Choos
 <Step title="Read the last lines">
 The command tries to keep Legan on after you log out. If the machine doesn't allow that, the last line gives you one command to run with `sudo`.
 
-The command also says when something else is missing, such as a program for the safety sandbox, and how to fix it.
+The command also says when something else is missing, such as a sign-in or a program that Codex's safety sandbox needs, and how to fix it.
 </Step>
 <Step title="Log out and check">
 Log out of the machine. After a minute, **Router** still shows it as online. It also comes back by itself after a restart.
@@ -88,7 +88,7 @@ claude auth login
 
 Open the link on any device and sign in. If the page shows a code, paste it into the terminal. This sign-in ends after a while. To see when, run `claude auth status --text`.
 
-When it has ended, **Router** shows the account as **Sign-in expired** or **Signed out**. New work for that account waits and says which command to run on the machine. Run it, sign in again, and the work begins:
+When it has ended, **Router** shows the account as **Sign-in expired** or **Signed out**. New documents and chats for that account wait, and say which command to run on the machine. Run it, sign in again, and they begin. A build in the Factory doesn't start until you have signed in again:
 
 ```bash
 ~/.legan/bin/legan account login claude
