@@ -5,6 +5,7 @@ import { migrate, newId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { runs } from './index.ts'
+import { reportCheckRules } from './reportCheck.ts'
 import { holdsRuns, promptOf, runsRead, sentModel } from './store.ts'
 
 const ASKED = ['claude', 'codex', undefined, 'third'] as unknown as readonly AgentId[]
@@ -22,9 +23,17 @@ test('only Claude Code gets a model that its computer did not report', () => {
 })
 
 test('only Claude Code gets the rules for the slide tools', () => {
-  const row = { prompt: 'Do it\n\n---\n\nThe rest', check_rules: 'Check it.', slides_check: 'Look at each slide.', read: null }
+  const row = { prompt: 'Do it\n\n---\n\nThe rest', check_rules: 'Check it.', slides_check: 'Look at each slide.', read: null, tool: null }
   const tools = { path: '/tools', token: 'token', allow: [] }
   assert.deepEqual(answers(agent => promptOf({ ...row, agent }, LATEST_RUNNER_VERSION, tools).includes('Look at each slide.')), [true, false, false, false])
+})
+
+test('an agent that writes documents without the slide tools checks a report in its own way, and one that is not on the list gets no check', () => {
+  const row = { prompt: 'Do it\n\n---\n\nThe rest', check_rules: 'Check it.', slides_check: 'Look at each slide.', read: null, tool: null }
+  const own = reportCheckRules('reply')
+  for (const version of [LATEST_RUNNER_VERSION, '0.2.13']) assert.deepEqual(answers(agent => promptOf({ ...row, agent }, version, null).includes(own)), [false, true, false, false])
+  assert.equal(promptOf({ ...row, agent: 'grok' }, LATEST_RUNNER_VERSION, null), promptOf({ ...row, agent: 'codex' }, LATEST_RUNNER_VERSION, null))
+  assert.deepEqual(answers(agent => promptOf({ ...row, agent, check_rules: null }, LATEST_RUNNER_VERSION, null) === row.prompt), [true, true, true, true])
 })
 
 test('a stopped run counts as read for Claude Code, and for another agent only once it wrote something', async t => {

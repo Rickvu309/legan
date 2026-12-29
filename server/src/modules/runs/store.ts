@@ -23,6 +23,7 @@ import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, work
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
+import { reportCheckRules } from './reportCheck.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent, defaultComputer, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
@@ -846,9 +847,10 @@ const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
   isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
 
-export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read'>, version: string | null, tools: RunTools | null): string {
-  const rules = [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n')
-  if (!rules || !can(row.agent, 'slideTools') || !keepsDrafts(version)) return row.prompt
+export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
+  const withDrafts = () => (keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n') : null)
+  const rules = can(row.agent, 'slideTools') ? withDrafts() : can(row.agent, 'documents') && row.check_rules && reportCheckRules(row.tool ? 'list' : 'reply')
+  if (!rules) return row.prompt
   return row.prompt.replace(PROMPT_BREAK, () => `\n${rules}${PROMPT_BREAK}`)
 }
 
