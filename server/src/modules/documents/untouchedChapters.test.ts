@@ -49,3 +49,20 @@ test('from saving to the end of the work, only the chapter Legan changed is mark
   assert.ok(last?.type === 'p')
   assert.deepEqual([last.text, last.by], [ANSWER, 'legan'])
 })
+
+test('a stored paragraph with a leftover list number keeps its id, author and text when Legan changes another paragraph', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const left = { id: 'a', type: 'p', text: 'Tưới cây mỗi sáng.', html: '<b>Tưới cây</b> mỗi sáng.', by: 'lan' }
+  await s.newDocument(browser, 'rules', { type: 'doc', title: 'Nội quy', body: [{ ...left, start: 2 }, { id: 'b', type: 'p', text: 'Chưa có số.' }] })
+  const stored = (await s.doc(browser.accountId, 'rules')).data['body'] as Record<string, unknown>[]
+  assert.equal(stored[0]!['start'], 2, 'the number is in the stored document')
+
+  await startWork(s, browser, { sessionId: 'ses-rules', documentId: 'rules', message: 'Viết phần chi phí.' })
+  const spec = await runner.claim()
+  await runner.finish(spec, { 'report.md': (await runner.input(spec, 'report.md')).replace('Chưa có số.', ANSWER) })
+  const [first, last] = (await s.doc(browser.accountId, 'rules')).data['body'] as Record<string, unknown>[]
+  assert.deepEqual(first, left)
+  assert.deepEqual([last!['text'], last!['by']], [ANSWER, 'legan'])
+})
