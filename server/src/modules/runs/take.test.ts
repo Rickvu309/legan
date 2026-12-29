@@ -644,6 +644,28 @@ for (const change of ['another source is deleted', 'an unread document is delete
   }
 })
 
+for (const again of ['tried again', 'started again by a reply'] as const) test(`work that is ${again} still says that documents were left out, without their names`, async () => {
+  const s = await waiting()
+  await s.write('documents', 'doc-c', { title: 'Agenda' })
+  const first = await s.send({ issueId: 'OPEN', sources: ['doc-c'], tooLong: unread })
+  await s.finish(await s.take(), { type: 'failed', error: 'It stopped' })
+  const repeat = async (id: typeof first.id) => again === 'tried again'
+    ? s.runs.rerun(s.accountId, id)
+    : s.runs.start(s.accountId, { sessionId: 'ses-check', issueId: 'OPEN', message: 'Go on' }, { replyToRun: id })
+  const second = await repeat(first.id)
+  await s.finish(await s.take(), { type: 'failed', error: 'It stopped' })
+  const third = await repeat(second.id)
+  for (const { id } of [second, third]) {
+    const run = await s.stored(id)
+    assert.equal(run.note, 'Legan left one or more documents out of this work, because there was too much text.')
+    assert.equal(run.prompt.split('You can not see which.').length - 1, 1)
+    assert.doesNotMatch(run.prompt, /Cost table|Forecast/)
+  }
+  await s.finish(await s.take())
+  const next = await s.send({ issueId: 'OPEN', message: 'And tomorrow?' })
+  assert.equal((await s.stored(next.id)).note, null)
+})
+
 test('work on a document without an issue says what did not fit and keeps the web off for outside text', async () => {
   const s = await waiting()
   await s.write('documents', 'doc-page', { title: 'Page', outside: true })

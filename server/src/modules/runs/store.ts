@@ -2348,7 +2348,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return false
   }
 
-  type PrepareInput = About & Pick<QueueInput, 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
+  type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
     const { factory, earlier, chat, read, context, issue } = gathered
@@ -2384,8 +2384,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
     const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
     const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
-    const unread = rewrite ? unreadWithoutNames(rewrite.row.note) : null
-    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread ?? notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
+    const again = input.repeats ?? input.replyToRun
+    const unread = unreadWithoutNames(rewrite ? rewrite.row.note : earlier.find(run => run.id === again)?.note ?? null)
+    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
