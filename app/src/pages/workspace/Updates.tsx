@@ -4,7 +4,7 @@ import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, 
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
-import { may } from '../../lib/rights/rights.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { patch, uid, update, useStore } from '../../lib/store.ts'
 import { HEALTH, Health, pctOf } from './common.tsx'
 import { TODAY_SHORT, nowTime } from './kit/dates.ts'
@@ -225,13 +225,14 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   }, [compose, kind])
   const discard = () => { setU(blank()); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
   const author = u.author || me
-  const pct = kind === 'project' ? pctOf(record.counts) : null
   const prev = list[0]
+  const beside = useStore(besideOthers)
+  const pct = kind === 'project' && !(beside && prev && prev.pct == null) ? pctOf(record.counts) : null
   const post = () => {
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
     whenSaved(() => {
-      update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health: u.health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
+      update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health: u.health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null && !beside ? { pct } : {}) }, ...s.updates] }))
       if (touches) patch(coll, target, { health: u.health as HealthLabel })
       if (touches) addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
       discard()

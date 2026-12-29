@@ -15,13 +15,13 @@ import { openShareDialog } from './DocShare.tsx'
 import { passDocument } from './documentAccess.ts'
 import { duplicateDeck, isDeck, issuesBehind } from './deckModel.ts'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.tsx'
-import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, toPrivate } from './documentState.ts'
+import { canDeleteDocument, canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, toPrivate } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
 import { workOf } from './documentMadeBy.ts'
 import { pictureWords } from './pictures.ts'
-import { may } from '../../../lib/rights/rights.ts'
+import { besideOthers, may } from '../../../lib/rights/rights.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 
@@ -238,7 +238,7 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
     history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
     page?.download && features?.export !== false && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
     { separator: true },
-    editable && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
+    canDeleteDocument(doc, state.session.me, besideOthers(state)) && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
   ]
   const items = listed.filter(item => !!item)
   return items.filter((item, i) => !item.separator || (i > 0 && i < items.length - 1 && !items[i - 1]!.separator))

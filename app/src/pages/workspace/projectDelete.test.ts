@@ -73,3 +73,12 @@ test('beside others only the Owner takes a project out of its initiative and put
     assert.deepEqual(apply(after, restored).projects, before.projects)
   }
 })
+
+test('a deleted project changes no document that the person may only view', () => {
+  const before = state()
+  const detached = detachProject(before, 'p', doc => doc.id !== 'd1')
+  assert.ok(detached)
+  const after = apply(before, detached.changes)
+  assert.deepEqual(after.documents, before.documents)
+  assert.deepEqual(apply(after, detached.restore(after)).documents, before.documents)
+})

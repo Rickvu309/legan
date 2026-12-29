@@ -3,7 +3,6 @@ import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts
 import { ActionMenu, copyText, copyWithToast, Badge, Button, confirmDialog, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
-import { besideOthers } from '../../../lib/rights/rights.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { useWait } from '../../../shell/wait/useWait.tsx'
@@ -13,7 +12,7 @@ import { NoAccess } from '../../org/NoAccess.tsx'
 import { newBlock } from './Editor.tsx'
 import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, useDocumentActions } from './DocumentActions.tsx'
 import { SharePopover } from './DocShare.tsx'
-import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.ts'
+import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot, withoutDocument } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { isDeck } from './deckModel.ts'
 import { onDocumentSave } from '../../../lib/remote/index.ts'
@@ -305,16 +304,9 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   )
 }
 
-const removed = (s: AppState, id: string, projects: string[]) => ({
-  documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
-  ...(!besideOthers(s) && { pins: s.pins.filter(x => x !== id) }),
-  library: s.library.filter(row => row.doc !== id),
-  projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p),
-})
-
 async function deleteSample(doc: Doc, then?: () => void) {
   if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', tone: 'danger' })) return
-  update(s => removed(s, doc.id, []))
+  update(s => withoutDocument(s, doc.id, []))
   toast('Sample deleted')
   then?.()
 }
@@ -326,7 +318,7 @@ export function deleteDocument(id: string, then?: () => void) {
   if (!entry) return
   update(s => ({
     deletedDocuments: entry.personal ? [entry, ...s.deletedDocuments.filter(row => row.doc?.id !== id)] : s.deletedDocuments,
-    ...removed(s, id, entry.projects),
+    ...withoutDocument(s, id, entry.projects),
   }))
   then?.()
   toast('Document deleted', { replaceKey: entry, action: 'Undo', onAction: () => restoreDocument(entry) })

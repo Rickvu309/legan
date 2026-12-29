@@ -55,6 +55,7 @@ export function documentScope(query: { scope?: string; team?: string | null }, t
 }
 
 export const canEditDocument = (doc: Placed, me: string | null | undefined): boolean => EDIT_ROLES.includes(documentRole(doc, me))
+export const canDeleteDocument = (doc: Placed, me: string | null | undefined, beside: boolean): boolean => (beside ? documentRole(doc, me) === 'Owner' : canEditDocument(doc, me))
 export const documentTeam = (doc: Located, projects: readonly TeamProject[]): string | null | undefined => projects.find(p => p.id === doc.project)?.team || doc.team
 
 type AssignState = Pick<AppState, 'settings' | 'people' | 'session' | 'teams'>
@@ -176,12 +177,12 @@ export function recentDeletions(state: Pick<AppState, 'deletedDocuments'> & { se
     entry.user === state.session.me && now - entry.time < retention)
 }
 
-type DeleteSource = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly Pick<Project, 'id' | 'resources'>[] }
+type DeleteSource = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly Pick<Project, 'id' | 'resources'>[]; workspace?: { isShared?: boolean } }
 
 export function deleteSnapshot(state: DeleteSource, id: string, time: number = Date.now()): DeletedDocument | null {
   const doc = state.documents.find(d => d.id === id)
   const { me, workspace } = state.session
-  if (!doc || !canEditDocument(doc, me)) return null
+  if (!doc || !canDeleteDocument(doc, me, !!state.workspace?.isShared)) return null
   const personal = doc.owner === me && !doc.team && !doc.project && doc.visibility !== 'Workspace'
     && !doc.access?.some(a => a.person !== me)
   return {
@@ -190,6 +191,18 @@ export function deleteSnapshot(state: DeleteSource, id: string, time: number = D
     projects: state.projects.filter(p => p.resources?.includes(id)).map(p => p.id),
     pin: state.pins.indexOf(id),
     library: state.library.filter(row => row.doc === id),
+  }
+}
+
+type RemoveSource<P> = Pick<AppState, 'documents' | 'pins' | 'library'> & { session: Pick<Session, 'me'>; projects: readonly P[]; workspace?: { isShared?: boolean } }
+
+export function withoutDocument<P extends Pick<Project, 'id' | 'resources'>>(s: RemoveSource<P>, id: string, projects: readonly string[]) {
+  const alone = !s.workspace?.isShared
+  return {
+    documents: s.documents.filter(d => d.id !== id).map(d => (d.parent === id && (alone || canEditDocument(d, s.session.me)) ? { ...d, parent: undefined } : d)),
+    ...(alone && { pins: s.pins.filter(x => x !== id) }),
+    library: s.library.filter(row => row.doc !== id),
+    projects: s.projects.map(p => (projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p)),
   }
 }
 

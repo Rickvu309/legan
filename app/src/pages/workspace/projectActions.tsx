@@ -2,12 +2,13 @@ import type { ComponentProps } from 'react'
 import type { Initiative, Label, Person, Project, Team } from '../../../../shared/index.ts'
 import { Avatar, PRIORITIES, copyWithToast, toast, type Menu } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
-import { may } from '../../lib/rights/rights.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { getState, patch, update } from '../../lib/store.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { addActivity } from './Updates.tsx'
+import { documentRole } from './documents/index.ts'
 import { detachProject } from './projectDelete.ts'
 import { ALT, PRIORITY_LABEL, projectStatusItems } from './common.tsx'
 
@@ -28,7 +29,8 @@ const myFirst = () => {
 }
 
 export function deleteProject(id: string, { onRestore }: { onRestore?: () => void } = {}) {
-  const detached = detachProject(getState(), id)
+  const me = getState().session.me
+  const detached = detachProject(getState(), id, doc => !besideOthers() || ['Owner', 'Can edit'].includes(documentRole(doc, me) ?? ''))
   const project = getState().projects.find(x => x.id === id)
   if (!detached || !project) return
   const { name, files = [] } = project

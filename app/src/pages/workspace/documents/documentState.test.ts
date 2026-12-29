@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import { canDeleteDocument, withoutDocument, documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -139,4 +139,30 @@ test('beside others a deleted document leaves the pins alone, and so does its re
   assert.deepEqual(restoreSnapshot(after, entry, entry.time)?.pins, ['d', 'e'])
   const beside = restoreSnapshot({ ...after, workspace: { isShared: true } }, entry, entry.time)
   assert.ok(beside && !('pins' in beside))
+})
+
+test('beside others only the owner of a document deletes it, alone everybody who may edit it', () => {
+  const mine = { id: 'a', owner: 'me' } as Doc
+  const shared = { id: 'b', owner: 'ln', visibility: 'Workspace', access: [{ person: 'me', role: 'Can edit' }] } as Doc
+  const shown = { id: 'c', owner: 'ln', visibility: 'Workspace', access: [] } as unknown as Doc
+  const may = (isShared: boolean) => [mine, shared, shown].map(doc => canDeleteDocument(doc, 'me', isShared))
+  assert.deepEqual(may(false), [true, true, false])
+  assert.deepEqual(may(true), [true, false, false])
+  const place = (isShared: boolean) => ({ ...state, session: { me: 'me', workspace: 'demo' }, workspace: { isShared }, documents: [mine, shared, shown], pins: [], library: [], projects: [] })
+  assert.deepEqual([false, true].map(isShared => !!deleteSnapshot(place(isShared), 'b')), [true, false])
+})
+
+test('deleting a document beside others changes no page inside it that the person may only view', () => {
+  const inside = [
+    { id: 'own', owner: 'me', parent: 'a' },
+    { id: 'shown', owner: 'ln', visibility: 'Workspace', access: [], parent: 'a' },
+  ] as unknown as Doc[]
+  const parents = (isShared: boolean) => {
+    const place = { session: { me: 'me' }, workspace: { isShared }, documents: [{ id: 'a', owner: 'me' } as Doc, ...inside], pins: ['a'], library: [{ id: 'slot', doc: 'a' } as LibraryItem], projects: [{ id: 'launch', resources: ['a'] }] }
+    const after = withoutDocument(place, 'a', ['launch'])
+    assert.deepEqual([after.library, after.projects, after.pins], [[], [{ id: 'launch', resources: [] }], isShared ? undefined : []])
+    return after.documents.map(doc => [doc.id, doc.parent])
+  }
+  assert.deepEqual(parents(false), [['own', undefined], ['shown', undefined]])
+  assert.deepEqual(parents(true), [['own', undefined], ['shown', 'a']])
 })
