@@ -1,10 +1,11 @@
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { personCollections, personSql, readsFor } from './policy.ts'
+import { isMarked, isOwn, ownId, plainId, rowsSql, withOwn } from './own.ts'
+import { personCollections, readsFor } from './policy.ts'
 import { LIMITS } from './limits.ts'
 import { soleOwner } from './reading.ts'
-import { gateIn, visibleIn } from './visible.ts'
+import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION, leganMayRead } from './work.ts'
 import type { Change, Origin, Reader, Snapshot, WorkspaceRecord } from './index.ts'
 
@@ -27,10 +28,8 @@ type ChangePageRow = {
 const latestSql = (visible: string) => `select coalesce(max(seq), 0) as seq from workspace_changes where account_id = $1${visible}`
 
 export async function readLatestSeq(q: Queryable, accountId: AccountId, person?: AccountId): Promise<number> {
-  const { rows } = await q.query<{ seq: string }>(
-    latestSql(person ? ` and ${personSql(2, 3)}` : ''),
-    person ? [accountId, personCollections, person] : [accountId],
-  )
+  const params: unknown[] = [accountId]
+  const { rows } = await q.query<{ seq: string }>(latestSql(person ? rowsSql(params, person) : ''), params)
   return Number(rows[0]?.seq ?? 0)
 }
 
@@ -38,14 +37,16 @@ export async function readSnapshot(db: Db, accountId: AccountId, person?: Accoun
   return db.tx(async tx => {
     await tx.query('set transaction isolation level repeatable read, read only')
     const seq = await readLatestSeq(tx, accountId, person)
-    return snapshotIn(tx, accountId, seq, person)
+    const snapshot = await snapshotIn(tx, accountId, seq, person)
+    return { ...snapshot, records: snapshot.records.map(plainId) }
   })
 }
 
 async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: AccountId): Promise<Snapshot> {
+  const params: unknown[] = [accountId]
   const { rows } = await tx.query<RecordRow>(
-    `select collection, id, data, rev from workspace_records where account_id = $1 and not deleted${person ? ` and ${personSql(2, 3)}` : ''} order by collection, id`,
-    person ? [accountId, personCollections, person] : [accountId],
+    `select collection, id, data, rev from workspace_records where account_id = $1 and not deleted${rowsSql(params, person)} order by collection, id`,
+    params,
   )
   const numbers = await tx.query<{ key: string; last: string }>(
     `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
@@ -59,9 +60,15 @@ async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: Ac
   }
 }
 
-export async function readChanges(db: Queryable, accountId: AccountId, after: number, limit: number, person?: AccountId, visibleSeq = false): Promise<ChangesSince> {
+export async function readChanges(...asked: Parameters<typeof storedChanges>): Promise<ChangesSince> {
+  const page = await storedChanges(...asked)
+  return page.resync ? page : { ...page, changes: page.changes.map(plainId) }
+}
+
+async function storedChanges(db: Queryable, accountId: AccountId, after: number, limit: number, person?: AccountId, visibleSeq = false): Promise<ChangesSince> {
   if (!Number.isSafeInteger(after) || after < 0) return { resync: true }
-  const visible = person ? ` and ${personSql(4, 5)}` : ''
+  const params: unknown[] = [accountId, after, limit + 1]
+  const visible = rowsSql(params, person)
   const { rows } = await db.query<ChangePageRow>(
     `with latest as (
        select coalesce(max(seq), 0) as max_seq
@@ -80,7 +87,7 @@ export async function readChanges(db: Queryable, accountId: AccountId, after: nu
      from latest
      left join page on true
      order by page.seq`,
-    [accountId, after, limit + 1, ...(person ? [personCollections, person] : [])],
+    params,
   )
   const maxSeq = Number(rows[0]?.max_seq ?? 0)
   if (after > maxSeq) return { resync: true }
@@ -108,13 +115,13 @@ const toRecord = <C extends string>(row: RecordRow): WorkspaceRecord<C> => ({ co
 type Gate = NonNullable<Awaited<ReturnType<typeof gateIn>>>
 type SyncView = { tx: Tx; reader: Reader; gate: Gate }
 
-async function checkedRows(gate: Gate, rows: WorkspaceRecord[]) {
+async function checkedRows(gate: Gate, { person }: Reader, rows: WorkspaceRecord[]) {
   const filtered = await gate.filter(rows.map(record =>
     record.deleted && record.collection === 'projects' ? { ...record, data: {} } : record))
   const visible = new Map(filtered.map(({ ordinal, record }) => [ordinal, record]))
   const result: { ordinal: number; record: WorkspaceRecord }[] = []
   for (const [ordinal, row] of rows.entries()) {
-    const record = personCollections.includes(row.collection) ? row : visible.get(ordinal)
+    const record = personCollections.includes(row.collection) || isOwn(row, person) ? row : visible.get(ordinal)
     if (record) result.push({ ordinal, record: row.deleted ? { ...record, data: null } : record })
   }
   return result
@@ -124,7 +131,7 @@ const needsBinding = (row: WorkspaceRecord) => row.collection === 'documentVersi
 const bindingKey = (row: WorkspaceRecord) => JSON.stringify([row.collection, row.id])
 
 async function checkedChanges({ tx, gate, reader }: SyncView, records: WorkspaceRecord[]) {
-  const allowed = await checkedRows(gate, records)
+  const allowed = await checkedRows(gate, reader, records)
   const needed = new Map<string, WorkspaceRecord>()
   for (const { record } of allowed) {
     if (!record.deleted && needsBinding(record)) needed.set(bindingKey(record), record)
@@ -151,7 +158,7 @@ const scanSize = 128
 async function snapshotFor({ tx, reader, gate }: SyncView): Promise<{ place: number; value: Omit<Snapshot, 'seq'> }> {
   const { seq: place, records, numbers } = await snapshotIn(tx, reader.workspace, await readLatestSeq(tx, reader.workspace), reader.person)
   if (soleOwner(gate.membership)) return { place, value: { records, numbers } }
-  const visible = (await checkedRows(gate, records)).map(item => item.record)
+  const visible = (await checkedRows(gate, reader, records)).map(item => plainId(item.record))
   return { place, value: { records: visible, numbers: gate.membership.role === 'Owner' ? numbers : {} } }
 }
 
@@ -159,15 +166,15 @@ async function changesFor(view: SyncView, after: number, limit: number): Promise
   if (!Number.isSafeInteger(limit) || limit < 1) return { resync: true }
   const { tx, reader, gate } = view
   const size = Math.min(limit, LIMITS.changesPerRead)
-  if (soleOwner(gate.membership)) return readChanges(tx, reader.workspace, after, size, reader.person)
+  if (soleOwner(gate.membership)) return storedChanges(tx, reader.workspace, after, size, reader.person)
   let cursor = after
   const changes: Change[] = []
   for (;;) {
-    const page = await readChanges(tx, reader.workspace, cursor, scanSize, reader.person)
+    const page = await storedChanges(tx, reader.workspace, cursor, scanSize, reader.person)
     if (page.resync) return page
     const records = page.changes.map(({ collection, id, data, rev, deleted }) => ({ collection, id, data, rev, deleted }))
     for (const { ordinal, record } of await checkedChanges(view, records)) {
-      changes.push({ ...page.changes[ordinal]!, data: record.data })
+      changes.push(plainId({ ...page.changes[ordinal]!, data: record.data }))
       if (changes.length > size) break
     }
     const more = changes.length > size
@@ -235,12 +242,13 @@ export async function readList<C extends string>(q: Queryable, accountId: Accoun
   if (cases && !cases.length) return []
   const params: unknown[] = [accountId, collection]
   const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
+  const asked = ids && person ? withOwn(ids, person) : ids
   const chosen = dueBy !== undefined
-    ? `and (id = any($${params.push(ids)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
-    : ids ? `and id = any($${params.push(ids)}::text[])` : ''
+    ? `and (id = any($${params.push(asked)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
+    : asked ? `and id = any($${params.push(asked)}::text[])` : ''
   const linked = issue === undefined ? '' : ` and data ->> 'issue' = $${params.push(issue)} collate "C" and jsonb_typeof(data -> 'issue') = 'string'`
   const tested = cases === undefined ? '' : ` and (data ->> 'case') collate "C" = any($${params.push(cases)}::text[]) and jsonb_typeof(data -> 'case') = 'string'`
-  const own = person ? ` and ${personSql(params.push(personCollections), params.push(person))}` : ''
+  const own = rowsSql(params, person)
   const { rows } = await q.query<RecordRow>(
     `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen}${linked}${tested}${own} and not deleted order by id`,
     params,
@@ -268,7 +276,10 @@ async function readAs<T>(db: Db, identity: Membership, reader: Reader, collectio
       if (isolation !== 'repeatable read' && isolation !== 'serializable') throw new Error('Shared workspace reads require repeatable read or serializable isolation.')
     }
     if (personCollections.includes(collection)) return load(current)
-    return load(current, rows => visibleIn(current, reader, async () => membership, rows))
+    return load(current, async rows => {
+      const gate = await gateIn(current, reader, async () => membership)
+      return gate ? (await checkedRows(gate, reader, rows)).map(item => item.record) : []
+    })
   }
   if (tx) {
     if (!isTransaction(tx)) throw new Error('Reader queries require a transaction.')
@@ -291,8 +302,8 @@ function selectFields(rows: WorkspaceRecord[], fields: readonly string[]) {
 export function readFor<C extends string>(db: Db, identity: Membership, reader: Reader, collection: C, { tx, fields, ...selection }: Selection): Promise<WorkspaceRecord<C>[]> {
   return readAs(db, identity, reader, collection, tx, async (current, filter) => {
     if (!filter) return readList(current, reader.workspace, collection, { ...selection, fields, person: reader.person })
-    const records = await readList<string>(current, reader.workspace, collection, selection)
-    const visible = await filter(records)
+    const records = await readList<string>(current, reader.workspace, collection, { ...selection, person: reader.person })
+    const visible = (await filter(records)).map(plainId)
     return (fields ? selectFields(visible, fields) : visible) as WorkspaceRecord<C>[]
   })
 }
@@ -304,13 +315,14 @@ export function idsFor(db: Db, identity: Membership, reader: Reader, tx: Queryab
       : readKnown(current, reader.workspace, target)
     const every = typeof target === 'string'
     if (!every && !target.length) return []
+    const params: unknown[] = every ? [reader.workspace, target] : [reader.workspace, ISSUES_COLLECTION, target]
     const { rows } = await current.query<Omit<RecordRow, 'data'>>(
       `select collection, id, rev from workspace_records where account_id = $1 and not deleted
-       and ${every ? 'collection = $2' : "collection in ($2, 'documents') and id = any($3::text[])"}`,
-      every ? [reader.workspace, target] : [reader.workspace, ISSUES_COLLECTION, target],
+       and ${every ? 'collection = $2' : "collection in ($2, 'documents') and id = any($3::text[])"}${rowsSql(params, reader.person)}`,
+      params,
     )
     const visible = await filter(rows.map(row => toRecord({ ...row, data: {} })))
-    const ids = new Set(visible.map(row => row.id))
+    const ids = new Set(visible.map(row => plainId(row).id))
     if (!every && target.includes(UNKNOWN_ORIGIN)) ids.add(UNKNOWN_ORIGIN)
     return [...ids]
   })
@@ -318,15 +330,17 @@ export function idsFor(db: Db, identity: Membership, reader: Reader, tx: Queryab
 
 export function pastFor(db: Db, identity: Membership, reader: Reader, collection: string, id: string, fields: readonly string[], options: { tx?: Tx; upTo?: number | null; lastOnly?: boolean }) {
   return readAs(db, identity, reader, collection, options.tx, async (current, filter) => {
+    if (isMarked(id)) return []
     if (!filter || collection === 'documents') {
       if (filter && !(await filter([{ collection, id, rev: 0, data: null, deleted: false }])).length) return []
       return readPast(current, reader.workspace, collection, id, fields, { ...options, person: reader.person })
     }
+    const params: unknown[] = [reader.workspace, collection, [id, ownId(id, reader.person)], options.upTo ?? null]
     const { rows } = await current.query<RecordRow>(
       `select collection, id, rev, data from workspace_changes
-       where account_id = $1 and collection = $2 and id = $3 and data is not null
-       and ($4::bigint is null or rev <= $4) order by seq${options.lastOnly ? ' desc limit 1' : ''}`,
-      [reader.workspace, collection, id, options.upTo ?? null],
+       where account_id = $1 and collection = $2 and id = any($3::text[]) and data is not null
+       and ($4::bigint is null or rev <= $4)${rowsSql(params, reader.person)} order by ${options.lastOnly ? 'id <> ($3::text[])[1] desc, seq desc limit 1' : 'seq'}`,
+      params,
     )
     const visible = await filter(rows.map(row => toRecord(row)))
     return selectFields(visible, fields).map(row => row.data)
@@ -418,10 +432,11 @@ export async function readOldLinks<L extends Link>(q: Queryable, accountId: Acco
 }
 
 export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[], { upTo = null, lastOnly = false, person }: { upTo?: number | null; lastOnly?: boolean; person?: AccountId } = {}): Promise<Readonly<Record<string, unknown>>[]> {
+  const params: unknown[] = [accountId, collection, id, fields, upTo]
   const { rows } = await q.query<{ data: Record<string, unknown> }>(
     `select (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($4::text[])) as data
-     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5)${person ? ` and ${personSql(6, 7)}` : ''} order by seq${lastOnly ? ' desc limit 1' : ''}`,
-    [accountId, collection, id, fields, upTo, ...(person ? [personCollections, person] : [])],
+     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5)${person ? rowsSql(params, person) : ''} order by seq${lastOnly ? ' desc limit 1' : ''}`,
+    params,
   )
   return rows.map(({ data }) => data)
 }
@@ -555,7 +570,8 @@ export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: Acc
 }
 
 export async function readIds(q: Queryable, accountId: AccountId, collection: string, person?: AccountId): Promise<string[]> {
-  const { rows } = await q.query<{ id: string }>(`select id from workspace_records where account_id = $1 and collection = $2${person ? ` and ${personSql(3, 4)}` : ''}`, [accountId, collection, ...(person ? [personCollections, person] : [])])
+  const params: unknown[] = [accountId, collection]
+  const { rows } = await q.query<{ id: string }>(`select id from workspace_records where account_id = $1 and collection = $2${rowsSql(params, person)}`, params)
   return rows.map(row => row.id)
 }
 

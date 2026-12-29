@@ -6,6 +6,7 @@ import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, 
 import { applyMutations, lockAccount } from './mutate.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
+import { holdsOwnKinds, isOwn, isOwnKind, ownId, plainId } from './own.ts'
 import { FEED, isRuled, placeWritesIn, PROJECTS, TEAMS, VIEWS } from './placeWrites.ts'
 import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
@@ -66,9 +67,10 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   if (membership && soleOwner(membership)) return apply(sent)
 
   const role = membership?.role
-  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isRuled(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
+  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
   const allowed = sent.filter(mayWrite)
   if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
+  const idOf = (m: Mutation) => (!isOwnKind(m) ? null : role === 'Owner' ? m.id : ownId(m.id, reader.person))
   const members = new Set((await people.membersIn(tx, workspace)).map(one => one.person))
   const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
@@ -78,13 +80,17 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
     const places = placeWritesIn(tx, reader, membership)
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
-      rule: async (m, stored) => (documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }),
+      rule: async (m, stored) => {
+        if (documents && m.collection === DOCUMENTS) return documents.rule(m, stored)
+        return holdsOwnKinds(m.collection) && role !== 'Owner' && !isOwn(m, reader.person) ? { refused: 'not_found' } : { m }
+      },
       afterMembers: places.rule,
+      own: { person: reader.person, idOf },
     })
     await places.writeEntries(clock, people, written)
     results.push(...written)
   }
-  const answers = await answersFor(tx, reader, membership, allowed, results, documentsNow)
+  const answers = await answersFor(tx, reader, membership, allowed.map(m => ({ ...m, id: idOf(m) ?? m.id })), results, documentsNow)
   let at = 0
   return sent.map(m => ({ ...(mayWrite(m) ? answers[at++]! : refused('not_found')), mutationId: m.mutationId }))
 }
@@ -126,7 +132,7 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
   const held = answered.flatMap((outcome, at) => {
     const { record } = outcome
     const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'
-    return record && record.collection !== DOCUMENTS && !isJustDeleted ? [{ at, record }] : []
+    return record && record.collection !== DOCUMENTS && !isOwn(record, reader.person) && !isJustDeleted ? [{ at, record }] : []
   })
   const lastData = await lastDataOf(tx, reader, held.flatMap(({ record }) => (record.deleted ? [record] : [])))
   const judged = held.map(one => ({ ...one, data: one.record.deleted ? lastData.get(keyOf(one.record)) ?? null : one.record.data })).filter(one => one.data)
@@ -141,6 +147,7 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
     const isDone = outcome.status === 'applied' && results[at]!.status === 'applied'
     const unread = isDone ? { status: 'applied', seq: 0, record: { collection, id, data: null, rev: 0, deleted: true } } as const : refused('not_found')
     const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : unread
-    return results[at]!.status === 'duplicate' && !isAbout(shown, 'not_found') ? { status: 'duplicate', first: shown } : shown
+    const plain = shown.record ? { ...shown, record: plainId(shown.record) } as Outcome : shown
+    return results[at]!.status === 'duplicate' && !isAbout(plain, 'not_found') ? { status: 'duplicate', first: plain } : plain
   })
 }
