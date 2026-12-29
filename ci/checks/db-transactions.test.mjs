@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { scanSource } from './db-transactions.mjs'
+import { localScans } from '../clean-files.mjs'
+import { check, scanSource } from './db-transactions.mjs'
+import { repo } from './fixtures/repo.mjs'
 
 test('flags Promise.all running queries concurrently on one transaction', () => {
   const src = `
@@ -96,4 +98,19 @@ test('flags unguarded ROLLBACK in catch and allows try-guarded or .catch rollbac
   `
   assert.match(scanSource('server/src/example.ts', bad)[0] ?? '', /rollback-guarded/)
   assert.deepEqual(scanSource('server/src/example.ts', good), [])
+})
+
+test('reuses local scan cache for unchanged files and catches edits in check()', t => {
+  const files = repo({ 'server/src/clean.ts': 'export const ok = 1\n' })
+  t.after(files.cleanup)
+  const run = () => {
+    const cache = localScans(files.root, { LEGAN_REUSE_SCANS: '1' })
+    const out = check({ root: files.root, cache })
+    cache.save()
+    return out
+  }
+  assert.deepEqual(run(), [])
+  assert.deepEqual(run(), [])
+  files.write('server/src/clean.ts', 'export async function bad(db: Db) { return db.tx(async tx => db.query("select 1")) }\n')
+  assert.match(run()[0] ?? '', /tx-outer-db/)
 })
