@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import type { SourceAnswer, SourcePick } from '../../../../shared/index.ts'
-import { newId } from '../../platform/index.ts'
+import { newId, type Tx } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { NOT_HELD } from './reach.ts'
 import { account, bench, OTHER, REPO } from './testing/router.ts'
@@ -183,10 +183,17 @@ test('asking writes nothing and takes no lock', async t => {
   const said: string[] = []
   const { query, tx } = s.platform.db
   t.mock.method(s.platform.db, 'query', (...args: Parameters<typeof query>) => { said.push(args[0]); return query.apply(s.platform.db, args) })
-  const opened = t.mock.method(s.platform.db, 'tx', (...args: Parameters<typeof tx>) => tx.apply(s.platform.db, args))
+  const inside: string[][] = []
+  t.mock.method(s.platform.db, 'tx', <T>(work: (current: Tx) => Promise<T>) => tx.call(s.platform.db, async (current: Tx) => {
+    const own: string[] = []
+    inside.push(own)
+    const ask = current.query
+    t.mock.method(current, 'query', (...args: Parameters<typeof ask>) => { own.push(args[0]); return ask.apply(current, args) })
+    return work(current)
+  }))
   assert.equal((await s.ask(about)).chosen?.agent, 'claude')
   assert.ok(said.length > 0)
-  assert.equal(opened.mock.callCount(), 0)
+  assert.deepEqual(inside.map(([first]) => first), ['set transaction isolation level repeatable read, read only'])
   assert.deepEqual(reads.map(read => read.mock.callCount()), [0, 0, 0])
-  assert.deepEqual(said.filter(sql => !/^\s*(select|with)\b/i.test(sql) || /\b(for (no key )?(update|share)|insert into|update \w+ set|delete from|pg_advisory\w*)\b/i.test(sql)), [])
+  assert.deepEqual([...said, ...inside.flatMap(([, ...rest]) => rest)].filter(sql => !/^\s*(select|with)\b/i.test(sql) || /\b(for (no key )?(update|share)|insert into|update \w+ set|delete from|pg_advisory\w*)\b/i.test(sql)), [])
 })

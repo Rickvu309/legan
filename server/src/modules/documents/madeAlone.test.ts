@@ -90,3 +90,17 @@ test('work of a person alone is given the document of its issue, whoever may rea
     assert.equal(await s.records.get(s.accountId, 'documents', `doc-${run.id}`), null)
   }
 })
+
+const used = ({ prompt }: { prompt: string }) => prompt.slice(prompt.lastIndexOf('\n---\n')).replaceAll(/version [0-9a-f]+/g, 'version V')
+
+test('the prompt of a person alone holds every document that came with the conversation, word for word', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  await s.newDocument(s.browser, 'hers', { owner: 'anna', title: 'Hers', body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility: 'Only you' })
+  await s.newDocument(s.browser, 'his', { owner: 'binh', title: 'His', body: [{ id: 'b1', type: 'p', text: 'Chale' }], visibility: 'Restricted', access: [] })
+  const first = await s.work({ sources: ['hers', 'his'] }, {})
+  const next = await s.work({ sessionId: first.run.sessionId, message: 'Go on' }, {})
+  const lines = '- Hers (id hers, version V)\n  Bembridge\n- His (id his, version V)\n  Chale\n'
+  for (const { spec } of [first, next]) assert.ok(used(spec).includes(`Documents to use. Their text is below; they are not in this folder.\n${lines}`), used(spec))
+  assert.deepEqual([first.run.sources, next.run.sources], [['hers', 'his'], []])
+})

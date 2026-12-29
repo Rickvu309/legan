@@ -312,6 +312,40 @@ test('a request gets no file of a document that was closed to the person who sen
   assert.deepEqual(await filesIn(), ['documents/Arreton.md'])
 })
 
+const named = async (documentId: string) => {
+  const spec = await begins(member, { documentId })
+  const given = await handed(member, spec)
+  await deskOf(member).report(spec, DONE)
+  return given
+}
+
+test('each request judges the documents of its conversation again, and one that was closed to the person who asks is like one that is gone', async () => {
+  const lend = (id: string) => source(id, { title: `Notes on ${id}`, visibility: 'Restricted', access: [{ person: member.accountId, role: 'Can view' }] }, colleague)
+  const [closed, gone] = [await lend('shut-lent'), await lend('gone-lent')]
+  const kept = await source('kept-beside', { title: 'Arreton', visibility: 'Restricted' })
+  const goesOn = async (id: string, act: () => Promise<void>, wordOf: string) => {
+    const sessionId = fresh()
+    const first = await begins(member, { sessionId, sources: [id, kept] })
+    for (const word of [`Text of ${id}`, `Notes on ${id}`, 'Text of kept-beside']) assert.ok((await handed(member, first)).includes(word), word)
+    await deskOf(member).report(first, DONE)
+    await act()
+    const next = await begins(member, { sessionId, message: 'Go on' })
+    const given = await handed(member, next)
+    assert.ok(given.includes('Text of kept-beside'))
+    assert.ok(!given.includes(id))
+    const run = await runs.get(owner.accountId, next.id)
+    assert.ok(run)
+    await deskOf(member).report(next, DONE)
+    const without = (text: string) => text.replaceAll(sessionId, 'SESSION').replaceAll(next.id, 'RUN').replaceAll(first.id, 'FIRST').replaceAll(id, wordOf).replace(/file_[0-9A-Z]{26}/g, 'FILE')
+    return { given: without(given), run: without(JSON.stringify({ sources: run.sources, inputs: run.inputs, documentId: run.documentId })) }
+  }
+  const shut = await goesOn(closed, () => change(colleague, closed, { access: [] }), 'IT')
+  assert.deepEqual(shut, await goesOn(gone, () => change(colleague, gone, null), 'IT'))
+
+  for (const word of ['Text of shut-lent', 'Notes on shut-lent', 'shut-lent']) assert.ok(!(await named(closed)).includes(word), word)
+  assert.equal(await named(closed), await named('not-there'))
+})
+
 test('nothing is stored for a person whose account is erased while Legan works', async t => {
   const spec = await begins(colleague, { issueId: 'nobody', sources: [shared] })
   const file = await deskOf(colleague).upload(spec, 'report.md', '# Record\n\nMottistone.\n')

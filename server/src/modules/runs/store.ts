@@ -1198,7 +1198,7 @@ function leftByFailed(input: Pick<QueueInput, 'previous' | 'chosen' | 'startedBy
   return (before.chosen ?? []).filter(id => !input.sources.includes(id))
 }
 
-type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat'>
+type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy'>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null; quote?: readonly QuoteSource[] | undefined } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
 export type BuildAsk = { openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
@@ -1694,7 +1694,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { machine } = await machines.followed(tx ?? db, accountId, person, { machine: named }, computers)
     const settings = await settingsOf(accountId, tx)
     const latest = sessionId && kind !== 'test' ? await (kind === 'build' ? latestBuildOf : latestOf)(tx ?? db, accountId, sessionId) : null
-    const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { kind, latest, ...about })])
+    const [known, judged] = await Promise.all([chooserFacts(tx ?? db, accountId, computers, settings), builds ? null : wouldReach(accountId, { ...about, kind, latest, startedBy: person })])
     if (judged?.refused) return { chosen: null, waiting: null, refused: { ...judged.refused, machine: null, account: null } }
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
     const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
@@ -2121,9 +2121,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       chat || !earlier.length ? null : records.get(accountId, SESSIONS_COLLECTION, input.sessionId),
     ])
     const hidden = new Set([...issues, ...documents.keys()])
-    const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
+    const issue = found.find(record => record.collection === 'issues' && record.id === input.issueId && !hidden.has(record.id))?.data
+    const reached = talk?.data ? documentsOf(talk.data) : []
+    const asked = [...new Set([...found.flatMap(({ collection, id }) => (collection === 'documents' ? [id] : [])), ...reached, ...(typeof issue?.['document'] === 'string' ? [issue['document']] : [])])]
+    const open = await records.openTo({ workspace: accountId, person: input.startedBy }, asked)
+    const read = found.filter(({ collection, id }) => collection === 'projects' || (!hidden.has(id) && (collection !== 'documents' || open.has(id))))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: reached.filter(id => open.has(id)), issue: issue && typeof issue['document'] === 'string' && !open.has(issue['document']) ? { ...issue, document: null } : issue }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -2137,10 +2141,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { ids: read.map(({ id }) => id), outside: read.some(({ outside }) => outside) }
   }
 
-  async function wouldReach(accountId: AccountId, { kind, latest, quote = [], issueId, documentId, projectId, sources = [], inputs = [] }: Omit<ResolveAsk, 'sessionId'> & { latest: RunRow | null }) {
+  async function wouldReach(accountId: AccountId, { kind, latest, quote = [], issueId, documentId, projectId, sources = [], inputs = [], startedBy }: Omit<ResolveAsk, 'sessionId'> & { latest: RunRow | null; startedBy: AccountId }) {
     const about: About = {
       sessionId: latest?.session_id ?? '', issueId: issueId ?? latest?.issue_id ?? null, documentId: documentId ?? latest?.document_id ?? null, projectId: projectId ?? null,
-      sources, inputs, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread',
+      sources, inputs, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
     }
     const [gathered, pages] = await Promise.all([gather(accountId, about), quotedPages(accountId, quote)])
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
