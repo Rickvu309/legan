@@ -5,6 +5,7 @@ import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { fingerprint } from './fingerprint.ts'
 import { writtenBy } from './forPage.ts'
 import { personCollections } from './policy.ts'
+import { withIssueTimes } from './issueTimes.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
@@ -466,7 +467,7 @@ export async function applyBatch(
 
     const deleted = m.op === 'delete'
     const rev = Number(current?.rev ?? 0) + 1
-    const data = decision.data && policy?.rewrite ? await policy.rewrite({
+    const rewritten = decision.data && policy?.rewrite ? await policy.rewrite({
       origin,
       id: m.id,
       before: current?.deleted ? await lastData() : current?.data ?? null,
@@ -477,6 +478,9 @@ export async function applyBatch(
       },
       past,
     }) : decision.data
+    const data = rewritten && m.collection === ISSUES_COLLECTION
+      ? withIssueTimes(current?.deleted ? await lastData() : current?.data ?? null, rewritten, clock.now().toISOString())
+      : rewritten
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)

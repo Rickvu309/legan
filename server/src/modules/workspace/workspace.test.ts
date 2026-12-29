@@ -23,6 +23,7 @@ ws.policy('documents', { owner: 'documents', reads: 'document', strictFields: ['
 ws.policy('runLog', { owner: 'runs', reads: 'owner' })
 
 const account = () => newId('acct')
+const changedAt = platform.clock.now().toISOString()
 let counter = 0
 const mid = () => `m-${++counter}-${Math.random().toString(36).slice(2, 8)}`
 const put = (collection: string, id: string, data: Record<string, unknown>, extra: Partial<Mutation> = {}): Mutation => ({ mutationId: mid(), collection, id, op: 'put', data, ...extra })
@@ -121,7 +122,7 @@ test('a resent batch changes nothing and returns the first results, and a half-n
 
   const changes = await changesAll(ws, a)
   assert.equal(changes.length, 5)
-  assert.deepEqual((await ws.snapshot(a)).records.find(r => r.id === 'i-1')?.data, { title: 'One!!' })
+  assert.deepEqual((await ws.snapshot(a)).records.find(r => r.id === 'i-1')?.data, { title: 'One!!', changedAt })
 })
 
 const probed = (m: Mutation): Mutation => ({ ...m, baseRev: m.op === 'put' ? 0 : 999 })
@@ -143,7 +144,7 @@ test('a change that says the value it was made on is turned down only when someb
     patch('issues', 'i-1', { title: 'From an old tab' }),
   ]
   assert.deepEqual(statuses(await ws.mutate(a, 'browser', quick)), quick.map(() => 'applied'))
-  assert.deepEqual((await ws.get(a, 'issues', 'i-1'))?.data, { title: 'From an old tab', status: 'done', assignee: 'u-1' })
+  assert.deepEqual((await ws.get(a, 'issues', 'i-1'))?.data, { title: 'From an old tab', status: 'done', assignee: 'u-1', changedAt, finishedAt: changedAt })
 })
 
 test('a change made over a long text names it by its fingerprint, the same one the app makes', async () => {
@@ -164,7 +165,7 @@ test('a whole record written back keeps a newer value in a field its writer did 
   const a = account()
   await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Newer', status: 'todo', due: 'Friday' })])
   const [kept] = await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Old', status: 'todo' }, { from: { title: 'Old', status: 'todo' } })])
-  assert.deepEqual([kept?.status, kept?.status === 'applied' && kept.record.data], ['applied', { title: 'Newer', status: 'todo' }])
+  assert.deepEqual([kept?.status, kept?.status === 'applied' && kept.record.data], ['applied', { title: 'Newer', status: 'todo', changedAt }])
   const [asked] = await ws.mutate(a, 'browser', [put('issues', 'i-1', { title: 'Mine', status: 'todo' }, { from: { title: 'Old', status: 'todo' } })])
   assert.deepEqual([asked?.status, await titleOf(a, 'i-1')], ['conflict', 'Newer'])
 })
@@ -782,10 +783,10 @@ test('intra-batch sequential mutations on the same record and intra-batch duplic
 
   const r8 = results[8]
   assert.ok(r8?.status === 'applied' && r8.record.rev === 4 && r8.record.deleted === false)
-  assert.deepEqual(r8.record.data, { title: 'v2' })
+  assert.deepEqual(r8.record.data, { title: 'v2', changedAt })
 
   const snap = await ws.snapshot(a)
-  assert.deepEqual(snap.records.map(r => [r.id, r.rev, r.data]), [['same', 4, { title: 'v2' }]])
+  assert.deepEqual(snap.records.map(r => [r.id, r.rev, r.data]), [['same', 4, { title: 'v2', changedAt }]])
   const changes = await changesAll(ws, a)
   assert.deepEqual(changes.map(c => [c.op, c.rev, c.deleted]), [['put', 1, false], ['patch', 2, false], ['delete', 3, true], ['put', 4, false]])
 })
@@ -814,7 +815,7 @@ test('the browser can add the mark of a stranger’s text to an issue, and never
   const data = async () => (await ws.get(a, 'issues', 'ISS-1'))?.data
   assert.equal(await write(put('issues', 'ISS-1', { title: 'Copy', outside: true })), 'applied')
   assert.equal(await write(put('issues', 'ISS-1', { title: 'Renamed' })), 'applied')
-  assert.deepEqual(await data(), { title: 'Renamed', outside: true })
+  assert.deepEqual(await data(), { title: 'Renamed', outside: true, changedAt })
   for (const outside of [false, null, 'yes']) assert.equal(await write(patch('issues', 'ISS-1', { outside })), 'refused:server_owned')
   assert.equal(await write(put('issues', 'ISS-2', { title: 'New', outside: false })), 'refused:server_owned')
   assert.equal(await write(put('issues', 'ISS-2', { title: 'New', web: { by: a, at: 'now' } })), 'refused:server_owned')
