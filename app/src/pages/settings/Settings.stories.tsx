@@ -714,7 +714,16 @@ export const SettingsPreferences: Story = {
     await expect(link).toHaveAttribute('href', '//task.legan.app/app/unsent')
   },
 }
-export const SettingsNotifications: Story = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsNotifications: Story = {
+  ...page('/settings/notifications'),
+  name: 'Notifications',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('switch', { name: 'Agent needs you' })
+    await expect(c.getByText('An agent asked a question, couldn’t finish or lost contact with your computer.')).toBeVisible()
+    await expect(c.getByRole('switch', { name: 'Work finished' })).toBeVisible()
+  },
+}
 export const SettingsGmail: Story = { ...page('/settings/connections/gmail'), name: 'Gmail' }
 export const SettingsIntegrationsOneStyle: Story = {
   ...page('/settings/connections'),

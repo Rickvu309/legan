@@ -91,8 +91,8 @@ export function Notifications() {
     <Page title="Notifications">
       <SettingsSection title="Drafts and agents" description="Choose what reaches you when an agent needs you">
         <SettingsCard>
-          {T('draftReady', 'Draft ready for review', 'A draft is waiting for your approval.')}
-          {T('agentInput', 'Agent needs input', 'An agent stopped to ask you a question.')}
+          {T('draftReady', 'Work finished', 'Legan finished what you asked for.')}
+          {T('agentInput', 'Agent needs you', 'An agent asked a question, couldn’t finish or lost contact with your computer.')}
           {available('localSettings') && T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
           {available('localSettings') && T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
           {available('conversation') && <SettingsRow label="Notices from Legan" description="Choose what Legan writes to you about, when and where." to="/bot?open=settings"><Val>Bot settings</Val><Go /></SettingsRow>}

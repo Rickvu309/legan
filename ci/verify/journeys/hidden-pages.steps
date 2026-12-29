@@ -35,7 +35,7 @@ find link Members
 find button ~Time zone
 see-no First month of the fiscal year
 go /settings/notifications
-find switch Agent needs input
+find switch Agent needs you
 see-no Digest
 go /settings/project-updates
 url /workspace
