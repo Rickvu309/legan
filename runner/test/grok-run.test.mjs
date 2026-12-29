@@ -693,6 +693,17 @@ test('behind the deadline the last cause of the latest tries counts, and a limit
   assert.equal(reads(end), END)
 })
 
+test('behind the deadline a cause counts only when its last try lies within that time', () => {
+  const reads = (...notes) => troubleIn(notes.map(([seconds, type, reason, attempt]) => `${JSON.stringify({ timestamp_us: seconds * 1e6, params: { update: { sessionUpdate: 'retry_state', type, reason, attempt } } })}\n`).join(''), 0)
+  const END = 'The model did not answer within 300s, the headless retry deadline.'
+  for (const cause of ['status 429', 'Unauthorized (401)', 'error sending request for url (http://127.0.0.1:1/)', 'API error (status 503 Service Unavailable): made up']) {
+    assert.equal(reads([10, 'retrying', cause, 1], [1300, 'exhausted', END]), END)
+    assert.equal(reads([10, 'retrying', cause, 1], [310.4, 'exhausted', END]), cause)
+    assert.equal(reads([10, 'retrying', cause, 1], [200, 'retrying', cause, 2], [480, 'exhausted', END]), cause)
+    assert.equal(reads([10, 'retrying', cause, 1], [1300, 'exhausted', 'The headless run ended: the headless retry deadline.']), cause, 'words that name no time')
+  }
+})
+
 test('the kept trouble is the last one of this run', () => {
   const line = (at, update) => `${JSON.stringify({ timestamp_us: at * 1000, params: { update: { sessionUpdate: 'retry_state', ...update } } })}\n`
   const limit = line(10, { type: 'exhausted', reason: 'status 429' })

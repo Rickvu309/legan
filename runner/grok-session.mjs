@@ -6,7 +6,8 @@ import { readLine } from './grok-prompt.mjs'
 const PLAIN = /^[A-Za-z0-9_-]+$/
 export const NOT_CHECKED = 'Legan couldn’t check whether this answer is complete. Read it before you use it.'
 
-const OUT_OF_TIME = /the headless retry deadline/
+const OUT_OF_TIME = /(?:within (\d+)s, )?the headless retry deadline/
+const LATE_MS = 1000
 
 const spoken = ({ type, content }) => type === 'assistant' && typeof content === 'string' && content.trim() !== ''
 
@@ -19,12 +20,14 @@ export function answerIn(history) {
 const wordsOf = ({ reason, message }) => [reason ?? message].find(said => typeof said === 'string') ?? null
 
 export function troubleIn(updates, since) {
-  const notes = updates.split('\n').filter(Boolean).map(readLine).filter(({ params, timestamp_us: at }) => params?.update?.sessionUpdate === 'retry_state' && at / 1000 >= since).map(({ params }) => params.update)
+  const notes = updates.split('\n').filter(Boolean).map(readLine).filter(({ params, timestamp_us: at }) => params?.update?.sessionUpdate === 'retry_state' && at / 1000 >= since).map(({ params, timestamp_us: at }) => ({ ...params.update, at: at / 1000 }))
   const last = notes.pop()
   if (last?.type !== 'exhausted' && last?.type !== 'failed') return null
   const end = wordsOf(last)
   const tries = notes.slice(Math.max(0, notes.findLastIndex(({ attempt }) => attempt === 1))).map(wordsOf)
-  const cause = OUT_OF_TIME.test(end ?? '') ? tries.at(-1) ?? end : end
+  const late = OUT_OF_TIME.exec(end ?? '')
+  if (late?.[1] && !(notes.at(-1)?.at >= last.at - late[1] * 1000 - LATE_MS)) return end
+  const cause = late ? tries.at(-1) ?? end : end
   return grokNotReached(cause) ? tries.findLast(grokTurnedAway) ?? cause : cause
 }
 
