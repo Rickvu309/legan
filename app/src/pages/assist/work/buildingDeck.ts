@@ -1,3 +1,4 @@
+import { previewSteps, type SlideCount } from './deckPreview.ts'
 import { useEffect, useMemo, useSyncExternalStore, type ComponentProps } from 'react'
 import type { AgentSession, Doc, Issue, PaintedDeck } from '../../../../../shared/index.ts'
 import { api, useLiveSession } from '../../../lib/remote/index.ts'
@@ -94,17 +95,17 @@ function progress({ slides, waiting }: PaintedDeck): string {
   return slides.length === 1 ? 'Legan is making this deck. 1 slide so far.' : `Legan is making this deck. ${slides.length} slides so far.`
 }
 
-export function SlideSteps({ session, onCount }: { session: Session; onCount: (steps: number) => void }) {
+export function SlideSteps({ session, onCount }: { session: Session; onCount: (count: SlideCount) => void }) {
   const live = useLiveSession(session)
   const run = latestRun(live)
   const steps = slideSteps(live.activities, run?.id)
-  useEffect(() => onCount(steps), [onCount, steps])
+  useEffect(() => onCount({ run: run?.id, steps }), [onCount, run?.id, steps])
   return null
 }
 
-export function useBuildingDeck(session: Session, steps: number, issue: Issue | undefined, docs: Doc[]): { building: Building | null; docs: Doc[] } {
+export function useBuildingDeck(session: Session, count: SlideCount | null, issue: Issue | undefined, docs: Doc[]): { building: Building | null; docs: Doc[] } {
   const run = latestRun(session)
-  const deck = useRunDeck(run?.id ?? null, isLive(run) ? steps : 0)
+  const deck = useRunDeck(run?.id ?? null, isLive(run) ? previewSteps(run?.id, count) : 0)
   const made = useMemo(() => (deck && run ? { run: run.id, deck } : null), [deck, run?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const target = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.document) ?? issue?.document ?? session.document
   const changed = docs.find(d => d.id === target && d.design)
