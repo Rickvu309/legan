@@ -594,6 +594,12 @@ const runLane = (name, steps) => {
 }
 const together = preflight ? Object.fromEntries(order.map(name => [name, runLane(name, STEPS[name])])) : {}
 
+async function skipsOf(lane, results) {
+  if (lane !== 'runner') return { told: [], nowhere: [] }
+  const { sandboxSkips } = await import('../runner/install/sandbox-tests.mjs')
+  return sandboxSkips(results.map(r => r.output).join('\n'))
+}
+
 const tagWidth = Math.max(9, ...order.map(name => name.length))
 const recorded = []
 let failed = false
@@ -628,6 +634,8 @@ for (const name of order) {
   }
   const laneSteps = name === 'cli' && order.includes('cli-unit') ? STEPS['cli:stories'] : STEPS[name]
   const { results, ms } = await (together[name] ?? runLane(name, laneSteps))
+  const skips = await skipsOf(name, results)
+  if (skips.nowhere.length) results.push({ name: `${name}:sandbox`, cmd: 'the list in runner/install/sandbox-tests.mjs', cwd: root, ok: false, ms: 0, output: skips.nowhere.join('\n') })
   const elapsed = formatSecs(ms)
   for (const r of results) recorded.push({ lane: name, ...r })
   const failures = results.filter(r => !r.ok)
@@ -639,6 +647,7 @@ for (const name of order) {
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.$)/.test(l))) console.log('      ' + line)
     if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^ran [\d.]+s src\//.test(l))) console.log('      ' + line)
     if (name === 'windows' || name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
+    for (const line of skips.told) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }

@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { faultOf, serveFiles, skippedOrFailed } from '../install/check.mjs'
+import { faultOf, serveFiles } from '../install/check.mjs'
+import { skippedOrFailed } from '../install/sandbox-tests.mjs'
 
 test('a check that ends well without its closing line did not run', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-install-check-test-'))
