@@ -37,7 +37,7 @@ async function setup(t: TestContext) {
   }
   const get = (path: string, extra = {}) => app.request('/api' + path, { headers: { ...headers, ...extra } })
   const patch = (extra = {}) => app.request('/api/auth/workspace', { method: 'PATCH', headers: { ...headers, ...extra }, body: JSON.stringify({ name: 'Garden' }) })
-  return { get, patch, person, workspace, members, join, home }
+  return { db: platform.db, get, patch, person, workspace, members, join, home }
 }
 
 async function needed(response: Response) {
@@ -101,17 +101,19 @@ test('a missing, unknown, malformed, Guest or ended membership gives the same re
 })
 
 test('the workspace list follows current memberships and leaves Guests out', async t => {
-  const { get, join, members, person, workspace, home } = await setup(t)
+  const { db, get, join, members, person, workspace, home } = await setup(t)
   const list = async () => {
     const response = await get('/auth/workspaces')
     assert.equal(response.status, 200)
-    const { workspaces } = await response.json() as { workspaces: { name: string }[] }
+    const { person: asking, workspaces } = await response.json() as { person: string; workspaces: { name: string }[] }
+    assert.equal(asking, person)
     return workspaces.toSorted((a, b) => a.name.localeCompare(b.name))
   }
   assert.deepEqual(await list(), [])
   await home()
   await join()
-  const own = { id: person, slug: 'orchard', name: 'Orchard', role: 'Owner' }
+  await db.query(`insert into identity_slugs (slug, account_id, created_at) values ('past-home', $1, now()), ('past-studio', $2, now())`, [person, workspace])
+  const own = { id: person, own: true, oldSlugs: ['past-home'], slug: 'orchard', name: 'Orchard', role: 'Owner' }
   for (const role of ['Member', 'Admin'] as const) {
     await members.setRole(person, role)
     assert.deepEqual(await list(), [own, { id: workspace, slug: 'studio', name: 'Studio', role }])
