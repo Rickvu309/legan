@@ -177,3 +177,31 @@ test('a later group in one request sees the first team’s identifier', async t 
     ['put', 'teams', 'two', team('NEW', 'open', s.owner)])
   assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'applied', 'identifier_taken'])
 })
+
+for (const [where, fields] of [['moved to another team', { team: 'quiet' }], ['has no team', {}]] as const) {
+  test(`a team keeps its identifier when an issue ${where}`, async t => {
+    const s = await setup(t)
+    await s.put('issues', 'OPS-3', { title: 'Plan', ...fields })
+    const saved = await s.one(s.owner, 'put', 'teams', 'open', { ...team('ops', 'open', s.owner), name: 'New name' })
+    assert.equal(saved.status, 'applied')
+    assert.equal((await s.stored('open', 'teams'))?.data?.['name'], 'New name')
+    const other = await s.one(s.owner, 'put', 'teams', 'new', team('OPS', 'open', s.owner))
+    assert.equal(other.status === 'refused' && other.reason, 'identifier_taken')
+  })
+}
+
+test('two existing teams keep a shared identifier when saved', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'twin', team('OPS', 'open', s.owner))
+  for (const id of ['open', 'twin']) assert.equal((await s.one(s.owner, 'patch', 'teams', id, { key: 'OPS', name: 'New name' })).status, 'applied')
+  const other = await s.one(s.owner, 'put', 'teams', 'new', team('OPS', 'open', s.owner))
+  assert.equal(other.status === 'refused' && other.reason, 'identifier_taken')
+})
+
+test('a restored team needs a free identifier', async t => {
+  const s = await setup(t)
+  assert.equal((await s.one(s.owner, 'delete', 'teams', 'open')).status, 'applied')
+  assert.equal((await s.one(s.owner, 'put', 'teams', 'new', team('OPS', 'open', s.owner))).status, 'applied')
+  const restored = await s.one(s.owner, 'put', 'teams', 'open', team('OPS', 'open', s.owner))
+  assert.equal(restored.status === 'refused' && restored.reason, 'identifier_taken')
+})

@@ -22,10 +22,11 @@ async function takenIn(tx: Tx, workspace: AccountId) {
 
 export function teamIdentifiersIn(tx: Tx, workspace: AccountId) {
   let claims: ReturnType<typeof takenIn> | undefined
-  return async (team: string, identifier: unknown) => {
+  return async (team: string, identifier: unknown, stored: unknown) => {
     if (typeof identifier !== 'string' || !identifier) return true
-    const taken = await (claims ??= takenIn(tx, workspace))
     const key = identifier.toUpperCase()
+    if (typeof stored === 'string' && stored.toUpperCase() === key) return true
+    const taken = await (claims ??= takenIn(tx, workspace))
     if (taken.has(key) && taken.get(key) !== team) return false
     taken.set(key, team)
     return true
