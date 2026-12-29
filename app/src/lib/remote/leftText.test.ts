@@ -55,6 +55,11 @@ test('a draft that is kept as a form shows its words, not its ids', () => {
   assert.deepEqual(all.map(({ text }) => text), ['Login\nBy mail', 'Slow\nAgain\nNew\nWords\nWorks\nBecause', 'Mine\ndraft', 'Hello', 'my plan.pdf'])
 })
 
+test('text kept from a field shows what the person typed, not what stood there before', () => {
+  const composerDrafts = { 'factory:field:projects:p1:name': JSON.stringify({ mine: 'Website', base: 'Their site' }) }
+  assert.deepEqual(textLeft(deviceWith({ 'legan.drafts.acct_1': { composerDrafts } }), 'acct_1').map(({ text }) => text), ['Website'])
+})
+
 test('a test result that was not sent yet shows its words, not its ids', () => {
   const result: TestResult = { id: 'tsr_1', project: 'p1', run: 'run-1', case: 'case-1', status: 'failed', step: 's1', note: 'The email went out.', files: [{ fileId: 'file_1', name: 'shot.png', size: 9 }], tested: { title: 'No reminder', preconditions: 'One invoice.', steps: [{ id: 's1', action: 'Pay it.', expected: 'It shows as paid.' }] }, recordedAt: '2026-12-25T10:00:00.000Z' }
   const composerDrafts = { 'factory:result-unsent:run-1:case-1:tsr_1': JSON.stringify({ result }) }
