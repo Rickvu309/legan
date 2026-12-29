@@ -38,6 +38,22 @@ test('a numbered list may start at a whole number from 2 up to the most Word can
   assert.equal(kept(2, 'p'), false)
 })
 
+test('a step that an older page turned into something else is saved without its start, and saving it again changes nothing', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: COUNTED })
+  const turned = (type: string, start: unknown = 2) => COUNTED.map(b => (b.id === 'c' ? { ...b, type, start } : b))
+  for (const [i, type] of ['p', 'h', 'li', 'quote', 'callout', 'code'].entries()) {
+    const saved = await s.save(browser, 'doc-1', { requestId: `turned-${type}`, baseRev: i + 1, body: turned(type) })
+    assert.equal(saved.status, 'saved', type)
+    assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], OLD.map(b => (b.id === 'c' ? { ...b, type } : b)))
+    const again = await s.save(browser, 'doc-1', { requestId: `again-${type}`, baseRev: i + 2, body: turned(type) })
+    assert.deepEqual([again.rev, again.version.n], [saved.rev, saved.version.n], type)
+  }
+  assert.equal(parseDocumentBody(turned('ol', 1)).ok, false)
+  assert.equal(parseDocumentBody(COUNTED.map(b => ({ ...b, begin: 2 }))).ok, false)
+})
+
 test('a document without the field stays the same byte for byte, stored, in Markdown and in Word', async () => {
   const parsed = parseDocumentBody(OLD)
   assert.ok(parsed.ok)

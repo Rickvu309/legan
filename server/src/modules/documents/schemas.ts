@@ -33,7 +33,13 @@ const DocLink = z.strictObject({ type: z.literal('doc'), id, ref: id, by })
 
 const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, Picture, IssueLink, DocLink])
 
-const documentBody = z.array(BlockSchema).max(LIMITS.blocks).superRefine((blocks, ctx) => {
+function startOnlyOnSteps(block: unknown): unknown {
+  if (typeof block !== 'object' || block === null || !('start' in block) || ('type' in block && block.type === 'ol')) return block
+  const { start: _start, ...rest } = block
+  return rest
+}
+
+const documentBody = z.array(z.preprocess(startOnlyOnSteps, BlockSchema)).max(LIMITS.blocks).superRefine((blocks, ctx) => {
   const seen = new Map<string, number>()
   blocks.forEach((b, i) => {
     const first = seen.get(b.id)
