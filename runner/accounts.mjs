@@ -315,10 +315,10 @@ const GROK_NEXT = {
   silent: 'Check this computer’s connection to the internet, then try again. If it stays like this, xAI or your company may have switched off the answer Legan needs.',
   elsewhere: `Its sign-in isn’t in the usual place. Sign in again on this computer: ${ANYWHERE} account login grok`,
 }
-const grokUnnamed = why => ({ reason: 'account_unnamed', error: `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
+export const grokUnnamed = why => ({ reason: 'account_unnamed', error: `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
-const grokChanged = ({ mark }) => mark
+export const grokChanged = ({ mark }) => mark
   ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
   : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
 

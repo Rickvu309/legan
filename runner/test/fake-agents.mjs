@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { fakeGrok as fakeAccount } from './fake-grok.mjs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { RECORDED } from './recorded.mjs'
 
@@ -359,11 +360,13 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
 }
 
 export function fakeGrok(dir) {
+  mkdirSync(join(dir, 'account'), { recursive: true })
+  const account = fakeAccount(join(dir, 'account'))
   return fakeAgent(dir, 'grok', `const fs = require('node:fs')
 const args = process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(join(dir, 'grok.starts'))}, args.join(' ') + '\\n')
 if (args.includes('--version')) { console.log('grok 1.0.121 (0000000)'); process.exit(0) }
-if (args[0] === 'models') { console.log('You are logged in with grok.com.\\n\\nDefault model: grok-one\\n\\nAvailable models:\\n  * grok-one (default)'); process.exit(0) }
+if (args[0] === 'models' || args[0] === 'agent') return require(${JSON.stringify(account.command)})
 if (args[0] === 'inspect') { console.log(JSON.stringify({ grokVersion: '1.0.121', hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }
 const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const resume = given('-r')
@@ -396,7 +399,35 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     const message = 'No session found with ID: ' + resume + ". Sessions saved to the session registry weren't searched."
     out({ type: 'error', message }); console.error('Error: ' + message); process.exitCode = 1; return
   }
+  if (prompt.includes('[mute]') && !fs.existsSync(${JSON.stringify(join(dir, 'spoke'))})) { fs.writeFileSync(${JSON.stringify(join(dir, 'spoke'))}, ''); setInterval(() => {}, 1000); return }
   begin()
+  const hangs = () => {
+    process.on('SIGINT', () => { out({ type: 'end', stopReason: 'cancelled', sessionId: session, requestId: '', cwd: process.cwd(), usage_is_incomplete: true }); process.exit(130) })
+    setInterval(() => {}, 1000)
+  }
+  const cost = () => out({ type: 'usage', usage: { input_tokens: 6, output_tokens: 2, cache_read_input_tokens: 4, cache_creation_input_tokens: 0 } })
+  const refused = () => {
+    const message = 'Internal error: ' + JSON.stringify({ message: 'Unauthorized (401) from https://ai.example/v1/responses: made up', http_status: 401 }, null, 2)
+    out({ type: 'error', message }); console.error('Error: ' + message); process.exitCode = 1
+  }
+  if (prompt.includes('was cut off')) {
+    if (fs.existsSync(${JSON.stringify(join(dir, 'refused-again'))})) return refused()
+    if (fs.existsSync(${JSON.stringify(join(dir, 'hangs-again'))})) { say('Whole '); return hangs() }
+    say('Whole answer.'); return end('end_turn')
+  }
+  if (prompt.includes('[hangs]')) { write('c1', 'note.md', '# Note\\n'); cost(); say('Half an '); return hangs() }
+  if (prompt.includes('[refused]')) { write('c1', 'note.md', '# Note\\n'); cost(); return refused() }
+  if (prompt.includes('[tool-401]')) {
+    out({ type: 'tool_call', toolCallId: 'c1', title: 'use_tool', status: 'pending', toolName: 'use_tool', rawInput: { tool_name: 'legan__read_page', tool_input: {} }, content: [], locations: [] })
+    out({ type: 'tool_call_update', toolCallId: 'c1', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Internal error: {"http_status": 401}' } }], rawOutput: { http_status: 401 }, http_status: 401, locations: [] })
+    say('The page needs a sign-in.'); return end('end_turn')
+  }
+  if (prompt.includes('[tells-401]')) { say('Internal error: {"http_status": 401}'); return end('end_turn') }
+  if (prompt.includes('[long-step]')) {
+    out({ type: 'tool_call', toolCallId: 'c1', title: 'write', status: 'pending', toolName: 'write', rawInput: { file_path: process.cwd() + '/note.md', content: 'x' }, content: [], locations: [] })
+    setTimeout(() => { fs.writeFileSync('note.md', '# Note\\n'); out({ type: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [], rawOutput: null, locations: [] }) }, 1500)
+    return hangs()
+  }
   if (prompt.includes('[wait]')) {
     process.on('SIGINT', () => {
       if (prompt.includes('[ignore-int]')) return

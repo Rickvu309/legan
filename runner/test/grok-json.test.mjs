@@ -132,6 +132,18 @@ test('an error is told in the program’s own sentence without the lines around 
   assert.equal(last([{ type: 'error' }]).error, 'Grok Build stopped with an error. Try again.')
 })
 
+test('a refused sign-in is known by the number in the program’s own error, and only when no step is open', () => {
+  const told = message => ({ type: 'error', message })
+  const inside = (http_status, message = 'x') => told(`Internal error: ${JSON.stringify({ message, http_status }, null, 2)}`)
+  const refused = lines => {
+    const parse = createGrokParser({ cwd: '/w', sessionId: 's' })
+    for (const line of lines) parse(JSON.stringify(line))
+    return parse.refused()
+  }
+  const step = { type: 'tool_call', toolCallId: 'c1', toolName: 'write', rawInput: {} }
+  assert.deepEqual([[inside(401)], [step, inside(401)], [inside(403)], [inside('401')], [inside(500, '"http_status": 401')], [told('status 401')], [text('{"http_status": 401}')], []].map(refused), [true, false, false, false, false, false, false, false])
+})
+
 test('a reason that is known by its words travels with the failure, and gets the whole message', () => {
   const heard = []
   const failed = last([{ type: 'error', message: 'Not signed in. To authenticate, run:\n  grok login' }], { reasonOf: message => { heard.push(message); return { error: 'Sign in again.', reason: 'account_expired' } } })
