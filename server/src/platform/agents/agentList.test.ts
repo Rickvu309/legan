@@ -24,6 +24,10 @@ test('only Grok Build needs a sign-in that names its account and a certain Legan
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].needsFingerprint, AGENTS[id].runsFrom, AGENTS[id].buildsFrom, can(id, 'addresses')]), [[false, '0.2.30', null, true], [false, '0.2.34', null, true], [true, AGENTS.grok.runsFrom, AGENTS.grok.runsFrom, false]])
 })
 
+test('an agent that answers a Factory chat may also have text from others', () => {
+  assert.deepEqual(AGENT_IDS.filter(id => can(id, 'factoryChat') && !can(id, 'outsideText')), [])
+})
+
 test('an agent that is missing or not on the list can do nothing', () => {
   for (const agent of [null, undefined, '', 'third', 'Claude', 'constructor', 'toString', '__proto__']) {
     assert.equal(isAgent(agent), false, String(agent))
