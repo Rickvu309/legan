@@ -50,7 +50,7 @@ function idsOf(value: unknown): string[] {
   return Array.isArray(value) ? [...new Set(value.map(str).filter(Boolean))].slice(0, MAX_ITEMS) : []
 }
 
-async function templateOf(records: WorkspaceHandle, accountId: AccountId, doc: DocState) {
+async function templateOf(records: WorkspaceHandle, accountId: AccountId, doc: Pick<DocState, 'kind' | 'data'>) {
   const templateId = doc.kind === 'document' ? str(doc.data['template']) : ''
   const template = templateId ? live(await records.get(accountId, TEMPLATES_COLLECTION, templateId)) : null
   const values = doc.data['fields'] && typeof doc.data['fields'] === 'object' ? (doc.data['fields'] as Record<string, unknown>) : {}
@@ -145,7 +145,7 @@ export async function titleBesideTemplate(records: WorkspaceHandle, accountId: A
   return named || opensWithSection(body, outline.value) ? '' : title
 }
 
-export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {
+export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: Pick<DocState, 'kind' | 'data'>): Promise<DocxTemplate | null> {
   const { templateId, template, values, guidelines } = await templateOf(records, accountId, doc)
   if (!template) return null
   const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, cut(v, VALUE_CHARS)]] : [])))
