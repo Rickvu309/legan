@@ -247,3 +247,10 @@ test('a work order in line asks for nothing, unless only the person can end its 
   assert.deepEqual(steps({ kind: 'not_merged', order: 'x' }), ['See why it waits'])
   assert.deepEqual(steps({ kind: 'refused', reason: 'r', text: 'No.' }), ['See why it can’t start'])
 })
+
+test('accepted work that only a new build can deliver asks for a build', () => {
+  const step = (reason: string) => needsYou(facts({ orders: [{ ...order, stage: 'delivery_failed', repository: 'github.com/k/p', latestDelivery: 'd1' }], blueprints: [], deliveries: [{ id: 'd1', order: order.id, state: 'failed', reason, pullRequest: null } as WorkDelivery] })).map(one => one.step)
+  assert.deepEqual(step('gh_signed_out'), ['Deliver it again'])
+  assert.deepEqual(step('commit_missing'), ['Build it again'])
+  assert.deepEqual(step('machine_revoked'), ['Build it again'])
+})
