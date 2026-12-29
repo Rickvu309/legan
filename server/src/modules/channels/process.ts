@@ -74,7 +74,7 @@ function creationTime(value: unknown): number {
 export function createProcessor({ platform, conversation, records, stored, work, queue, channels, steps }: Deps) {
   const { db, log } = platform
   const origin = 'server:channels'
-  const shortReplies = createShortReplies({ conversation, channels, work })
+  const shortReplies = createShortReplies({ platform, conversation, channels, work })
 
   async function liveIssue(accountId: AccountId, id: string, tx?: Tx): Promise<boolean> {
     return (await records.issue(accountId, id, { tx })) !== null
@@ -298,7 +298,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { tooLarge } = m
     const regular = adapter.repeats === 'always' || m.attachments.length > 0
     const repeat = !tooLarge && (regular || (continued && adapter.repliesByMessage)) ? await repeatOf(claim, m, continued, !regular) : null
-    if (repeat && shortReplies.meantBy(claim, m) !== 'thanks') return finishRepeat(claim, repeat)
+    if (repeat && !(await shortReplies.isNoRepeat(claim, m, repeat))) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
     if (!placed || (!placed.bare && !(await db.tx(tx => isAllThere(platform, tx, claim))))) {
@@ -308,7 +308,10 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { itemId, joined, instead, created, bare, quiet, settled } = placed
     if (settled) {
       if (settled.is === 'how_far') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: true, blockedBy: settled.run, created, quiet: true }, notes)
-      else await queue.finishInbound(claim, itemId)
+      else {
+        if (settled.is === 'stop') await db.tx(tx => platform.outbox.add(tx, NOTICE_TOPIC, claim.id, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created } satisfies Notice))
+        await queue.finishInbound(claim, itemId)
+      }
       log.info('channels.short_reply', { inboundId: claim.id, workItemId: itemId, is: settled.is, accountId: claim.accountId })
       return
     }

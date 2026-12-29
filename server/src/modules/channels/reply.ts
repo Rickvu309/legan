@@ -489,7 +489,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function settled({ accountId, runId, converts }: Pick<RunSettled, 'accountId' | 'runId' | 'converts'>, tried: Tried): Promise<void> {
-    const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null }>('select work_item_id, stopped_by from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
+    const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null; stopped_in: string | null }>('select work_item_id, stopped_by, (select channel from channels_inbound where id = stopped_by) as stopped_in from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const run = await work.get(accountId, runId as RunView['id'])
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
     if (!rows[0] && isStep(run.requestId)) return
@@ -505,7 +505,9 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const isDeleted = async () => !(await records.issue(accountId, workItemId))
     const isListed = run.state === 'stopped' && !!rows[0]?.stopped_by && ((!run.unchecked && !held) || (await isDeleted()))
-    const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
+    const stoppedIn = rows[0]?.stopped_in ?? null
+    const isToldThere = (t: { channel: string; chats: boolean }): boolean => (stoppedIn !== null && !channels.of(stoppedIn).adapter.chats ? t.channel === stoppedIn : t.chats)
+    const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && isToldThere(t)))
     if (!to.length) return
     const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
@@ -531,15 +533,16 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function notice(n: Notice): Promise<void> {
-    const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
+    const from = await db.query<{ channel: string; notes: string[]; why: string | null; hasStopped: boolean }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why, coalesce(outcome->>'stopped' = id, false) as \"hasStopped\" from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
     const key = keyOfNotice(n)
     const asNew = n.joined === 'newest' ? ' To make this a new issue instead, send /new and your request.' : ''
+    const hasStopped = from.rows.some(row => row.hasStopped)
     const isHowFar = n.busy && n.quiet === true && !n.bare
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = isHowFar ? 'Legan has not finished your request yet. Open Legan to see it.' : n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
+      const text = hasStopped ? 'Stopped the work on one of your issues. Open Legan to see it.' : isHowFar ? 'Legan has not finished your request yet. Open Legan to see it.' : n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [], closed: true }, 'legan')
       return
     }
@@ -555,7 +558,9 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const lost = again?.chosen.filter(id => !run?.chosen.includes(id)).length ?? 0
     const without = lost ? ` This time I can’t change the document${lost > 1 ? 's' : ''} from before.` : ''
     let text: string | null = null
-    if (n.repeat) {
+    if (hasStopped) {
+      text = `Stopped ${item}. Reply with what to do next.`
+    } else if (n.repeat) {
       text = `You already sent this. It is ${item}.`
     } else if (n.refused) {
       text = (from.rows.flatMap(row => row.why ?? []).join('').replace(ITEM, () => item) + (n.busy ? '' : notes)).trim()

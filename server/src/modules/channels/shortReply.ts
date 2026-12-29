@@ -1,33 +1,67 @@
-import type { Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Channels, Standard } from './channel.ts'
+import { lookAtQuiet } from './late.ts'
 import type { InboundClaim } from './queue.ts'
+import { ENDED_BY } from './steps.ts'
 
-export type Settled = { is: 'thanks' } | { is: 'how_far'; run: string | null }
+export type Settled = { is: 'thanks' | 'stop' } | { is: 'how_far'; run: string | null }
+
+type Message = Standard<unknown>
 
 const UNDER_WAY = new Set(['queued', 'running', 'stopping'])
 
-export function createShortReplies({ conversation, channels, work }: { conversation: Pick<BotHandle, 'shortReply'>; channels: Channels; work: Pick<RunsHandle, 'latestForIssue'> }) {
-  function meantBy(claim: InboundClaim, m: Standard<unknown>): ReturnType<BotHandle['shortReply']> {
+export function createShortReplies({ platform, conversation, channels, work }: { platform: Pick<Platform, 'db' | 'outbox'>; conversation: Pick<BotHandle, 'shortReply'>; channels: Channels; work: Pick<RunsHandle, 'latestForIssue' | 'going' | 'stopTogether'> }) {
+  const { db } = platform
+
+  function meantBy(claim: InboundClaim, m: Message): ReturnType<BotHandle['shortReply']> {
     const { adapter } = channels.of(claim.channel)
     if (claim.kind === 'step' || claim.album.length || m.attachments.length || m.tooLarge || (adapter.chats && m.origin !== 'own')) return null
     if (!conversation.shortReply(m.text.split('\n').find(line => line.trim()) ?? '')) return null
-    return conversation.shortReply(adapter.ownWords(claim.payload))
+    const meant = conversation.shortReply(adapter.ownWords(claim.payload))
+    return meant === 'stop' && adapter.chats ? null : meant
   }
 
-  async function settle(tx: Tx, claim: InboundClaim, m: Standard<unknown>, itemId: string): Promise<Settled | null> {
+  async function startedOn(q: Queryable, accountId: AccountId, itemId: string, tx?: Tx): Promise<RunId[]> {
+    const { rows } = await q.query<{ run_id: string }>('select run_id from channels_runs where account_id = $1 and work_item_id = $2 order by created_at desc', [accountId, itemId])
+    const newest = await work.latestForIssue(accountId, itemId, { startedBy: accountId, ...(tx && { tx }) })
+    return [...new Set([...rows.map(row => row.run_id), ...(newest?.runId ? [newest.runId] : [])])] as RunId[]
+  }
+
+  async function stop(tx: Tx, { id, accountId }: InboundClaim, itemId: string): Promise<boolean> {
+    const { rowCount: waited } = await tx.query(
+      `update channels_inbound set waits_for = null, step = null, outcome = ${ENDED_BY('$3')} where id in (
+         select id from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and run_id is null and seq < (select seq from channels_inbound where id = $3) order by seq for update)`,
+      [accountId, itemId, id],
+    )
+    const together = await work.stopTogether(tx, accountId, await startedOn(tx, accountId, itemId, tx), () => true)
+    if (!waited && !together.length) return false
+    await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, together.map(({ asked }) => asked), id])
+    await tx.query("update channels_inbound set outcome = coalesce(outcome, '{}') || jsonb_build_object('stopped', id) where id = $1", [id])
+    await lookAtQuiet(platform, tx, accountId)
+    return true
+  }
+
+  async function settle(tx: Tx, claim: InboundClaim, m: Message, itemId: string): Promise<Settled | null> {
     const meant = meantBy(claim, m)
-    if (meant !== 'thanks' && meant !== 'how_far') return null
-    const { rows: [own] } = await tx.query<{ begun: boolean }>('select run_id is not null or waits_for is not null as begun from channels_inbound where id = $1', [claim.id])
+    if (!meant) return null
+    const { rows: [own] } = await tx.query<{ begun: boolean; hasStopped: boolean }>(`select run_id is not null or waits_for is not null as begun, coalesce(outcome->>'stopped' = id, false) as "hasStopped" from channels_inbound where id = $1`, [claim.id])
+    if (own?.hasStopped) return { is: 'stop' }
     if (own?.begun) return null
     const latest = await work.latestForIssue(claim.accountId, itemId, { tx })
     if (latest?.state === 'waiting_input') return null
+    if (meant === 'stop') return (await stop(tx, claim, itemId)) ? { is: 'stop' } : null
     if (meant === 'thanks') return { is: 'thanks' }
     if (UNDER_WAY.has(String(latest?.state))) return { is: 'how_far', run: latest?.runId ?? null }
     const { rowCount } = await tx.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and status <> 'failed' limit 1", [claim.accountId, itemId])
     return rowCount ? { is: 'how_far', run: null } : null
   }
 
-  return { meantBy, settle }
+  async function isNoRepeat(claim: InboundClaim, m: Message, itemId: string): Promise<boolean> {
+    const meant = meantBy(claim, m)
+    return meant === 'thanks' || (meant === 'stop' && (await work.going(claim.accountId, await startedOn(db, claim.accountId, itemId))).length > 0)
+  }
+
+  return { settle, isNoRepeat }
 }
