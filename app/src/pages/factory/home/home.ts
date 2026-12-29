@@ -225,7 +225,7 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
 export const buildingNow = (facts: HomeFacts): HomeRow[] => facts.orders.filter(one => factsOf(one.stage).group === 'Working').map(order => {
   const attempt = latestAttempt(facts, order)
   const machine = attempt?.target.machineName
-  const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? attempt && holdOf(attempt, byId(facts.runs).get(attempt.run)) ? HELD : 'Waiting for a computer' : attempt?.state === 'stopping' ? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
+  const step = order.stage === 'delivering' ? 'Opening the pull request' : order.stage === 'queued' ? attempt && holdOf(attempt, byId(facts.runs).get(attempt.run)) ? HELD : 'Waiting for a computer' : order.stage !== 'running' ? factsOf(order.stage).words : attempt?.state === 'stopping' ? 'Stopping' : machine ? `Building on ${machine}` : 'Building'
   return { ...orderRow(facts, order, step), at: attempt?.startedAt ?? changedAt(order) }
 }).toSorted(newest)
 
