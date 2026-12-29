@@ -14,6 +14,7 @@ const PROXIES = /^(?:https?|all|no)_proxy$/i
 const NOT_STARTED = 'Legan starts Grok Build only inside the safety sandbox of this computer, so it didn’t start it.'
 
 const problem = (error, reason) => Object.assign(new Error(error), { reason })
+const PLACES = ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH']
 const quoted = text => `'${String(text).replaceAll("'", `'\\''`)}'`
 const isProgram = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
 const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [resolve(file)].find(isProgram) ?? null : path.split(delimiter).filter(Boolean).map(folder => join(folder, file)).find(isProgram) ?? null
@@ -46,15 +47,15 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   const kept = KEPT.map(name => join(home, name))
   if (!kept.every(path => existsSync(path))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
+  const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
   const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, reach })
   try {
     const at = MAC ? door.port : INNER
     const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
     const start = contained(`${ways}exec ${[program, ...args].map(quoted).join(' ')}`, {
       folder, temp, ownHome: join(home, 'home'), writes: [home], kept, online: false, ports: [at, ...ports],
-      reads: [program, dirname(process.execPath), import.meta.dirname, env.GROK_AUTH_PATH, ...reads].filter(Boolean),
+      reads: [program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
     })
-    const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)))
     const address = `http://127.0.0.1:${at}`
     return {
       start: { file: start.file, args: start.args, cwd: start.cwd, env: { ...others, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
