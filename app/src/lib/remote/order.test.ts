@@ -12,14 +12,17 @@ async function page(role: Role, refuses: string | null = null) {
   const rows = new Map<string, { data: Data | null; rev: number }>([
     ['labels/old', { data: { id: 'old', name: 'Old', color: '#112233' }, rev: 1 }],
     ['issues/A-1', { data: { id: 'A-1', title: 'One' }, rev: 1 }],
+    ['teams/ops', { data: { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamOps', access: 'private', archived: false }, rev: 1 }],
     ['projects/p1', { data: { id: 'p1', name: 'First' }, rev: 1 }],
     ['agentSessions/c1', { data: { id: 'c1', title: 'A chat', project: 'p1', mine: true, activities: [], runs: [] }, rev: 1 }],
   ])
   const sent: string[] = []
+  const bodies: (Data | undefined)[] = []
   let seq = 0
   const answer = (body: unknown) => ({ status: 200, ok: true, json: async () => body })
   const write = ({ mutationId, op, collection, id, data }: Sent) => {
     sent.push(`${op} ${collection}/${id}`)
+    bodies.push(data)
     if (collection === 'storeOrder' && id !== 'inbox' && role !== 'Owner') return { mutationId, status: 'refused', reason: 'not_found' }
     if (collection === 'agentSessions' && refuses) return { mutationId, status: 'refused', reason: refuses }
     const was = rows.get(`${collection}/${id}`)
@@ -32,7 +35,7 @@ async function page(role: Role, refuses: string | null = null) {
     return answer({ results: (JSON.parse(init.body!) as { mutations: Sent[] }).mutations.map(write) })
   }) as unknown as ClientOptions['fetch']
   class Stream { onerror = null; addEventListener() {} close() {} }
-  const starts = () => ({ labels: [], issues: [], projects: [], inbox: [], agentSessions: [] })
+  const starts = () => ({ labels: [], issues: [], projects: [], inbox: [], agentSessions: [], teams: [] })
   let state: Record<string, Data[]> = starts()
   const heard = new Set<() => void>()
   const update = (fn: (s: typeof state) => Partial<typeof state>) => {
@@ -50,7 +53,7 @@ async function page(role: Role, refuses: string | null = null) {
     for (let i = 0; i < 5; i++) { await client.idle(); await setImmediate() }
     return { sent: [...sent], refused: refused.splice(0) }
   }
-  return { act, state: () => state, stored: (k: string) => rows.get(k)?.data }
+  return { act, bodies, state: () => state, stored: (k: string) => rows.get(k)?.data }
 }
 
 const ACTIONS = {
@@ -101,4 +104,11 @@ test('a move the server refuses puts the chat back into its project and is told 
       assert.equal(state()['agentSessions']![0]!['project'], 'p1')
     }
   }
+})
+
+test('joining a team that came without its members sends the one field and no list', async () => {
+  const { act, bodies } = await page('Owner')
+  const join = (s: Record<string, Data[]>) => ({ teams: s['teams']!.map(one => ({ ...one, joined: true })) })
+  assert.deepEqual(await act(join), { sent: ['patch teams/ops'], refused: [] })
+  assert.deepEqual(bodies, [{ joined: true }])
 })

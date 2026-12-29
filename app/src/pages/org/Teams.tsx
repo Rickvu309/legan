@@ -24,6 +24,7 @@ type AccessChoice = [TeamAccess, string, string]
 const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
+  if (!join && !team.members) return
   if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
   const change = () => update(s => joinTeam(s, team.id, me.id, join))
   const say = () => toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
@@ -37,7 +38,7 @@ function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   const p = usePopover<HTMLButtonElement>()
   return (
     <span onClick={e => e.stopPropagation()}>
-      {team.joined && team.members && !team.members.some(m => m !== me?.id) ? (
+      {team.joined && !team.members?.some(m => m !== me?.id) ? (
         <span className="ojoined" style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
       ) : team.joined ? (
         <>
