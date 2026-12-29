@@ -2,6 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
@@ -27,6 +28,7 @@ type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
+  agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   connection(c: Context<Env>): Promise<Connection>
@@ -615,6 +617,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return result.rows.length === 1
       })
     },
+    agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you in this workspace yet. Choose another agent.` }),
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {
       const { rows } = await db.query<{ id: AccountId }>('select account_id as id from identity_workspaces where $1::text is null or account_id > $1 order by account_id limit $2', [after, limit])
