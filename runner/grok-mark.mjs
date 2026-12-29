@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { GROK_GREETING, RENEW_WITHIN_S, grokCheckEnv, grokEmptyFolder, grokLeaves, grokLook, grokState, grokUse, renewsWithin } from './grok-account.mjs'
+import { isBusy } from './in-use.mjs'
 import { startKept } from './launch.mjs'
 
 const LIMIT_MS = 30_000
@@ -130,7 +131,7 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, r
       return Promise.race([answer, ends])
     }
     const methods = over.aborted ? null : (await question('initialize', GROK_GREETING))?.result?.authMethods
-    if (busy) return { state: 'busy' }
+    if (busy) return { state: isBusy(busy) ? 'busy' : 'unclear' }
     greeted = !!methods
     if (!Array.isArray(methods)) return { state: 'unclear' }
     if (!methods.some(method => method?.id === 'cached_token')) return { state: 'out' }
@@ -162,7 +163,7 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, r
 
 export async function grokNamed({ command, scratch, seal, signal, answerMs, waitMs, limitMs = LIMIT_MS, againMs = AGAIN_MS, lateMs = LATE_MS, working = false }) {
   const { state, busy } = working ? { busy: 'run' } : await grokState({ command, scratch, signal, answerMs, waitMs })
-  if (busy && busy !== 'run') return { state: 'busy' }
+  if (busy && busy !== 'run') return { state: isBusy(busy) ? 'busy' : 'unclear' }
   if (!busy && state !== 'signed_in') return { state: state === 'signed_out' ? 'out' : state === 'key' ? 'key' : 'unclear' }
   for (let looks = 0; looks < LOOKS && !signal?.aborted && !grokLeaves(); looks++) {
     const look = grokLook()

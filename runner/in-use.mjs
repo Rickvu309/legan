@@ -57,6 +57,8 @@ async function others(folder, kind, own, knows) {
   return null
 }
 
+export const isBusy = why => ['check', 'ask', 'run'].includes(why)
+
 export const dropUse = ({ folder }, mark) => { try { rmSync(join(folder, mark), { force: true }) } catch {} }
 
 function write(folder, path, note) {
@@ -72,7 +74,7 @@ function write(folder, path, note) {
 export async function takeUse({ folder, kind, waitMs }, mark, over = () => false, { boot = bootOf, start = startOf, startNow = startOfLiving } = {}) {
   const path = join(folder, mark)
   const [started, booted] = [await known(() => start(process.pid)), await known(boot)]
-  if (!started || !booted) return 'unknown'
+  if (!started || !booted || over()) return 'unknown'
   const note = JSON.stringify({ kind, pid: process.pid, started, boot: booted })
   for (const last = performance.now() + waitMs; ;) {
     write(folder, path, note)
