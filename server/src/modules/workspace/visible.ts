@@ -85,12 +85,28 @@ export async function visibleIn(tx: Tx, reader: Reader, membershipIn: Membership
   return gate ? (await gate.filter(rows)).map(item => item.record) : []
 }
 
+export type Sources = { ids: readonly string[]; project: string | null }
+
+async function storedIn(tx: Tx, workspace: Reader['workspace'], { ids, project }: Sources): Promise<WorkspaceRecord[]> {
+  const { rows } = await tx.query<Omit<WorkspaceRecord, 'rev'> & { rev: string }>(
+    `select collection, id, data, rev, deleted from workspace_records where account_id = $1 and not deleted
+     and ((collection in ('issues', 'documents') and id = any($2::text[])) or (collection = 'projects' and id = $3))`,
+    [workspace, ids, project],
+  )
+  return rows.map(row => ({ ...row, rev: Number(row.rev) }))
+}
+
 export async function openBeside(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, issue: string, documents: readonly string[]): Promise<ReadonlySet<string>> {
-  const rows = [['issues', issue] as const, ...documents.map(id => ['documents', id] as const)].map(([collection, id]): WorkspaceRecord => ({ collection, id, data: {}, rev: 1, deleted: false }))
-  const open = new Set(documents)
-  if (!open.size) return open
+  if (!documents.length) return new Set()
+  const isAsked = ({ collection, id }: WorkspaceRecord) => (collection === 'issues' ? id === issue : documents.includes(id))
+  const rows = (await storedIn(tx, workspace, { ids: [issue, ...documents], project: null })).filter(isAsked)
+  const hasIssue = rows.some(({ collection }) => collection === 'issues')
+  const open = new Set(hasIssue ? rows.flatMap(({ collection, id }) => (collection === 'documents' ? [id] : [])) : [])
   for (const { person } of await people.membersIn(tx, workspace)) {
-    const visible = await visibleIn(tx, { workspace, person }, people.membershipIn, rows)
+    const gate = await gateIn(tx, { workspace, person }, people.membershipIn)
+    if (!gate) continue
+    if (soleOwner(gate.membership)) return new Set(documents)
+    const visible = (await gate.filter(rows)).map(({ record }) => record)
     if (!visible.some(({ collection }) => collection === 'issues')) continue
     const read = new Set(visible.flatMap(({ collection, id }) => (collection === 'documents' ? [id] : [])))
     for (const id of open) if (!read.has(id)) open.delete(id)
@@ -98,15 +114,8 @@ export async function openBeside(tx: Tx, workspace: Reader['workspace'], people:
   return open
 }
 
-export type Sources = { ids: readonly string[]; project: string | null }
-
 export async function sourcesOpenIn(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, place: unknown, { ids, project }: Sources): Promise<boolean> {
-  const { rows } = await tx.query<WorkspaceRecord>(
-    `select collection, id, case when collection = 'projects' then data else '{}'::jsonb end as data, 1 as rev, false as deleted
-     from workspace_records where account_id = $1 and not deleted
-     and ((collection in ('issues', 'documents') and id = any($2::text[])) or (collection = 'projects' and id = $3))`,
-    [workspace, ids, project],
-  )
+  const rows = await storedIn(tx, workspace, { ids, project })
   const isThere = (id: string, isProject: boolean) => rows.some(row => row.id === id && (row.collection === 'projects') === isProject)
   if (!ids.every(id => isThere(id, false)) || (project !== null && !isThere(project, true))) return false
   const roleIn = await documentRolesIn(tx, workspace)

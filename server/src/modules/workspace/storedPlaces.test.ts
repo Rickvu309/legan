@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { workspace, type Mutation } from './index.ts'
+
+async function setup(t: TestContext) {
+  const { app, platform } = await testApp([identity, workspace])
+  t.after(() => platform.close())
+  const { db } = platform
+  const people = identity.start(platform, () => { throw new Error('Unexpected dependency') })
+  const records = workspace.start(platform, <H extends object>() => people as unknown as H)
+  const { accountId: owner, headers } = await testSignIn(app, platform)
+  assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  const [member, colleague] = [(await testSignIn(app, platform)).accountId, (await testSignIn(app, platform)).accountId]
+  const members = membersFor(db, owner)
+  const together = async () => {
+    await members.allowSeveral()
+    for (const person of [member, colleague]) await members.join(person, 'Member')
+  }
+  let n = 0
+  const write = async (...changes: [op: Mutation['op'], collection: string, id: string, data?: Record<string, unknown>][]) => {
+    const results = await records.mutate(owner, 'browser', changes.map(([op, collection, id, data]) => ({ mutationId: `m${n++}`, op, collection, id, ...(data && { data }) }) as Mutation))
+    assert.deepEqual(results.map(({ status }) => status), changes.map(() => 'applied'))
+  }
+  await write(
+    ['put', 'teams', 'open', { access: 'open', members: ['mv'] }],
+    ['put', 'issues', 'call', { title: 'Record of the call', team: 'open', project: null }],
+    ['put', 'documents', 'shared', { owner: 'mv', visibility: 'Studio', team: 'open' }],
+    ['put', 'documents', 'closed', { owner: 'mv', visibility: 'Restricted' }],
+  )
+  const beside = async (issue: string, ...documents: string[]) => [...await db.tx(tx => records.openBeside(tx, owner, issue, documents))].toSorted()
+  return { db, records, owner, member, together, write, beside }
+}
+
+test('beside a work item or a document that is not there, no document is open', async t => {
+  const { together, write, beside } = await setup(t)
+  await together()
+  await write(['put', 'issues', 'gone', { title: 'Gone', team: 'open', project: null }], ['delete', 'issues', 'gone'], ['put', 'documents', 'deleted', { owner: 'mv', visibility: 'Studio', team: 'open' }], ['delete', 'documents', 'deleted'])
+  assert.deepEqual(await beside('call', 'shared', 'deleted', 'nowhere'), ['shared'])
+  for (const issue of ['gone', 'nowhere', 'shared']) assert.deepEqual(await beside(issue, 'shared'), [], issue)
+})
+
+test('for a person alone every document is open beside a work item', async t => {
+  const { write, beside } = await setup(t)
+  await write(['put', 'documents', 'deleted', { owner: 'mv', visibility: 'Restricted' }], ['delete', 'documents', 'deleted'])
+  for (const issue of ['call', 'nowhere']) assert.deepEqual(await beside(issue, 'closed', 'deleted', 'shared'), ['closed', 'deleted', 'shared'], issue)
+  assert.deepEqual(await beside('call'), [])
+})
