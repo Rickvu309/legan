@@ -23,6 +23,7 @@ const READ_FROM: Readonly<Record<string, readonly string[]>> = {
   [PROJECTS]: [TEAMS, ISSUES_COLLECTION],
   ...Object.fromEntries([...VIEWS, FEED].map(view => [view, [TEAMS, PROJECTS]])),
 }
+const MADE_FROM: Readonly<Record<string, readonly string[]>> = { [TEAMS]: [DOCUMENTS, ...VIEWS], [PROJECTS]: [DOCUMENTS] }
 const OWNERS: readonly unknown[] = ['owner', 'workspace', 'projectFiles']
 const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
 
@@ -34,7 +35,8 @@ function inRuns(mutations: readonly Mutation[]): Mutation[][] {
   const runs: Mutation[][] = []
   const written = new Set<string>()
   for (const m of mutations) {
-    const reads = Object.hasOwn(READ_FROM, m.collection) ? READ_FROM[m.collection]! : []
+    const readBy = (from: typeof READ_FROM) => (Object.hasOwn(from, m.collection) ? from[m.collection]! : [])
+    const reads = [...readBy(READ_FROM), ...(m.op === 'put' ? readBy(MADE_FROM) : [])]
     if (!runs.length || reads.some(collection => written.has(collection))) {
       runs.push([])
       written.clear()

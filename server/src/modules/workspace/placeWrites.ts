@@ -4,6 +4,7 @@ import type { Rule } from './documentWrites.ts'
 import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { applyBatch } from './mutate.ts'
 import { recordTooLarge } from './limits.ts'
+import { namedElsewhere } from './namedPlaces.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
 import { projectFilesIn } from './projectWrites.ts'
@@ -19,8 +20,8 @@ type Change = Parameters<typeof profileWrite>[3]
 type Decision = ReturnType<typeof profileWrite>
 type Asked = { m: Mutation; change: Change; stored: Data | null; rev: number }
 
-export const TEAMS = 'teams'
-export const PROJECTS = 'projects'
+export const TEAMS = 'teams' as const
+export const PROJECTS = 'projects' as const
 export const VIEWS: readonly string[] = ['savedViews', 'orgViews']
 export const FEED = 'teamActivity'
 const RULED: readonly string[] = [PEOPLE_COLLECTION, TEAMS, PROJECTS, ...VIEWS, FEED]
@@ -86,6 +87,8 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
       if (removed.kind === 'refused') return { refused: removed.as === 'missing' ? 'not_found' : m.op === 'put' ? 'forbidden' : 'deleted' }
       if (m.op !== 'put') return { refused: 'deleted' }
     }
+    const madePlace = !row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) ? m.collection : null
+    if (madePlace && await namedElsewhere(tx, reader, madePlace, m.id)) return { refused: 'not_found' }
     const decision = await decisionOn(asked)
     if (decision.kind === 'refused') return { refused: decision.as === 'missing' ? 'not_found' : 'forbidden' }
     if (m.op === 'delete' || !data) return { m }
