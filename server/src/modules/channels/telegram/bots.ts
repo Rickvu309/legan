@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type ModuleHandle, type Platform, type Tx } from '../../../platform/index.ts'
-import { hookSecret, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
+import { hookSecret, isStartCode, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
@@ -31,7 +31,7 @@ export type TelegramState = { available: false } | { available: true; bot: Teleg
 
 export type Points = 'here' | 'elsewhere' | 'unknown'
 
-export type Hook = { accountId: AccountId; botId: number; username: string; chatId: number | null; userId: number | null; startCode: string | null; secretHashes: string[]; connectedAt: Date }
+export type Hook = { accountId: AccountId; botId: number; username: string; chatId: number | null; userId: number | null; hookId: string; links(code: string): boolean; secretHashes: string[]; connectedAt: Date }
 
 export type OwnBot = { api: TelegramApi; botId: number; chatId: number | null; takesPresses: boolean }
 
@@ -98,12 +98,12 @@ function tokenOf(k: Uint8Array, row: BotRow): string | null {
   }
 }
 
-function view(k: Uint8Array, row: BotRow): TelegramBot {
+function view(k: Uint8Array, row: BotRow, now: Date): TelegramBot {
   return {
     username: row.username,
     connectedAt: row.connected_at.toISOString(),
     linked: row.linked_at ? { username: row.chat_username, linkedAt: row.linked_at.toISOString() } : null,
-    startUrl: row.chat_id === null ? `https://t.me/${row.username}?start=${startCode(k, row.hook_id)}` : null,
+    startUrl: row.chat_id === null ? `https://t.me/${row.username}?start=${startCode(k, row.hook_id, row.connected_at, now)}` : null,
   }
 }
 
@@ -285,7 +285,7 @@ export function createBots(platform: Platform): Bots {
       if (!k) return { available: false }
       const { rows } = await db.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])
       const row = rows[0]
-      return { available: true, bot: row ? view(k, row) : null }
+      return { available: true, bot: row ? view(k, row, clock.now()) : null }
     },
 
     async points(accountId) {
@@ -383,7 +383,7 @@ export function createBots(platform: Platform): Bots {
       }
       await showCommands(bot, me.id)
       log.info('channels.telegram_connected', { accountId, botId: me.id, replaced: previous ? Number(previous.bot_id) !== me.id : false })
-      return view(k, saved)
+      return view(k, saved, clock.now())
     },
 
     disconnect,
@@ -400,7 +400,8 @@ export function createBots(platform: Platform): Bots {
         username: row.username,
         chatId: row.chat_id === null ? null : Number(row.chat_id),
         userId: row.telegram_user_id === null ? null : Number(row.telegram_user_id),
-        startCode: row.chat_id === null ? startCode(k, row.hook_id) : null,
+        hookId: row.hook_id,
+        links: code => isStartCode(k, row.hook_id, code, clock.now()),
         secretHashes: [row.secret_hash, sha256(hookSecret(k, row.hook_id)), ...(row.old_secret_hash ? [row.old_secret_hash] : [])],
         connectedAt: row.connected_at,
       }
