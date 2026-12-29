@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { AgentId, WorkRunWith } from '../../../../../shared/index.ts'
-import { Button, Composer, Icon, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
-import { navigate } from '../../../lib/router.ts'
+import { Button, Composer, Icon, Inline, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
+import { hrefTo, navigate } from '../../../lib/router.ts'
 import { holdComposer } from './newChat.ts'
 import { update, useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -18,12 +18,13 @@ import { chosenModel, onComputer, pickFor, runModel, sentModel, touched } from '
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
-import { sendReason } from './sendReason.ts'
+import { placeFor, sendReason } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine } from '../AccountLine.tsx'
 import { useWorkTarget } from '../workTarget.ts'
-import { NEW_WORK, pickedHere, type Touched } from '../pick.ts'
+import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
+import { NEW_WORK, pickedHere, startPick, type Touched } from '../pick.ts'
 import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
@@ -180,7 +181,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [text, setText] = useDraft('work')
   const picked = useStore(s => s.workView?.runWith) ?? NO_PICK
   const { agent = null, model = null } = picked
-  const own = agent ? picked as Touched : null
+  const [selected, setSelected] = useState<Touched | null>(null)
+  const own = selected ?? (agent ? picked as Touched : null)
   const [project, setProject] = useState(initial?.project || null)
   const [issueId, setIssueId] = useState(initial?.issue || linked || null)
   const [linkedSeen, setLinkedSeen] = useState(linked)
@@ -240,7 +242,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
   const { synced, list: computers, chosen, target, agentIds, agentsOn, waiting: waits, refused, uses } = useWorkTarget({
-    kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, sources, files: uploads.ready, ...(!existing && { pick: pickFor({ pick: own }) }),
+    kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, sources, files: uploads.ready, pick: selected ? startPick(selected) : existing ? null : pickFor({ pick: own }),
   })
   const pickIssue = (id: string | null) => {
     setIssueId(id)
@@ -265,7 +267,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const checking = synced && !!chosen && !chosen.lastSeenAt
   const checkingWidth = useRef(0)
   const measureChecking = (el: HTMLElement | null) => { if (el && checking) checkingWidth.current = el.getBoundingClientRect().width }
-  const runWith = (id: AgentId, value: string | null = null, machine = own?.machine) => { update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value, ...(machine && { machine }) } } })) }
+  const runWith = (id: AgentId, value: string | null = null, machine = own?.machine) => {
+    setSelected(null)
+    update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value, ...(machine && { machine }) } } }))
+  }
   const pickModel = (id: AgentId, value: string) => {
     pickedHere(NEW_WORK, id)
     runWith(id, value)
@@ -281,7 +286,14 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   }
   const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused } })
   const blocked = !!reason?.blocked
-  const settle = () => (reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? modelSlot.current?.querySelector('button')?.click() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer())
+  const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
+  const settle = () => {
+    if (outside) {
+      if (!outside.account) return navigate(COMPUTER_LINK)
+      return outside.choose(pick => { setSelected(pick); focusText() })
+    }
+    return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? modelSlot.current?.querySelector('button')?.click() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
+  }
 
   const opened = (id: string, background: boolean) => {
     if (!background) {
@@ -303,8 +315,9 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: sends, touched: existing ? null : touched(choice, own), sources, addedByHand, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: selected?.agent ?? runsWith, model: selected ? null : sends, touched: selected ?? (existing ? null : touched(choice, own)), sources, addedByHand, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
+      setSelected(null)
       uploads.clear()
       setSources([])
       setText('')
@@ -336,7 +349,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
 
   const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
   const minWidth = checkingWidth.current || undefined
-  const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={existing} issueId={issue?.id} checking={checking} chosen={chosen} uses={uses} agentIds={agentIds}
+  const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={selected ? null : existing} issueId={issue?.id} checking={checking} chosen={chosen} uses={uses} agentIds={agentIds}
     runsWith={runsWith} runs={runs} target={target} offered={sends !== null} usual={usual} onPick={pickModel} onAdd={addComputer} measureChecking={measureChecking} />
 
   const issueProject = issue && workspace.projects.find(p => p.id === issue.project)
@@ -379,6 +392,12 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           submitLabel={busy ? 'Open chat' : existing ? 'Continue chat' : code ? 'Start coding' : 'Start chat'}
           footerLeft={<><span ref={modelSlot} className="as-model-slot" style={{ minWidth }}>{modelChip}</span>{projectChip}</>}
           footerRight={tools} />
+        {!writing && outside && <Inline wrap padding={2}>
+          <span>{outside.help ?? reason?.text}</span>
+          {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
+          <OutsidePlace place={outside.place} />
+        </Inline>}
+        {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}
         {(remote || code) && !writing && <AccountLine uses={uses} className="as-hero-uses" />}
         {!writing && !text && !issue && <HomeShelf onStart={start} />}
       </div>

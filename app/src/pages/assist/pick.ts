@@ -4,7 +4,7 @@ import { AGENTS, AGENT_IDS, agentOf, knowsAgent, modelsOf } from '../../lib/agen
 
 export type ByHand = { chosen?: true }
 
-export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined } & ByHand
+export type Touched = { source?: string; agent: AgentId; model: string | null; machine?: string | null | undefined } & ByHand
 
 export const byHand = (agent: AgentId): ByHand => (AGENTS[agent].byChoice ? { chosen: true } : {})
 
@@ -24,12 +24,12 @@ export const byHandAt = (place: string, agent: AgentId): ByHand => (clicks.get(p
 
 type Ran = { agent?: AgentId | undefined; asked: string | null; source: string | null }
 
-export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched
+export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { source: touched.source, ...(touched.chosen && { chosen: true }) } : touched
   ? { agent: touched.agent, model: touched.model, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
   : null
 
 export function followUpPick(ran: Ran | null, sessionModel: string | null | undefined, touched: Touched | null = null): SourcePick | null {
-  if (touched && (touched.machine || touched.agent !== ran?.agent)) return startPick(touched)
+  if (touched && (touched.source || touched.machine || touched.agent !== ran?.agent)) return startPick(touched)
   if (isAddress(ran?.source)) return null
   const model = touched?.model ?? sessionModel
   if (!ran?.agent || !model || model === ran.asked) return null

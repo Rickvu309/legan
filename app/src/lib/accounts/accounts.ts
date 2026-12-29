@@ -16,6 +16,7 @@ export type Account = {
   computer: Computer | null
   on: (now: Date) => string | null
   called: 'account' | 'address' | 'hub'
+  planSignIn?: boolean
   offered: boolean
   short: string | null
   stops: string | null
@@ -41,6 +42,7 @@ function fromSignIn({ source, agent, label, who, held, situation, takesWork, sta
     source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null, hub: null, lost: null,
     name: label === who ? who : `${label}, ${who}`,
     computer: held[0]?.computer ?? null,
+    planSignIn: held.every(one => one.account.method === AGENTS[agent].planSignIn?.method && !one.account.address?.custom),
     stops: takesWork ? null : situation === 'ready' ? 'Its computer is paused' : state,
     mayStillWork: situation === 'expired',
     canPick: !NOT_OFFERED.has(situation),

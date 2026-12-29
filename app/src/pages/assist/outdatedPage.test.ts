@@ -13,6 +13,7 @@ const standIns = new Map([
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
   ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
+  ['/assist/outsideChoice.tsx', 'export const OutsidePlace = null, useOutsideChoice = () => ({})'],
 ])
 const hooks = registerHooks({
   load(url, context, next) {
@@ -91,5 +92,5 @@ test('Run again refused because this page is out of date says to reload it', asy
   oldPage(t)
   update({ agentSessions: [chatOn(null)] } as unknown as Parameters<typeof update>[0])
   await runAgain('ses-old')
-  assert.equal(getState().refusedRuns?.['ses-old'], RELOAD)
+  assert.equal(getState().refusedRuns?.['ses-old']?.text, RELOAD)
 })
