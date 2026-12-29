@@ -35,7 +35,7 @@ import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
 import { afterSearch, buildsSlides, CHAT_TOOLS_PATH, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, endsUnnamed, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -365,7 +365,7 @@ const endedBy = (name: string, change: MachineChange): { reason: string; error: 
     : { reason: 'machine_revoked', error: `${name} is no longer linked to Legan, so this work ended. Connect it again, or choose another computer, then run it again.` }
 
 export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
-export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'unnamed'; onlyBuilds?: boolean; at: string }
+export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'unnamed'; unnamed?: SourcePlace['unnamed']; onlyBuilds?: boolean; at: string }
 
 export const HUB_MOVED_TOPIC = 'runs.hub.moved'
 export const FILES_LOOKED_TOPIC = 'runs.files.looked'
@@ -380,16 +380,17 @@ const HUB_MOVED_RETRY_MS = 1000
 type Joining = Parameters<Parameters<MachinesHandle['onJoining']>[0]>[1]
 const hubMoveLater = (error: string) => Object.assign(new Error(error), { retryAfterMs: HUB_MOVED_RETRY_MS })
 
-const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string, what: string, again: string, page: string) => string> = {
+const ACCOUNT_ENDED: Record<SignInEnded, (name: string, what: string, again: string, page: string) => string> = {
   signed_out: (name, what, again) => `${name} was signed out, so this ${what} ended. Sign in there again, then ${again}.`,
   expired: (name, what, again) => `The sign-in of ${name} expired, so this ${what} ended. Sign in there again, then ${again}.`,
   changed: (name, what, again, page) => `Another account signed in to ${name}, so this ${what} ended. Connect it in ${page} if Legan may use it, then ${again}.`,
   disconnected: (name, what, again, page) => `${name} was disconnected from Legan, so this ${what} ended. Connect it again in ${page}, or choose another one, then ${again}.`,
-  unnamed: (name, what, again) => `${name} no longer says which account it uses, so this ${what} ended. Check the sign-in there, then ${again}.`,
 }
 
-const accountEnding = (state: AccountEnded['state'], name: string, row: KindRow) =>
-  ({ reason: `account_${state}`, error: ACCOUNT_ENDED[state](name, row.work ? 'build' : 'work', row.work ? 'build again' : 'try again', computersPage(kindOf(row))) })
+function accountEnding({ state, unnamed }: Pick<AccountEnded, 'state' | 'unnamed'>, name: string, row: KindRow) {
+  const [what, again] = row.work ? ['build', 'build again'] as const : ['work', 'try again'] as const
+  return { reason: `account_${state}`, error: state === 'unnamed' ? endsUnnamed(unnamed, name, what, again) : ACCOUNT_ENDED[state](name, what, again, computersPage(kindOf(row))) }
+}
 
 type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
 
@@ -3221,7 +3222,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const signIn = signInOf(row)
         const ended = signIn?.lostName ? 'unnamed' : ENDED_STATE[signIn?.refusal ?? '']
         if (ended) {
-          await endWithoutRunner(tx, row, accountEnding(ended, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
+          await endWithoutRunner(tx, row, accountEnding({ state: ended, unnamed: signIn?.unnamed ?? undefined }, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
           continue
         }
         if (listedAgent(row.agent)?.needsFingerprint && (signIn?.refusal === 'account_unnamed' || !poll.agents.some(a => a.id === row.agent && !a.problem))) {
@@ -4055,7 +4056,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
-  async function accountEnded({ account, accountId, machine, agent = undefined, state, onlyBuilds = false, at }: AccountEnded) {
+  async function accountEnded({ account, accountId, machine, agent = undefined, state, unnamed = undefined, onlyBuilds = false, at }: AccountEnded) {
     const computer = await machines.get(accountId, machine)
     await db.tx(async tx => {
       const { rows } = await tx.query<RunRow>(
@@ -4068,7 +4069,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       for (const row of rows) {
         const name = `${nameOf(row.agent)} on ${computer ? `“${computer.name}”` : 'the account’s computer'}`
         if (row.state === 'queued' && !row.work) await save(tx, Object.assign(row, { lease_hash: null }))
-        else await endWithoutRunner(tx, row, accountEnding(state, name, row))
+        else await endWithoutRunner(tx, row, accountEnding({ state, unnamed }, name, row))
       }
       if (rows.length) await wake.notify(tx, accountId)
     })

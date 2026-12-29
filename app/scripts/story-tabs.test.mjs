@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CLEAR_EVERY, checkInTabs, keepBuilt, tabsFor } from './story-tabs.mjs'
+import { CLEAR_EVERY, checkInTabs, keepBuilt, openStory, tabsFor } from './story-tabs.mjs'
 
 async function run(count, tabs = ['a', 'b']) {
   const log = Object.fromEntries(tabs.map(tab => [tab, []]))
@@ -40,4 +40,18 @@ test('a processor stays free of tabs, with at least one tab and at most four', (
 test('the browser keeps the built files, whose names change with their content, and nothing else', () => {
   assert.match(keepBuilt('/assets/StoryPage-abc.css')['cache-control'], /immutable/)
   for (const path of ['/iframe.html', '/index.json', '/fonts/inter.css']) assert.deepEqual(keepBuilt(path), {})
+})
+
+const browserThatRemoves = removed => async method => {
+  if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: '1' }
+  if (method === 'Page.navigate') return { frameId: 'story' }
+  return removed()
+}
+
+test('a story that reloads while it opens is open, though the browser hears twice to drop the script that empties storage', async () => {
+  assert.deepEqual(await openStory(browserThatRemoves(async () => { throw new Error('Script not found') }), 'http://x/'), { frameId: 'story' })
+})
+
+test('any other refusal to drop the script that empties storage is told', async () => {
+  await assert.rejects(openStory(browserThatRemoves(async () => { throw new Error('Session with given id not found.') }), 'http://x/'), /Session with given id/)
 })

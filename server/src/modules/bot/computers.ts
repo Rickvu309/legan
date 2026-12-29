@@ -67,14 +67,17 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Rec
   choose: () => 'you choose your default computer in Router',
 }
 
+const NOT_OWN: ReadonlySet<SourcePlace['unnamed']> = new Set(['team', 'organization', 'unclear'])
+
 export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindows: boolean): Until | null {
   if (!wait || 'refused' in wait) return null
   const agent = wait.agent ?? firstAble('botConversation')
   const name = nameOf(agent)
   if (wait.unnamed) {
     const computer = wait.computer ?? 'your computer'
-    const until = wait.unnamed === 'key' ? `you sign in to ${name} on ${computer} with a ${listed(agent)?.planSignIn.label}` : `${name} on ${computer} tells Legan which account it uses. Check the sign-in there`
-    return { about: `unnamed:${wait.unnamed}:${hashOf(computer)}`, until, since: null }
+    const notOwn = NOT_OWN.has(wait.unnamed)
+    const until = notOwn ? `you sign in to ${name} on ${computer} with your own account` : wait.unnamed === 'key' ? `you sign in to ${name} on ${computer} with a ${listed(agent)?.planSignIn.label}` : `${name} on ${computer} tells Legan which account it uses. Check the sign-in there`
+    return { about: `unnamed:${notOwn ? 'own_account' : wait.unnamed}:${hashOf(computer)}`, until, since: null }
   }
   const ready = readiness(all, triesWindows, agent)
   if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {

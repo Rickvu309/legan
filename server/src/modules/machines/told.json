@@ -155,7 +155,8 @@
       "mark": "a scrambled mark of your AI account",
       "address": "the runner sends the name of that server",
       "expiresAt": "when the sign-in expires",
-      "refused": "whether the tool just refused it"
+      "refused": "whether the tool just refused it",
+      "whose": "how you signed in"
     }
   },
   "hubs.ts reportSchema": {
