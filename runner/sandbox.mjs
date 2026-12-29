@@ -200,7 +200,7 @@ export function macProfile({ folder, temp, ownHome, reads, writes, kept = [], hi
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], kept = [], hidden = [], online = false, ports = null, names = [], env: given = {} }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], kept = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {} }) {
   const refused = folderProblem()
   if (refused) throw new Error(refused.error)
   const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), kept: kept.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports }
@@ -209,9 +209,10 @@ export function contained(command, { folder, temp, ownHome, reads = [], writes =
   place.hidden = mac ? [...place.hidden, ...closed.filter(path => !place.hidden.some(known => holds(known, path)))] : closed
   const scratch = mac ? place.temp : '/tmp'
   const env = { ...openEnv(names), ...(mac ? { ...toolHomes(), HOME: place.ownHome } : { HOME: realpathSync(homedir()) }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
+  const shell = ['/bin/sh', '-c', command, ...(words.length ? ['sh', ...words] : [])]
   return mac
-    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), '/bin/sh', '-c', command], cwd: place.folder, env, helped: true }
-    : { file: 'bwrap', args: [...linuxArgs(place), '/bin/sh', '-c', command], cwd: place.folder, env }
+    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), ...shell], cwd: place.folder, env, helped: true }
+    : { file: 'bwrap', args: [...linuxArgs(place), ...shell], cwd: place.folder, env }
 }
 
 export const uncontained = (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...ownEnv(), ...env } })

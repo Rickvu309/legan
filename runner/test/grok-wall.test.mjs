@@ -1,6 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { hash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect, createServer as plain } from 'node:net'
@@ -224,6 +225,18 @@ test('folders that are reached through a link are there inside the wall, under t
     folder: linked(at('work')), home: linked(home), temp: linked(join(home, 'tmp')), reads: [linked(at('given'))], env: Object.fromEntries(Object.entries(env).map(([name, value]) => [name, linked(value)])),
   })
   assert.deepEqual(result, { cwd: at('work'), places: [join(home, 'home'), join(home, 'tmp'), home, at('me/.grok/auth.json')].map(path => [path, true]), read: 'work/a.txt', given: 'given', kept: 'no' })
+})
+
+test('a long path and many rules start behind the wall as they are', WALL, async t => {
+  const { at, run } = await walled(t)
+  const long = at(Array.from({ length: Math.ceil(300 / 61) }, (_, turn) => `${turn}`.repeat(60)).join('/'))
+  assert.ok(long.length > 300)
+  mkdirSync(long, { recursive: true })
+  writeFileSync(join(long, 'a.txt'), 'far down')
+  const args = Array.from({ length: 1000 }, (_, turn) => ['--deny', `Read(${long}/${turn} "x" \n)`]).flat()
+  assert.ok(args.join('').length > 128 * 1024)
+  const result = await run(`return { cwd: process.cwd(), same: require('node:crypto').hash('sha256', JSON.stringify(process.argv.slice(2))), read: fs.readFileSync('a.txt', 'utf8') }`, { folder: long, args })
+  assert.deepEqual(result, { cwd: long, same: hash('sha256', JSON.stringify(args)), read: 'far down' })
 })
 
 test('from inside the wall only the service and the ports of this run can be reached', WALL, async t => {
