@@ -9,14 +9,17 @@ const DAY = 86_400_000
 const address = 'alex@example.test'
 
 async function studio(t: TestContext) {
+  const started = t.mock.method(identity, 'start')
   const { app, platform } = await testApp([identity])
   t.after(() => platform.close())
   const { db, clock } = platform
-  const service = identity.start(platform, () => { throw new Error('Unexpected dependency') })
+  const service = started.mock.calls[0]?.result
+  assert.ok(service)
   const owner = await testSignIn(app, platform)
   const { accountId: workspace } = owner
   const { accountId: person } = await testSignIn(app, platform, address)
-  const { accountId: admin } = await testSignIn(app, platform, 'admin@example.test')
+  const administrator = await testSignIn(app, platform, 'admin@example.test')
+  const admin = administrator.accountId
   const { accountId: outsider } = await testSignIn(app, platform, 'else@example.test')
   const made = await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
   assert.equal(made.status, 201)
@@ -48,7 +51,8 @@ async function studio(t: TestContext) {
     await run()
     assert.deepEqual(await countAccount(platform, [service], id), { rows: {}, rawMails: 0 })
   }
-  return { db, clock, service, members, actor, reader, changes, invite, send, rows, first, answer, erase, workspace, person, admin, outsider, platform }
+  const list = (asAdmin = false) => app.request('/api/members/invitations', { headers: { ...(asAdmin ? administrator : owner).headers, 'x-legan-workspace': workspace } })
+  return { list, db, clock, service, members, actor, reader, changes, invite, send, rows, first, answer, erase, workspace, person, admin, outsider, platform }
 }
 
 test('only the invited address sees the names and role and may accept', async t => {
@@ -230,4 +234,77 @@ test('an erased inviter stays unnamed in the export and is never replaced by the
   assert.equal(exported[0]?.inviter, null)
   assert.doesNotMatch(JSON.stringify(exported), /Taylor/)
   assert.deepEqual(await invite.forPerson(person), [])
+})
+
+test('an untouched invitation expires out of the limit and its address can be invited again', async t => {
+  const { send, first, clock, invite, person } = await studio(t)
+  await send()
+  const id = await first()
+  for (let i = 1; i < 50; i++) await send(`p${i}@example.test`)
+  clock.advance(14 * DAY)
+  assert.deepEqual(await invite.forPerson(person), [])
+  assert.equal(await send('new@example.test'), 'sent')
+  assert.equal(await send(), 'sent')
+  assert.notEqual(await first(), id)
+})
+
+test('an untouched invitation is removed thirty days after its deadline without an expiry pass', async t => {
+  const { send, clock, rows, invite } = await studio(t)
+  await send()
+  clock.advance(44 * DAY)
+  assert.equal(await invite.prune(), 0)
+  clock.advance(1)
+  assert.equal(await invite.prune(), 1)
+  assert.deepEqual(await rows(), [])
+})
+
+for (const role of ['Owner', 'Guest'] as const) {
+  test(`an invitation cannot give the role ${role} even from an older row`, async t => {
+    const { db, invite, actor, send, first, answer, rows, service, reader, person } = await studio(t)
+    assert.equal(await invite.send(actor, address, role), 'forbidden')
+    assert.deepEqual(await rows(), [])
+    await send()
+    const id = await first()
+    await db.query('alter table identity_invitations drop constraint identity_invitations_role_check')
+    await db.query('update identity_invitations set role = $1 where id = $2', [role, id])
+    assert.equal(await answer(id), 'forbidden')
+    assert.equal(await db.tx(tx => service.membershipIn(tx, reader(person))), null)
+  })
+}
+
+test('the Owner and an Admin can list current invitations and a Member cannot', async t => {
+  const { list, send, first, answer, clock, admin, members, service, workspace } = await studio(t)
+  await send('expired@example.test')
+  clock.advance(14 * DAY)
+  await send()
+  await answer(await first(), false)
+  await send(address, admin)
+  const id = await first()
+  const sent = clock.now()
+  const expected = { invitations: [{ id, address, role: 'Member', inviter: 'Morgan', sent: sent.toISOString(), ends: new Date(sent.getTime() + 14 * DAY).toISOString() }] }
+  t.mock.method(service, 'requireReader', async (c: Parameters<IdentityHandle['requireReader']>[0]) => ({ workspace, person: await service.requireAccount(c) }))
+  for (const asAdmin of [false, true]) {
+    const response = await list(asAdmin)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), expected)
+  }
+  await members.setRole(admin, 'Member')
+  assert.equal((await list(true)).status, 403)
+})
+
+test('regaining the right to invite never reopens a revoked invitation', async t => {
+  const { send, first, changes, db, actor, admin, answer } = await studio(t)
+  await send(address, admin)
+  const id = await first()
+  for (const role of ['Member', 'Admin'] as const) await db.tx(tx => changes.setRole(tx, actor, admin, role))
+  assert.equal(await answer(id), 'revoked')
+})
+
+test('answering requires the address the account has today', async t => {
+  const { send, first, answer, db, invite, person } = await studio(t)
+  await send()
+  const id = await first()
+  await db.query("update identity_accounts set email = 'changed@example.test' where id = $1", [person])
+  assert.deepEqual(await invite.forPerson(person), [])
+  assert.equal(await answer(id), 'missing')
 })
