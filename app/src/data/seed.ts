@@ -2,7 +2,7 @@ import type { Synced } from '../../../shared/index.ts'
 
 export const TODAY = '2027-01-13'
 
-type Session = { signedIn: boolean; me: string; workspace: string; newAccount: boolean }
+type Session = { signedIn: boolean; me: string; workspace: string; newAccount: boolean; alone: boolean }
 
 type FreshInfo = { name?: string | undefined; workspace?: string | undefined; email?: string | null | undefined; signedIn?: boolean }
 
@@ -14,7 +14,7 @@ type FreshState = Pick<Synced, Exclude<SeededKey, 'labels'>>
 
 export function seed(): SeedState {
   return {
-    session: { signedIn: false, me: 'mv', workspace: 'kestrelco', newAccount: false },
+    session: { signedIn: false, me: 'mv', workspace: 'kestrelco', newAccount: false, alone: false },
 
     workspace: { id: 'kestrelco', name: 'Workspace', initials: 'W', slug: 'workspace', description: '' },
 
