@@ -30,6 +30,8 @@ export const ONLY_STARTER = 'Only the person who started this build can deliver 
 
 const BUILD_YOURSELF = 'You can build this work order again on your own computer.'
 
+export const REVIEW_FIRST = 'To deliver this work yourself, select Request changes in the review and say what should change. Then build this work order again on your own computer.'
+
 export type Reader = { role: string | undefined; computers: readonly Pick<Computer, 'status' | 'pausedAt'>[] | undefined; open: boolean }
 
 type Ended = Pick<WorkOrder, 'stage' | 'archivedAt'>
@@ -40,6 +42,8 @@ const mayBuild = ({ archivedAt }: Ended, pull: Pull, { role, computers, open }: 
   !archivedAt && pull?.state !== 'open' && open && !!computers?.some(one => one.status === 'online' && !one.pausedAt) && !!role && role !== 'Guest'
 
 export const buildsYourself = (order: Ended, pull: Pull, reader: Reader): boolean => order.stage === 'delivery_failed' && mayBuild(order, pull, reader)
+
+export const reviewsFirst = (order: Ended, pull: Pull, reader: Reader, newer: boolean): boolean => order.stage === 'accepted' && !newer && mayBuild(order, pull, reader)
 
 export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
 

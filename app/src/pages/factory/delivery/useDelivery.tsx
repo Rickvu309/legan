@@ -10,9 +10,10 @@ import { stageIs } from '../kit/stages.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
+import { lastFinished } from '../review/lastFinished.ts'
 import { useBuildAnswer } from '../target/mayBuild.ts'
 import { createAskIds, deliveryState } from './askIds.ts'
-import { ONLY_STARTER, branchPlace, failureWords, refusedWords, waitingWords, type Reader } from './words.ts'
+import { ONLY_STARTER, REVIEW_FIRST, branchPlace, failureWords, refusedWords, reviewsFirst, waitingWords, type Reader } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -62,6 +63,7 @@ const stopDelivery = async (run: string): Promise<void> => {
 
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const time = useTime()
+  const reader = useReader(order)
   const found = useDelivering(order, attempts)
   const { busy, ask } = useAsk('deliver', deliveryState(order))
   const stopping = useAsk('stop', deliveryState(order))
@@ -71,7 +73,10 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   if (!onGitHub(attempt.repository)) return { primary: null, note: branchPlace(attempt.evidence?.branch, machineName) }
   if (delivery?.pullRequest?.lost) return null
   if (!mayDeliver(attempt)) {
-    if (order.stage === 'accepted') return { primary: null, note: ONLY_STARTER }
+    if (order.stage === 'accepted') {
+      const changes = reviewsFirst(order, delivery?.pullRequest, reader, !!lastFinished(attempt, attempts).newer)
+      return { primary: null, note: <><p>{ONLY_STARTER}</p>{changes && <p>{REVIEW_FIRST}</p>}</> }
+    }
     if (order.stage === 'delivery_failed') return null
   }
   const deliver = (words: string) => (

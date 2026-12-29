@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ONLY_STARTER, branchPlace, buildsYourself, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -152,4 +152,13 @@ test('a colleague is told to build again only where a new build is allowed, and 
   for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
   const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
   assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])
+})
+
+test('on accepted work the way through the review is named only to who can go it to the end', () => {
+  const reader = { role: 'Member', computers: [{ status: 'online' }], open: true } as const
+  const may = (stage: string, who: object = {}, state?: 'open', newer = false) => reviewsFirst({ stage } as Parameters<typeof reviewsFirst>[0], state && { state }, { ...reader, ...who }, newer)
+  assert.equal(may('accepted'), true)
+  assert.deepEqual([may('accepted', { role: 'Guest' }), may('accepted', { computers: [] }), may('accepted', { open: false }), may('accepted', {}, 'open'), may('accepted', {}, undefined, true)], Array(5).fill(false))
+  for (const stage of ['review', 'delivering', 'delivered', 'delivery_failed', 'closed', 'canceled']) assert.equal(may(stage), false, stage)
+  for (const stage of ['accepted', 'delivery_failed'] as const) assert.notEqual(may(stage), buildsYourself({ stage }, null, reader), 'never both sentences')
 })
