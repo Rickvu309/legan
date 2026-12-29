@@ -224,7 +224,7 @@ test('plain quick keeps its steps, output and exit status', () => {
   assert.deepEqual(result.stdout.trim().replace(/\d+\.\ds/g, 'TIME').split('\n'), [
     '0 changed paths since abcd123',
     ...plan().steps.flatMap(({ name, cmd }) => [`ran ${cmd} 2>&1`, `pass  ${name.padEnd(12)}  TIME`]),
-    'Passed in TIME. quick is not the bar: before you push, run node ci/run.mjs changed.',
+    'Passed in TIME. CI runs the lanes this change selects.',
   ])
 })
 
