@@ -16,7 +16,7 @@ type Matrix = [number, number, number, number, number, number]
 const STILL: Matrix = [1, 0, 0, 1, 0, 0]
 const DRAWN: Record<string, Matrix[]> = {
   'people teamOps issues home initiatives automations teamClient': [[1, 0, 0, 1, -0.9, -0.9]],
-  'teams sparkle issue shield detailsTop members railHome railInbox railWorkbench railReviews railSearch star calendar agentPanel': [[0.875, 0, 0, 0.875, 0, 0]],
+  'teams sparkle issue shield detailsTop members railHome railInbox railWorkbench railReviews railSearch star calendar': [[0.875, 0, 0, 0.875, 0, 0]],
   'selectCaret search16 more compose filter display insights details agent docLink attach send priorityUrgent vessel': [[1, 0, 0, 1, 0, 0]],
   'pencil': [[1, 0, 0, 1, -2, -2.1]],
   'bot': [[1, 0, 0, 1, -2.3, -2.3]],
@@ -110,7 +110,7 @@ function loads(start: string) {
 test('every part of an icon is drawn at the place and in the size it had', () => {
   const all = everywhere()
   const expected = new Map(Object.entries(DRAWN).flatMap(([names, matrices]) => names.split(' ').map(name => [name, matrices] as const)))
-  assert.equal(expected.size, 62)
+  assert.equal(expected.size, 61)
   for (const name of expected.keys()) assert.ok(all[name], name + ' is still drawn')
   for (const [name, svg] of Object.entries(all)) {
     const matrices = expected.get(name) ?? [STILL]
