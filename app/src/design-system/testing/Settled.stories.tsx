@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect } from 'storybook/test'
-import { settled } from './motion.ts'
+import { settled, watchEntrances } from './motion.ts'
 
 const meta = {
   title: 'Foundations/Motion testing',
@@ -63,5 +63,28 @@ export const Endless: Story = {
     await settled(box)
     await expect(spin.playState).toBe('running')
     spin.cancel()
+  },
+}
+
+const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const enter = (el: Element) => el.dispatchEvent(new AnimationEvent('animationstart', { animationName: 'enter', bubbles: true }))
+
+export const EntrancesOfOneFrame: Story = {
+  name: 'watchEntrances lists the entrances of one frame in page order, and those of two frames as they came',
+  render: () => <ol data-testid="list"><li>Question</li><li>Answer</li></ol>,
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector('[data-testid=list]')!
+    const [question, answer] = [...list.children] as [Element, Element]
+    const watch = watchEntrances(list)
+    await frame()
+    enter(answer)
+    enter(question)
+    await expect(watch.entered.map(el => el.textContent)).toEqual(['Question', 'Answer'])
+    await frame()
+    enter(answer)
+    await frame()
+    enter(question)
+    watch.stop()
+    await expect(watch.entered.map(el => el.textContent)).toEqual(['Question', 'Answer', 'Answer', 'Question'])
   },
 }
