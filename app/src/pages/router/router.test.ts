@@ -144,3 +144,8 @@ test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   assert.equal(runningNow([LAPTOP, STUDIO], runs), 3)
   assert.equal(jobsOn(STUDIO, runs, [])[0]!.says, 'Waiting for Studio to come back.')
 })
+
+test('a job that was asked to stop says when it stops while its computer is offline', () => {
+  const run = { id: 'one', session: 'one', state: 'stopping', agent: 'claude', machine: 'studio', stopRequested: true } as AgentRun
+  assert.deepEqual(jobsOn(STUDIO, [run], []).map(({ says, stops }) => [says, stops]), [['It stops when Studio is back.', false]])
+})

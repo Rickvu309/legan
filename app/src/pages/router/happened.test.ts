@@ -76,3 +76,16 @@ test('a waiting job of the Factory names this page, in the words the Task app ha
 test('a job in a state this page does not know says so', () => {
   assert.equal(shown([run('a', 1, { state: 'newer_state' as never })])[0]!.state, 'Unknown state')
 })
+
+test('a job that was asked to stop before contact was lost says when it stops, and promises nothing for a computer that is back or removed', () => {
+  const says = (computers: Parameters<typeof happened>[0]['computers'], more: Partial<AgentRun> = {}) => {
+    const [row] = shown([run('a', 1, { state: 'lost', lostWhile: 'stopping', stopRequested: true, ...more })], { computers })
+    return [row!.state, row!.says.startsWith('It stops when Desk is back. Claude Code'), /stops/.test(row!.says)]
+  }
+  const desk = { id: 'desk', name: 'Desk' }
+  assert.deepEqual(says([{ ...desk, status: 'offline' }]), ['Lost contact', true, true])
+  assert.deepEqual(says([{ ...desk, status: 'offline' }], { state: 'stopping', lostWhile: null }), ['Stopping', true, true])
+  assert.deepEqual(says([{ ...desk, status: 'offline' }], { lostWhile: 'running', stopRequested: false }), ['Lost contact', false, false])
+  assert.deepEqual(says([{ ...desk, status: 'online' }]), ['Lost contact', false, false])
+  assert.deepEqual(says([]), ['Lost contact', false, false])
+})

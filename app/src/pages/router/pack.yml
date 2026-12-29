@@ -11,6 +11,7 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/remote#testing
+  - app/src/lib/stopping
   - app/src/lib/timePassed
   - app/src/lib/why
   - app/src/shell

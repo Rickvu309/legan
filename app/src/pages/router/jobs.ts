@@ -1,12 +1,14 @@
 import type { AgentRun, AgentSession, Computer } from '../../../../shared/index.ts'
 import { AGENTS, said } from '../../lib/agent/computer.ts'
+import { stopsWhenBack } from '../../lib/stopping/stopping.ts'
 
 export type Job = { run: string; title: string; says: string; stops: boolean }
 
-type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'work' | 'choice'>
+type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'work' | 'choice' | 'stopRequested'>
 
-function saysOf({ state, agent, work }: Run, computer: Pick<Computer, 'name' | 'status'>): string {
-  if (computer.status !== 'online') return `Waiting for ${computer.name} to come back.`
+function saysOf(run: Run, computer: Pick<Computer, 'name' | 'status'>): string {
+  const { state, agent, work } = run
+  if (computer.status !== 'online') return stopsWhenBack(run, computer) ?? `Waiting for ${computer.name} to come back.`
   if (state === 'stopping') return 'Stopping…'
   if (work?.action === 'checks') return 'Running the checks, with no agent.'
   return work?.action === 'deliver' ? 'Opening the pull request.' : said(`Running with ${AGENTS[agent].label}.`)
