@@ -406,7 +406,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       </div>
       {!readOnly && slide.layout === 'chart' && <ChartData key={slide.id} slide={slide} onChange={changes => editSlide(slide.id, changes)} />}
       {!readOnly && slide.layout === 'table' && slide.table && <TableData key={slide.id} slide={slide} over={over.id === slide.id ? over.n : 0} onChange={changes => editSlide(slide.id, changes)} onMove={() => moveOver(slide.id)} />}
-      <div key={slide.id} className="dk-notes">
+      <div key={'notes-' + slide.id} className="dk-notes">
         <label className="dk-notes-label" htmlFor={'dk-notes-' + doc.id}><Icon name="dkNotes" />Speaker notes</label>
         <Textarea id={'dk-notes-' + doc.id} bare autoSize rows={1} className="dk-notes-input" value={slide.notes || ''} readOnly={readOnly}
           placeholder="Add notes for the presenter" onChange={e => editSlide(slide.id, { notes: e.target.value })} />
