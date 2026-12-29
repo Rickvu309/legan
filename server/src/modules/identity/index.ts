@@ -26,6 +26,7 @@ type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean 
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
+  openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   connection(c: Context<Env>): Promise<Connection>
@@ -604,6 +605,16 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     testSignIn,
     account: accountById,
     accountByEmail: accountWithEmail,
+    openAgents({ workspace, person }, q = db) {
+      return platform.config.openAgents(workspace, async since => {
+        const result = await q.query(
+          `select 1 from identity_workspaces w join identity_accounts a on a.id = $2
+           where w.account_id = $1 and w.created_at >= $3 and a.created_at >= $3`,
+          [workspace, person, since],
+        )
+        return result.rows.length === 1
+      })
+    },
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {
       const { rows } = await db.query<{ id: AccountId }>('select account_id as id from identity_workspaces where $1::text is null or account_id > $1 order by account_id limit $2', [after, limit])
