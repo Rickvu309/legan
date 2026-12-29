@@ -7,6 +7,6 @@ Private AI agent for professionals with a Linear-style work app.
 - `site/`: Cloudflare Worker (landing page and installers at `https://legan.app`, the task app at `https://office.legan.app`, the Factory at `https://factory.legan.app` once the split is on)
 - `runner/`: Local computer runner
 - `cli/`: `node cli --help`
-- `ci/`: `node ci/run.mjs changed`
+- `ci/`: `node ci/run.mjs quick`
 
 Legan's own code is not offered under an open licence. The parts of others keep theirs: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
