@@ -2,9 +2,10 @@ import * as doom from '@airdesign/doom'
 import { problemRules } from '@airdesign/taste'
 import { replaceRange } from '../../web/src/editor/text/text-edit.js'
 import type { ChartSeries, SlideChart, SlideText } from './engine.js'
+import { asWritten, everyText, shown } from './marks.js'
 
 type Props = Readonly<Record<string, unknown>>
-type Block = { readonly id: doom.NodeId; readonly name: string; readonly props: Props }
+type Block = { readonly id: doom.NodeId; readonly name: string; readonly props: Props; readonly stored: (props: Props) => Props }
 
 const NATIVE: Readonly<Record<string, SlideChart['kind']>> = { column: 'column', bar: 'bar', line: 'line' }
 const NOT_FITTING = ['overflow', 'overlap', 'off-slide']
@@ -24,7 +25,13 @@ function below(fold: doom.Doom, parent: doom.NodeId): doom.NodeId[] {
 function chartAround(fold: doom.Doom, id: doom.NodeId): Block | null {
   for (let at: doom.NodeId | undefined = id; at !== undefined; at = doom.propOf(fold.nodes.get(at), 'parent')?.id as doom.NodeId | undefined) {
     const origin = doom.propOf(fold.nodes.get(at), 'origin')
-    if (origin !== undefined && Object.values(origin.props as Props).some(drawsNumbers)) return { id: at, name: origin.block, props: origin.props as Props }
+    if (origin === undefined || !Object.values(origin.props as Props).some(drawsNumbers)) continue
+    const known = new Map<string, string>()
+    const props = everyText(origin.props, chars => {
+      known.set(shown(chars), chars)
+      return shown(chars)
+    }) as Props
+    return { id: at, name: origin.block, props, stored: next => everyText(next, chars => known.get(chars) ?? asWritten(chars)) as Props }
   }
   return null
 }
@@ -44,7 +51,34 @@ const renamed = (value: unknown, was: string, text: string): unknown =>
 
 const single = ({ name, props }: Block) => NATIVE[name] !== undefined && props['variant'] !== 'grouped' && props['variant'] !== 'stacked' && list(props['rows']).length > 0
 
+const BRIDGE = 'waterfall'
+const isStep = (row: unknown): row is readonly [string, number] => isRow(row) && row[1] !== null
+
+function bridgeOf({ id, props }: Block): SlideChart | null {
+  const derived = new Set(list(props['subtotals']))
+  const rows = [props['start'], ...list(props['steps'])]
+  if (!rows.every(isStep)) return null
+  const own = rows.filter(([name], at) => at === 0 || !derived.has(name))
+  return { node: id, kind: 'column', categories: own.map(([name]) => name), series: [{ name: String(props['subtitle'] || props['title'] || ''), values: own.map(([, value]) => value) }] }
+}
+
+const PRECISE = 15
+const plain = (value: number) => Number(value.toPrecision(PRECISE))
+
+function bridgeProps({ props }: Block, [first = 0, ...changes]: readonly (number | null)[]): Props {
+  const derived = new Set(list(props['subtotals']))
+  let level = first ?? 0
+  const steps = (list(props['steps']) as readonly (readonly [string, number])[]).map(([name]) => {
+    if (derived.has(name)) return [name, plain(level)]
+    const change = changes.shift() ?? 0
+    level += change
+    return [name, change]
+  })
+  return { start: [(props['start'] as readonly [string])[0], first], steps }
+}
+
 function dataOf(block: Block): SlideChart | null {
+  if (block.name === BRIDGE) return bridgeOf(block)
   const kind = NATIVE[block.name]
   if (!kind) return null
   if (single(block)) {
@@ -69,9 +103,12 @@ export function chartsOn(fold: doom.Doom, slide: doom.NodeId): SlideChart[] {
 
 export function chartProps(fold: doom.Doom, id: string, series: ChartSeries): Props {
   const block = chartAround(fold, id as doom.NodeId)!
-  if (!single(block)) return { series: series.map(({ name, values }) => [name, values]) }
-  return { rows: list(block.props['rows']).map((row, at) => [(row as readonly [string])[0], series[0]!.values[at] ?? null]) }
+  if (block.name === BRIDGE) return block.stored(bridgeProps(block, series[0]!.values))
+  if (!single(block)) return block.stored({ series: series.map(({ name, values }) => [name, values]) })
+  return block.stored({ rows: list(block.props['rows']).map((row, at) => [(row as readonly [string])[0], series[0]!.values[at] ?? null]) })
 }
+
+export const needsEveryNumber = (fold: doom.Doom, id: string): boolean => chartAround(fold, id as doom.NodeId)?.name === BRIDGE
 
 export function canEdit(fold: doom.Doom, id: doom.NodeId): boolean {
   const chars = charsOf(fold, id)
@@ -99,7 +136,7 @@ export function wordsInChart(fold: doom.Doom, id: string, was: string, text: str
   const chart = chartAround(fold, id as doom.NodeId)
   if (chart === null) return null
   const props = Object.entries(chart.props).filter(([, value]) => holds(value, was)).map(([name, value]) => [name, renamed(value, was, text)])
-  return { block: chart.id, props: Object.fromEntries(props), places: placesOf(chart.props, was) }
+  return { block: chart.id, props: chart.stored(Object.fromEntries(props)), places: placesOf(chart.props, was) }
 }
 
 const SMALLEST = 16
@@ -110,8 +147,15 @@ function boxesOf(nodes: readonly doom.Resolved[]): [string, doom.Resolved['box']
 
 export function textsOn(fold: doom.Doom, slide: doom.NodeId, title: doom.NodeId | undefined, measure: doom.Measure): SlideText[] {
   const problems = doom.layoutProblems(fold, [slide], measure, problemRules).filter(({ code }) => NOT_FITTING.includes(code))
-  const over = new Set(problems.flatMap(problem => [problem.node, ...('with' in problem ? [problem.with] : [])]) as doom.NodeId[])
   const boxes = new Map(boxesOf(doom.resolveSlide(fold, slide, measure) ?? []))
+  const spilled = new Set(problems.flatMap(problem => ('with' in problem ? [] : [problem.node])))
+  const grown = (id: doom.NodeId) => (boxes.get(id)?.h ?? 0) > (doom.propOf(fold.nodes.get(id), 'box')?.h ?? Infinity) + 1
+  const tooLong = (pair: readonly doom.NodeId[]) => {
+    const own = pair.filter(id => spilled.has(id) || grown(id))
+    if (own.length) return own
+    return title !== undefined && pair.includes(title) ? [title] : pair
+  }
+  const over = new Set(problems.flatMap(problem => ('with' in problem ? tooLong([problem.node, problem.with]) : [problem.node])))
   const seen = (id: doom.NodeId) => {
     const box = boxes.get(id)
     return charsOf(fold, id).trim() !== '' || (box !== undefined && box.w >= SMALLEST && box.h >= SMALLEST)
@@ -132,6 +176,7 @@ export function rewritten(text: doom.Text, next: string): doom.Text {
 }
 
 const DIGITS = [0, 1, 2, 3, 4]
+const COMMA_DECIMAL = /^(?:\d+|\d{1,3}(?:\.\d{3})+),(?:\d{1,2}|\d{4,})$/
 const NUMBER = /\d[\d.,]*\d|\d/g
 const written = (value: number, digits: number, writing: 'en' | 'vi') => Math.abs(value).toLocaleString(writing, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: 'always' })
 export const numbersIn = (value: unknown): number[] => (typeof value === 'number' ? [value] : list(value).flatMap(numbersIn))
@@ -149,7 +194,8 @@ export function handLabels(fold: doom.Doom, block: string): { readonly labels: r
     return byHand && /\d/.test(was) && !Object.values(props).some(value => holds(value, was)) ? [{ node, was }] : []
   })
   const figures = labels.flatMap(({ was }) => was.match(NUMBER) ?? [])
-  return { labels, comma: figures.some(words => readsAs(words, values, 'vi') && !readsAs(words, values, 'en')) }
+  const only = (one: 'en' | 'vi', other: 'en' | 'vi') => figures.some(words => readsAs(words, values, one) && !readsAs(words, values, other))
+  return { labels, comma: only('vi', 'en') || (!only('en', 'vi') && figures.some(words => COMMA_DECIMAL.test(words))) }
 }
 
 const decimals = (words: string, mark: string) => (words.includes(mark) ? words.length - words.lastIndexOf(mark) - 1 : 0)

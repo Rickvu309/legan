@@ -30,12 +30,17 @@ const signalOf = block => {
   const lines = from === -1 ? block : block.slice(from + 1)
   let listed = false
   const found = []
-  for (const line of lines) {
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at]
     if (HEADER.test(line)) {
       listed = true
       found.push(line)
     } else if (listed && line.startsWith('- ')) found.push(line)
-    else if (SIGNAL.some(pattern => pattern.test(line))) found.push(line)
+    else if (SIGNAL.some(pattern => pattern.test(line))) {
+      found.push(line)
+      const next = lines[at + 1] ?? ''
+      if (line.startsWith('× ') && next.startsWith('╭─[')) found.push(next)
+    }
   }
   return found
 }
@@ -43,8 +48,9 @@ const signalOf = block => {
 const tail = lines => lines.filter(line => line !== '' && !NOISE.test(line)).slice(-8)
 
 export function blockLines(block) {
-  const signal = signalOf(block)
-  return capped(signal.length ? signal : tail(block))
+  const lines = plain(block.join('\n')).map(line => line.trim())
+  const signal = signalOf(lines)
+  return capped(signal.length ? signal : tail(lines))
 }
 
 const laneFailures = lines => {

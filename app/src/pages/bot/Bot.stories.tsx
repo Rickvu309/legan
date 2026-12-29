@@ -107,6 +107,19 @@ export const FirstVisit: Story = {
 export const FirstVisitWithTelegram: Story = show(() => scripted({ entries: [], work: [] }), { telegram: true })
 export const EmptyNow: Story = show(() => scripted({ entries: [entry({ at: at(9, 24), text: 'You’re all caught up. What would you like to do next?' })], work: [] }))
 
+export const NewAlone: Story = {
+  ...show(() => scripted({ entries: [
+    ...talk(4),
+    entry({ at: at(10, 30), author: 'person', text: '/new' }),
+    entry({ at: at(10, 30), text: 'Send your request in the next message and Legan starts a new issue.' }),
+  ] })),
+  name: 'The answer to /new',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 6)
+    await expect(within(canvasElement).getByText('Send your request in the next message and Legan starts a new issue.')).toBeVisible()
+  },
+}
+
 export const LongText: Story = {
   ...show(() => scripted({
     entries: [...talk(6), entry({ at: at(10, 30), text: LONG_TEXT }), entry({ at: at(10, 32), kind: 'notice', subkind: 'needs_you', itemId: 'EVT-130', text: 'Which time should I put in the invite?' })],
