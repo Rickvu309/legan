@@ -1,7 +1,9 @@
+import { toast } from '../../../design-system/index.ts'
+import { oncePerFile } from './makingFile.ts'
 import { api, flushDocument, remote, same, saveDocument } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { leftOpen, settleOpenEdits } from './openEdits.ts'
-import { fileTitle, notSaved, saveFile, type LeftOut } from './saveFile.ts'
+import { fileTitle, notSaved, saveFile, type LeftOut, type Failure, type downloadRefusal } from './saveFile.ts'
 
 const WAIT = 5000
 const IN_THE_FILE = ['title', 'project', 'template', 'fields', 'guidelines'] as const
@@ -36,4 +38,23 @@ export async function downloadFile(id: string, format: 'pdf' | undefined, extens
   if (left) throw notSaved(left)
   const file = await api().documents.export(id, undefined, format && '?format=' + format)
   saveFile(file.blob, file.name || `${fileTitle(getState().documents.find(d => d.id === id)?.title)}.${format ?? extension}`)
+}
+
+export type DownloadOptions = {
+  format?: 'pdf' | undefined
+  onFill?: (() => void) | undefined
+  onStart?: (key: string) => (() => void) | undefined
+}
+
+export function makeFile(id: string, { format, onStart }: DownloadOptions, make: () => Promise<void>, refusal: (error: Failure) => ReturnType<typeof downloadRefusal>) {
+  return oncePerFile(id, format, async replaceKey => {
+    const dismiss = onStart?.(replaceKey)
+    try {
+      await make()
+      dismiss?.()
+    } catch (caught) {
+      const { message, ...button } = refusal(caught as Failure)
+      toast(message, { tone: 'error', replaceKey, ...button })
+    }
+  })
 }

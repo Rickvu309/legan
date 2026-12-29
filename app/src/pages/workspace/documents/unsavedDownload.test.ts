@@ -309,3 +309,22 @@ test('Download waits for a picture and saves it in the file', async t => {
   assert.deepEqual([asked, notices], [['save', 'export'], []])
   assert.match((await filed()).join(), /harbour/)
 })
+
+test('a second press leaves one download running and its refusal replaces the progress notice', async t => {
+  const { downloadItems } = await import('./documentMenu.ts')
+  const { asked } = await signedIn(t, { body: [] })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  t.after(holdEdits({ id: () => 'd', flush() {}, settled: () => promise, left: () => [] }))
+  let presses = 0
+  const [word] = downloadItems(getState().documents.find(d => d.id === 'd')!, { flush: () => { presses++ } })!
+  assert.ok(word && 'onSelect' in word && word.onSelect)
+  const pending = word.onSelect()
+  word.onSelect()
+  assert.deepEqual([presses, notices.map(n => n.message)], [1, ['Making the file…']])
+  resolve()
+  await pending
+  const [progress, result] = notices
+  assert.ok(progress && 'replaceKey' in progress && progress.replaceKey)
+  assert.ok(result && 'replaceKey' in result)
+  assert.deepEqual([asked, result.replaceKey, said().slice(1)], [[], progress.replaceKey, [UNSAVED]])
+})
