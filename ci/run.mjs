@@ -31,13 +31,19 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest']
+const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds-1', 'tests-builds-2', 'tests-builds-3', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest']
 const INSTALL_TESTS = {
-  'tests-builds': ['builds'],
+  'tests-builds-1': ['builds'],
+  'tests-builds-2': ['builds'],
+  'tests-builds-3': ['builds'],
   'tests-hub-job': ['hub-job'],
   'tests-proxy': ['proxy'],
   'tests-deliver': ['deliver'],
   'tests-rest': ['hub-run', 'keeper', 'real-gh', 'run-machine', 'wiring'],
+}
+const buildsShard = only => {
+  const found = /^tests-builds-(\d)$/.exec(only ?? '')
+  return found ? ` --test-shard=${found[1]}/3` : ''
 }
 
 function usage() {
@@ -428,7 +434,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     ...(!only?.startsWith('tests') ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
-    ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${(only ? INSTALL_TESTS[only] : Object.values(INSTALL_TESTS).flat()).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3${buildsShard(only)} ${(only ? INSTALL_TESTS[only] : ['builds', 'hub-job', 'proxy', 'deliver', 'hub-run', 'keeper', 'real-gh', 'run-machine', 'wiring']).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', shard ? `node ci/runner-tests.mjs ${shard}` : 'bun run --cwd runner test'),

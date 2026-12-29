@@ -671,7 +671,11 @@ jobs:
           - os: macos-latest
             part: sources
           - os: macos-latest
-            part: tests-builds
+            part: tests-builds-1
+          - os: macos-latest
+            part: tests-builds-2
+          - os: macos-latest
+            part: tests-builds-3
           - os: macos-latest
             part: tests-hub-job
           - os: macos-latest
