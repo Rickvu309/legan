@@ -431,6 +431,19 @@ export const DownloadWaits: Story = {
   },
 }
 
+export const NotDownloaded: Story = {
+  ...editPage('edit-not-downloaded'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'A text that is refused')
+    refuse = () => ({ status: 422, body: { error: { code: 'text_too_long', message: 'Keep this text under 2,000 letters.' } } })
+    await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+    await waitFor(() => expect(screen.getByText('Not downloaded. Slide 2 isn’t saved.')).toBeVisible())
+    await expect(canvas.getByRole('textbox', { name: 'Slide text' }), 'the typed text stays in its box').toHaveValue('A text that is refused')
+    await expect(served!.asked.some(path => path.endsWith('/export')), 'no file is made').toBe(false)
+  },
+}
+
 export const OnlyInLayout: Story = {
   ...editPage('edit-only-layout', { query: '?view=reading' }),
   play: async ({ canvasElement }) => {
