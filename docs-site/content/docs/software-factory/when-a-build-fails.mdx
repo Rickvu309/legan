@@ -20,7 +20,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | It was removed while the agent waited for your answer | Stop the build, then build again on another computer. The answer you typed goes with it |
 | It runs Windows | Choose a Mac or a Linux computer |
 | It has an older Legan that can't build yet | Wait. It updates by itself when no Legan work runs on it. To update it sooner, select **Open computer**. If its page shows a command, run it on that computer |
-| It can't start its sandbox, and Legan never runs Codex without one | Select **How to fix** and follow the steps, or build with Claude Code |
+| It can't start its sandbox, and Legan never runs this agent without one | Select **How to fix** and follow the steps, or build with Claude Code |
 | A folder setting on it names a folder that also holds other files, so Legan starts nothing there | Select **How to fix** to see which setting. Set it to a folder of its own. The steps are under **An agent is not ready** in [Troubleshooting](/your-computer/troubleshooting) |
 
 ## The repository
@@ -31,7 +31,8 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | It isn't a repository Legan can build | Read the reason on the page. Legan can't build repositories with submodules or Git LFS, or partial clones |
 | The repository can't be used | Fix the reason on the page. Then select **Check setup**, **How to fix** and **Check again**. `~/.legan/bin/legan repo list` on that computer shows whether it's fixed |
 | The install command failed | Read its output on the page. Correct the command with `--install` on that computer, or fix the default branch, then build again |
-| Legan couldn't get the latest version of the branch | Check that `git fetch` works in the folder without asking for a password |
+| The computer couldn't get the latest code of the repository | Check that `git fetch` works in the folder without asking for a password |
+| The remote of the repository has no default branch now | Set one on its Git server, then build again |
 
 ## The account
 
@@ -39,11 +40,17 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | --- | --- |
 | Claude Code is signed out, or its sign-in has expired | Run `~/.legan/bin/legan account login claude` on that computer, or `codex` for Codex |
 | Stopped at your plan's limit | Build again after it resets. The page says when, if Legan knows. Or choose another account |
+| Every account on the hub is at its limit | Wait until one resets, or choose another account on the work order |
 | The hub doesn't answer | Check that the hub's computer is awake, and run `~/.legan/bin/legan hub on` there. If it is a teammate's hub, ask them |
 | Your limit on a hub is reached | Wait until it starts again, ask the hub's owner for a higher one, or choose another account |
 | The computer doesn't use the hub now, or the hub has no account for this | Do what the page says, or choose another account. See [A hub on your own network](/your-computer/hub) |
+| The hub refused the computer | Open the hub in **Router** and connect the computer again, then build again |
+| The provider refused the account on the hub | Check the key on the hub's computer, then build again. If it is a teammate's hub, ask them |
+| Claude Code didn't start with the key of the hub | Look for another key or sign-in in its settings on the computer the page names and remove it, then build again |
 | A different person signed in | If that's you, select **Connect again** |
+| Legan couldn't check which account the agent uses, or the agent didn't say | Build again. If it happens again, do what the page says |
 | It isn't connected to Legan, because you disconnected it | Select **Connect account** |
+| The account you chose is no longer in Legan | Choose another account |
 | It isn't installed, or it's too old to build | Run the command the page shows, on that computer |
 | Claude Code keeps its settings in a folder that also holds other files, so Legan doesn't use it there | Set `CLAUDE_CONFIG_DIR`, or `CODEX_HOME` for Codex, to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer |
 | Claude Code isn't signed in for builds | A build doesn't load your own Claude Code settings. Run `~/.legan/bin/legan account login claude` on that computer. If those settings hold a key, a token or a model address, see [Your own Claude Code settings](/software-factory/what-a-build-can-do#your-own-claude-code-settings) |
@@ -53,6 +60,8 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | What it says | What to do |
 | --- | --- |
 | The proxy is off | Run `~/.legan/bin/legan proxy on` on the computer with the account |
+| The computer with the account is paused | Select **Open computer** and turn on **Take new work** |
+| The computer with the account didn't start the agent | Read the reason on the page |
 | One computer couldn't reach the other over Tailscale | Check that both are on and signed in to Tailscale. `tailscale status` shows it |
 | The connection between them broke | Check that both are online, then build again |
 | The one-time permission was used or ran out | Build again. Legan makes a new one each time |

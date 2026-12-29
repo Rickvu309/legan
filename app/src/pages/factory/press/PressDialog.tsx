@@ -17,6 +17,7 @@ import { reviewPath } from '../review/paths.ts'
 import { BuildWith, TargetNote } from '../target/BuildWith.tsx'
 import { useMayBuild } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
+import { sentPick } from '../target/clicks.ts'
 import { useTarget, type Target } from '../target/useTarget.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 import { useOrderRows } from '../work-orders/rows.ts'
@@ -84,7 +85,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     own.act(does, ...where)
   }
   const target = { ...own, act }
-  const { choice, state: { computer, account, blocked } } = target
+  const { choice, clicked, state: { computer, account, blocked } } = target
   const has = computer?.computer.repos
   const computerName = computer?.computer.name
   const split = useKept(useMemo(() => whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computerName} doesn’t have ${repositoryName(other)} added`), [rows, repository, has, computerName]), state)
@@ -119,7 +120,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     const { machine, account: accountId, model } = choice
     if (!machine || !accountId || !account || !n) return
     const target = { machine, account: accountId, model }
-    const pick = { source: account.account.source ?? accountId, machine, model }
+    const pick = sentPick(account.account.source ?? accountId, target, clicked)
     const list = split.can.map(row => row.id)
     void send(async requestId => {
       if (!now) return factoryApi().press({ requestId, project, orders: list, pick, ...(anyway && { anyway }) })

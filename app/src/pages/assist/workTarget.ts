@@ -172,3 +172,8 @@ export function startComputer({ computers, computer }: Parameters<typeof compute
   const online = list.filter(c => c.status === 'online')
   return online.find(c => c.id === prefer) ?? online.find(c => c.id === computer?.machine) ?? online[0] ?? chosenComputer(computer, list)
 }
+
+export function sessionComputer({ computers, computer }: Parameters<typeof computersOf>[0], machine: string | null | undefined) {
+  const id = machine === undefined ? computer?.machine : machine
+  return computers?.find(one => one.id === id)
+}

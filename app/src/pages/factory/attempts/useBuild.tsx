@@ -10,6 +10,7 @@ import { useMayBuild } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
+import { sentPick } from '../target/clicks.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
@@ -65,11 +66,12 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     const answer = unsentAnswer(latest)
     const build = (anyway?: true): void => send(`build:${order.id}:${n}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }), ...(answer && { answer }), ...(anyway && { anyway }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: sentPick(source, { machine, model }, target.clicked) }), ...(answer && { answer }), ...(anyway && { anyway }) })
       if (latest && answer) dropAnswer(latest.id, answer)
     }, error => {
       if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
       toast(refusalOf(error), { tone: 'error' })
+      if (error instanceof ApiError && error.code === 'agent_not_chosen') target.act('choose_account')
     })
     before(build)
   }

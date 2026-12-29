@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { withComputers } from '../testing/whenAble.test.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AgentAccountState, AgentId, Computer } from '../../../../shared/index.ts'
 import { accountRefusal, accountView, installedView, noAccountView, sourcesOf, keyExpired } from './accountStates.ts'
@@ -276,10 +277,10 @@ test('an agent whose sign-in was not checked is not said to have no account', ()
   assert.deepEqual([state, tone, help, lines], ['Not checked yet', 'neutral', null, []])
 })
 
-test('a computer where no agent works names two agents, or any agent once it looks for Grok Build', () => {
+test('a Mac names two agents even when an older report lists Grok Build as missing', () => {
   const line = (agents: Computer['agents']) => noAccountView({ ...computer, agents }, BOTH).line
   assert.equal(line([]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
-  assert.equal(line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get an agent working on Studio Mac, then sign in there.')
+  assert.equal(line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
 })
 
 test('a sign-in that doesn’t say which account it is can’t be used, and an API key says why', () => {
@@ -334,4 +335,15 @@ test('one Grok Build sign-in on two computers names both in the account list', (
   }
   for (const whose of ['team', 'organization'] as const) assert.equal(line(whose), 'Grok Build on Laptop and Desktop is signed in as a team or an organization. Legan doesn’t support that yet. Sign in there with your own account, or choose another agent.')
   assert.equal(line('unclear'), 'Legan can’t tell if Grok Build on Laptop and Desktop is signed in with your own account, or as a team or an organization. Sign in there again with your own account, or choose another agent.')
+})
+
+test('account setup names only the agents for the computer being fixed', () => {
+  withComputers((list, enabled) => {
+    const line = (here: Computer) => noAccountView(here, BOTH).line
+    assert.deepEqual(list.map(line), list.map(here => {
+      const names = !enabled ? 'an agent' : here.id === 'desk' ? 'Claude Code, Codex or Grok Build' : 'Claude Code or Codex'
+      return `Get ${names} working on ${here.name}, then sign in there.`
+    }))
+    assert.equal(line({ ...computer, agents: [] }), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
+  })
 })

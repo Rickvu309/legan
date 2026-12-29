@@ -55,7 +55,12 @@ test('Code with no computer asks for one, even in the local app', () => {
 
 test('work with outside text stays blocked for an account choice instead of opening Computers', () => {
   const reason = (reason: string) => hosted({ will: { waiting: null, refused: { reason, text: 'Choose another agent.' } } })
-  assert.deepEqual(reason('not_held'), { text: 'Choose another agent.', action: 'outside', blocked: true })
-  assert.equal(reason('agent_not_chosen')?.action, 'agent')
-  assert.equal(reason('other')?.action, 'choose')
+  assert.deepEqual([reason('not_held')?.action, reason('not_held')?.blocked], ['outside', true])
+  assert.deepEqual(reason('agent_not_chosen'), { text: 'Choose another agent.', action: 'agent', blocked: true })
+  assert.deepEqual(reason('other'), { text: 'Choose another agent.', action: 'choose', blocked: true })
+})
+
+test('a message with outside text that isn’t sent yet says to choose an agent and send it', () => {
+  const refused = { reason: 'not_held', text: 'Choose Claude Code for this work, then run it again.' }
+  assert.equal(hosted({ will: { waiting: null, refused } })?.text, 'This work includes a file or text from someone else, and Legan gives such work only to Claude Code for now. Choose Claude Code for this work, then send it.')
 })

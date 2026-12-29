@@ -204,6 +204,15 @@ export const NoAccounts: Story = {
   },
 }
 
+export const NoAgentsOnLinux: Story = {
+  ...shown([], { name: 'Linux desktop', os: 'Ubuntu 24.04', runnerVersion: '0.3.0', agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }] }),
+  name: 'Account setup names all three agents on Linux',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, /^No account found$/)
+    await expect(row.getByText('Get Claude Code, Codex or Grok Build working on Linux desktop, then sign in there.')).toBeVisible()
+  },
+}
+
 const HUB: Hub = { id: 'desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: STUDIO.id, name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
 const OUT: Partial<Computer> = { agents: STUDIO.agents.map(agent => ({ ...agent, problem: 'signed_out' })) }
 

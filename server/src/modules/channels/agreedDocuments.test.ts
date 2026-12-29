@@ -1047,3 +1047,51 @@ test('agreed work takes the remaining document when the other was deleted after 
   assert.match(run.prompt, /Something attached to this work has since been deleted or closed to Legan/)
   assert.doesNotMatch(run.prompt, /Rules 2|doc-rules2/)
 })
+
+for (const [state, change] of [['failed', 'as it was'], ['stopped', 'as it was'], ['failed', 'moved'], ['stopped', 'moved'], ['failed', 'deleted'], ['stopped', 'deleted']] as const) test(`a reply to ${state} work that names its document may change it only as agreed when the document is ${change}`, async t => {
+  const c = await endedAgreement(t, { failed: state === 'failed' })
+  if (change === 'deleted') await c.put('documents', 'doc-rules1', 'delete')
+  if (change === 'moved') {
+    await c.put('issues', 'OTHER-1', 'put', { title: 'Other work', project: null })
+    await c.put('documents', 'doc-rules1', 'patch', { issue: 'OTHER-1' })
+  }
+  await c.write('Can you try again with Rules 1?', await replyToItem(c))
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids, change: 'none' }), /^Noted\./)
+  await turn.done()
+  const said = (await c.settle()).join(' ')
+  if (change === 'as it was') assert.match(said, /I’m working on ISS-1 again\.$/)
+  else assert.match(said, WITHOUT_THE_DOCUMENT)
+  const { run } = await c.started()
+  const view = await c.s.runs.get(c.accountId, run.id)
+  assert.deepEqual([view?.sources, view?.chosen], { 'as it was': [['doc-rules1'], ['doc-rules1']], moved: [['doc-rules1'], []], deleted: [[], []] }[change])
+  assert.deepEqual(run.inputs.map(({ path }) => path), change === 'as it was' ? ['documents/Rules 1.md'] : [])
+  if (change === 'moved') assert.match(run.prompt, /Rule 1 says/)
+})
+
+for (const change of ['as it was', 'moved'] as const) test(`a next message after failed work that names its document may change it only as agreed when the document is ${change}`, async t => {
+  const c = await endedAgreement(t, { failed: true })
+  if (change === 'moved') {
+    await c.put('issues', 'OTHER-1', 'put', { title: 'Other work', project: null })
+    await c.put('documents', 'doc-rules1', 'patch', { issue: 'OTHER-1' })
+  }
+  await c.write('Can you try again with Rules 1?')
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids, change: 'none' }), /^Noted\. “Rules 1” goes along/)
+  await turn.done()
+  await c.settle()
+  const { run } = await c.started()
+  const view = await c.s.runs.get(c.accountId, run.id)
+  assert.deepEqual([view?.sources, view?.chosen], [['doc-rules1'], change === 'moved' ? [] : ['doc-rules1']])
+})
+
+for (const like of ['Rules 1', 'Rules 2']) test(`a yes that names ${like} gives the work the document of the proposal once`, async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.write(`Yes, do exactly that, as in ${like}`)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids, change: 'none' }), /goes with it/)
+  await turn.done()
+  await c.settle()
+  assert.deepEqual((await c.started()).sources, ['doc-rules1'])
+})
