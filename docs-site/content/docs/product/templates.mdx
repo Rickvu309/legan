@@ -12,7 +12,7 @@ Find them under **Settings**, then **Templates**. The **Template kind** control 
 | **Name** and **Description** | How the template shows in menus, and what it is for. |
 | **Standard** | The rule the format follows, for example `Nghị định 30/2020/NĐ-CP`. Leave it empty for your house style. |
 | **Page** | Margins in millimetres, the font and its size in points. The Word export uses this page. |
-| **Fields** | Named values printed above the body, such as a recipient or a reference number. Each can be **Required**. |
+| **Fields** | Named values kept apart from the body, such as a recipient or a reference number. The Word export prints each one that has a value. Each can be **Required**. |
 | **Starting outline** | The headings and lists every new document starts with. |
 
 <Screenshot story="pages--settings-templates" alt="The Templates settings page with its Issue and Document tabs" />
@@ -60,11 +60,13 @@ The document opens with the template's fields above its outline. Fill them in, t
 
 <Screenshot story="pages--templated-document" alt="A document made from a template, with its fields above the body" />
 
-When you download a templated document as Word, it uses the template's page and prints the fields above the body. If a required field is empty, Legan asks you to **Fill in fields** or **Export anyway**. See [Documents and decks](/product/documents-and-decks).
+When you download a templated document as Word, it uses the template's page and prints each field that has a value above the body. **Công văn** prints the signer and the copies below the body. If a required field is empty, Legan asks you to **Fill in fields** or **Export anyway**. See [Documents and decks](/product/documents-and-decks).
 
 ## How Legan uses document templates
 
-When you ask Legan for a new document, it sees the list of your workspace's document templates. It uses one only when you name it or plainly ask for that kind of document. It never picks one by guess. If it uses a template, it fills in the fields your request gives, and the document is made from that template. Without one, the document is plain.
+When you ask Legan for a new document, it sees the names, descriptions and fields of up to 20 of your workspace's document templates. It uses one only when you name it or plainly ask for that kind of document. It never picks one by guess. If it uses a template, it fills in the fields your request gives, and the document gets that template's page and font. In **Legal memo** and **Consulting memo**, Legan fills in **From** and **Date** when you leave them out. Without a template, the document is plain.
+
+Legan doesn't see the starting outline when you only name the template. To keep the outline and its fixed wording, use the tool **Proposal from a template**, or start the document from the template yourself and ask Legan to fill it in.
 
 When Legan edits a document made from a template, it sees the template's fields and their values and keeps them apart from the body. Legan cannot change a field. To change one, edit it on the document.
 
@@ -121,7 +123,7 @@ Choose **Save template**.
 </Step>
 </Steps>
 
-To use it, open the new issue form and choose **Templates**, or press <Kbd>⌃</Kbd> <Kbd>⌥</Kbd> <Kbd>T</Kbd>. Pick the template from the list, below the tools.
+To use it, open the new issue form and choose **Templates**, or press <Kbd>⌃</Kbd> <Kbd>⌥</Kbd> <Kbd>T</Kbd>. Pick the template from the list, below the tools. Pick it before you write: it replaces the title and description already in the form. If the template belongs to another team, the issue moves to that team and its project is cleared.
 
 ## See also
 
