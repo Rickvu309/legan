@@ -88,7 +88,7 @@ export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<
 export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string }): Promise<RunView>
   resolve: Resolve
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
@@ -134,7 +134,7 @@ export type RunsHandle = {
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
-  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
+  newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
@@ -365,7 +365,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; restart?: RunId; unlessMoved?: boolean } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, workOf(input))
@@ -394,6 +394,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
+        ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(input.chosen && { chosen: input.chosen }),
         inputs,
         retry: false,

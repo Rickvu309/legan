@@ -1027,8 +1027,8 @@ async function artifactsOf(q: Queryable, row: RunRow): Promise<Map<string, RunFi
 
 const latestBuildOf = (q: Queryable, accountId: AccountId, sessionId: string) => one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->>'action' = 'build' order by n desc limit 1`, [accountId, sessionId])
 
-async function newestOn(q: Queryable, accountId: AccountId, issueId: string): Promise<RunView | null> {
-  const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and issue_id = $2 and turn is null and kind is distinct from 'checks' order by n desc limit 1`, [accountId, issueId])
+async function newestOn(q: Queryable, accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null> {
+  const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and issue_id = $2 and turn is null and kind is distinct from 'checks' and ($3::text is null or coalesce(started_by, account_id) = $3) order by n desc limit 1`, [accountId, issueId, person ?? null])
   return row && view(row)
 }
 
@@ -1159,6 +1159,7 @@ export type QueueInput = {
   whenHeld: Program | null
   machineId: MachineId | null
   sources: string[]
+  replyToRun?: string
   chosen?: Chosen
   stillChosen?: readonly string[]
   inputs: RunFile[]
@@ -1208,14 +1209,14 @@ function chosenNow({ sources, chosen = [], issueId }: Pick<QueueInput, 'sources'
   })
 }
 
-const endedUnasked = (run: Pick<RunRow, 'state' | 'stop_requested_at'>): boolean => ENDED_UNDONE.has(run.state) && run.stop_requested_at === null
+const canContinue = (run: Pick<RunRow, 'id' | 'state' | 'stop_requested_at'>, replyToRun?: string): boolean => ENDED_UNDONE.has(run.state) && (run.stop_requested_at === null || run.id === replyToRun)
 
 const isList = (chosen: Chosen | undefined): chosen is readonly string[] => chosen !== undefined && chosen !== 'by the person in the app'
 
-type EndedRun = Pick<RunRow, 'state' | 'stop_requested_at' | 'chosen' | 'started_by' | 'issue_id'>
+type EndedRun = Pick<RunRow, 'id' | 'state' | 'stop_requested_at' | 'chosen' | 'started_by' | 'issue_id'>
 
-function leftByFailed(input: Pick<QueueInput, 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources'>, before: EndedRun | undefined): string[] {
-  if (!before || input.previous || isList(input.chosen) || !endedUnasked(before)) return []
+function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources'>, before: EndedRun | undefined): string[] {
+  if (!before || input.previous || isList(input.chosen) || !canContinue(before, input.replyToRun)) return []
   if (before.started_by !== input.startedBy || before.issue_id !== input.issueId || input.quoted?.length) return []
   return (before.chosen ?? []).filter(id => !input.sources.includes(id))
 }
@@ -1263,7 +1264,7 @@ export type Store = {
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
-  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
+  newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
@@ -2168,11 +2169,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
   }
 
-  async function stillToDo(tx: Tx, run: RunRow): Promise<void> {
+  async function stillToDo(tx: Tx, run: RunRow, reply = false): Promise<void> {
     if (!ENDED_UNDONE.has(run.state)) throw movedOn()
     if (!run.issue_id) return
     const issue = await records.issue(run.account_id, run.issue_id, { tx })
     if (!issue || ITEM_CLOSED.has(String(issue.status))) throw movedOn()
+    if (reply) return
     const newer = await tx.query('select 1 from runs_runs where account_id = $1 and issue_id = $2 and turn is null and n > (select n from runs_runs where id = $3) and not (state = any($4)) limit 1', [run.account_id, run.issue_id, run.id, [...ENDED_UNDONE]])
     if (newer.rowCount) throw superseded()
   }
@@ -2239,7 +2241,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const left = leftByFailed(input, earlier.at(-1))
+    const left = leftByFailed(input, earlier.at(-1)).filter(doc => !input.replyToRun || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
     const isLeft = left.length > 0 && ![...(await originsOf(accountId, input.inputs)).values()].some(file => file.outside)
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
@@ -2305,7 +2307,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
       if (input.requestId && await one(tx, `select id from runs_runs where account_id = $1 and session_id = $2 and $3 = any(instead_of) and coalesce(started_by, account_id) = $4 limit 1`, [accountId, input.sessionId, input.requestId, input.startedBy])) throw arrivedBefore()
-      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !endedUnasked(latest))) return null
+      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
+      if (input.replyToRun) {
+        if (latest?.id !== input.replyToRun || !input.issueId || (await newestOn(tx, accountId, input.issueId, input.startedBy))?.id !== latest.id) throw movedOn()
+        await stillToDo(tx, latest, true)
+      }
       if (still.some(chosenId => !latest?.chosen?.includes(chosenId)) || (still.length > 0 && !(await agreementStands(tx, accountId, input.sessionId)))) return null
       if (input.tool && !rules.toolCheck) throw noTool()
       if (input.tool) await rules.toolCheck?.(accountId, input.tool, { tx })
@@ -3873,7 +3879,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     wroteOutside,
     cleanSessions,
     givenTo,
-    newestOn: (accountId, issueId) => newestOn(db, accountId, issueId),
+    newestOn: (accountId, issueId, person) => newestOn(db, accountId, issueId, person),
     issueOf,
     ownFiles,
     quoteOf,
