@@ -1,5 +1,6 @@
 import { namesOf } from '../../platform/agents/agentList.ts'
 import { DECK_FONT } from '../decks/index.ts'
+import { quote } from './words.ts'
 
 const HAVE = 'the tools whose names start with mcp__legan__airdesign'
 
@@ -47,8 +48,17 @@ export const toolDeckRules = (withoutTools: string): string => [
   `If you do not have those tools, do not look for them. ${withoutTools}`,
 ].join('\n')
 
+export const nameRule = (title: string, kept: string, where: string): string =>
+  `You can’t change the name ${quote(title)} from here. If the person asks for a new name, don’t change ${kept} for that and don’t say that it was renamed. Say that they can change it themselves, ${where} in Legan.`
+
+export const DECK_NAME_PLACE = 'in the title above the slides'
+
+export const DECK_NAME_ONLY = 'This is about the deck’s name only: a title that stands on a slide, also on the cover, is not the name, and a change to it is a change like any other on the slides.'
+
+const deckNameRule = (title: string) => `${nameRule(title, 'the slides', DECK_NAME_PLACE)} ${DECK_NAME_ONLY}`
+
 export const closedDeckRules = (title: string): string =>
-  `The person has the deck “${title}” open. Its slides can’t be changed by Legan right now, on any computer. If the person asks for a change to it, change nothing and say so: the deck is safe, it still opens and downloads, and they can change the PowerPoint file themselves. If they ask for something else, leave the deck alone.`
+  `The person has the deck “${title}” open. Its slides can’t be changed by Legan right now, on any computer. If the person asks for a change to it, change nothing and say so: the deck is safe, it still opens and downloads, and they can change the PowerPoint file themselves. If they ask for something else, leave the deck alone. ${deckNameRule(title)}`
 
 function whoChangesSlides(): string {
   const others = namesOf('slideTools', 'claude')
@@ -60,6 +70,7 @@ function whoChangesSlides(): string {
 export const openDeckRules = (title: string): string => [
   `The deck “${title}” is open in ${HAVE}. If the person asks for a change to it, make it there: Legan turns it into the next version of “${title}”. Make only the change they ask for, and leave every other slide as it is. If they ask for something else, leave the deck alone.`,
   ...deckToolRules('reply'),
+  `- ${deckNameRule(title)}`,
   '- In your reply, call it the slides or the deck, and never name the tools.',
   `If you do not have those tools, change nothing. Tell the person that these slides can be changed with ${whoChangesSlides()} and that the computer’s page in Legan shows how to update Legan. Do not look for the tools.`,
 ].join('\n')

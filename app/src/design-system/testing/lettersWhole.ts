@@ -1,5 +1,6 @@
 import type { StoryObj } from '@storybook/react-vite'
 import { expect, waitFor } from 'storybook/test'
+import { settled } from './motion.ts'
 
 const MARKS = 'Ữ Ẫ Ặ'
 export const NAME = `${MARKS}: nghị quyết về hạn ngạch gạo`
@@ -45,6 +46,7 @@ export const measured = ({ box, row, height, open }: Place): NonNullable<StoryOb
     return found!
   }, { timeout: 8000 })
   await doc.fonts.ready
+  await settled(doc)
   const holder = text.parentElement!.closest(row)!
   if (height) await waitFor(() => expect(holder.getBoundingClientRect().height, 'the height of the row').toBe(height))
   const high = holder.getBoundingClientRect().height

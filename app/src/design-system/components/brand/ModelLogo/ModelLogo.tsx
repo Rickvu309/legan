@@ -1,18 +1,8 @@
-import { useEffect, useId, useState, type HTMLAttributes } from 'react'
+import { useId, type HTMLAttributes } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
-import type * as ModelMarks from '../../../foundations/modelMarks.ts'
+import { arriving } from './marks/arriving.ts'
 
-let marks: typeof ModelMarks | null = null
-let loading: Promise<typeof ModelMarks> | null = null
-const loadMarks = () => (loading ??= import('../../../foundations/modelMarks.ts').then(m => (marks = m)))
-
-function useMarks() {
-  const [, setLoaded] = useState(!!marks)
-  useEffect(() => {
-    if (!marks) loadMarks().then(() => setLoaded(true))
-  }, [])
-  return marks
-}
+const useMarks = arriving(() => import('../../../foundations/modelMarks.ts'))
 
 export interface ModelLogoProps {
   model?: string

@@ -14,6 +14,7 @@ export type ToastTone = 'success' | 'error'
 export interface ToastOptions {
   action?: ReactNode
   onAction?: () => void
+  onShow?: () => () => void
   replaceKey?: unknown
   tone?: ToastTone
   duration?: number
@@ -40,6 +41,7 @@ interface ToastEntry {
   message: ReactNode
   action: ReactNode
   onAction: (() => void) | undefined
+  onShow: ToastOptions['onShow']
   replaceKey: unknown
   tone: ToastTone
   duration: number
@@ -111,11 +113,11 @@ function Host({ children }: OverlayHostProps) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message: ReactNode, { action, onAction, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
+    toast: (message: ReactNode, { action, onAction, onShow, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
       const replaces = (item: ToastEntry) => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && item.tone === tone)
-      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, replaceKey, tone, duration, trigger }])
+      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, onShow, replaceKey, tone, duration, trigger }])
       return () => setToasts(items => items.map(item => item.id === id ? { ...item, closing: true } : item))
     },
   }), [])
@@ -157,6 +159,8 @@ interface ToastProps {
 function Toast({ item, paused, remove }: ToastProps) {
   const [leaving, setLeaving] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const { onShow } = item
+  useLayoutEffect(() => onShow?.(), [onShow])
   const left = useRef(item.duration)
   const onRemove = useRef(remove)
   onRemove.current = remove

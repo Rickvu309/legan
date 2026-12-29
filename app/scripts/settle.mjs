@@ -62,6 +62,12 @@ export async function settleVisuals(ceiling = 5000) {
   }
 }
 
+export async function iconsDrawn(ceiling = 5000) {
+  const start = Date.now()
+  const empty = () => [...document.querySelectorAll('span.ico')].some(icon => !icon.innerHTML.trim() && icon.checkVisibility())
+  while (empty() && Date.now() - start < ceiling) await new Promise(ok => requestAnimationFrame(() => ok()))
+}
+
 export function watchChanges() {
   const describe = node => {
     if (!node) return 'the document'

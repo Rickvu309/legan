@@ -152,3 +152,16 @@ test('a long answer is split between blocks under Telegram’s limits, a wide ta
   assert.equal(wide?.[0]?.blocks[0]?.type, 'pre')
   assert.equal(pagesOf({ quoted: [], blocks: [{ type: 'code', id: 'b', text: 'x'.repeat(31_000) }] }, ''), null)
 })
+
+const step = (id: string, start?: number): Block => ({ type: 'ol', id, text: id, ...(start && { start }) })
+const shown = (blocks: Block[]) => {
+  const [page] = pagesOf({ quoted: [], blocks }, '') ?? []
+  return [page?.text, page?.blocks.flatMap(drawn => (drawn.type === 'list' ? drawn.items.map(item => item.value) : []))]
+}
+
+test('the Bot numbers the steps of an answer from the number a list starts at', () => {
+  const between: Block = { type: 'p', id: 'p', text: 'Between' }
+  assert.deepEqual(shown([step('One'), between, step('Two', 2), step('Three')]), ['1. One\n\nBetween\n\n2. Two\n3. Three', [1, 2, 3]])
+  assert.deepEqual(shown([step('One'), between, step('One again')]), ['1. One\n\nBetween\n\n1. One again', [1, 1]])
+  assert.deepEqual(shown([step('One'), { type: 'li', id: 'x', text: 'x' }, step('Two')])[1], [1, undefined, 2])
+})

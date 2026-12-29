@@ -164,8 +164,6 @@ export const Unread: Story = {
   },
 }
 
-const ALL_ON = /^Every sign-in on your computers is on now, also ones you had disconnected\. Disconnect any you don’t want used\.$/
-
 const withSwitch = (enabled: boolean): Pick<Story, 'beforeEach' | 'render'> => {
   const { beforeEach, render } = shown([CLAUDE, CODEX])
   return { render, beforeEach: [...beforeEach, () => update(s => ({ settings: { ...s.settings, features: { factory: { enabled } } } }))] }
@@ -173,22 +171,12 @@ const withSwitch = (enabled: boolean): Pick<Story, 'beforeEach' | 'render'> => {
 
 export const AllOn: Story = {
   ...withSwitch(false),
-  name: 'Where the Factory was once switched, the page says one time that every sign-in is on',
+  name: 'Signed-in accounts and a saved Factory setting show the accounts and no notice',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await expect(c.getByText(ALL_ON)).toBeVisible()
-    await userEvent.click(c.getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(c.queryByText(ALL_ON)).toBeNull())
-    await expect(getState().settings.features!.factory, 'the switch itself stays as it was').toEqual({ enabled: false, accountsOnSeen: true })
-  },
-}
-
-export const NeverSwitched: Story = {
-  ...shown([CLAUDE, CODEX]),
-  name: 'Without a stored Factory switch, that sentence never shows',
-  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, /^Claude Code/).getByText('Connected')).toBeVisible()
     await expect(rowOf(canvasElement, /^Codex/).getByText('Connected')).toBeVisible()
-    await expect(within(canvasElement).queryByText(ALL_ON)).toBeNull()
+    await expect(within(canvasElement).queryByText(/sign-in on your computers is on/)).toBeNull()
+    await expect(within(canvasElement).queryByRole('button', { name: 'Dismiss' })).toBeNull()
   },
 }
 

@@ -5,6 +5,7 @@ import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'story
 import { Button, Inline, Sheet } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { documentMarkdown } from './DocumentActions.tsx'
 import { Editor } from './Editor.tsx'
 
 const saved = fn<(blocks: Block[]) => void>()
@@ -109,6 +110,32 @@ export const ShortcutsUndoAndSlash: Story = {
     await expect(latest().map(b => b.type)).toEqual(['p', 'p', 'h'])
     await expect(latest()[1]).toMatchObject({ text: 'Keep me!' })
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Insert' })).toBeNull())
+  },
+}
+
+const numbersShown = (root: HTMLElement) => [...root.querySelectorAll('.wx-num')].map(n => n.textContent.trim())
+
+const STEPS: Block[] = [
+  { id: 'a', type: 'ol', text: 'Install the app' }, { id: 'b', type: 'code', text: 'legan start' },
+  { id: 'c', type: 'ol', start: 2, text: 'Sign in' }, { id: 'd', type: 'ol', text: 'Open a document' },
+]
+
+export const StepsCountOn: Story = {
+  name: 'Document editor, numbered steps count on after a code block',
+  args: { initial: STEPS },
+  play: async ({ canvasElement }) => {
+    await expect(numbersShown(canvasElement)).toEqual(['1.', '2.', '3.'])
+    caretAt(at(canvasElement, 'c'), 7)
+    await userEvent.keyboard('{Enter}')
+    await expect(numbersShown(canvasElement)).toEqual(['1.', '2.', '3.', '4.'])
+    await expect(latest().map(b => ('start' in b ? b.start : null))).toEqual([null, null, 2, null, null])
+    caretAt(at(canvasElement, 'c'), 0)
+    await userEvent.keyboard('{Enter}')
+    await expect(numbersShown(canvasElement), 'a new step above the first one takes its number').toEqual(['1.', '2.', '3.', '4.', '5.'])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(latest()).toEqual(STEPS)
+    await expect(documentMarkdown({ title: 'Setup', body: STEPS }), 'copied as Markdown').toContain('\n\n2. Sign in\n\n1. Open a document')
   },
 }
 

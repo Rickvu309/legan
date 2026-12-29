@@ -9,6 +9,7 @@ export const LIMITS = {
   chartPoints: 200,
   id: 200,
   pictureAlt: 2_000,
+  listStart: 32_767,
   pictureSide: 100_000,
   markdownBytes: 500_000,
   deckJsonBytes: 1_000_000,

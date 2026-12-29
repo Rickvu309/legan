@@ -8,6 +8,7 @@ export type HistoryEntry = Pick<DocumentVersion, 'n' | 'applied' | 'restoredFrom
 type VersionRow = {
   n: number
   from?: number | undefined
+  held?: number | undefined
   reason?: string | null
   kept?: boolean | null | undefined
   author?: string | null
@@ -30,10 +31,15 @@ type RestoreEffect = { takesOut: number; bringsBack: number; rewrites: number }
 
 export const isAutosave = (v: Autosaved | null | undefined): boolean => v?.reason === 'saved' && v.kept === false
 
-export function foldAutosaves<V extends Autosaved>(versions: readonly V[]): readonly (V & { from?: number | undefined })[] {
+type Folded<V> = V & { from?: number | undefined; held?: number | undefined }
+
+const dayOf = (v: Autosaved): string => (v.at ? new Date(v.at).toDateString() : v.date ?? '')
+
+export function foldAutosaves<V extends Autosaved>(versions: readonly V[], opened: readonly (number | null)[] = []): readonly Folded<V>[] {
   const chosen = versions.findIndex(v => !isAutosave(v))
-  const run = chosen === -1 ? versions.length : chosen
-  return run > 1 ? [{ ...versions[0]!, from: versions[run - 1]!.n }, ...versions.slice(run)] : versions
+  const run = versions.slice(0, chosen === -1 ? versions.length : chosen)
+  const days = [...Map.groupBy(run, dayOf).values()]
+  return [...days.flatMap((day): readonly Folded<V>[] => (day.length === 1 || day.some(v => opened.includes(v.n!)) ? day : [{ ...day[0]!, from: day.at(-1)!.n, held: day.length }])), ...versions.slice(run.length)]
 }
 
 export const rowOf = <V extends Pick<VersionRow, 'n' | 'from'>>(rows: readonly V[], n: number | null): V | undefined => rows.find(v => n !== null && n <= v.n && n >= (v.from ?? v.n))
@@ -89,7 +95,7 @@ export const localDeckVersions = (versions: readonly DeckVersion[] | null | unde
 })
 
 export function historyRow(v: VersionRow, { me, nameOf, autosaves }: { me: string; nameOf: NameOf; autosaves?: ReadonlySet<number | null | undefined> | undefined }) {
-  if (isAutosave(v)) return { n: v.n, title: 'Autosaved', number: storedNumber(v), who: v.author === me ? '' : authorName(v.author, me, nameOf), note: '' }
+  if (isAutosave(v)) return { n: v.n, title: 'Autosaved', number: storedNumber(v), who: v.author === me ? '' : authorName(v.author, me, nameOf), note: v.held ? `Show all ${v.held}` : '' }
   const note = v.reason === 'restore' && autosaves?.has(v.restoredFrom) ? 'Restored an autosave' : versionNote(v) || v.note || ''
   return { n: v.n, title: `Version ${v.n}`, who: authorName(v.author, me, nameOf), note }
 }

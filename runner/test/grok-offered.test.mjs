@@ -6,9 +6,12 @@ import test from 'node:test'
 import { account } from '../accounts.mjs'
 import { agentLines } from '../cli.mjs'
 import { grokWallProblem } from '../grok-wall.mjs'
+import { probeAgents } from '../agents.mjs'
 import { FIX, builder } from './builder.mjs'
 import { calls, fakeAgent, fakeGrok } from './fake-agents.mjs'
+import { fakeGrok as signIn, listed, OUT } from './fake-grok.mjs'
 import { withEnv } from './harness.mjs'
+import { stands } from './open-wall.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 const NO_SANDBOX = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
@@ -119,4 +122,24 @@ test('the account commands and the status say why Grok Build can’t start here,
   assert.deepEqual(said.filter(line => line.includes('Grok')), [`Grok Build: ${error}`, error])
   assert.deepEqual(starts(dir), ['--version'])
   for (const [problem, says] of [['not_on_mac', /^Grok Build: installed, but Legan works with it only on Linux\.$/], ['sandbox', /^Grok Build: installed, but its safety sandbox can't start/]]) assert.match(agentLines([{ id: 'grok', version: '1.0.121', problem }])[2], says)
+})
+
+test('while the program doesn’t say whether it is signed in, the status says that Legan couldn’t check its sign-in, and the runner reports it as not checked until its account is named', UNIX, async t => {
+  const { dir, commands, home, start, backend, machine, run } = await withGrok(t)
+  const line = async () => agentLines(await probeAgents({ grok: commands.grok }, home.tasks, { whole: true, wallProblem: stands }), {}, 'linux').find(said => said.startsWith('Grok Build'))
+  assert.equal(await line(), 'Grok Build: ready (version 1.0.121).')
+  for (const said of [listed(OUT), 'Something new.']) {
+    signIn(join(dir, 'account'), { models: [said] })
+    writeFileSync(process.env.GROK_AUTH_PATH, JSON.stringify({ said }))
+    assert.equal(await line(), "Grok Build: installed (version 1.0.121). Legan couldn't check its sign-in.", said)
+  }
+  start({ wakeCheckMs: 100 })
+  const named = () => machine()?.accounts?.some(({ agent }) => agent === 'grok')
+  await backend.until(() => grokOf(machine())?.problem === 'unchecked', 15000, 'the word')
+  assert.deepEqual([grokOf(machine()).version, !!named()], ['1.0.121', false])
+  signIn(join(dir, 'account'))
+  writeFileSync(process.env.GROK_AUTH_PATH, '{"said":"again"}')
+  await backend.until(() => grokOf(machine()) && !grokOf(machine()).problem && named(), 15000, 'the agent and its account')
+  assert.equal((await run({ prompt: 'write', folder: 'one' })).queued.status, 'done')
+  for (const { agents } of machine().told.map(told => JSON.parse(told))) for (const agent of agents ?? []) assert.ok(!('unsure' in agent), JSON.stringify(agent))
 })

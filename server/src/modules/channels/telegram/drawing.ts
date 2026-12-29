@@ -85,8 +85,8 @@ export function pagesOf({ quoted, blocks }: Drawn, source: string): Page[] | nul
   let number = 0
   const units = [
     ...(quoted.length ? [unit(paragraph(quoted.join('\n')), quoted.join('\n'))] : []),
-    ...blocks.flatMap(block => {
-      number = block.type === 'ol' ? number + 1 : isList(block) ? number : 0
+    ...blocks.flatMap((block, i) => {
+      number = block.type === 'ol' ? (blocks[i - 1]?.type !== 'ol' && block.start) || number + 1 : isList(block) ? number : 0
       return unitOf(block, number) ?? []
     }),
   ]

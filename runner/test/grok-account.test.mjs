@@ -65,7 +65,7 @@ test('not installed, too old, signed out, not known and ready are told apart', U
   const out = place(t, { models: [listed(OUT)], greeting: ['grok.com'] })
   assert.deepEqual(await out.probe(), { ...ready, problem: 'signed_out' })
   const unclear = place(t, { models: ['Something new.'] })
-  assert.deepEqual(await unclear.probe(), ready)
+  assert.deepEqual(await unclear.probe(), { ...ready, unsure: true })
 })
 
 test('the list of models stays with the probe', UNIX, async t => {

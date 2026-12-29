@@ -103,6 +103,7 @@ try {
     made = await worstCasePages({ root, dist, origin })
     tabs[0].takeErrors()
     await checkWorstCase({ cdp: tabs[0], origin, fail, until: (where, expression, timeout) => until(tabs[0], where, expression, timeout) })
+    await checkPrint(tabs[0])
     made = new Map()
 
     const interactiveChecks = [checkTheme, checkSidebar, checkInteractive, checkSearch]
@@ -128,6 +129,47 @@ if (failures.length) {
   process.exit(1)
 }
 console.log(part && part !== 'frame' ? `check:browser passed on ${pagesOf(pages, part).length} pages` : `check:browser passed on ${pages.length} pages and the 404 page`)
+
+async function checkPrint(cdp) {
+  for (const [path, width] of [['/__worst/names', 500], ['/your-computer/install', 1280]]) {
+    const where = 'print ' + path
+    await cdp.open(origin + path, { width, height: 900 }, 'dark')
+    try {
+      await cdp.send('Emulation.setEmulatedMedia', { media: 'print', features: [{ name: 'prefers-color-scheme', value: 'dark' }] })
+      const problems = await cdp.evaluate(`(async () => {
+        await document.fonts.ready
+        const out = []
+        const one = selector => document.querySelector(selector)
+        const all = selector => [...document.querySelectorAll(selector)]
+        const visible = el => el?.getBoundingClientRect().height > 0
+        if (!matchMedia('print').matches || document.documentElement.dataset.theme !== 'dark') out.push('expected print from dark mode')
+        if (!visible(one('.docs-title')) || !visible(one('.docs-body p'))) out.push('missing title or text')
+        if (getComputedStyle(document.body).backgroundColor !== 'rgb(255, 255, 255)' || getComputedStyle(one('.docs-title')).color !== 'rgb(0, 0, 0)') out.push('expected black on white')
+        if (all('.docs-header, .docs-sidebar, .docs-outline, .docs-actions, .docs-pager, .cblock-copy, .mdx-tabs-list').some(visible)) out.push('navigation or controls still visible')
+        if (${path === '/__worst/names'}) {
+          if (getComputedStyle(one('.cards-item')).transitionDuration !== '0s') out.push('card still fades in print')
+          const link = one('.mdx-link-external')
+          if (!getComputedStyle(link, '::after').content.includes(link.href)) out.push('missing external address')
+          if (!visible(one('.mdx-accordion-body')) || getComputedStyle(one('.mdx-accordion-panel .collapse')).opacity !== '1') out.push('missing accordion answer')
+          for (const selector of ['.mdx-table', '.cblock-pre']) {
+            const box = one(selector)
+            if (!visible(box) || box.scrollWidth > box.clientWidth + 1 || box.getBoundingClientRect().right > innerWidth + 1) out.push(selector + ' missing or clipped')
+          }
+          const line = one('.cblock-line')
+          if (line.offsetHeight < 1.5 * parseFloat(getComputedStyle(line).lineHeight)) out.push('command did not wrap')
+        } else {
+          if (!visible(one('.mdx-shot img'))) out.push('missing screenshot')
+          const panels = all('.mdx-tab-panel')
+          if (!panels.length || panels.some(el => !visible(el) || !getComputedStyle(el, '::before').content.includes(el.dataset.value))) out.push('missing tab content or label')
+        }
+        return out
+      })()`)
+      for (const problem of [...problems, ...cdp.takeErrors()]) fail(where, problem)
+    } finally {
+      await cdp.send('Emulation.setEmulatedMedia', { media: '' })
+    }
+  }
+}
 
 async function checkTheme(cdp, record = fail) {
   const where = 'theme switch'
@@ -399,7 +441,7 @@ async function launch() {
       async key(key, { meta = false } = {}) {
         const codes = { Escape: 27, k: 75, ArrowDown: 40, ArrowUp: 38, Enter: 13 }
         const base = { key, code: key === 'k' ? 'KeyK' : key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: meta ? 4 : 0 }
-        await tabSend('Input.dispatchKeyEvent', { type: 'keyDown', ...base })
+        await tabSend('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) })
         await tabSend('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
       },
       async type(text) {

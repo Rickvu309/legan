@@ -180,7 +180,7 @@ function tablePages(slide: Slide, slides: Slide[], language: DocumentLanguage): 
   })
 }
 
-const isEstimate = (label: string) => label.endsWith('E')
+const isEstimate = (label: string) => /\d\s?E$/.test(label)
 
 function barColors(series: { label: string; value: number }[]): string[] {
   const key = Math.max(...series.filter(p => !isEstimate(p.label)).map(p => p.value))
@@ -325,7 +325,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
   },
 }
 
-const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
+const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, align: 'left' as const, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
 
 function build(deck: ExportableDeck, language: DocumentLanguage): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()
@@ -384,6 +384,10 @@ async function repair(zip: JSZip, labels: string[][], lang: string) {
       .replace(/<c:dLbls>[\s\S]*?<\/c:dLbls>/, group => ownLabels(group, labels[i] ?? []))
       .replace(/(<c:barChart>[\s\S]*?<c:axId val="\d+"\/>\s*<c:axId val="\d+"\/>)\s*<c:axId val="\d+"\/>/g, '$1')
       .replace(/(<c:dLbls>[\s\S]*?<\/c:dLbls>)((?:\s*<c:dPt>[\s\S]*?<\/c:dPt>)+)/g, '$2$1'))
+  }
+  for (const path of Object.keys(zip.files).filter(p => /^ppt\/notesSlides\/[^/]+\.xml$/.test(p))) {
+    await edit(path, xml => xml.replace(/<a:p>(<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t>)([^<]*\r\n[^<]*)(<\/a:t><\/a:r>)(<a:endParaRPr [^>]*\/>)<\/a:p>/g, (_, open: string, text: string, close: string, end: string) =>
+      text.split('\r\n').map(line => `<a:p>${line ? open + line + close : ''}${end}</a:p>`).join('')))
   }
   const unused = Object.keys(zip.files).filter(p => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p))
   for (const path of unused) {

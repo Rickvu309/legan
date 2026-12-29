@@ -4,7 +4,7 @@ import { Checkbox, Icon, StatusIcon } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { diffWords } from './docDiff.ts'
-import { numericColumns } from './docxText.ts'
+import { nextNumber, numericColumns } from './docxText.ts'
 import './editorIcons.ts'
 import './Editor.css'
 import { canOpen, linkedName } from './documentState.ts'
@@ -83,8 +83,8 @@ function drawnOf(rows: readonly Row[], { active, onPick, aside }: ChangedTextPro
     })
     const draw = (state: State, block: Block, before: Block | null, id: string | null): Drawn => {
       const wasNumbered = state !== 'added' && counts(before ?? block), isNumbered = state !== 'removed' && counts(block)
-      if (state !== 'added') old = wasNumbered ? old + 1 : 0
-      if (state !== 'removed') now = isNumbered ? now + 1 : 0
+      if (state !== 'added') old = wasNumbered ? nextNumber(old, { ...(before ?? block), type: 'ol' }) : 0
+      if (state !== 'removed') now = isNumbered ? nextNumber(now, { ...block, type: 'ol' }) : 0
       return { key: `${state}-${block.id}`, block, before, state, mark: mark(state, id), number: state === 'removed' ? old : now, aside: change !== null && id !== null ? aside?.(change) : null }
     }
     if (row.state === 'same') return [draw('same', row.item, null, row.item.id)]
