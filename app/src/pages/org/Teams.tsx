@@ -138,7 +138,6 @@ export function Teams() {
 function NewTeam({ close }: { close: () => void }) {
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
-  const workspace = useStore(s => s.workspace)
   const me = useMe()
   const [name, setName] = useState('')
   const [key, setKey] = useState('')
@@ -182,9 +181,9 @@ function NewTeam({ close }: { close: () => void }) {
       <Field label="Description">
         <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
       </Field>
-      {available('members') && <div role="group" aria-label="Who can join">
-        <Text size="xs" tone="heading">Who can join</Text>
-        {([['open', 'members', `Anyone in ${workspace.name}`], ['invite', 'shield', 'Invite only']] satisfies AccessChoice[]).map(([k, icon, label]) => (
+      {available('members') && <div role="group" aria-label="Visibility">
+        <Text size="xs" tone="heading">Visibility</Text>
+        {([['open', 'members', 'Workspace'], ['invite', 'shield', 'Private']] satisfies AccessChoice[]).map(([k, icon, label]) => (
           <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
             <Icon name={icon} />{label}
             {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
