@@ -2613,6 +2613,21 @@ export const DeckDeleteUndoKeepsLaterText: Story = {
     await expect(titles(), 'the slide is back, and the words typed since are still there').toEqual([...before.slice(0, -1), before.at(-1) + ' by Friday'])
   },
 }
+export const DeckLayoutOfChartUndone: Story = {
+  ...page('/document/market-entry-deck', { setup: chartedDeck }), name: 'Deck, a chart moved to another layout comes back with Undo, and a title typed since stays',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slide = () => getDeck('market-entry-deck')!.slides![0]!
+    const before = structuredClone(slide())
+    await userEvent.click(await c.findByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Two columns' }))
+    await waitFor(() => expect(slide().layout).toBe('twoColumn'))
+    await waitFor(() => expect(screen.getByText('Layout changed to Two columns')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Slide title' }), ' by far')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(slide()).toEqual({ ...before, title: before.title + ' by far' }))
+  },
+}
 
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'

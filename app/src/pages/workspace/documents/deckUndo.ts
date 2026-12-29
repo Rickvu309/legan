@@ -1,4 +1,5 @@
 import type { Slide, SlideTable } from '../../../../../shared/index.ts'
+import { AS_LINES, SHOWS, same } from './deckSlides.ts'
 
 export function withSlideBack(slides: readonly Slide[], removed: Slide, { after, at }: { after: string | undefined; at: number }): Slide[] {
   if (slides.some(s => s.id === removed.id)) return [...slides]
@@ -23,4 +24,40 @@ export function withRowsBack(slides: readonly Slide[], keptId: string, moved: Sl
     if (s.id !== next.id) return [s]
     return stays ? [{ ...next, table: { columns: next.table!.columns, rows: [next.table!.columns.map(() => '')] } }] : []
   })
+}
+
+function without(lines: readonly string[], taken: readonly string[]) {
+  const left = [...taken]
+  return lines.filter(line => {
+    const at = left.indexOf(line.trim())
+    if (at < 0) return true
+    left.splice(at, 1)
+    return false
+  })
+}
+
+const PARTS = ['chart', 'columns', 'table'] as const
+
+export function withLayoutBack(now: Slide, before: Slide, after: Slide): Slide {
+  if (now.layout !== after.layout) return now
+  const shows = SHOWS[before.layout]
+  const back: Slide = { ...before, title: now.title, notes: now.notes }
+  const kept: string[] = []
+  if (!same(now.source, after.source)) {
+    if (shows.includes('source')) back.source = now.source
+    else kept.push(...AS_LINES.source(now))
+  }
+  if (!same(now.body, after.body)) {
+    const body = without(now.body.split('\n'), without(AS_LINES.body(after), AS_LINES.body(before)))
+    if (shows.includes('body')) back.body = body.join('\n')
+    else kept.push(...without(body, AS_LINES.body(before)).filter(line => line.trim()))
+  }
+  for (const part of PARTS) {
+    if (same(now[part], after[part])) continue
+    if (same(before[part], after[part])) Object.assign(back, { [part]: now[part] })
+    else kept.push(...without(AS_LINES[part](now), AS_LINES[part](after)))
+  }
+  const field = shows.includes('body') ? 'body' : 'notes'
+  if (kept.length) back[field] = [back[field], ...kept].filter(Boolean).join('\n')
+  return back
 }

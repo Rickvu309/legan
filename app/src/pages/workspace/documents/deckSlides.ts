@@ -31,9 +31,9 @@ export function slideFrom(fields: Partial<Slide>, id: string): Slide {
   return { layout, title: '', body: '', notes: '', source: '', ...structuredClone(base), ...structuredClone(rest), id }
 }
 
-const SHOWS: Record<SlideLayout, Field[]> = { title: ['body'], section: ['body', 'source'], action: ['body', 'source'], chart: ['body', 'chart', 'source'], twoColumn: ['columns', 'source'], table: ['table', 'source'] }
+export const SHOWS: Record<SlideLayout, Field[]> = { title: ['body'], section: ['body', 'source'], action: ['body', 'source'], chart: ['body', 'chart', 'source'], twoColumn: ['columns', 'source'], table: ['table', 'source'] }
 const linesOf = (text: string | undefined) => (text || '').split('\n').map(l => l.trim()).filter(Boolean)
-const AS_LINES: Record<Field, (s: Slide) => string[]> = {
+export const AS_LINES: Record<Field, (s: Slide) => string[]> = {
   body: s => linesOf(s.body),
   source: s => linesOf(s.source),
   chart: s => s.chart ? [s.chart.label, ...s.chart.series.map(p => `${p.label}: ${chartValues(s)(p.value)}`)].filter(Boolean) : [],
@@ -41,7 +41,7 @@ const AS_LINES: Record<Field, (s: Slide) => string[]> = {
   table: s => s.table ? [s.table.columns, ...s.table.rows].filter(r => r.some(Boolean)).map(r => r.join(' | ')) : [],
 }
 const CLEARED: Record<Field, string | undefined> = { body: '', source: '', chart: undefined, columns: undefined, table: undefined }
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const placeholder = (slide: Slide, field: Field) => same(slide[field], DEFAULT_FIELDS[slide.layout]?.[field]) || same(slide[field], OLD_DEFAULTS[slide.layout]?.[field])
 
 export const CHART_POINTS = 200
@@ -75,6 +75,10 @@ export function changeLayout(slide: Slide, layout: SlideLayout): Slide {
   for (const f of Object.keys(CLEARED)) if (fields[f] === undefined) delete fields[f]
   return next
 }
+
+const PARTS: readonly Field[] = ['chart', 'columns', 'table']
+export const layoutDrops = (slide: Slide, layout: SlideLayout) => slide.layout !== layout
+  && (SHOWS[slide.layout] ?? SHOWS.action).some(f => PARTS.includes(f) && !SHOWS[layout].includes(f) && !placeholder(slide, f) && AS_LINES[f](slide).length > 0)
 
 export const slidesKey = (slides: readonly (Slide | undefined)[] | undefined) => JSON.stringify(slides)
 type Versioned = Pick<Doc, 'versions' | 'slides'>

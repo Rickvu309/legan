@@ -5,12 +5,12 @@ import type { Block, Doc, Slide, SlideLayout } from '../../../../../shared/index
 import { ActionMenu, Button, ContextMenu, Icon, IconButton, Input, Menu, openDialog, Textarea, toast, Tooltip, useLayer, usePopover } from '../../../design-system/index.ts'
 import { saveDocument } from '../../../lib/remote/index.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
-import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.ts'
+import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutDrops, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.ts'
 import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
 import { deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { withRowsBack, withSlideBack } from './deckUndo.ts'
+import { withLayoutBack, withRowsBack, withSlideBack } from './deckUndo.ts'
 import { chainOf, rowsOff, splitTableSlide } from './tableEdits.ts'
 import { ChainFits, SlideView, sectionNumber } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
@@ -310,6 +310,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
   const layout = usePopover<HTMLButtonElement>()
   const [over, setOver] = useState<{ id: string | null; n: number }>({ id: null, n: 0 })
   const [below, setBelow] = useState<HTMLDivElement | null>(null)
+  const layoutToast = useRef<ReturnType<typeof toast>>(undefined)
   const focusFirst = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (!slide || focusFirst.current !== slide.id) return
@@ -362,7 +363,14 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       onSelect(id)
     } })
   }
-  const setLayout = (id: string, kind: SlideLayout) => write(slides.map(s => s.id === id ? changeLayout(s, kind) : s))
+  const setLayout = (id: string, kind: SlideLayout) => {
+    const before = slides.find(s => s.id === id)!
+    if (before.layout === kind) return
+    const after = changeLayout(before, kind)
+    write(slides.map(s => s.id === id ? after : s))
+    layoutToast.current?.()
+    if (layoutDrops(before, kind)) layoutToast.current = toast(`Layout changed to ${layoutLabel(kind)}`, { replaceKey: 'dk-layout', action: 'Undo', onAction: () => { write(now().map(s => s.id === id ? withLayoutBack(s, before, after) : s)); onSelect(id) } })
+  }
 
   if (!slide) {
     return (
