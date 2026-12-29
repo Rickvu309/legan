@@ -354,3 +354,14 @@ test('a fresh conversation keeps a message that began before its entry was delet
   await s.send('Continue', { machineId: s.b.machineId })
   assert.match((await s.take(s.b)).prompt, /Person: Use these words/)
 })
+
+test('only the edited version of a stopped request belongs in the resumed conversation', async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop('Use blue', { requestId: 'edited', insteadOf: ['first'] })
+  await s.send('Continue')
+  const run = await s.take()
+  assert.ok(run.prompt.endsWith(block('Use blue', 'Continue')))
+  await s.end(run)
+  await assert.rejects(s.send('Use red', { requestId: 'first' }), { code: 'start_arrived' })
+})
