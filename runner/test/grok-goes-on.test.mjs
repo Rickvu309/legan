@@ -456,15 +456,17 @@ test('a run that goes on after its sign-in ran out hands over no words when the 
 test('a stop while the account is looked at ends the work at once and leaves no program, before the words and before the answer', UNIX, async t => {
   for (const [prompt, atWall, sent] of [['Write', signsIn(SILENT), 0], ['[signs-in]', ({ dir }) => account(join(dir, 'account'), SILENT), 1]]) {
     const { dir, backend, looks, words, queue, over } = await handed(t, { atWall, grokMs: { ...QUICK, giveUpMs: 60_000 } })
-    const before = looks()
     const run = queue({ folder: 'one', prompt })
-    await eventually(() => looks() > before + 1 && calls(dir, 'grok').length, 'the account to be asked again')
-    assert.ok(!['done', 'failed'].some(type => types(backend.events(run.id)).includes(type)))
+    const works = () => alive(calls(dir, 'grok')[0].pid)
+    await eventually(() => words() === sent && calls(dir, 'grok').length && works() === !sent, sent ? 'the program to end after its words' : 'the program to start')
+    const before = looks()
+    await eventually(() => looks() > before + 1, 'the account to be asked again')
+    assert.deepEqual([words(), works(), types(backend.events(run.id)).filter(type => ['text', 'done', 'failed'].includes(type))], [sent, !sent, []])
     const began = performance.now()
     backend.askStop(run.id)
     assert.deepEqual([(await over(run)).at(-1).type, words(), run.uploads], ['stopped', sent, []])
     assert.ok(performance.now() - began < 10_000)
-    await eventually(() => !alive(calls(dir, 'grok')[0].pid), 'the program to be gone')
+    await eventually(() => !works(), 'the program to be gone')
   }
 })
 
