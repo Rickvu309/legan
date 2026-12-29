@@ -10,6 +10,7 @@ import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
 import { deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
+import { withRowsBack, withSlideBack } from './deckUndo.ts'
 import { chainOf, rowsOff, splitTableSlide } from './tableEdits.ts'
 import { ChainFits, SlideView, sectionNumber } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
@@ -316,8 +317,9 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     document.querySelector<HTMLElement>(`.dk-canvas [data-table="${slide.id}"] [data-cell="0,0"]`)?.focus({ preventScroll: true })
   }, [slide?.id])
 
+  const now = () => getDeck(doc.id)?.slides ?? []
   const write = (next: Slide[]) => setSlides(doc.id, next)
-  const editSlide = (id: string, changes: Partial<Slide>) => write(getDeck(doc.id)!.slides!.map(s => s.id === id ? { ...s, ...changes } : s))
+  const editSlide = (id: string, changes: Partial<Slide>) => write(now().map(s => s.id === id ? { ...s, ...changes } : s))
   const move = (from: number, to: number) => {
     const next = [...slides]
     const [item] = next.splice(from, 1)
@@ -341,7 +343,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     const i = before.findIndex(s => s.id === id)
     write(before.filter(s => s.id !== id))
     onSelect((before[i + 1]?.id || before[i - 1]?.id) as string)
-    toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
+    toast(`Deleted slide ${i + 1}`, { replaceKey: 'dk-delete', action: 'Undo', onAction: () => { write(withSlideBack(now(), before[i]!, { after: before[i - 1]?.id, at: i })); onSelect(id) } })
   }
   const moveOver = (id: string) => {
     const before = slides
@@ -353,7 +355,12 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     focusFirst.current = created.id
     write([...before.slice(0, i), kept, created, ...before.slice(i + 1)])
     onSelect(created.id)
-    toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => { write(before); onSelect(id) } })
+    toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => {
+      const back = withRowsBack(now(), id, created)
+      if (!back) return void toast('These slides changed again, so they stay as they are.', { replaceKey: 'dk-move-rows' })
+      write(back)
+      onSelect(id)
+    } })
   }
   const setLayout = (id: string, kind: SlideLayout) => write(slides.map(s => s.id === id ? changeLayout(s, kind) : s))
 

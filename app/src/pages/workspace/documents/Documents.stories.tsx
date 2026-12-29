@@ -945,6 +945,23 @@ export const DeckTableMovedRows: Story = {
   ...DeckTableMoveRowsToNewSlide, name: 'Deck, the continued slide right after Move 6 rows to a new slide, with focus on its first row',
   play: moveRows(false),
 }
+export const DeckMoveRowsUndoKeepsLaterText: Story = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Undo after moving rows to a new slide keeps what was typed since',
+  render: (...args: []) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Row 16, Item' })
+    await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+    const names = () => getDeck('market-entry-deck')!.slides![1]!.table!.rows.map(r => r[0])
+    const [before, count] = [names(), getDeck('market-entry-deck')!.slides!.length]
+    await userEvent.click(c.getByRole('button', { name: 'Move 6 rows to a new slide' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 1, Item' })).toHaveFocus())
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Item' }), ' mới')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getDeck('market-entry-deck')!.slides).toHaveLength(count))
+    await expect(names(), 'the rows are back, with the word typed since').toEqual(before.map((name, i) => i === 10 ? name + ' mới' : name))
+  },
+}
 const atFloor = async (canvasElement: HTMLElement) => {
   await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
   await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
@@ -2577,6 +2594,23 @@ export const DeckPointsPastSlide: Story = {
     await expect(hidden).toBeGreaterThan(0)
     await expect(said(shown)).toBe(`+${hidden} points`)
     await expect(pointsOutside(shown)).toBe(0)
+  },
+}
+export const DeckDeleteUndoKeepsLaterText: Story = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, Undo after deleting a slide keeps what was typed on another slide since',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const titles = () => getDeck('market-entry-deck')!.slides!.map(s => s.title)
+    const before = titles()
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Delete slide' }))
+    await waitFor(() => expect(titles()).toHaveLength(before.length - 1))
+    await userEvent.click(c.getAllByRole('option').at(-1)!)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Slide title' }), ' by Friday')
+    await expect(titles().at(-1)).toBe(before.at(-1) + ' by Friday')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(titles()).toHaveLength(before.length))
+    await expect(titles(), 'the slide is back, and the words typed since are still there').toEqual([...before.slice(0, -1), before.at(-1) + ' by Friday'])
   },
 }
 
