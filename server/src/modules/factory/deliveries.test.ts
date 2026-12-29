@@ -120,8 +120,8 @@ test('a late or repeated message about the same run changes nothing', async () =
   await t.platform.outbox.drain()
   assert.deepEqual(await t.delivery(), settled)
   const delivered = { ...settled, state: 'delivered' } as WorkDelivery
-  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null, endedAt: null }, { ...delivered, state: 'failed' }), null)
-  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null, endedAt: null }, delivered), null)
+  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null, claimedAt: null, endedAt: null }, { ...delivered, state: 'failed' }), null)
+  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null, claimedAt: null, endedAt: null }, delivered), null)
 })
 
 test('checking the pull request shows what GitHub says now and never undoes the delivery', async () => {
@@ -154,6 +154,26 @@ test('a stopped delivery can be tried again', async () => {
   assert.deepEqual([(await t.delivery())?.reason, (await t.order()).stage], ['stopped', 'delivery_failed'])
   await t.deliverAs('d2')
   assert.equal((await t.order()).stage, 'delivered')
+})
+
+test('a delivery stopped before any computer took it says that it had not started', async () => {
+  const t = await setupDeliveries()
+  const { delivery } = (await t.deliver('d1')).body
+  await t.stop(delivery.run)
+  assert.deepEqual(await t.desk.claim(), [])
+  const ended = await t.delivery()
+  assert.deepEqual([ended?.state, ended?.reason], ['failed', 'stopped'])
+  assert.equal(ended?.error, 'The delivery was stopped before it started. Deliver again when you’re ready.')
+})
+
+test('a delivery that a computer once had does not claim that it had not started, also when it waits again', async () => {
+  const t = await setupDeliveries()
+  const { delivery } = (await t.deliver('d1')).body
+  await t.claimed()
+  await t.lose()
+  assert.equal((await t.delivery())?.state, 'queued')
+  await t.stop(delivery.run)
+  assert.match((await t.delivery())?.error ?? '', /^The delivery was stopped\. Deliver again/)
 })
 
 test('a change that seems to hold a key is delivered only when its review says so, and the public text never points at it', async () => {

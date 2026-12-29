@@ -200,6 +200,19 @@ export const CutOff: Story = {
   },
 }
 
+export const StoppedBeforeItStarted: Story = {
+  ...failed('stopped', 'The delivery was stopped before it started. Deliver again when you’re ready.', { run: { state: 'stopped', claimedAt: null, endedAt: ago(2) } }),
+  name: 'Delivery stopped before a computer took it: nothing was opened, and the page says so',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('The delivery was stopped')).toBeVisible()
+    await expect(canvas.getByText('This delivery hadn’t started. Deliver again when you’re ready.')).toBeVisible()
+    await expect(canvas.queryByText(/Legan doesn’t know whether the pull request was opened\./)).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('Not opened yet')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
 export const NotListedYet: Story = {
   ...failed('pull_request_refused', 'GitHub took the pull request but doesn\'t list it yet. Try again, and Legan will link it.'),
   name: 'Delivery failed: GitHub doesn’t list the pull request yet, so the page doesn’t claim that GitHub refused it',
