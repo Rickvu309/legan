@@ -96,6 +96,7 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     return { ok: false, status: response.status, code: error?.code || 'unknown', retryAfter, message: error?.message || '', suggestion: error?.suggestion || null }
   }
   let selected: Record<string, string> = {}
+  let asking: Promise<AuthAnswer> | null = null
   const sessionHeaders = { 'x-legan-page-session': 'open' }
   async function resolve(answer: AuthAnswer): Promise<AuthAnswer> {
     const required = !answer.ok && answer.status === 409 && answer.code === 'workspace_needed'
@@ -136,12 +137,21 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     rememberPlace(storage, places.person, place.id)
     return { ...named, data: { ...opened, ...(data?.onward && { onward: data.onward }), ...(missed && { missed: true }) } }
   }
+  async function askSession() {
+    const answer = await call('GET', '/auth/session', undefined, sessionHeaders)
+    if (answer.status === 401) void finishLogout()
+    return resolve(answer)
+  }
   return {
     notices,
     async session() {
-      const answer = await call('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
-      if (answer.status === 401) void finishLogout()
-      return resolve(answer)
+      const mine = askSession()
+      asking = mine
+      try {
+        return await mine
+      } finally {
+        if (asking === mine) asking = null
+      }
     },
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
     openLink: (token: string) => call('POST', '/auth/link', { token }),
@@ -160,7 +170,11 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
       return resolve(await send())
     },
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
-    factory: () => call('GET', '/factory', undefined, selected),
+    async factory() {
+      const beside = asking && call('GET', '/factory')
+      await asking?.catch(() => {})
+      return beside && !selected['x-legan-workspace'] ? beside : call('GET', '/factory', undefined, selected)
+    },
     signOut: async (account: string, signIn?: string) => {
       const result = await call('POST', '/auth/sign-out', {}, { 'x-legan-account': account, ...(signIn !== undefined && { 'x-legan-page-session': signIn }) }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS))
       if (result.ok || result.status === 401) {

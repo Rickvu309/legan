@@ -69,7 +69,7 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
     readPlaces()
     setFailed(false)
     const sessionAnswer = env.session()
-    const access = sessionAnswer.then(answer => answer.ok ? env.factory() : answer).then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
+    const access = env.factory().then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
     void access.then(now => { if (live) setFactory(now) })
     const accessSoon = () => Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
 

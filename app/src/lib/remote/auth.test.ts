@@ -195,3 +195,28 @@ test('a membership list for a different person cannot open the original session'
   const auth = createAuthApi({ slug: () => 'studio', fetch: async url => reply(200, url.endsWith('/auth/workspaces') ? { person: 'acct_2', workspaces: [] } : data) })
   assert.equal((await auth.session()).ok, false)
 })
+
+test('Factory is asked beside the session, and once more only when a workspace had to be named', async () => {
+  const workspaces = [{ id: 'acct_1', name: 'Home', slug: 'home', own: true, oldSlugs: [], role: 'Owner' }, { id: 'acct_2', name: 'Studio', slug: 'studio', role: 'Member' }]
+  for (const slug of ['home', 'studio']) {
+    const answered = Promise.withResolvers<void>()
+    const asked: (string | undefined)[] = []
+    const auth = createAuthApi({ slug: () => slug, fetch: async (url, init) => {
+      const name = init.headers['x-legan-workspace']
+      if (url.endsWith('/factory')) {
+        asked.push(name)
+        return reply(200, { enabled: name === 'acct_2' })
+      }
+      if (url.endsWith('/auth/workspaces')) return reply(200, { person: 'acct_1', workspaces })
+      if (!name) await answered.promise
+      return reply(200, { account: { id: 'acct_1' }, workspace: workspaces.find(w => w.id === name) ?? workspaces[0] })
+    } })
+    const session = auth.session()
+    const factory = auth.factory()
+    assert.deepEqual(asked, [undefined])
+    answered.resolve()
+    assert.equal((await session).ok, true)
+    assert.deepEqual(await factory, { ok: true, status: 200, data: { enabled: slug === 'studio' } })
+    assert.deepEqual(asked, slug === 'studio' ? [undefined, 'acct_2'] : [undefined])
+  }
+})
