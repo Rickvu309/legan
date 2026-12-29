@@ -213,6 +213,7 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
     kind === 'deck' ? `${nameRule(title, name, DECK_NAME_PLACE)} ${DECK_NAME_ONLY}` : nameRule(title, name, 'at the top of the document'),
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
+    `Earlier versions of ${called(kind)} are not in this folder. If the person asks for one back, do not try to rebuild it in ${name}, do not write it again from memory, and tell them that they can restore it in Legan, from Version history in Document options.`,
     PDF_RULES[kind],
     OTHER_PDF,
     agentInstructions(kind),
