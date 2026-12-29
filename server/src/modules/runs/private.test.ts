@@ -609,8 +609,9 @@ test('documents and issues sent with an answer are read by the same rule as with
   await s.put('documents', 'theirs', { title: 'Their plan', body: [{ id: 'b1', type: 'p', text: 'Their words' }] }, other.accountId)
   await s.put('issues', 'GONE', { title: 'Old', description: 'Gone words' })
   await s.remove('GONE')
+  await s.put('issues', 'WORK', { title: 'Annual report' })
   const waits = async (sessionId: string) => {
-    await s.send({ sessionId, message: 'Write it' })
+    await s.send({ sessionId, issueId: 'WORK', message: 'Write it' })
     const asked = await s.claimed()
     await s.ends(asked, { type: 'question', text: 'Which year?' })
     return asked
@@ -622,10 +623,10 @@ test('documents and issues sent with an answer are read by the same rule as with
     for (const way of ['answer', 'message']) {
       const sessionId = `ses-${way}-${at}`
       const asked = await waits(sessionId)
-      const { status, refused, run } = way === 'answer' ? await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025', sources }) : await s.send({ sessionId, message: '2025', sources })
+      const { status, refused, run } = way === 'answer' ? await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025', sources }) : await s.send({ sessionId, issueId: 'WORK', message: '2025', sources })
       const spec = await s.claimed()
       await s.ends(spec, { type: 'done', text: 'Ready.', files: [] })
-      told.push({ status, refused, sources: run?.sources, prompt: spec.prompt })
+      told.push({ status, refused, sources: run?.sources, prompt: spec.prompt, text: (await s.runs.get(s.accountId, spec.id))?.text })
     }
     assert.deepEqual(told[0], told[1], sources.join())
     return told[0]!
@@ -633,13 +634,68 @@ test('documents and issues sent with an answer are read by the same rule as with
   const open = await heard(['OPEN'])
   assert.deepEqual([open.status, open.sources], [200, ['OPEN']])
   assert.match(open.prompt, /Open words/)
+  assert.equal(open.text, 'Ready.')
+  const note = 'Ready.\n\nLegan couldn’t open something you mentioned, so this work went ahead without it.'
   const shut = await heard(['SHUT'])
+  assert.equal(shut.text, note)
   assert.match(shut.prompt, /One linked work item is private and was left out\./)
   assert.doesNotMatch(shut.prompt, /Salary|Secret/)
   const none = await heard(['no-such-id'])
+  assert.equal(none.text, note)
   for (const id of ['theirs', 'GONE']) {
-    const { status, prompt } = await heard([id])
+    const { status, prompt, text } = await heard([id])
+    assert.equal(text, note)
     assert.deepEqual([status, prompt], [none.status, none.prompt])
     assert.doesNotMatch(prompt, /Their|Gone words/)
   }
+})
+
+test('work mentions only the sources missing on this try', async () => {
+  const s = await bench()
+  await s.write('OPEN', { project: 'p-1', document: 'auto' })
+  await s.send({ issueId: 'OPEN', sources: ['auto', 'SHUT'] })
+  const first = await s.claimed()
+  await s.ends(first, { type: 'done', text: 'Ready.' })
+  const note = 'Ready.\n\nLegan couldn’t open something you mentioned, so this work went ahead without it.'
+  assert.equal((await s.runs.get(s.accountId, first.id))?.text, note)
+  await s.write('SHUT', { importedPrivate: false })
+  await s.post(`/api/runs/${first.id}/rerun`, { requestId: randomUUID() })
+  const next = await s.claimed()
+  await s.ends(next, { type: 'done', text: 'Ready.' })
+  assert.equal((await s.runs.get(s.accountId, next.id))?.text, 'Ready.')
+  await s.remove('SHUT')
+  await s.post(`/api/runs/${next.id}/rerun`, { requestId: randomUUID() })
+  const again = await s.claimed()
+  await s.ends(again, { type: 'done', text: 'Ready.' })
+  assert.equal((await s.runs.get(s.accountId, again.id))?.text, note)
+})
+
+for (const [what, sources] of [['the document of its issue', ['doc-gone']], ['a resource of its project', ['res-gone']]] as const) test(`work says nothing about ${what}, which comes along by itself`, async () => {
+  const s = await bench()
+  await s.put('projects', 'p-1', { name: 'Audit', resources: ['res-gone'] })
+  await s.write('OPEN', { project: 'p-1', document: 'doc-gone' })
+  await s.send({ issueId: 'OPEN', sources })
+  const spec = await s.claimed()
+  await s.ends(spec, { type: 'done', text: 'Ready.' })
+  assert.equal((await s.runs.get(s.accountId, spec.id))?.text, 'Ready.')
+})
+
+test('work says nothing about a source that the person did not choose', async () => {
+  const s = await bench()
+  await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'] })
+  const spec = await s.claimed()
+  await s.ends(spec, { type: 'done', text: 'Ready.' })
+  assert.equal((await s.runs.get(s.accountId, spec.id))?.text, 'Ready.')
+})
+
+test('work with a list of what the person chose says so for a missing one on it, and nothing about the others', async () => {
+  const s = await bench()
+  const said = async (chosen: string[]) => {
+    await s.runs.start(s.accountId, { sessionId: `ses-${randomUUID()}`, issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'], chosen })
+    const spec = await s.claimed()
+    await s.ends(spec, { type: 'done', text: 'Ready.' })
+    return (await s.runs.get(s.accountId, spec.id))?.text
+  }
+  assert.equal(await said(['SHUT']), 'Ready.\n\nLegan couldn’t open something you mentioned, so this work went ahead without it.')
+  assert.equal(await said([]), 'Ready.')
 })
