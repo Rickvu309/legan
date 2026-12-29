@@ -10,10 +10,10 @@ import type { hostedRuns } from './sessions.ts'
 import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { joinedSources, picked, type Picks, placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
-import { putBackFiles } from './keptUploads.ts'
+import { filesKey, putBackFiles } from './keptUploads.ts'
 import { newTrip } from './saveBeforeRun.ts'
 import type { Trip } from './saveBeforeRun.ts'
 
@@ -290,6 +290,19 @@ export function editReply(id: string, requestId: string): void {
   if (reply.with?.sources?.length) keepExtras(box, joinedSources(reply.with, standingSources))
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
   dropReply(id, requestId)
+}
+
+export function moveToReply(id: string, from: DraftKey, moveFiles: (to: DraftKey) => void): boolean {
+  const box = replyDraftKey(id)
+  const savedIn = (key: DraftKey) => getState().composerDrafts?.[key] ?? ''
+  if (savedIn(box).trim() || savedIn(extrasKey(box)) || savedIn(filesKey(box))) return false
+  const extras = extrasOf(from)
+  saveDraft(box, savedIn(from))
+  keepExtras(box, extras)
+  moveFiles(box)
+  saveDraft(extrasKey(from), '')
+  saveDraft(from, '')
+  return true
 }
 
 export const arrived = (session: Arrivals, reply: Pick<Reply, 'requestId'>): boolean => session.activities.some(a => a.requestId === reply.requestId) || session.runs.some(r => r.requestId === reply.requestId)

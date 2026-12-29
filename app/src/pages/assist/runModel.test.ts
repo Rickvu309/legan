@@ -72,8 +72,9 @@ test('a job names the model that answered, also a hub’s own, and none when the
   assert.deepEqual([modelRan({ model: 'qwen3:30b' }, null), modelRan({}, through), modelRan(null, null)], [null, null, null])
 })
 
-test('an agent that is not ready falls back to the ready one', () => {
-  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'codex', model: 'default', from: 'computer' })
+test('a picked agent stays when it is not ready, and only work without a pick goes to the ready one', () => {
+  assert.deepEqual(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } }), { agent: 'claude', model: 'opus', from: 'work' })
+  assert.deepEqual(runModel({ target, agentIds: ['codex'] }), { agent: 'codex', model: 'default', from: 'computer' })
 })
 
 test('a recorded model id matches its own model, longest name first, as the model names do', () => {
@@ -110,7 +111,8 @@ test('only what the person changed for this work counts as touched', () => {
   const build = (at: string) => ({ id: 'ADV-1', build: { agent: 'claude', model: 'haiku', at } })
   assert.equal(touched(runModel({ target, agentIds: both })), null)
   assert.deepEqual(touched(runModel({ target, agentIds: both, pick: { agent: 'claude', model: 'sonnet' } })), { agent: 'claude', model: 'sonnet' })
-  assert.equal(touched(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } })), null)
+  assert.deepEqual(touched(runModel({ target, agentIds: ['codex'], pick: { agent: 'claude', model: 'opus' } })), { agent: 'claude', model: 'opus' })
+  assert.equal(touched(runModel({ target, agentIds: ['codex'] })), null)
   assert.equal(touched(runModel({ target, agentIds: both, issue: { id: 'ADV-1' }, issueSession })), null)
   assert.equal(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T09:00:00Z'), issueSession })), null)
   assert.deepEqual(touched(runModel({ target, agentIds: both, issue: build('2026-12-18T11:00:00Z'), issueSession })), { agent: 'claude', model: 'haiku' })

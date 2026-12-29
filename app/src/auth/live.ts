@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { PRODUCT_AT, type Product } from './products.ts'
-import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
+import { COPY, UNREACHABLE, cleanSlug, codeDigits, codeFailure, emailProblem, startMessage } from './copy.ts'
 
 export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
 
@@ -16,7 +16,7 @@ export type SignInAuth = {
   session(): Promise<AuthResult>
   start(email: string, goal?: Goal): Promise<AuthResult>
   openLink(token: string): Promise<AuthResult>
-  verify(proof: { token?: string; email?: string; code?: string }): Promise<AuthResult>
+  verify(proof: { token?: string; email?: string; code?: string }, mode?: 'once'): Promise<AuthResult>
   workspace(details: { name: string; slug?: string }): Promise<AuthResult>
 }
 
@@ -54,6 +54,7 @@ export type EmailProps = {
 }
 
 export type CodeProps = {
+  retryCode?: boolean
   email?: string
   code?: string
   error?: string
@@ -115,6 +116,7 @@ type SignIn = {
   address: string
   code: string
   codeError: string
+  retryCode: boolean
   codeBusy: boolean
   status: string
   resending: boolean
@@ -171,7 +173,7 @@ function onwardFrom(search: string): string | null {
 const START: SignIn = {
   step: 'email', focus: 0,
   email: '', emailError: '', emailBusy: false,
-  address: '', code: '', codeError: '', codeBusy: false, status: '', resending: false, wait: 0,
+  address: '', code: '', codeError: '', retryCode: false, codeBusy: false, status: '', resending: false, wait: 0,
   linkEmail: '', linkFailed: false, linkError: '', linkBusy: false,
   accountEmail: '', name: '', slug: '', editing: false, nameError: '', slugError: '', workspaceBusy: false,
 }
@@ -334,29 +336,31 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const result = await env.auth.start(value, goalIn(env.location().search))
     if (!result.ok) return refocus({ emailBusy: false, emailError: startMessage(result) })
     set({ emailBusy: false, address: value.toLowerCase() })
-    refocus({ step: 'code', code: '', codeError: '', status: '' })
+    refocus({ step: 'code', code: '', codeError: '', retryCode: false, status: '' })
     lockResend(RESEND_WAIT)
   }
 
-  const submitCode = async (code: string = codeDigits(current.current.code)): Promise<void> => {
-    if (current.current.codeBusy || current.current.resending) return
+  const submitCode = async (typed?: string): Promise<void> => {
+    const s = current.current
+    if (s.codeBusy || s.resending || (typed === undefined && s.codeError && !s.retryCode)) return
+    const code = typed ?? codeDigits(s.code)
     if (code.length !== 6) return refocus({ codeError: COPY.codeShort })
     set({ codeBusy: true, status: '' })
-    const result = await env.auth.verify({ email: current.current.address, code })
+    const result = await env.auth.verify({ email: s.address, code }, typed === undefined ? 'once' : undefined)
     if (result.ok) return verified(result.data as SessionData, 'email')
-    refocus({ codeBusy: false, codeError: verifyMessage(result) })
+    refocus({ codeBusy: false, ...codeFailure(result) })
   }
 
   const changeCode = (value: string): void => {
     const code = codeDigits(value)
-    set({ code, codeError: '' })
+    set({ code, codeError: '', retryCode: false })
     if (code.length === 6) submitCode(code)
   }
 
   const resend = async (): Promise<void> => {
     const s = current.current
     if (s.resending || s.codeBusy || s.wait > 0) return
-    set({ resending: true, status: '' })
+    set({ resending: true, retryCode: false, status: '' })
     const result = await env.auth.start(s.address, goalIn(env.location().search))
     set({ resending: false })
     if (result.ok) {
@@ -404,7 +408,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       onSubmit: submitEmail,
     },
     code: {
-      email: state.address, code: state.code, error: state.codeError, status: state.status, busy: state.codeBusy,
+      email: state.address, code: state.code, error: state.codeError, retryCode: state.retryCode, status: state.status, busy: state.codeBusy,
       focus: state.focus, wait: state.wait, resending: state.resending,
       onCodeChange: changeCode, onSubmit: () => submitCode(), onResend: resend, onChangeEmail: () => toEmail(),
     },

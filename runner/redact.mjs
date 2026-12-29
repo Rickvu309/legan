@@ -325,6 +325,7 @@ const PRIVATE = [
   [/(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\w.])/g, '[address]'],
   [/(?<![\w:.])\[?(?:[0-9a-f]{0,4}:){2,}[0-9a-f.]*\]?(?::\d+)?/gi, '[address]'],
 ]
+const withoutPlaces = (text, stays = () => false) => PRIVATE.reduce((shown, [shape, mark]) => shown.replace(shape, found => stays(found) ? found : found.replace(shape, mark)), text)
 const OPEN_AT_THE_CUT = /(['"`(])(?:file:\/\/)?(?:\/|[a-z]:\\)[^'"`()\n]*$/i
 const MAX_READ = 4000
 const MAX_LINE = 2000
@@ -345,7 +346,40 @@ export function errorLine(error, { secrets = [], home } = {}) {
   if (home) text = text.replaceAll(`${home}${sep}`, '')
   if (homedir().length > 1) text = text.replaceAll(homedir(), sep === '/' ? '/home' : 'C:\\home')
   if (cut) text = text.replace(OPEN_AT_THE_CUT, '$1[path]')
-  for (const [shape, mark] of PRIVATE) text = text.replace(shape, mark)
+  text = withoutPlaces(text)
   const line = text.replace(/\s*[\r\n]+\s*/g, ' | ')
   return cut ? `${firstPart(line, MAX_LINE - 1)}…` : firstPart(line, MAX_LINE)
+}
+
+const QUOTE = '["\'`]'
+const A_KIND = String.raw`(?:Bearer|Basic|(?<=authorization\W{1,30})(?:Token|Api-?Key))[ \t]{1,9}`
+const KIND = `(${A_KIND})?`
+const A_KEY = String.raw`(?:(?<![a-z])|(?<=api|access|auth|client|private|refresh|session))(key|token|secret|authorization|password|passwd|passphrase)(\d{0,9}\\?${QUOTE}?(?:[ \t]{1,9}provided)?[ \t]{0,9}(?:=>|:|=(?!>))[ \t]{0,9})`
+const LISTED_KEY = new RegExp(A_KEY + String.raw`\[(?!redacted\])(?=[ \t]{0,99}[^\s\]])((?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]\r\n])*)\]?`, 'gi')
+const QUOTED_KEY = new RegExp(A_KEY + String.raw`(\\?)(${QUOTE})${KIND}(?:(?!\3\4)[^\r\n])+`, 'gi')
+const SAID_KEY = new RegExp(A_KEY + String.raw`(\\?${QUOTE})?(?!(?:${A_KIND})?\[redacted\])${KIND}([^\s"'${'`'}\\]+)`, 'gi')
+const ANY_BEARER = /\b(Bearer[ \t]{1,9})(?!\[redacted\])([\w.~+/=-]+)/gi
+const COMMAND_OR_TIME = /^(?:\/[a-z-]{2,20}[.,;:!?]?|\d{1,2}:\d{2}:\d{2})$/
+const ORDINARY = new Set(['key', 'token'])
+const inPlainWords = text => /^(?:[A-Z]?[a-z]{1,17}|\d{1,4}|\W{1,3})[.,;:!?]?$/.test(text)
+const ordinary = (name, between, before = '') => /^(?:[ \t]+provided)?:/i.test(between) && ORDINARY.has(name.toLowerCase()) && !/[\w-]/.test(before)
+
+function withoutKeys(text) {
+  return text
+    .replace(LISTED_KEY, (whole, name, between, values, at, now) => ordinary(name, between, now[at - 1]) && values.trim().split(/\s+/).every(word => inPlainWords(word) || /^[A-Z]{2,5}$/.test(word)) ? whole : `${name}${between}${MARK}`)
+    .replace(QUOTED_KEY, (_, name, between, slash, quote, kind = '') => `${name}${between}${slash}${quote}${kind}${MARK}`)
+    .replace(SAID_KEY, (whole, name, between, quote = '', kind = '', value, at, now) => {
+      if (!quote && !kind && ordinary(name, between, now[at - 1]) && inPlainWords(value)) return whole
+      return `${name}${between}${quote}${kind}${MARK}${/[,;)}\]]+$/.exec(value)?.[0] ?? ''}`
+    })
+    .replace(ANY_BEARER, (whole, kind, value) => inPlainWords(value) ? whole : `${kind}${MARK}`)
+}
+
+export function shownError(words, { secrets = [], home } = {}) {
+  const whole = redact(String(words), secrets)
+  const cut = whole.length > MAX_READ
+  let text = cut ? whole.slice(0, MAX_READ - 1).replace(/\S+$/, word => word.includes(MARK) ? MARK : '') : whole
+  if (home) text = text.replaceAll(`${home}${sep}`, '')
+  const shown = withoutKeys(withoutPlaces(text.replace(OPEN_AT_THE_CUT, '$1[path]'), found => COMMAND_OR_TIME.test(found)))
+  return cut ? `${firstPart(shown, MAX_READ - 1)}…` : shown
 }

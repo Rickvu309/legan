@@ -34,6 +34,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   return {
     home,
     tasks: path('tasks'),
+    grok: path('grok'),
     work: landing(path('work'), 0),
     ends: path('ends'),
     log: path('runner.log'),

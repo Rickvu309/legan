@@ -262,6 +262,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
+        const read = !running && readLine(run, inFactory)
         const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
         let tries = 1
@@ -278,7 +279,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
-            {!running && readLine(run) && <p className="ses-rerun">{readLine(run)}</p>}
+            {read && <p className="ses-rerun">{read}</p>}
             {!run
               ? activities[0]!.reply !== 'failed' && <RunWork items={[]} live reply={activities[0]!.reply} />
               : running

@@ -8,7 +8,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
+import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
+import { OLDEST_GROK, grokChecking, grokSettled } from './grok-account.mjs'
+import { grokWallLines } from './grok-wall.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { hubLog } from './hub-log.mjs'
@@ -51,7 +53,7 @@ const USAGE = `Usage:
 
 const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
-const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
+const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', grok: process.env.LEGAN_GROK || 'grok', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
@@ -220,14 +222,16 @@ async function start(home, log) {
   }
 }
 
+export const waitsForGrok = runner => ({ close: () => runner.close(), busy: () => [...runner.busy(), ...(grokChecking() ? ['the check of the Grok Build sign-in'] : [])] })
+
 async function work(home, config, log, held = {}) {
   const { updater } = held
   const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, notTaken: restarts(home, VERSION).notTaken, log, onNewest: updater?.hear })
-  updater?.watch(runner)
+  updater?.watch(waitsForGrok(runner))
   let quitting = null
   const quit = () => {
     log('Stopping. Runs cut off now are reported as failed when the runner starts again.')
-    quitting = runner.close().catch(() => {}).then(() => process.exit(130))
+    quitting = Promise.all([runner.close().catch(() => {}), grokSettled()]).then(() => process.exit(130))
   }
   process.once('SIGINT', quit)
   process.once('SIGTERM', quit)
@@ -280,7 +284,7 @@ async function serve(home, log, held) {
   const working = work(home, config, log, held)
   if (held.runner) restarts(home, VERSION).forgetOnce(held.runner)
   const reason = await working
-  await leave(held.runner)
+  await Promise.all([leave(held.runner), grokSettled()])
   if (held.updater?.switched()) return UPDATE_EXIT
   if (reason !== 'revoked') return 0
   writeFileSync(home.disconnected, `${new Date().toISOString()}\n`, { mode: 0o600 })
@@ -298,7 +302,7 @@ function takesLock(home) {
 
 async function comeBack(home, log, { runner, updater }) {
   updater?.stop()
-  await leave(runner)
+  await Promise.all([leave(runner), grokSettled()])
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
   if (!takesLock(home)) {
     log(`It waits ${REFUSED_MS / 1000} seconds before it starts again.`)
@@ -360,19 +364,22 @@ const FIXES = {
     signIn: 'claude',
   },
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
+  grok: { signIn: 'grok login' },
 }
 
 const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: id, version }) : null
 
 export function agentLines(agents, programs = commands()) {
-  const lines = ['claude', 'codex'].map(id => {
+  const lines = ['claude', 'codex', ...(agents.some(({ id }) => id === 'grok') ? ['grok'] : [])].map(id => {
     const agent = agents.find(a => a.id === id)
-    const name = id === 'claude' ? 'Claude Code' : 'Codex'
+    const { name } = AGENTS[id]
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
+    if (agent.problem === 'outdated') return `${name}: installed (version ${agent.version}), but too old for Legan. Update it to ${OLDEST_GROK} or newer.`
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
+    if (agent.problem === 'not_on_mac') return `${name}: installed, but Legan works with it only on Linux.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
   })
@@ -395,12 +402,15 @@ async function status(home) {
       code = error instanceof Revoked ? 2 : 1
     }
   }
-  const agents = await probeAgents(commands(), home.tasks)
+  const agents = await probeAgents(commands(), home.tasks, { whole: true })
   for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
   const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
-  for (const line of repos.length ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
+  const noWall = agents.some(({ id, problem }) => id === 'grok' && problem === 'sandbox')
+  const general = repos.length || noWall ? await sandboxLines() : []
+  const forGrok = noWall && !general.length ? await grokWallLines() : []
+  for (const line of [...general, ...forGrok, ...forCodex, ...(repos.length || noWall ? installLines(repos) : [])]) print(line)
   return code
 }
 

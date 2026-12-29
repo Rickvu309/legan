@@ -40,3 +40,12 @@ test('only a run that answered, or asked a question, says what it read or that i
 test('a chat without the code still says so when this page does not know the reason', () => {
   assert.equal(said({ repository: REPO, reason: 'newer_reason' as never }), 'Answered without the code.')
 })
+
+test('a chat points to Router in Office and to Settings, Computers in Factory', () => {
+  for (const reason of ['no_computer', 'paused', 'computer_not_ready'] as const) {
+    const run = { state: 'done' as const, read: { repository: REPO, reason, computer: 'Studio Mac' } }
+    const office = readLine(run, false)!
+    assert.match(office, /in Router, then ask again\./)
+    assert.equal(readLine(run, true), office.replace('Router', 'Settings, Computers'))
+  }
+})

@@ -346,6 +346,15 @@ export const NoticesAndQuestions: Story = {
   },
 }
 
+export const AddressOff: Story = {
+  ...show(() => scripted({ entries: day(), state: { account: 'story', on: true, until: 'you turn on the AI address on Office Mac in Router', answering: null } })),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('I’ll answer when you turn on the AI address on Office Mac in Router.')).toBeVisible()
+  },
+}
+
+export const AddressOffDark: Story = { ...AddressOff, globals: { theme: 'dark' } }
+
 export const ComputerOff: Story = show(() => scripted({ entries: day(), state: { account: 'story', on: true, until: 'Office Mac is on', answering: null } }))
 
 export const NoticesOnly: Story = {

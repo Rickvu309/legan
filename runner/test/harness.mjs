@@ -44,7 +44,7 @@ export async function setup(t, { backend: options = {}, ...runnerOptions } = {})
       const lines = []
       const runner = createRunner({
         home, api: createApi({ ...config, log: line => lines.push(line) }), commands, log: line => lines.push(line),
-        killGraceMs: 500, codexEndsMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], network: tailnetOf('https://legan.example', NO_TAILSCALE), ...runnerOptions, ...options,
+        killGraceMs: 500, codexEndsMs: 500, quickAnswerMs: 50, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], network: tailnetOf('https://legan.example', NO_TAILSCALE), ...runnerOptions, ...options,
       })
       runners.push(runner)
       const ended = runner.run()
