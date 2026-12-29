@@ -58,7 +58,7 @@ export async function rerunFailures({ lane, step, env, attempt, note }) {
     for (const test of passedOnRetry(JSON.parse(readFileSync(state, 'utf8')))) {
       note({ lane, name: test.name, files: [join(step.tests, test.file)], error: firstFailureOf(first.output, test.name) }, env)
     }
-    return { ...second, ms }
+    return { ...second, ms, earlier: first.output }
   } finally {
     rmSync(state, { force: true })
   }

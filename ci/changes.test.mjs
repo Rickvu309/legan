@@ -31,7 +31,7 @@ const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
-const SERVER = JSON.stringify(['static', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
+const SERVER = JSON.stringify(['static', 'sandbox', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
 const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","stack"]`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
@@ -417,6 +417,20 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     assert.deepEqual(JSON.parse(run('--json')).journeys, ['group-2', 'group-6'])
     writeFileSync(join(dir, 'server/bun.lock'), '{"changed":true}')
     assert.deepEqual(JSON.parse(run('--json')).journeys, Object.keys(GROUPS))
+    for (const path of ['runner/cli.mjs', 'server/src/modules/runs/store.ts', 'server/src/one.test.ts', 'ci/run.mjs']) {
+      mkdirSync(join(dir, path, '..'), { recursive: true })
+      const kept = existsSync(join(dir, path)) ? readFileSync(join(dir, path), 'utf8') : null
+      git('add', '.')
+      git('commit', '-qm', 'before', '--allow-empty')
+      git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+      writeFileSync(join(dir, path), `${kept ?? ''}\n`)
+      const { lanes, server } = JSON.parse(run('--json'))
+      assert.ok(lanes.includes('server'), path)
+      assert.deepEqual(server, JSON.parse(SERVER), path)
+    }
+    const landed = JSON.parse(execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'all', '--since', 'HEAD', '--json'], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }))
+    assert.ok(landed.lanes.includes('server'))
+    assert.deepEqual(landed.server, JSON.parse(SERVER))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

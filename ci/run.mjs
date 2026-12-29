@@ -32,9 +32,9 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui', 'ui:slow', 'ui:rest',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'server:static', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
+  'server', 'server:static', 'server:sandbox', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
 ]
-const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
+const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'server', 'server:sandbox': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['comments', 'static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
@@ -263,7 +263,7 @@ if (mode === 'changed' || mode === 'preflight') {
   selection = { lanes: ['cli-unit'], stories: null }
 } else if (mode === 'cli:stories') {
   selection = { lanes: ['cli'], stories: null }
-} else if (mode === 'server:static') {
+} else if (mode === 'server:static' || mode === 'server:sandbox') {
   selection = { lanes: ['server'], stories: null }
 } else {
   selection = { lanes: mode === 'storybook' ? [] : [mode], stories: null }
@@ -282,7 +282,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: mode === 'all' ? Object.keys(JOURNEY_GROUPS) : groupsFor(paths, path => changes([path]).lanes.includes('journeys')), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: mode === 'all' ? Object.keys(JOURNEY_GROUPS) : groupsFor(paths, path => changes([path]).lanes.includes('journeys')), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', 'sandbox', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -313,7 +313,7 @@ if (preflight) {
     lanes.includes('install') && 'install',
     lanes.includes('windows') && 'windows',
   ].filter(Boolean)
-} else if (mode === 'cli:stories' || mode === 'server:static') {
+} else if (mode === 'cli:stories' || mode === 'server:static' || mode === 'server:sandbox') {
   order = [mode]
 } else {
   const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
@@ -345,7 +345,7 @@ const hasDocker = order.includes('image') && spawnSync('docker', ['version'], { 
 const nodeOnly = (mode === 'static' && (only === 'dev-tests' || only === 'move-tests')) || (mode === 'parity' && noBuild)
 ensureInstalled([
   !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
-  (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
+  (order.includes('server') || order.includes('server:static') || order.includes('server:sandbox') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
@@ -436,6 +436,7 @@ const STEPS = {
     testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories')),
   ],
   'server:static': serverStatic,
+  'server:sandbox': [atRoot('server:sandbox', 'node ci/sandbox-tests.mjs')],
   server: serverTests.length ? [
     ...serverStatic,
     testsIn('server', atRoot('server:test', `bun run --cwd server test -- ${serverTests.join(' ')}`)),
@@ -595,9 +596,9 @@ const runLane = (name, steps) => {
 const together = preflight ? Object.fromEntries(order.map(name => [name, runLane(name, STEPS[name])])) : {}
 
 async function skipsOf(lane, results) {
-  if (lane !== 'runner') return { told: [], nowhere: [] }
+  if (!['runner', 'server'].includes(lane)) return { told: [], nowhere: [] }
   const { sandboxSkips } = await import('../runner/install/sandbox-tests.mjs')
-  return sandboxSkips(results.map(r => r.output).join('\n'))
+  return sandboxSkips(results.map(r => `${r.earlier ?? ''}\n${r.output}`).join('\n'))
 }
 
 const tagWidth = Math.max(9, ...order.map(name => name.length))
@@ -647,6 +648,7 @@ for (const name of order) {
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.$)/.test(l))) console.log('      ' + line)
     if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^ran [\d.]+s src\//.test(l))) console.log('      ' + line)
     if (name === 'windows' || name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
+    if (name === 'server:sandbox') for (const r of results) for (const line of r.output.split('\n').filter(l => l.startsWith('Tested with '))) console.log('      ' + line)
     for (const line of skips.told) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
@@ -694,7 +696,7 @@ if (preflight && ciOnly.length) {
 
 const skipped = LANES.flatMap(l => {
   if (!lanes.includes(l)) return [l === 'stories' ? 'stories:all' : l]
-  if (l === 'server') return mode === 'server:static' ? ['server tests'] : shard ? ['server:static', 'server other shards'] : []
+  if (l === 'server') return mode === 'server:static' || mode === 'server:sandbox' ? ['server tests'] : shard ? ['server:static', 'server other shards'] : []
   if (l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'static') return only ? ['other static parts'] : []
   if (l === 'ui') return mode === 'ui' ? [] : ['the other ui part']
