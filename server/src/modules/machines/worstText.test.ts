@@ -262,7 +262,7 @@ const CHECK_IDS: Record<string, { prefix: string; status: number }> = {
 }
 
 const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
-const TOO_LARGE = { status: 413, code: 'too_large', message: 'This request is too large.', body: null }
+const TOO_LARGE = { status: 413, code: 'too_large', message: 'This is too large to send. Make it smaller, then try again.', body: null }
 const isTooLarge = (kind: Kind) => Buffer.byteLength(TEXTS[kind]) > 256 * 1024
 const NO_SUCH_ADDRESS = { status: 404, code: 'not_found', message: 'Nothing is here.', body: null }
 
