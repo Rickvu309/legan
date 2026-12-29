@@ -17,6 +17,7 @@ import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRun
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
+import { askedFirst, asksFirst } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
@@ -1736,7 +1737,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const run = { work: builds || null, mode: judged?.reach.mode ?? null }
     const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
     const agent = answer.chosen?.agent
-    return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : answer
+    return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : askedFirst(tx ?? db, { accountId, person, settings: settings.settings }, answer, pick ?? null)
   }
 
   async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
@@ -2409,6 +2410,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
+      const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent } : null))
+      if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const model = chosen ? chosen.model : named.model
       const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
         await tx.query<{ agent_session_id: string }>(
@@ -2518,6 +2521,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (chosen && !answered && hasAgent(input.work) && (chosen.machine !== input.machineId || (chosen.account !== null && chosen.account !== input.work.account))) throw new HttpError(409, 'target_changed', kind === 'test' ? 'What this test runs on has changed. Look at it again, then try again.' : 'What this build runs on has changed. Look at it again, then press Build.')
     const agent = chosen?.agent ?? answered?.agent ?? input.agent ?? 'claude'
     if (!isAgent(agent)) throw agentUnknown()
+    const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: known?.settings ?? null }, chosen?.agent ?? null, pick)
+    if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
     const model = chosen ? chosen.model : input.model
     const id = newId('run', clock.now().getTime())
     const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy }, input.machineId, known) : null
@@ -2674,7 +2679,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         await tx.query('release savepoint runs_builds')
         if (round > 1) platform.log.info('runs.builds_held_again', { accountId, rounds: round })
         return {
-          resolve: async ask => (platform.config.router ? choiceFor(person, { ...ask, pick: ask.pick && entries.follow(ask.pick) }, await latestBuildOf(tx, accountId, ask.sessionId), await looks.known()) : NO_CHOICE),
+          resolve: async ask => {
+            if (!platform.config.router) return NO_CHOICE
+            const pick = ask.pick && entries.follow(ask.pick)
+            const known = await looks.known()
+            return askedFirst(tx, { accountId, person, settings: known.settings }, choiceFor(person, { ...ask, pick }, await latestBuildOf(tx, accountId, ask.sessionId), known), pick)
+          },
           owns: async asked => {
             const { machine } = entries.follow({ machine: asked })
             return (await looks.computers()).some(c => c.id === machine && mayUse(c, person))

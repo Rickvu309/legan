@@ -1,4 +1,4 @@
-import type { AgentId, SourcePick } from '../../../../shared/index.ts'
+import type { AgentId, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 
@@ -27,4 +27,11 @@ export async function asksFirst(q: Queryable, { accountId, person, settings }: P
   if (await workedWith(q, accountId, person, agent)) return null
   const name = nameOf(agent)
   return { reason: NOT_CHOSEN, text: `Somebody else chose ${name} for this. Choose ${name} yourself to use it, or choose another agent.` }
+}
+
+export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: TakenPick | null): Promise<SourceAnswer> {
+  if (!answer.chosen) return answer
+  const { agent, machine, account } = answer.chosen
+  const first = await asksFirst(q, who, agent, pick)
+  return first ? { chosen: null, waiting: null, refused: { ...first, machine, account } } : answer
 }
