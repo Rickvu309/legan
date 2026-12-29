@@ -1,0 +1,61 @@
+sign-in
+note Report both agents once while the server accepts them
+open /version.json
+server-down
+server-up grok on
+go /workbench
+click button Add computer
+find dialog Add computer
+connect-grok-computer
+see Claude Code is ready
+click button Done
+workspace-copy site has Grok Build
+find-later button Computer: Your computer, offline
+note Keep a copy made while Grok Build is closed
+open /version.json
+server-down
+server-up grok off
+go /workbench
+drawn
+click button ~Model:
+find menuitemradio Claude Sonnet
+find-no menuitemradio Grok Build default
+find menuitemradio Claude Sonnet
+workspace-copy site has Verify computer
+workspace-copy site has no Grok Build
+copy-number keep
+note Open Grok Build without another report from the computer
+open /version.json
+server-down
+server-up grok on
+go /workbench
+drawn
+click button ~Model:
+find menuitemradio Claude Sonnet
+find menuitemradio Grok Build default
+workspace-copy site has Grok Build
+copy-number same
+note Close Grok Build and start again with the same browser
+open /version.json
+server-down
+server-up grok off
+go /workbench
+drawn
+click button ~Model:
+find menuitemradio Claude Sonnet
+find-no menuitemradio Grok Build default
+find menuitemradio Claude Sonnet
+workspace-copy site has Verify computer
+workspace-copy site has no Grok Build
+copy-number same
+note Open Grok Build once more
+open /version.json
+server-down
+server-up grok on
+go /workbench
+drawn
+click button ~Model:
+find menuitemradio Claude Sonnet
+find menuitemradio Grok Build default
+workspace-copy site has Grok Build
+copy-number same

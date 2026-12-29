@@ -6,12 +6,35 @@ import { join } from 'node:path'
 import { GROUPS, LANE, runLane } from './journeys.mjs'
 import { groupsFor, journeysOf, runnable } from './journeys-lane.mjs'
 import { changes } from './changes.mjs'
-import { journeyNames, journeysDir, readSteps } from './verify/core/steps.mjs'
+import { createDriver } from './verify/core/driver.mjs'
+import { LOCAL_ONLY, parseStep, journeyNames, journeysDir, readSteps } from './verify/core/steps.mjs'
 
 const capture = () => {
   const lines = []
   return { lines, io: { out: l => lines.push(l), err: l => lines.push(l) } }
 }
+
+test('the local server can start with Grok Build open or closed on the same stack', () => {
+  const starts = readSteps(join(journeysDir, 'stored-copy.steps')).filter(line => line.startsWith('server-up')).map(parseStep)
+  assert.deepEqual(starts.map(step => step.grokBuild), ['on', 'off', 'on', 'off', 'on'])
+  assert.ok(starts.every(step => LOCAL_ONLY.includes(step.verb)))
+  assert.ok(LOCAL_ONLY.includes(parseStep('connect-grok-computer').verb))
+  assert.throws(() => parseStep('server-up grok other'), /grok on or grok off/)
+})
+
+test('the stored copy keeps the same workspace number across starts', async () => {
+  let seq = 7
+  const page = { peek: async (site, expression, use) => use(async () => JSON.stringify(['legan-sync', 'snapshots', [{ seq: 7 }, { seq, records: [] }]])) }
+  const driver = createDriver({ page })
+  const steps = readSteps(join(journeysDir, 'stored-copy.steps')).filter(line => line.startsWith('copy-number')).map(parseStep)
+  assert.deepEqual(steps.map(step => step.action), ['keep', 'same', 'same', 'same'])
+  await assert.rejects(driver.run(steps[1]), /copy-number keep/)
+  for (const step of steps) assert.equal((await driver.run(step)).seq, 7)
+  seq++
+  await assert.rejects(driver.run(steps[3]), /from 7 to 8/)
+  seq = null
+  await assert.rejects(driver.run(steps[1]), /positive number/)
+})
 
 test('every journey runs in the lane, or is the start of one that does', () => {
   const steps = name => readSteps(join(journeysDir, `${name}.steps`))
@@ -63,7 +86,7 @@ const SECONDS = {
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
   'move-two-accounts': 27, 'move-split': 77, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'move-ready-and-back': 30, 'live-thread': 27, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6, 'move-office-opens': 44, 'move-office-old-tab': 17, 'move-office-and-back': 25, 'move-office-text-left': 27, 'move-office-old-text': 30, 'move-office-older-tab': 21,
-  'bot-conversation': 16, 'bot-panel': 9,
+  'stored-copy': 90, 'bot-conversation': 16, 'bot-panel': 9,
 }
 
 test('the lane is 7 to 11 groups that hold each journey once, and no group takes longer than the acceptance journey alone', () => {

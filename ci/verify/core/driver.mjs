@@ -88,6 +88,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
   let site = home
   let link = null
   let computer = null
+  let copyNumber = null
   const sessions = new Map()
   const seen = { mail: new Map(), telegram: 0 }
   let baseline = null
@@ -431,9 +432,21 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         const note = `legan.askFirst.${new URL(address(step.at)).host}`
         return waitFor(() => page.js(`localStorage.getItem(${JSON.stringify(note)}) !== null`), `the app to note that its next start asks ${step.at} first`)
       }
+      case 'copy-number': {
+        if (step.action === 'same' && copyNumber === null) throw new Error('run copy-number keep first')
+        let stored
+        await page.peek(site, WORKSPACE_COPY, read => waitFor(async () => (stored = await read().catch(() => '')) !== '', 'the browser to read its stored copy'))
+        const rows = JSON.parse(stored).flatMap((name, i, all) => name === 'legan-sync' && all[i + 1] === 'snapshots' ? all[i + 2] : [])
+        const copies = rows.filter(row => Array.isArray(row.records))
+        const seq = copies[0]?.seq
+        if (copies.length !== 1 || !Number.isSafeInteger(seq) || seq <= 0) throw new Error('expected one stored workspace copy with a positive number')
+        if (step.action === 'keep') copyNumber = seq
+        if (seq !== copyNumber) throw new Error(`the stored workspace number changed from ${copyNumber} to ${seq}`)
+        return { seq }
+      }
       case 'unsent':
       case 'workspace-copy': {
-        const at = address(step.at)
+        const at = step.at === 'site' ? home : address(step.at)
         let stored = ''
         const [what, read] = step.verb === 'unsent' ? ['unsent text', UNSENT_TEXT] : ['copy of the workspace', WORKSPACE_COPY]
         await page.peek(at, read, read => waitFor(async () => (stored = await read().catch(() => '')) !== '' && stored.includes(step.words) !== step.absent, `the ${what} stored for ${at} to ${step.absent ? 'lose' : 'hold'} "${step.words}"`)).catch(error => {
@@ -474,7 +487,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'online': await page.network(true); cut = false; reconnecting = RETRY_WITHIN; return
       case 'slow': cut = true; await page.network(true, step.ms); return
       case 'server-down': return ask('/server/stop', {})
-      case 'server-up': return ask('/server/start', {})
+      case 'server-up': return ask('/server/start', { grokBuild: step.grokBuild })
       case 'feature': {
         const settings = (await snapshot()).find(row => row.collection === 'storeValues' && row.id === 'settings')
         const value = settings?.data?.value ?? {}
@@ -491,6 +504,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'click': await page.pointer(await onScreen(step.role, step.name, timeout, step.scope)); await page.quiet(); return
       case 'find': await onScreen(step.role, step.name, timeout, step.scope); return
+      case 'find-later': await onScreen(step.role, step.name, Math.max(timeout, 60_000)); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
       case 'fill': {
         let text = step.text === '{email}' ? mine('{email}') : step.text
@@ -646,6 +660,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         downloadedBefore = downloadsIn(downloadDir)
         return { file: join(downloadDir, found) }
       }
+      case 'connect-grok-computer': return ask('/runner/grok', { code: await codeInDialog() })
       case 'connect-computer': {
         const code = await codeInDialog()
         if (!live) {

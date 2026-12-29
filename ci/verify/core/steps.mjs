@@ -34,6 +34,7 @@ export const GRAMMAR = [
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],
   [`asks-first ${AT}`, 'wait until the app at the address in use has noted that its next start asks that address for text first, which it does a second after a start that found text to come along later'],
   [`unsent ${AT} has [no] <words>`, 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  ['copy-number keep|same', 'keep the workspace number of the stored copy at the current address, or check that it is unchanged'],
   [`workspace-copy ${AT} has [no] <words>`, 'the same for the copy of the workspace that this browser stores for that address'],
   ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
   [`mail-link <subject> at ${AT}`, 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
@@ -45,6 +46,7 @@ export const GRAMMAR = [
   ['online', "give the page its network back; server steps after it wait up to 45 seconds, because the app waits up to 37 between two tries"],
   ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
   ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
+  ['server-up grok on|off', 'start the local server again on the same database with Grok Build open or closed'],
   ['server-up', 'start the local server again on the same database'],
   ['feature <name> on|off', 'turn a feature on or off in the signed-in account, as its settings page does, then reload'],
   ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
@@ -56,6 +58,7 @@ export const GRAMMAR = [
   ['twice <step>', 'do a click or press step twice with nothing in between, as an impatient person does'],
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
+  ['find-later <role> <name>', 'wait up to a minute for that control without reloading the page'],
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
@@ -82,6 +85,7 @@ export const GRAMMAR = [
   ['steady <role> <name>', "in the last film, that control's box moved at most 1px in every frame"],
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a file with that extension that was not there at the last downloads or see-download step is in the drive folder'],
+  ['connect-grok-computer', 'pair with the code in Add computer and report Claude Code and Grok Build once on the local stack'],
   ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
@@ -111,7 +115,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -239,6 +243,7 @@ const PARSERS = {
   'asks-for-sign-in': rest => ({ at: oneOf('asks-for-sign-in', PLACES)(rest) }),
   'asks-first': rest => ({ at: oneOf('asks-first', PLACES)(rest) }),
   unsent: storedAt('unsent'),
+  'copy-number': rest => ({ action: oneOf('copy-number', ['keep', 'same'])(rest) }),
   'workspace-copy': storedAt('workspace-copy'),
   'copy-link': bare('copy-link'),
   'mail-link': linkAt('mail-link'),
@@ -267,7 +272,7 @@ const PARSERS = {
     return { ms: Number(ms) }
   },
   'server-down': () => ({}),
-  'server-up': () => ({}),
+  'server-up': rest => rest ? { grokBuild: oneOf('server-up', ['grok on', 'grok off'])(rest).split(' ')[1] } : {},
   feature: rest => {
     const found = /^([a-z][a-zA-Z]*) (on|off)$/.exec(rest)
     if (!found) refuse(`"feature ${rest}" reads as feature <name> on|off, such as feature factory on`)
@@ -288,6 +293,7 @@ const PARSERS = {
   },
   click: rest => control('click', rest),
   find: rest => control('find', rest),
+  'find-later': rest => control('find-later', rest),
   'find-no': rest => control('find-no', rest),
   in: rest => {
     const colon = rest.indexOf(': ')
@@ -382,6 +388,7 @@ const PARSERS = {
   steady: rest => control('steady', rest),
   downloads: () => ({}),
   'see-download': rest => ({ ext: needs('see-download', rest, 'see-download <ext>').replace(/^\./, '') }),
+  'connect-grok-computer': bare('connect-grok-computer'),
   'connect-computer': rest => ({ name: rest || 'Verify computer' }),
   'stop-computer': () => ({}),
   'start-computer': () => ({}),
