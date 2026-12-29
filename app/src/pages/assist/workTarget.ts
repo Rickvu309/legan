@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
-import { AGENT_IDS, NEEDS, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, workPick, type RunRecord } from './runModel.ts'
@@ -74,13 +74,6 @@ export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses =
 
 const usedBy = (places: readonly HubPlace[], machine: string | null = null): readonly HubPlace[] => places.filter(({ users }) => machine ? users.includes(machine) : users.length)
 
-export function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1], places: readonly HubPlace[]): RunsAsk['pick'] {
-  if (!pick?.agent || !knowsAgent(pick.agent) || (can(pick.agent, 'hub') && usedBy(places, pick.machine).some(({ guest }) => !guest))) return pick
-  const { synced, list } = workTarget(computer, listed)
-  const held = !synced || list.some(({ id }) => workTarget(computer, listed, { machine: id }).agentIds.some(agent => agent === pick.agent))
-  return held ? pick : null
-}
-
 export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
   ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model ? chosen?.agent ?? null : null })
 
@@ -113,6 +106,23 @@ function usualFor(kind: PickKind, computer: ThisComputer, places: readonly HubPl
   return { agent, model: computer.models?.[agent] ?? null }
 }
 
+type Found = Pick<ReturnType<typeof workTarget>, 'synced' | 'chosen' | 'target' | 'agentIds'>
+
+const settles = ({ synced, chosen, target }: Found, id: AgentId): boolean =>
+  synced && !!chosen && (chosen.lastSeenAt === null || agentOf(target, id).state === 'unchecked')
+
+export function agentsWith(found: Found, picked: AgentId | null | undefined, said: AgentId | null = null): AgentId[] {
+  const { agentIds, target } = found
+  const held = picked ?? said ?? (target.agent && settles(found, target.agent) ? target.agent : null)
+  return held && (picked || agentIds.length) && !agentIds.includes(held) ? [...agentIds, held] : agentIds
+}
+
+export function thereFor(computer: ThisComputer, listed: Parameters<typeof workTarget>[1], machine: string | null | undefined, usual: AgentId): AgentId[] {
+  if (!machine) return []
+  const found = workTarget(computer, listed, { machine })
+  return !found.agentIds.includes(usual) && settles(found, usual) ? [...found.agentIds, usual] : found.agentIds
+}
+
 export function useWorkPick(kind: PickKind) {
   const saved = useStore(s => s.workView?.runWith)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
@@ -121,8 +131,7 @@ export function useWorkPick(kind: PickKind) {
   const uses = useStore(s => s.hubUses)
   const places = isHubSource(computer.routes?.[kind]?.source, 'guest') ? hubPlaces(hubs, uses, listed) : []
   const usual = usualFor(kind, computer, places)
-  const there = saved?.machine ? workTarget(computer, listed, { machine: saved.machine }).agentIds : []
-  return workPick(saved, usual.agent, there, usual.model)
+  return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model)
 }
 
 export function useWorkTarget(ask: RunsAsk) {
@@ -131,30 +140,31 @@ export function useWorkTarget(ask: RunsAsk) {
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
   const places = useMemo(() => hubPlaces(hubs, hubUses, listed), [hubs, hubUses, listed])
-  const pick = useMemo(() => heldPick(ask.pick, computer, listed, places), [ask.pick, computer, listed, places])
-  const { answer: { chosen, waiting, refused }, known } = useWillRun({ ...ask, pick })
+  const { answer: { chosen, waiting, refused }, known } = useWillRun(ask)
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
-  const { machine = null, agent = null } = pick ?? {}
+  const { machine = null, agent = null } = ask.pick ?? {}
   const found = useMemo(() => {
     const answer = toAnswer(chosen, machine)
     const target = workTarget(computer, listed, !known && !chosen && usedBy(places, machine).length ? { ...answer, hubPicks: firstAble('hub') } : answer)
     const through = known && isHubSource(chosen?.source) && target.chosen?.id === chosen.machine ? chosen.agent : null
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
-    return { ...target, agentIds: agent && agentIds.length && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds }
+    return { ...target, ready: agentIds, agentIds: agentsWith({ ...target, agentIds }, agent, known ? chosen?.agent : null) }
   }, [computer, listed, chosen, known, machine, agent, places])
   const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several: several || goesOnThroughHub(chosen), why: hubWhy(chosen, places, found.list) } : null
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
-  return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
+  const starts = agent ?? chosen?.agent ?? null
+  const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
+  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {
-  const { chosen, target, agentIds, uses } = useWorkTarget({ ...ask, kind: 'chat' })
+  const { chosen, target, agentIds, ready, away, uses } = useWorkTarget({ ...ask, kind: 'chat' })
   const buildMenu = (agent: AgentId, value: string | null) => {
     const shown = agentsShown(agentIds, agent)
     const model = chosenModel(target, agent, value)
-    return { shown, model, offered: sentModel({ target, agentIds }, agent, model) !== null, rows: (id: AgentId) => modelRows(target, id, agent, model), needsSetup: needsSetup(shown) }
+    return { shown, model, offered: sentModel({ target, agentIds }, agent, model) !== null, rows: (id: AgentId) => modelRows(target, id, agent, model), needsSetup: needsSetup(shown) || !ready.length }
   }
-  return { name: chosen?.name ?? null, agentIds, target, uses, buildMenu }
+  return { name: chosen?.name ?? null, agentIds, target, away, uses, buildMenu }
 }
 
 export function startComputer({ computers, computer }: Parameters<typeof computersOf>[0], prefer: string | null = null): ReturnType<typeof chosenComputer> {

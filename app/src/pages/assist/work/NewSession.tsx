@@ -241,7 +241,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const busy = !!existing && (sending || isLive(latestRun(existing)))
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
-  const { synced, list: computers, chosen, target, agentIds, agentsOn, waiting: waits, refused, uses } = useWorkTarget({
+  const { synced, list: computers, chosen, target, agentIds, ready, away, agentsOn, waiting: waits, refused, uses } = useWorkTarget({
     kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, sources, files: uploads.ready, pick: selected ? startPick(selected) : existing ? null : pickFor({ pick: own }),
   })
   const pickIssue = (id: string | null) => {
@@ -264,7 +264,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const fallback = modelOf(target, runsWith)
   const known = models.some(m => m.value === fallback.value)
   const usual = known ? { chip: modelShortName(fallback.value) ?? fallback.label, name: modelName(fallback.value) ?? fallback.label } : { chip: AGENTS[runsWith].label, name: AGENTS[runsWith].label }
-  const checking = synced && !!chosen && !chosen.lastSeenAt
+  const checking = synced && !!chosen && !chosen.lastSeenAt && !own?.agent
   const checkingWidth = useRef(0)
   const measureChecking = (el: HTMLElement | null) => { if (el && checking) checkingWidth.current = el.getBoundingClientRect().width }
   const pickModel = (agent: AgentId, model: string) => {
@@ -285,12 +285,14 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused } })
   const blocked = !!reason?.blocked
   const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
+  const waitsForAgent = !outside && !ready.includes(runsWith) && ready.length > 0 && !!reason && reason.text === (waits ?? refused)?.text
+  const chooseAgent = () => modelSlot.current?.querySelector('button')?.click()
   const settle = () => {
     if (outside) {
       if (!outside.account) return navigate(COMPUTER_LINK)
       return outside.choose(pick => { setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts)); focusText() })
     }
-    return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? modelSlot.current?.querySelector('button')?.click() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
+    return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? chooseAgent() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
   }
 
   const opened = (id: string, background: boolean) => {
@@ -348,7 +350,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
   const minWidth = checkingWidth.current || undefined
   const modelChip = <ModelChip chat={!remote && !code} chatModel={chatModel} existing={selected ? null : existing} issueId={issue?.id} checking={checking} chosen={chosen} uses={uses} agentIds={agentIds}
-    runsWith={runsWith} runs={runs} target={target} offered={sends !== null} usual={usual} onPick={pickModel} onAdd={addComputer} measureChecking={measureChecking} />
+    runsWith={runsWith} runs={runs} target={target} offered={sends !== null} away={away} usual={usual} onPick={pickModel} onAdd={addComputer} measureChecking={measureChecking} />
 
   const issueProject = issue && workspace.projects.find(p => p.id === issue.project)
   const chosenProject = projects.find(p => p.id === project)
@@ -394,6 +396,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           <span>{outside.help ?? reason?.text}</span>
           {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
           <OutsidePlace place={outside.place} />
+        </Inline>}
+        {!writing && waitsForAgent && <Inline wrap padding={2}>
+          <span>{reason.text}</span>
+          <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>
         </Inline>}
         {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}
         {(remote || code) && !writing && <AccountLine uses={uses} className="as-hero-uses" />}
