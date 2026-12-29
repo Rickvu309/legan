@@ -804,6 +804,20 @@ test('a job can be sent to a hub by hand without the model of its account, and b
   assert.equal((await s.beat(s.laptop))[0]?.hub, undefined)
 })
 
+test('a job that waits at a hub and is sent on with its agent alone stays there without a model', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  await s.set({ models: { claude: 'opus' } })
+  const run = await s.start({ ...DOCUMENT, pick: { source: s.HUB } })
+  assert.deepEqual([run.state, run.requestedModel, run.choice?.source], ['queued', null, s.HUB])
+  const pick = { agent: 'claude' } as const
+  const asked = await s.runs.resolve(s.person.accountId, { kind: 'document', sessionId: run.sessionId, pick, byHand: true })
+  const { status, body } = await s.post(`/api/runs/${run.id}/rerun`, { pick })
+  assert.equal(status, 200)
+  assert.deepEqual([body.run.id, body.run.choice?.source, body.run.requestedModel], [run.id, s.HUB, null])
+  assert.deepEqual([asked.chosen?.source, asked.chosen?.model], [s.HUB, null], 'the answer before sending says the same')
+})
+
 const routesOf = async (s: Awaited<ReturnType<typeof hubBench>>, accountId = s.person.accountId) => (await s.records.get(accountId, 'settings', 'computer'))?.data?.['routes']
 
 for (const router of [true, false]) {
