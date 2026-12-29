@@ -89,6 +89,14 @@ export const NoComputer: Story = {
   },
 }
 
+export const NoComputerEveryAgent: Story = {
+  ...page('/router', { setup: () => update(s => ({ computers: [], agentAccounts: [], agentRuns: [], session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } })) }),
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Add your first computer')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan runs your work on a computer where you’ve signed in to Claude Code or Codex, or Grok Build on Linux.')).toBeVisible()
+  },
+}
+
 export const OneComputer: Story = {
   ...shows({ computers: [LAPTOP], accounts: [signIn('laptop'), codex('laptop')] }),
   play: async ({ canvasElement }) => {

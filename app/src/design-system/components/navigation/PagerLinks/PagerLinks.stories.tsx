@@ -43,7 +43,7 @@ export const PreviousOnly: Story = { args: { next: undefined } }
 
 export const LongTitles: Story = {
   args: {
-    previous: { title: 'Connect your computer and choose Claude Code or Codex', href: '#/get-started/connect-your-computer' },
+    previous: { title: 'Connect your computer and choose Claude Code, Codex or Grok Build', href: '#/get-started/connect-your-computer' },
     next: { title: 'What runs on your computer and what runs on the server', href: '#/your-computer/what-runs-where' },
   },
 }
