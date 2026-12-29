@@ -10,7 +10,7 @@ import { closeCodex, codexAsker, codexPrints, openCodex, usesOwnProvider } from 
 import { alive, legan } from '../home.mjs'
 import { builder, UNIX } from './builder.mjs'
 import { fakeAgent, saying } from './fake-agents.mjs'
-import { eventually, setup, sleep } from './harness.mjs'
+import { eventually, setup, sleep, wholeLines } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
 const QUESTION = ['account/read', { refreshToken: false }]
@@ -40,7 +40,7 @@ const work = () => {
 }
 if (${writesAfterMs} !== null) return setTimeout(work, ${writesAfterMs})
 const asked = setInterval(() => { if (fs.existsSync(${JSON.stringify(file('go'))})) { clearInterval(asked); work() } }, 20)`)
-  const times = name => (existsSync(file(name)) ? readFileSync(file(name), 'utf8').trim().split('\n').map(line => line.split(' ').map(Number)) : [])
+  const times = name => wholeLines(file(name)).map(line => line.split(' ').map(Number))
   const none = () => eventually(() => times('started').every(([pid]) => !alive(pid)), 'every program to end', 20000)
   return { dir, command, times, none, go: () => writeFileSync(file('go'), ''), signIn: () => readFileSync(file('sign-in'), 'utf8') }
 }

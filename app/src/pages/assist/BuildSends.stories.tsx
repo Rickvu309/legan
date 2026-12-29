@@ -34,6 +34,10 @@ const withDocs = (titles: string[]) => () => update(s => ({
 export const BuildSendsShort: Story = { ...page('/issue/ADV-87', { setup: withDocs(SHORT) }), name: 'Build sends with two short documents and two files' }
 export const BuildSendsLong: Story = { ...page('/issue/ADV-87', { setup: withDocs(LONG) }), name: 'Build sends with three long documents and two files' }
 export const BuildSendsMany: Story = { ...page('/issue/ADV-87', { setup: withDocs(MANY) }), name: 'Build sends with five long documents and two files' }
+export const BuildSendsLimit: Story = {
+  ...page('/issue/ADV-87', { setup: withDocs(Array.from({ length: 62 }, (_, index) => LONG[0] + ' ' + (index + 1))) }),
+  name: 'Build sends fifty documents and leaves twelve out',
+}
 
 const box = (el: Element | null | undefined) => el!.getBoundingClientRect()
 

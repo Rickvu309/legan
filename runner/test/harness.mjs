@@ -1,6 +1,6 @@
 import './made-up-homes.mjs'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -72,6 +72,19 @@ function giveBack(t) {
   lent.delete(t)
 }
 
+export function linkedHome(t, link) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-link-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const person = join(root, 'person')
+  const target = join(root, 'storage')
+  mkdirSync(person)
+  mkdirSync(target)
+  const alias = join(link === 'outside' || link === 'home' ? root : person, link === '.legan' ? '.legan' : 'link')
+  symlinkSync(link === 'home' ? person : target, alias)
+  withEnv(t, { HOME: link === 'home' ? alias : person, LEGAN_HOME: ['home', '.legan'].includes(link) ? '' : join(alias, 'new', 'legan') })
+  return { root, home: legan() }
+}
+
 export function withEnv(t, env) {
   const before = lent.get(t) ?? new Map()
   for (const key of Object.keys(env)) if (!before.has(key)) before.set(key, process.env[key])
@@ -119,6 +132,7 @@ export const pidsIn = text => text.split('\n').filter(Boolean).map(said => {
   if (!/^[1-9]\d*$/.test(said)) throw new Error(`${JSON.stringify(said)} is not the number of a process`)
   return Number(said)
 })
+export const wholeLines = file => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).filter(Boolean) : []
 export const hasPid = file => existsSync(file) && readFileSync(file, 'utf8') !== ''
 export function pidIn(file) {
   const pids = pidsIn(readFileSync(file, 'utf8'))

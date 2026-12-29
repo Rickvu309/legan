@@ -40,6 +40,30 @@ test('a Công văn, a memo and a report with a long table become PDFs with every
   assert.match(report.text, /Kho Bến Sông/)
 })
 
+test('a filled-in field that a layout does not print is in the PDF above the text, on every layout, and an empty one is not', async () => {
+  for (const layout of ['plain', 'consulting-memo', 'legal-memo', 'cong-van']) {
+    const listed = [{ id: 'contract', name: 'Số hợp đồng', value: 'HĐ-2027-14' }, { id: 'term', name: 'Thời hạn', value: ' ' }]
+    const { text } = await drawn({ title: 'Thư mời', body: [p('1', 'Nội dung.')], template: { ...template(layout, 'Times New Roman', {}), listed } })
+    const list = text.indexOf('Số hợp đồng: HĐ-2027-14')
+    assert.ok(list >= 0 && list < text.indexOf('Nội dung.'), `${layout}: ${text}`)
+    assert.ok(!text.includes('Thời hạn'), layout)
+  }
+})
+
+test('a very long name and value in the list of fields go on over lines and pages of a PDF and lose nothing', async () => {
+  const names = Array.from({ length: 60 }, (_, i) => `Tên${i + 1}.`)
+  const values = Array.from({ length: 1_500 }, (_, i) => `Mục${i + 1};`)
+  for (const layout of ['plain', 'legal-memo']) {
+    const listed = [{ id: 'long', name: names.join(' '), value: values.join(' ') }, { id: 'word', name: 'Mã', value: 'Đ'.repeat(700) }]
+    const { text, pages } = await drawn({ title: 'Thư mời', body: [p('1', 'Nội dung.')], template: { ...template(layout, 'Arial', {}), listed } })
+    assert.ok(pages.length > 1)
+    assert.deepEqual([...text.matchAll(/Tên\d+\./g)].map(([said]) => said), names, layout)
+    assert.deepEqual([...text.matchAll(/Mục\d+;/g)].map(([said]) => said), values, layout)
+    assert.equal([...text].filter(letter => letter === 'Đ').length, 700, layout)
+    assert.ok(text.trimEnd().includes('Nội dung.'), layout)
+  }
+})
+
 test('the text of a paragraph reads back as it was written, also when the lines are drawn wide', async () => {
   const said = 'Bên cho thuê  giao kho đúng hạn, và bên thuê trả tiền trong 5 ngày – không tính ngày nghỉ. '.repeat(12).trim()
   const { text } = await drawn({ title: '', body: [p('1', said)], template: template('plain', 'Arial', {}) })

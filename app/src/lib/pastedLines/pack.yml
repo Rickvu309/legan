@@ -1,0 +1,6 @@
+metadata:
+  purpose: Reads pasted text as separate lines without their list marks, for every form where each line becomes an entry of its own.
+layer: platform
+public: [pastedLines.ts]
+dependencies: []
+max_public_names: 1

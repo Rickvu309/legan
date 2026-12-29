@@ -11,7 +11,7 @@ import { repo } from '../repos.mjs'
 import { plainly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
-import { eventually, setup, sleep } from './harness.mjs'
+import { eventually, setup, sleep, wholeLines } from './harness.mjs'
 import { RECORDED, lookFor } from './recorded.mjs'
 import { listen, standInProvider } from './hub-provider.mjs'
 
@@ -95,7 +95,7 @@ async function computer(t, { port, signedIn = false, checks = [], ...options }) 
     await ctx.backend.settled(run.id)
     return ctx.backend.events(run.id).at(-1)
   }
-  const calls = () => existsSync(`${ctx.commands.claude}.calls`) ? readFileSync(`${ctx.commands.claude}.calls`, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  const calls = () => wholeLines(`${ctx.commands.claude}.calls`).map(line => JSON.parse(line))
   const shut = async () => {
     for (const { settings } of calls()) if (settings.env?.ANTHROPIC_BASE_URL) assert.equal(listensOn(settings.env.ANTHROPIC_BASE_URL), false, 'the small door is closed')
     assert.deepEqual(existsSync(ctx.home.sources) ? readdirSync(ctx.home.sources) : [], [])

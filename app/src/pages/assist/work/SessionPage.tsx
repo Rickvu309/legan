@@ -17,6 +17,7 @@ import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSour
 import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
+import type { SlideCount } from './deckPreview.ts'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
 import { DETAILS, paneHref, paneOf } from './paneQuery.ts'
 import { isDeck, itemFor, sessionName, threadDocumentId } from '../workList.ts'
@@ -190,7 +191,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
   const docs = useSessionDocuments(session)
-  const [slideSteps, setSlideSteps] = useState(0)
+  const [slideSteps, setSlideSteps] = useState<SlideCount | null>(null)
   const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
   const pane = usePane(session, shownDocs)
   const { target, agentIds, uses } = useWorkTarget({

@@ -314,6 +314,7 @@ export const Untitled = story('Issue, a document without a title is called Untit
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(server.starts).toHaveLength(1))
   await expect(server.starts[0]!.message).toContain('Report: Untitled')
+  await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('link', { name: 'Untitled' })).toBeVisible())
 }, () => update(s => ({ documents: s.documents.map(doc => (doc.id === 'doc-run-1' ? { ...doc, title: ' ' } : doc)) })))
 
 export const DocumentGone = story('Issue, a file takes the place of a deleted document', PAGE, async ({ canvasElement }) => {
@@ -491,12 +492,12 @@ export const OnIssue = story('Issue, cancel gives the page back, and Stop ends t
   await expect(form.getByLabelText('Email thread')).toHaveValue(THREAD)
   await fill(form, 'Reader', 'Finance director')
   await userEvent.keyboard('{Control>}{Enter}{/Control}')
-  await working(canvasElement)
-  await waitFor(() => expect(c.getByRole('button', { name: 'Stop' })).toHaveFocus())
+  const line = within((await working(canvasElement)).closest<HTMLElement>('[role=status]')!)
+  await waitFor(() => expect(line.getByRole('button', { name: 'Stop' })).toHaveFocus())
   await expect(c.queryByRole('button', { name: 'Use a tool' })).toBeNull()
   await expect(server.starts).toHaveLength(1)
   await expect(c.queryByRole('button', { name: 'Build' })).toBeNull()
-  await userEvent.click(c.getByRole('button', { name: 'Stop' }))
+  await userEvent.click(line.getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(server.stops).toEqual(['run-story-office']))
   await expect(await c.findByRole('button', { name: 'Use a tool' })).toBeVisible()
   await expect(getState().issues.find(issue => issue.id === ISSUE)!.description).toBe(before.description)

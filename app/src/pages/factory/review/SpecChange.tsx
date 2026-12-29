@@ -68,6 +68,7 @@ export function SpecChangeEditor({ attempt, change, onType, onClose }: { attempt
     <section className="fac-rv-spec" aria-label={`Change ${choice?.key ?? ''}`} onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return
       if (event.key === 'Escape') {
+        if (event.defaultPrevented) return
         event.stopPropagation()
         onClose()
       }

@@ -88,14 +88,14 @@ test('a repository that is not on GitHub is named with its host', () => {
 })
 
 test('after a cut-off the page says it doesn’t know, until a later try has looked on GitHub', () => {
-  const after = (...reasons: (string | null)[]) => openedOf(reasons.map((reason, i) => ({ n: i + 1, state: 'failed' as const, reason })).toReversed())
+  const after = (...reasons: (string | null)[]) => openedOf(reasons.map((reason, i) => ({ n: i + 1, state: 'failed' as const, reason, error: null })).toReversed())
   assert.equal(after(), 'no')
   assert.equal(after('gh_signed_out'), 'no')
   for (const reason of ['runner_restarted', 'machine_offline', 'stopped', 'github_unreachable', 'machine_revoked', 'delivery_failed', null]) assert.equal(after(reason), 'unknown', String(reason))
   assert.equal(after('runner_restarted', 'gh_signed_out'), 'unknown')
   assert.equal(after('runner_restarted', 'push_refused'), 'no')
   assert.equal(after('pull_request_closed'), 'closed')
-  assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null }, { n: 1, state: 'failed', reason: 'stopped' }]), 'unknown')
+  assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null, error: null }, { n: 1, state: 'failed', reason: 'stopped', error: null }]), 'unknown')
 })
 
 test('a delivery that was cut off says what is not known and what to do', () => {
@@ -123,4 +123,55 @@ test('the Factory shows a waiting reason as the server wrote it, with the name o
   const reasons = [...factoryAndTask.map(([factory]) => factory), ...builds]
   assert.ok(reasons.filter(text => text.includes('Settings, Computers')).length > 9)
   for (const queuedReason of reasons) assert.equal(waitingWords({ state: 'queued', queuedCause: 'sign_in', queuedReason }, 'Studio Mac', 'It starts then.'), queuedReason)
+})
+
+test('a delivery awaiting confirmation keeps the pull request status unknown', () => {
+  const error = "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it."
+  const reason = 'pull_request_refused'
+  const words = failureWords({ reason, error }, place)
+  assert.deepEqual([openedOf([{ n: 1, state: 'failed', reason, error }]), words.title, words.text, words.act], ['unknown', 'Legan couldn’t confirm the pull request', error, 'deliver'])
+})
+
+test('the delivery title and pull request status reflect the answer received', () => {
+  const refused = 'GitHub refused the pull request'
+  const unconfirmed = 'Legan couldn’t confirm the pull request'
+  const unfinished = 'Delivery didn’t finish'
+  const cases = [
+    ['GitHub refused the pull request.', refused, 'no'],
+    ["GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it.", unconfirmed, 'unknown'],
+    ["GitHub's answer about the pull request on kestrel/client-portal wasn't one Legan could read. Try again.", unconfirmed, 'unknown'],
+    ['The computer reported a pull request that isn’t for github.com/kestrel/client-portal, so this doesn’t count as delivered.', unconfirmed, 'unknown'],
+    ["The account signed in to gh on this computer can't see kestrel/client-portal. Sign in with one that can, then try again.", unfinished, 'no'],
+    ['kestrel/client-portal has no branch on GitHub yet, so there is nothing to open a pull request against.', unfinished, 'no'],
+    ["GitHub couldn't answer about kestrel/client-portal. GitHub refused the pull request.", unfinished, 'unknown'],
+    ['gh gave an answer Legan could not read. Update gh on this computer, then try again.', unfinished, 'unknown'],
+    ["Legan couldn't deliver this work: kestrel/client-portal has no branch on GitHub yet, so there is nothing to open a pull request against.", unfinished, 'unknown'],
+    ['GitHub refused the pull request. Not accessible', refused, 'no'],
+    [null, refused, 'no'],
+    ['', refused, 'no'],
+  ] as const
+  for (const [error, title, opened] of cases) {
+    const failure = { reason: 'pull_request_refused', error }
+    assert.deepEqual([failureWords(failure, place).title, openedOf([{ n: 1, state: 'failed', ...failure }])], [title, opened], String(error))
+  }
+})
+
+test("a delivery says when GitHub's hourly limit is used up", () => {
+  const reason = 'pull_request_refused'
+  const title = 'GitHub’s hourly limit is used up'
+  const text = 'The GitHub account on Studio Mac can’t send more requests for now. Wait up to an hour, then deliver again.'
+  const read = (error: string) => failureWords({ reason, error }, place)
+  const status = (error: string) => openedOf([{ n: 1, state: 'failed', reason, error }])
+  for (const error of [
+    "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.",
+    'GitHub refused the pull request. API rate limit exceeded for user ID 456.',
+  ]) {
+    assert.deepEqual(read(error), { title, text, act: 'deliver' })
+    assert.equal(status(error), 'unknown')
+  }
+  const secondary = "GitHub couldn't answer about kestrel/client-portal. You have exceeded a secondary rate limit."
+  assert.deepEqual(read(secondary), { title: 'Delivery didn’t finish', text: secondary, act: 'deliver' })
+  const refused = 'GitHub refused the pull request. Not accessible'
+  assert.deepEqual(read(refused), { title: 'GitHub refused the pull request', text: 'Not accessible.', act: 'deliver' })
+  assert.equal(status(refused), 'no')
 })

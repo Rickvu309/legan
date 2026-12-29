@@ -8,6 +8,7 @@ import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
 import { Button } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
+import { createAuthApi } from '../lib/remote/auth.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
 
@@ -349,6 +350,26 @@ export const LogInHoldsWhileLeaving: Story = {
     await expect(onTheWay.workspace).toHaveBeenCalledTimes(2)
     comeBack()
     await expect(await c.findByRole('button', { name: 'Create workspace' })).toBeVisible()
+  },
+}
+const cutShort = createAuthApi({ fetch: async () => new Response('') })
+export const LogInWorkspaceAnswerLost: Story = {
+  name: 'Workspace, the answer arrives without its content',
+  beforeEach: () => {
+    onTheWay.verify.mockReset().mockResolvedValue(reached({ account: { email: 'linh@tranadvisory.example' }, workspace: null }))
+    onTheWay.leave.mockReset()
+  },
+  render: () => <Login env={{ ...onTheWayEnv, auth: { ...onTheWayEnv.auth, workspace: cutShort.workspace } }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
+    const name = await c.findByRole('textbox', { name: 'Workspace name' })
+    await userEvent.type(name, 'Tran Advisory{Enter}')
+    await waitFor(() => expect(c.getByText(UNREACHABLE)).toBeVisible())
+    await expect(name).toHaveValue('Tran Advisory')
+    await expect(c.getByRole('button', { name: 'Create workspace' })).toBeEnabled()
+    await expect(onTheWay.leave).not.toHaveBeenCalled()
   },
 }
 

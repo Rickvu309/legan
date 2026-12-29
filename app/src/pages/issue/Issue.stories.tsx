@@ -1,6 +1,6 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -2059,6 +2059,21 @@ export const IssueTitleTooLong: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
     await expect(field).toHaveValue(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Discard me')
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    await expect(field, 'Escape while a word is composed belongs to the input method').toHaveFocus()
+    await expect(field).toHaveValue('Discard me')
+    await userEvent.keyboard('{Escape}')
+    await expect(field).not.toHaveFocus()
+    await expect(field).toHaveValue(before)
+    await expect(stored()).toBe(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send draft{Enter}')
+    await expect(stored()).toBe('Send draft')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send report{Tab}')
+    await expect(stored()).toBe('Send report')
   },
 }
 
@@ -2103,5 +2118,64 @@ export const TypingLeavesCommentsAsDrawn: Story = {
     await userEvent.type(title, 'x')
     await expect(title).toHaveValue(was + 'x')
     await expect(drawn.times, 'no key drew the comment again').toBe(before)
+  },
+}
+
+const OWN = 'The client list is final.'
+const withOwnComment = (replies: ActivityItem['replies'] = []) => update(s => ({ activity: { ...s.activity, 'ADV-1': [
+  { id: 'own-before', kind: 'comment', who: 'ln', text: 'Is the client list final?', at: '2026-12-15T08:55:00.000Z', replies: [] },
+  { id: 'own', kind: 'comment', who: s.session.me, text: OWN, at: '2026-12-15T09:00:00.000Z', replies },
+] } }))
+const LAN = { id: 'own-reply', who: 'ln', text: 'Two clients left on Friday.', at: '2026-12-15T09:05:00.000Z', time: '4:05 PM' }
+const withOwnThread = () => withOwnComment([LAN])
+const savedComments = () => getState().activity['ADV-1']!.map(a => a.id)
+
+const asksToDelete = async (root: HTMLElement) => {
+  const comment = (await within(root).findByText(OWN)).closest('article')!
+  const options = within(comment).getByRole('button', { name: 'Comment options' })
+  await userEvent.click(options)
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete comment' }))
+  const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' })
+  await expect(savedComments(), 'nothing is deleted before the answer').toContain('own')
+  return { options, dialog, words: dialog.querySelector('.dialog-body')! }
+}
+
+export const IssueCommentDelete: Story = {
+  ...page('/issue/ADV-1', { setup: withOwnThread }),
+  name: 'Deleting a comment asks first, and takes along a reply that arrives while it asks',
+  play: async ({ canvasElement }) => {
+    const { dialog, words } = await asksToDelete(canvasElement)
+    await expect(words).toHaveTextContent(/^Its reply is deleted too\. This can’t be undone\.$/)
+    update(s => ({ activity: { ...s.activity, 'ADV-1': s.activity['ADV-1']!.map(a => (a.id === 'own' ? { ...a, replies: [...a.replies!, { ...LAN, id: 'own-late', text: 'One more left today.' }] } : a)) } }))
+    await within(canvasElement).findByText('One more left today.')
+    await waitFor(() => expect(words).toHaveTextContent(/^Its replies are deleted too\. This can’t be undone\.$/))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete comment' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(savedComments()).toEqual(['own-before'])
+    for (const text of [OWN, LAN.text, 'One more left today.']) await expect(within(canvasElement).queryByText(text)).toBeNull()
+    await waitFor(() => expect(within(canvasElement).getByRole('textbox', { name: 'Leave a comment…' })).toHaveFocus())
+  },
+}
+
+export const IssueCommentDeleteCanceled: Story = {
+  ...page('/issue/ADV-1', { setup: () => withOwnComment() }),
+  name: 'Cancel keeps the comment and gives the focus back to its options',
+  play: async ({ canvasElement }) => {
+    const { options, dialog, words } = await asksToDelete(canvasElement)
+    await expect(words).toHaveTextContent(/^This can’t be undone\.$/)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(savedComments()).toEqual(['own-before', 'own'])
+    await expect(within(canvasElement).getByText(OWN)).toBeVisible()
+    await waitFor(() => expect(options).toHaveFocus())
+  },
+}
+
+export const IssueCommentDeleteAsks: Story = {
+  ...page('/issue/ADV-1', { setup: withOwnThread }),
+  name: 'The question before a comment with a reply is deleted, still',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await asksToDelete(canvasElement)
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
   },
 }

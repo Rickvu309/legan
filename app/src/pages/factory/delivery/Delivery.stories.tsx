@@ -200,6 +200,30 @@ export const CutOff: Story = {
   },
 }
 
+export const NotListedYet: Story = {
+  ...failed('pull_request_refused', 'GitHub took the pull request but doesn\'t list it yet. Try again, and Legan will link it.'),
+  name: 'Delivery failed: GitHub doesn’t list the pull request yet, so the page doesn’t claim that GitHub refused it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan couldn’t confirm the pull request')).toBeVisible()
+    await expect(canvas.queryByText('GitHub refused the pull request')).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('Not known')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
+export const HourlyLimit: Story = {
+  ...failed('pull_request_refused', 'GitHub couldn\'t answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.'),
+  name: 'Delivery failed: GitHub’s hourly limit is used up, so the page says to wait',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('GitHub’s hourly limit is used up')).toBeVisible()
+    await expect(canvas.getByText(/Wait up to an hour, then deliver again\.$/)).toBeVisible()
+    await expect(within(await section(canvasElement)).getByText('Not known')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
 export const Refused: Story = { ...failed('push_refused', 'GitHub refused the push. Changes must be made through a pull request with signed commits'), name: 'Delivery failed: GitHub refused the branch' }
 
 export const Moved: Story = {

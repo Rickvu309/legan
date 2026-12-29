@@ -5,6 +5,7 @@ import type { ZoneShown } from './controls.ts'
 import type { Shown } from './documentIds.ts'
 import { COLUMNS, entryOf, shownEntries, type Choice, type Entry, type EntryFile, type EntryRow, type MailCard } from './entries.ts'
 import { closedFactsOf, factsOf } from './facts.ts'
+import { CHARS_A_TURN, resting } from './resting.ts'
 
 const PAGE = 500
 const LINE_ENDS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u
@@ -67,8 +68,14 @@ export async function* conversationText({ db, clock }: Pick<Platform, 'db' | 'cl
     const { rows } = await db.query<EntryRow>(`select ${COLUMNS} from bot_entries where account_id = $1 and (at, seq) > ($2, $3) and at <= $4 order by at, seq limit ${PAGE}`, [accountId, at, seq, began])
     let page = ''
     const entries = await shownEntries(shown, accountId, rows.map(entryOf))
+    const rest = resting()
     for (const [i, row] of rows.entries()) {
       const entry = entries[i]!
+      await rest(entry.text)
+      if (page.length > CHARS_A_TURN) {
+        yield page
+        page = ''
+      }
       const today = dayOf.format(row.at)
       if (today !== day) page += `\n==== ${today} ====\n`
       day = today

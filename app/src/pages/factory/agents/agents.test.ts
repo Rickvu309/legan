@@ -23,6 +23,14 @@ test('a build that asks comes first, and one that waits for a computer is listed
   assert.equal(running, 2)
 })
 
+test('an order in a stage this page doesn’t know is listed and not counted as running, and one being delivered counts', () => {
+  const at = (stage: string) => {
+    const { working, running } = agentLists(facts({ orders: workOrders.filter(one => one.key === 'WO-9').map(one => ({ ...one, stage: stage as typeof one.stage })) }))
+    return [working.map(one => one.key), running]
+  }
+  assert.deepEqual([at('newer_stage'), at('delivering'), at('running'), at('queued')], [[['WO-9'], 0], [['WO-9'], 1], [['WO-9'], 1], [['WO-9'], 0]])
+})
+
 test('chats sort into asking, working and recent, and a build’s own session is never a second row', () => {
   const lists = agentLists(facts({ orders: [], sessions: [session('ask', 'waiting_input', 'elicitation'), session('busy', 'running', 'prompt'), session('old', 'done', 'response'), session('wo-wor-9', 'running', 'prompt')] }))
   assert.deepEqual([lists.waiting, lists.working, lists.recent].map(rows => rows.map(one => one.id)), [['ask'], ['busy'], ['old']])

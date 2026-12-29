@@ -59,7 +59,7 @@ test('every email receipt and result names the item and links to it, and a quest
   await s.handle.processNext()
   await s.platform.outbox.drain()
   const [waiting] = s.platform.mail.sent
-  assert.match(waiting?.text ?? '', /^Legan saved your request as work item ISS-1 \(/)
+  assert.match(waiting?.text ?? '', /^Legan saved your request as ISS-1 \(/)
   assert.ok(waiting?.text.endsWith(`\n\nOpen ISS-1 in Legan: ${ITEM}`))
 
   const computer = await runner(s, accountId)

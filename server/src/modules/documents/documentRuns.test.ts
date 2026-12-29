@@ -592,6 +592,22 @@ test('a request typed in Work with no work item turns report.md into a document 
   assert.deepEqual(await liveDocuments(s, browser.accountId), [id])
 })
 
+for (const [name, message, lines] of [
+  ['Office rules', 'Write a document called Office rules with exactly these four rules, one per line, and nothing else: Lock the door. Water the plants. Turn off the lights. Clean the kitchen.', ['Lock the door.', 'Water the plants.', 'Turn off the lights.', 'Clean the kitchen.']],
+  ['Nội quy văn phòng', 'Viết một văn bản tên là Nội quy văn phòng, chỉ gồm đúng bốn quy định sau, mỗi quy định một dòng, không thêm gì khác: Khóa cửa. Tưới cây. Tắt đèn. Dọn bếp.', ['Khóa cửa.', 'Tưới cây.', 'Tắt đèn.', 'Dọn bếp.']],
+] as const) test(`a new document is named ${name} as the person asked, and its text holds only the lines they gave`, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const run = await startWork(s, browser, { sessionId: 'ses-rules', title: message.slice(0, 60), message })
+  const spec = await runner.claim()
+  assert.match(spec.prompt, /Start report\.md with one line, “# ” and the document’s title: the name the person gave it/)
+  await runner.finish(spec, { 'report.md': `# ${name}\n\n${lines.join('\n\n')}\n` })
+  const { data } = await s.doc(browser.accountId, `doc-${run.id}`)
+  assert.equal(data['title'], name)
+  assert.deepEqual((data['body'] as Array<{ type: string; text: string }>).map(block => [block.type, block.text]), lines.map(line => ['p', line]))
+})
+
 test('a request in Work that saves no report.md or deck.json makes no document; a new document takes the conversation title, then Untitled', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

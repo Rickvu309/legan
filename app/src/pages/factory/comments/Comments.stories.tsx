@@ -83,6 +83,27 @@ export const TextStaysWithinReach: Story = {
 
 export const PassageDark: Story = { ...Passage, name: 'Comment on a passage, dark', globals: { theme: 'dark' } }
 
+export const TabInSelectedCode: Story = {
+  ...page(PATH, { now }),
+  name: 'Tab moves the selected code and does not jump to the comment button',
+  play: async ({ canvasElement }) => {
+    const line = await block(canvasElement, 'r1')
+    line.focus()
+    getSelection()!.selectAllChildren(line)
+    getSelection()!.collapseToEnd()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('```')
+    const code = await within(canvasElement).findByRole('textbox', { name: 'Code' })
+    await waitFor(() => expect(code).toHaveFocus())
+    document.execCommand('insertText', false, 'pay')
+    await waitFor(() => expect(code.textContent).toBe('pay'))
+    await select(canvasElement, code.dataset['block']!, 'pay')
+    await userEvent.keyboard('{Tab}')
+    await waitFor(() => expect(code.textContent).toBe('  pay'))
+    await expect(code).toHaveFocus()
+  },
+}
+
 export const PassageByKeyboard: Story = {
   ...page(PATH, { now }),
   name: 'Comment by keyboard, closed and kept',

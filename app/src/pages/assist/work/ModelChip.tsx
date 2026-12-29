@@ -80,7 +80,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
       items={MODELS.map(m => ({ id: m, label: m, iconNode: <ModelLogo model={m} />, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
   )
   if (existing) return (
-    <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label} aria={`Model: ${AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label}, kept by ${issueId}`}
+    <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent ?? runsWith].label} aria={`Model: ${AGENTS[existing.agent ?? runsWith].label}, kept by ${issueId}`}
       items={why(`${issueId} keeps the model it started with.`, { id: 'open', label: `Open ${issueId}`, icon: 'arrowRight', onSelect: () => navigate('/workbench/' + existing.id) })} />
   )
   if (checking) return (

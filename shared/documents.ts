@@ -138,6 +138,7 @@ export type Doc = {
   editor?: string
   viewed?: number
   restoredAt?: number
+  movedAt?: number
   revision?: number
   revisions?: DocRevision[]
   versions?: DeckVersion[]

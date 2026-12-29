@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PullRequest, TestStatus } from '../../../../../shared/index.ts'
 import { Button, Callout, Tag, Tooltip } from '../../../design-system/index.ts'
-import { STATUSES, awaitsConfirm, doneOf, totalOf, type Counts, type Last, type RunState } from './model.ts'
+import { STATUSES, asKnown, awaitsConfirm, doneOf, totalOf, type Counts, type Last, type RunState } from './model.ts'
 import '../work-orders/orders-icons.ts'
 import './icons.ts'
 import './tests.css'
@@ -23,7 +23,10 @@ const RUN: Record<RunState, Look> = {
   ended: { label: 'Ended', tone: 'neutral', icon: 'clock' },
 }
 
-export const ResultTag = ({ status }: { status: TestStatus }) => <Tag tone={RESULT[status].tone} icon={RESULT[status].icon}>{RESULT[status].label}</Tag>
+export const ResultTag = ({ status }: { status: TestStatus }) => {
+  const { tone, icon, label } = RESULT[asKnown(status)]
+  return <Tag tone={tone} icon={icon}>{label}</Tag>
+}
 
 export const AgainTag = () => <Tag tone="review" icon="tstAgain"><span className="tst-long">Ready to test again</span><span className="tst-short">Test again</span></Tag>
 
