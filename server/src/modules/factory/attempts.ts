@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
-import { errorOf } from './attemptWords.ts'
+import { errorOf, forPage } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -246,18 +247,17 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
           const prepared = await starts.prepare(accountId, id, input)
           return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
         }
-        return c.json({
-          attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {
-            if (error instanceof HttpError && error.code === CHANGED) return begin()
-            throw error
-          })),
-        })
+        const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
+          if (error instanceof HttpError && error.code === CHANGED) return begin()
+          throw error
+        }))
+        return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)
         const attempt = await attempts.content(accountId, idIn(c))
         if (!attempt) throw new HttpError(404, 'not_found', 'Nothing is here.')
-        return c.json({ attempt })
+        return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },
   }

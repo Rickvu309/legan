@@ -235,3 +235,27 @@ test('a queued build whose agent can’t build is stopped, and the work order is
   assert.equal((await s.build(s.chosen('claude'), id)).status, 200)
   assert.deepEqual((await s.beat()).map(({ agent }) => agent), ['claude'])
 })
+
+test('a page that doesn’t know the agent of a build gets the attempt without it, whichever way it asks', async () => {
+  const s = await setupAgents()
+  const as = (agents?: string) => ({ ...s.person, headers: { ...s.person.headers, ...(agents && { 'x-legan-agents': agents }) } })
+  const id = await s.add()
+  const asked = async (method: string, path: string, agents?: string, body?: Record<string, unknown>) => {
+    const { status, body: { attempt } } = await s.settle(s.call<Said['body']>(as(agents), method, path, body))
+    assert.equal(status, 200)
+    assert.ok(attempt)
+    const { agent = null, machineName } = attempt.target
+    return [agent, 'model' in attempt.target, machineName]
+  }
+  const everyPage = async (method: string, path: string, body?: Record<string, unknown>) => {
+    assert.deepEqual(await asked(method, path, 'claude', body), [null, false, 'Desk'])
+    for (const agents of ['claude,codex', undefined]) assert.deepEqual(await asked(method, path, agents, body), ['codex', true, 'Desk'])
+  }
+  await everyPage('POST', `/factory/work-orders/${id}/attempts`, { requestId: 'page', pick: s.chosen('codex') })
+  const [run] = await s.beat()
+  assert.ok(run)
+  const at = evidence({ branch: run.work?.action === 'build' && run.work.branch ? run.work.branch : '' })
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: { ...at, checks: at.checks.map(check => ({ ...check, online: true })) } }]), 200)
+  await everyPage('GET', `/factory/attempts/${id}:1`)
+  await everyPage('POST', `/factory/attempts/${id}:1/checks`, { requestId: 'checks' })
+})

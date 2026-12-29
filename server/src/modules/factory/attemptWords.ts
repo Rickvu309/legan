@@ -1,4 +1,5 @@
-import type { WorkFailure } from '../../../../shared/index.ts'
+import type { WorkAttempt, WorkFailure } from '../../../../shared/index.ts'
+import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { RunView } from '../runs/index.ts'
 
 const NOTHING_SAID = 'The run failed.'
@@ -13,3 +14,5 @@ export function errorOf({ state, reason, error }: Pick<RunView, 'state' | 'reaso
   if (state !== 'failed' || (error && error !== NOTHING_SAID) || !reason || !Object.hasOwn(WORDS, reason)) return error
   return WORDS[reason as WorkFailure] ?? error
 }
+
+export const forPage = <T extends Pick<WorkAttempt, 'target'>>(attempt: T, page: PageAgents): T => ({ ...attempt, target: page.work(attempt.target) })
