@@ -32,11 +32,11 @@ function usePairing(joined = false): PairingState {
   return { pairing, error, retry: () => { setError(null); setAttempt(n => n + 1) } }
 }
 
-function CommandRow({ command }: { command: string }) {
+function CommandRow({ command, until }: { command: string; until: number }) {
   const [copied, copy] = useCopy(command)
   return (
     <>
-      <Button kind="ghost" className={'ac-cmd' + (copied ? ' copied' : '')} onClick={copy}>
+      <Button kind="ghost" className={'ac-cmd' + (copied ? ' copied' : '')} onClick={() => { if (Date.now() < until) void copy() }}>
         <span className="sr-only">Copy command: </span>
         <code className="ac-cmd-text">{command}</code>
         <CopyMark copied={copied} />
@@ -51,7 +51,7 @@ function Command({ system, pairing, error, retry }: PairingState & { system: str
   const failed = error && !command
   return (
     <Stack gap={2}>
-      {command ? <CommandRow key={command} command={command} />
+      {command && pairing ? <CommandRow key={command} command={command} until={pairing.until} />
         : failed ? (
           <div className="ac-cmd-box" role="alert">
             <span className="ac-cmd-error">Couldn’t get a command. {error.message && !error.wordless ? error.message : 'Legan couldn’t make one right now.'}</span>
@@ -76,7 +76,7 @@ function Expiry({ until }: { until: number | undefined }) {
   }, [])
   if (!until) return <span className="ac-foot-note" />
   const left = until - Date.now()
-  return <span className="ac-foot-note">{left > 0 ? `Works once. Expires in ${clock(left)}` : 'Getting a fresh command…'}</span>
+  return <span className="ac-foot-note">{left > 0 ? `Works once. Expires in ${clock(left)}` : null}</span>
 }
 
 export function AddComputer({ close }: { close: () => void }) {
