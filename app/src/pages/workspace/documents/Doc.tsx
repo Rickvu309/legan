@@ -218,8 +218,8 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const place: Shown = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
-    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
-    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name" title={place.label}>{place.label}</span></span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name" title={workspace.name}>{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const oneBar = !!home && !deck
   const crumbs: Crumb[] = oneBar ? [
