@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeGrok } from './fake-agents.mjs'
-import { alive, eventually, setup, types } from './harness.mjs'
+import { CACHED, alive, eventually, gated, setup, types } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -84,7 +85,7 @@ test('the web is open only when the work has it', UNIX, async t => {
   assert.deepEqual(calls(dir, 'grok').map(({ args }) => [after(args, '--tools').includes('web_search'), args.includes('--disable-web-search')]), [[true, false], [false, true]])
 })
 
-test('a prompt never opens a file by itself, and its words come back in the answer as they were', UNIX, async t => {
+test('the words of a prompt come back in the answer as they were', UNIX, async t => {
   const { dir, home, start, run } = await withGrok(t)
   mkdirSync(join(home.tasks, 'p1'), { recursive: true })
   writeFileSync(join(home.tasks, 'beside.txt'), 'BESIDE')
@@ -178,6 +179,34 @@ test('a server that knows Grok Build hears of it at once, and one that doesn’t
   const done = older.backend.queueRun({ prompt: 'write', folder: 'other' })
   await older.backend.settled(done.id)
   assert.equal(done.status, 'done')
+})
+
+const MISSING = { claude: '/nowhere/claude', codex: '/nowhere/codex' }
+
+test('while the sign-ins are still being read, a server that doesn’t know Grok Build hears that they are not known yet, and not that there are none', UNIX, async t => {
+  const { dir, backend, commands, home, start, machine } = await withGrok(t, { knownAgents: null })
+  await watchAccounts({ commands: { ...MISSING, grok: commands.grok }, home }).check()
+  const probe = gated(t, dir)
+  home.writeState({ ...home.readState(), agents: CACHED })
+  start()
+  await backend.until(() => machine().polls >= 2, 15000, 'two polls while the sign-ins are read')
+  assert.deepEqual([...new Set(machine().told.map(told => JSON.stringify(JSON.parse(told).accounts)))], ['null'])
+  probe.open()
+  await backend.until(() => Array.isArray(machine().accounts), 15000, 'the sign-ins')
+  for (const told of machine().told) assert.ok(!told.includes('grok'), told)
+})
+
+test('the end of the first look at the sign-ins is told once, also when one was already known', UNIX, async t => {
+  const { commands, home } = await withGrok(t)
+  const watch = onChange => watchAccounts({ commands: { ...MISSING, grok: commands.grok }, home, onChange })
+  await watch(() => {}).check()
+  let changes = 0
+  const accounts = watch(() => changes++)
+  assert.deepEqual([accounts.report().map(({ agent }) => agent), accounts.report(({ agent }) => agent !== 'grok')], [['grok'], null])
+  await accounts.check()
+  assert.deepEqual([changes, accounts.report(({ agent }) => agent !== 'grok')], [1, []])
+  await accounts.check()
+  assert.equal(changes, 1)
 })
 
 test('a server that refuses a report hears next only of the agents that every server knows', UNIX, async t => {
