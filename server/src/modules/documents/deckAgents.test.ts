@@ -64,3 +64,15 @@ test('while the list gives Codex no slide tools, it gets none, and its rules kee
   assert.match(parts(spec.prompt)[0], /the tools whose names start with mcp__legan__airdesign/)
   await s.finish(spec)
 })
+
+const claude = (version: string) => ({ agents: [{ id: 'claude', name: 'Claude Code', version, model: 'sonnet' }] })
+
+test('slides wait for a Claude Code that Legan still supports, and each one it supports gets the slide tools', async () => {
+  await s.start('Make slides', { sessionId: 'ses-agents-version' })
+  for (const version of ['2.1.168', '2.1.200', '2.1.318']) {
+    for (const runner of ['0.2.30', undefined]) await assert.rejects(s.claim({ ...claude(version), ...(runner && { version: runner }) }), /nothing to claim/, version)
+  }
+  const spec = await s.claim(claude('2.1.319'))
+  assert.ok(toolsOf(spec).allow.length > 0)
+  await s.finish(spec)
+})
