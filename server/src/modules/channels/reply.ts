@@ -126,7 +126,7 @@ const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 const NOTICE_ROOM = 300
 
 const notApplied = (attached: boolean) =>
-  `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the work item has both versions.' : 'The work item has both versions.'}`
+  `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the issue has both versions.' : 'The issue has both versions.'}`
 
 const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${namesOf(files.map(f => f.name))}.` : '')
 
@@ -232,7 +232,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
-      return { note: `\n\nThe Word or PowerPoint file ${givesUp(refused, error, { accountId, runId: run.id, tried }, 'channels.file_not_sent')}. Open the work item in Legan for the document.` }
+      return { note: `\n\nThe Word or PowerPoint file ${givesUp(refused, error, { accountId, runId: run.id, tried }, 'channels.file_not_sent')}. Open the issue in Legan for the document.` }
     }
   }
 
@@ -504,7 +504,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
     const key = keyOfNotice(n)
-    const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
+    const asNew = n.joined === 'newest' ? ' To make this a new issue instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
       const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
@@ -530,15 +530,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
     } else if (n.busy) {
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
-      if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as cancelled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`
+      if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as canceled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`
       else text = blocking?.state === 'queued'
         ? `Your message is saved on ${item}, which has not started yet. Legan starts on it when the current request is done.${instead}${notes}`
         : `Legan is still working on ${item}. Your message is saved on it, and Legan starts on it when the current work finishes.${instead}${notes}`
     } else if (t.confirmsEveryMessage) {
-      if (line) text = `Got it. ${n.created ? `This is a new task, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${instead}${notes}`
-      else text = `${n.created ? `Got it. This is a new task, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
+      if (line) text = `Got it. ${n.created ? `This is a new issue, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${instead}${notes}`
+      else text = `${n.created ? `Got it. This is a new issue, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
     } else if (told || notes) {
-      text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
+      text = `${n.created ? `Legan saved your request as ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
     const result = await sender.send(key, t, { text: text + open, files: [], ...(n.bare && !n.quiet && !n.created && !n.refused && { askingAbout: n.inboundId }) }, 'legan', n.inboundId)

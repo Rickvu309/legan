@@ -26,7 +26,7 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   assert.deepEqual([await turn.done('I’ll write it.'), await turn.done('I’ll write it.')], [200, 200])
   const said = await c.settle()
   assert.equal(said[0], 'I’ll write it.')
-  assert.match(said[1] ?? '', /new task, ISS-1 \(Write a memo on VAT\)/)
+  assert.match(said[1] ?? '', /new issue, ISS-1 \(Write a memo on VAT\)/)
   assert.equal(said.length, 2)
   assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Write a memo on VAT', description: 'Write a memo on VAT. One page.', outside: false }])
   const runs = await c.work()
@@ -43,7 +43,7 @@ test('a task that a message names has that name in its issue, its receipt, /now 
   const turn = await c.turn()
   assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
   await turn.done()
-  assert.match((await c.settle())[1] ?? '', /new task, ISS-1 \(Plan the summer party\)/)
+  assert.match((await c.settle())[1] ?? '', /new issue, ISS-1 \(Plan the summer party\)/)
   assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Plan the summer party', description: asked, outside: false }])
   const [run] = await c.work()
   assert.ok(run)
@@ -59,15 +59,15 @@ test('a task that a message names has that name in its issue, its receipt, /now 
 test('Legan knows its own receipt while its issue can be read', async t => {
   const c = await talking(t)
   await c.write('/new Write a memo on VAT')
-  assert.match((await c.settle()).join(), /new task, ISS-1/)
+  assert.match((await c.settle()).join(), /new issue, ISS-1/)
   const change = (data: object) => c.records.mutate(c.accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection: 'issues', id: 'ISS-1', op: 'patch', data }])
   const ask = async () => {
     await c.write('Which number did it get?')
     const one = await c.turn()
-    const found = await one.use('find_messages', { words: 'new task' })
+    const found = await one.use('find_messages', { words: 'new issue' })
     await one.done()
     await c.settle()
-    return [/Got it\. This is a new task, ISS-1/.test(one.run.prompt), /This is a new task, ISS-1/.test(found)]
+    return [/Got it\. This is a new issue, ISS-1/.test(one.run.prompt), /This is a new issue, ISS-1/.test(found)]
   }
   await change({ importedPrivate: true, project: 'p-1' })
   assert.deepEqual(await ask(), [true, true])

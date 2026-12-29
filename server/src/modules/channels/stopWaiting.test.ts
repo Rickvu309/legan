@@ -70,7 +70,7 @@ test('a request sent after /stop starts as usual, also when Legan is slow to act
   await c.platform.outbox.drain()
   const said = await c.said()
   assert.deepEqual([said.length, said[0]], [2, `${WONT}\n• “Write memo 1”\n• “Write memo 2”`])
-  assert.match(said[1] ?? '', /^Got it\. This is a new task, ISS-1 \(Write the last memo\)/)
+  assert.match(said[1] ?? '', /^Got it\. This is a new issue, ISS-1 \(Write the last memo\)/)
   assert.deepEqual(await c.runs(), ['queued'])
 })
 

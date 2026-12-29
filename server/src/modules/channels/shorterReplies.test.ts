@@ -111,5 +111,5 @@ test('a long list of files that are too large to send ends after five', async t 
   s.telegramCalls.length = 0
   await computer.finish(run, 'Here they are.', Array.from({ length: 7 }, (_, i) => ({ path: `page ${i + 1}.txt`, content: 'x' })))
   await settleAll(s)
-  assert.match(texts(s).join('\n'), /Too large to attach here: page 1\.txt, page 2\.txt, page 3\.txt, page 4\.txt, page 5\.txt and 2 more\. Open the work item in Legan to download them\./)
+  assert.match(texts(s).join('\n'), /Too large to attach here: page 1\.txt, page 2\.txt, page 3\.txt, page 4\.txt, page 5\.txt and 2 more\. Open the issue in Legan to download them\./)
 })
