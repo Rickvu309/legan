@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
 import { MAX_FILE } from '../files/files.ts'
 import { followText } from '../files/followText.ts'
@@ -92,6 +92,6 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
     remove,
     clear: () => setFiles(() => []),
     uploading: files.some(f => f.state === 'uploading'),
-    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated!, ...(f.damaged && { damaged: true }) })),
+    ready: useMemo(() => files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated!, ...(f.damaged && { damaged: true }) })), [files]),
   }
 }

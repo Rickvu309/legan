@@ -804,7 +804,7 @@ export const ComputerGrokWithApiKey: Story = {
     await expect(row).toHaveTextContent('Legan can’t use its sign-in. See Accounts, below.')
     await expect(row).not.toHaveTextContent('Ready for')
     const own = rowOf(await region(canvasElement, 'Accounts'), 'Grok Build')
-    await expect(own).toHaveTextContent('Legan uses Grok Build only with a grok.com account for now.')
+    await expect(own).toHaveTextContent('Legan uses Grok Build only with a grok.com account.')
     await expect(own).not.toHaveTextContent(/signed out|not checked/i)
     await expect(within(own).getByText('Can’t be used')).toBeVisible()
   },
@@ -812,13 +812,75 @@ export const ComputerGrokWithApiKey: Story = {
 
 export const ComputerGrokOnWindows: Story = {
   ...showsGrok(NO_GROK, { os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),
-  name: 'Grok Build on Windows says that it is not there yet, with no steps',
+  name: 'Grok Build on Windows says Linux only, with no steps',
   play: async ({ canvasElement }) => {
     const row = await grokRow(canvasElement)
-    await expect(row).toHaveTextContent('Legan doesn’t work with Grok Build on Windows yet.')
-    await expect(within(row).getByText('Not on Windows yet')).toBeVisible()
+    await expect(row).toHaveTextContent('Legan works with Grok Build only on Linux.')
+    await expect(within(row).getByText('Linux only')).toBeVisible()
     await expect(within(row).queryByRole('link')).toBeNull()
     await expect(within(row).queryByRole('button')).toBeNull()
     await expect(problemMarks(row)).toHaveLength(0)
+  },
+}
+
+const MAC_GROK = { ...GROK, problem: 'not_on_mac' }
+const MAC_ONLY = { ...STUDIO, agents: [MAC_GROK] }
+
+export const ComputerGrokOnMac: Story = {
+  ...showsGrok(MAC_GROK, { os: STUDIO.os, name: LONG_VIETNAMESE }),
+  name: 'Grok Build on a Mac has no sign-in or repair',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Linux only')
+    await expect(row).toHaveTextContent('Legan works with Grok Build only on Linux.')
+    await expect(row.querySelector('.tone-neutral')).toBeInTheDocument()
+    await expect(row.querySelector('button, a')).toBeNull()
+    await expect((await region(canvasElement, 'Accounts')).queryByText(/grok/i)).toBeNull()
+  },
+}
+
+export const ComputerGrokOnMacAt360: Story = {
+  ...inFrame('pages--computer-grok-on-mac', 360, 'Grok Build on a Mac'),
+  name: 'Grok Build on a Mac at 360 px',
+  play: fitsWith('pages--computer-grok-on-mac', /Linux only/),
+}
+
+export const ComputerGrokSandbox: Story = {
+  ...showsGrok({ ...GROK, problem: 'sandbox' }),
+  name: 'Grok Build on Linux can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Can’t start')
+    await expect(row).toHaveTextContent('Grok Build can’t start its safety sandbox on that computer.')
+    await expect(row.querySelector('button, a')).toBeNull()
+    await expect(row).not.toHaveTextContent(/Codex|Ready/)
+    await expect(canvasElement.querySelector('.pc-fix')).toBeNull()
+  },
+}
+
+export const ComputersGrokOnLinux: Story = {
+  ...page(HOME, { setup: () => update({ computers: [MAC_ONLY, { ...LINUX, agents: [GROK] }], agentAccounts: [] }) }),
+  name: 'Only the Linux computer offers a Grok Build sign-in',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByRole('link', { name: /^Studio Mac/ })).not.toHaveTextContent(/Grok Build/)
+    const ai = await region(canvasElement, 'My AI')
+    await expect(ai.getAllByText(/account login grok/)).toHaveLength(1)
+    await expect(ai.getByText(/Install Claude Code or Codex on Studio Mac first/)).toBeVisible()
+    await expect(ai.getByText(/Open Terminal on Build box/)).toBeVisible()
+  },
+}
+
+export const ComputerGrokSavedDefault: Story = {
+  ...page('/router/models', { setup: () => update(s => ({ computers: [MAC_ONLY], agentAccounts: [], computer: { ...s.computer, agent: 'grok' } })) }),
+  name: 'The saved Grok Build default on a Mac is disabled',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const pick = await c.findByRole('button', { name: 'Default agent: Grok Build' })
+    await expect(c.queryByText('Grok Build model')).toBeNull()
+    pick.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await screen.findByRole('menuitemradio', { name: 'Grok Build' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
   },
 }

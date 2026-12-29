@@ -1,6 +1,7 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
+import { AGENT_STATE } from '../../lib/agent/fixes.ts'
 import { accountView } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, can, isWindows } from '../../lib/agent/computer.ts'
@@ -11,9 +12,11 @@ export const ComputersPlace = createContext<ComputersAt>({ list: '', one: () => 
 
 const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder', codex_folder: 'Wrong folder', unchecked: 'Not checked' }
 
-export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
+export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : AGENT_STATE['not_ready']!.label
 
 export { isWindows }
+
+export const notHereYet = (computer: Partial<Pick<Computer, 'agents' | 'os'>>, id: AgentId): boolean => !!AGENTS[id].on(computer).unsupported
 
 export const ON_WINDOWS = 'Legan doesn’t start work on Windows yet'
 export const NOT_WINDOWS = 'Use a Mac or a Linux computer.'
@@ -25,14 +28,13 @@ export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: strin
 
 const quietlyMissing = (computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): boolean => AGENTS[id].byChoice && problemOf(computer, id) === 'missing'
 
-export const notHereYet = (computer: { os?: string | undefined }, id: AgentId): boolean => isWindows(computer) && !can(id, 'windows')
-
 export const agentsShown = (computer: Partial<Pick<Computer, 'agents' | 'os'>>): AgentId[] => AGENT_IDS.filter(id => !quietlyMissing(computer, id) && !notHereYet(computer, id))
 
 const QUIET: ReadonlySet<string> = new Set(['missing', 'unchecked'])
 
 export function problemState(computer: Pick<Computer, 'os' | 'status'>, id: AgentId, problem: string): { tone: 'pending' | 'neutral'; state: string } {
-  if (notHereYet(computer, id)) return { tone: 'neutral', state: 'Not on Windows yet' }
+  const { unsupported } = AGENTS[id].on(computer, problem)
+  if (unsupported) return { tone: 'neutral', state: AGENT_STATE[unsupported]!.label }
   const quiet = AGENTS[id].byChoice && QUIET.has(problem)
   return { tone: computer.status === 'online' && !quiet ? 'pending' : 'neutral', state: problemWords(problem) }
 }

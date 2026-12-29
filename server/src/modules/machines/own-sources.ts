@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
 import type { AgentId, AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
+import { agentBlock, buildBlock, computerBlock, needingNoSignIn, notForBuilds, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
@@ -52,12 +52,14 @@ const sourceSchema = z.object({
 
 export type ReportedSource = z.output<typeof sourceSchema>
 
+const usesAddresses = ({ agent }: Pick<OwnSource, 'agent'>): boolean => can(agent, 'addresses')
+
 export function readableSources(value: unknown): ReportedSource[] | null {
   if (!Array.isArray(value)) return null
   const found = new Map<string, ReportedSource>()
   for (const item of value.slice(0, MOST)) {
     const source = sourceSchema.safeParse(item)
-    if (source.success && !found.has(source.data.id)) found.set(source.data.id, source.data)
+    if (source.success && usesAddresses(source.data) && !found.has(source.data.id)) found.set(source.data.id, source.data)
   }
   return [...found.values()]
 }
@@ -93,7 +95,7 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     if (!computer) return []
     const state = placeState(row, computer, inUse)
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
-    const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'sandbox_unavailable' ? 'agent_not_ready' : state
+    const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'runner_outdated_for_agent' ? 'runner_outdated' : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
     return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
@@ -112,7 +114,11 @@ const SAYS: Partial<Record<SourceState, (name: string, computer: string, program
 }
 
 function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkBlock | null {
+  const unable = notForBuilds(row.agent)
+  if (unable) return unable
   const place = ownPlaces([computer], [row], inUse)[0]
+  const program = place?.state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer)) : null
+  if (program?.reason === 'runner_outdated_for_agent') return program
   const at = place?.buildState ?? place?.state ?? 'source_removed'
   if (at === 'ready') return null
   const says = SAYS[at]?.(row.name, computer.name, nameOf(row.agent)) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
@@ -142,7 +148,7 @@ const onBody = z.object({ on: z.boolean() })
 
 const rowsOf = async (q: Queryable, machineId: MachineId) => (await q.query<OwnSource>('select * from machines_sources where machine_id = $1 order by id for update', [machineId])).rows
 
-const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (await q.query<OwnSource>('select * from machines_sources where account_id = $1 order by id', [owner])).rows
+const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (await q.query<OwnSource>('select * from machines_sources where account_id = $1 order by id', [owner])).rows.filter(usesAddresses)
 
 export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused'>
 
@@ -164,12 +170,14 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
 
   const part: Part = {
     async reported(tx, { accountId, machineId }, body) {
-      const { sources } = body
+      const { sources, open } = body
       if (!sources || !inUse(accountId)) return
       const now = platform.clock.now()
       const known = await rowsOf(tx, machineId)
+      const follows = (source: Pick<OwnSource, 'agent'>) => usesAddresses(source) && open(source.agent)
       for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
         const row = known.find(r => r.local_id === local)
+        if (!follows({ agent }) || (row && !follows(row))) continue
         if (row && !row.gone_at && row.name === name && row.agent === agent && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
         const { rows } = await tx.query<OwnSource>(
           `${EARLIER_ENTRIES} insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem, is_on, held)
@@ -182,7 +190,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
         )
         if (rows[0]) await mirror(tx, rows[0])
       }
-      for (const row of known.filter(r => isAgent(r.agent) && !r.gone_at && !sources.some(s => s.id === r.local_id))) {
+      for (const row of known.filter(r => follows(r) && !r.gone_at && !sources.some(s => s.id === r.local_id))) {
         await tx.query('update machines_sources set gone_at = $2 where id = $1', [row.id, now])
         await mirror(tx, { ...row, gone_at: now })
       }
@@ -247,14 +255,14 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     part,
     inUse,
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
-    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets): Promise<WorkTargets> {
-      return inUse(owner) ? withAddresses(answer, computers, await list(q, owner)) : answer
+    async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets, knows: (agent: string) => boolean): Promise<WorkTargets> {
+      return inUse(owner) ? withAddresses(answer, computers, (await list(q, owner)).filter(({ agent }) => knows(agent))) : answer
     },
     async held(q: Queryable, { machineId, version }: { machineId: MachineId; version: string | null }, source: string | null): Promise<{ local: string; used: string } | null> {
       if (isBehind(version, SOURCES_FROM)) return null
       const { rows } = await q.query<OwnSource>('select * from machines_sources where id = $1 and machine_id = $2 and gone_at is null', [ownSourceId(source), machineId])
       const row = rows[0]
-      return row && inUse(row.account_id) && keyOf(row) === source && stateOf(row) === 'ready' ? { local: row.local_id, used: usedOf(row) } : null
+      return row && usesAddresses(row) && inUse(row.account_id) && keyOf(row) === source && stateOf(row) === 'ready' ? { local: row.local_id, used: usedOf(row) } : null
     },
     async keyRefused(tx: Tx, machineId: MachineId, used: string | null): Promise<void> {
       const { rows } = await tx.query<OwnSource>('update machines_sources set refused_rev = rev where machine_id = $1 and id || \'/\' || version || \'/\' || rev = $2 returning *', [machineId, used])

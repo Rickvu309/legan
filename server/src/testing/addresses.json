@@ -86,6 +86,7 @@
   "POST /api/documents/:id/versions/:n/proposals/:proposal": ["signed-in", "a proposal", "office"],
   "GET /api/documents/:id/slides": ["signed-in", "slides of a document", "office"],
   "POST /api/documents/:id/slides/edit": ["signed-in", "the changed slides", "office"],
+  "POST /api/documents/:id/web": ["signed-in", "nothing ({})", "office"],
   "POST /api/documents/:id/ask": ["signed-in", "a run", "office"],
   "GET /api/documents/:id/export": ["signed-in", "a file (Word, PDF, slides)", "office"],
   "GET /api/factory": ["signed-in", "what is on and open", "factory"],

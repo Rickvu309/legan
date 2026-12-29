@@ -1,0 +1,7 @@
+metadata:
+  purpose: Which agents an open page says it can draw. A page that says none can draw Claude Code and Codex, and whatever goes out to a page leaves out the agents it doesn't know.
+layer: server-platform
+dependencies: []
+public: [pageAgents.ts]
+enforce_public_types: true
+max_public_names: 3

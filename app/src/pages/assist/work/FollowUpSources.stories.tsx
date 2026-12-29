@@ -12,6 +12,7 @@ import { extrasOf, keepExtras } from '../keptExtras.ts'
 import { withQuote } from '../kit/quote.ts'
 import { replyDraftKey, scriptRuns } from '../replies.ts'
 import { icons } from '../../../design-system/index.ts'
+import type { AgentSession } from '../../../../../shared/index.ts'
 
 type WithRequestId = Parameters<ReturnType<typeof createApi>['runs']['start']>[0]
 
@@ -169,6 +170,63 @@ export const FollowUpSourcesChoice = followStory('Follow-up sources, a choice se
   await waitFor(() => expect(root.getByRole('button', { name: 'Remove Send dates.csv' })).toBeVisible())
   await waitFor(() => expect(root.getByRole('button', { name: 'Remove Land rights memo' })).toBeVisible())
 }, questionInPanel(true))
+
+const onPage = () => { followSession({ waiting: true, choices: true })(); return '/workbench/' + ID }
+const changeChat = (change: (chat: AgentSession) => Partial<AgentSession>) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, ...change(x) } : x)) }))
+const answerArrives = () => changeChat(x => ({
+  runs: x.runs.map(run => ({ ...run, state: 'running' })),
+  activities: [...x.activities, { id: ID + '-answer', runId: ID + '-r1', at: ago(0), type: 'prompt', body: CHOICES[0]! }],
+}))
+const pressKey = async (button: HTMLElement) => { button.focus(); await userEvent.keyboard('{Enter}') }
+
+export const FollowUpSourcesChoicePage = followStory('Follow-up sources, the chat page offers the answers and keeps the keyboard in the reply box', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  await addBoth(pill)
+  const answers = within(await c.findByRole('group', { name: 'Answers' }))
+  await expect(answers.getAllByRole('button').map(button => button.textContent)).toEqual([...CHOICES, 'You decide'])
+  await pressKey(answers.getByRole('button', { name: CHOICES[0]! }))
+  await waitFor(() => expect(server!.answers).toHaveLength(1))
+  await expect(server!.answers[0]).toEqual({ requestId: server!.answers[0]!.requestId, text: CHOICES[0] })
+  answerArrives()
+  await waitFor(() => expect(c.queryByRole('group', { name: 'Answers' })).toBeNull())
+  await waitFor(() => expect(box).toHaveFocus())
+  await waitFor(() => expect(pill.getByRole('button', { name: 'Remove Land rights memo' })).toBeVisible())
+  for (const name of ['Remove Send dates.csv', 'Remove Land rights memo']) {
+    await pressKey(await pill.findByRole('button', { name }))
+    await waitFor(() => expect(pill.queryByRole('button', { name })).toBeNull())
+    await waitFor(() => expect(box, name).toHaveFocus())
+  }
+}, onPage)
+
+export const FollowUpSourcesChoiceElsewhere = followStory('Follow-up sources, an answer from another tab takes the answers away and leaves the focus alone', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByRole('group', { name: 'Answers' })
+  const details = c.getByRole('button', { name: 'Chat details' })
+  details.focus()
+  answerArrives()
+  await waitFor(() => expect(c.queryByRole('group', { name: 'Answers' })).toBeNull())
+  await new Promise(ok => setTimeout(ok, 100))
+  await expect(details).toHaveFocus()
+}, onPage)
+
+export const FollowUpSourcesChoiceRead = followStory('Follow-up sources, the answers are a plain list on a chat that has ended', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const onlyWords = async () => {
+    await waitFor(() => expect(c.queryByRole('button', { name: CHOICES[0]! })).toBeNull())
+    await expect(within(c.getByRole('list', { name: 'Answers' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(CHOICES)
+  }
+  await c.findByRole('button', { name: CHOICES[0]! })
+  const { creator } = getState().agentSessions.find(x => x.id === ID)!
+  changeChat(() => ({ creator: 'ln' }))
+  await onlyWords()
+  await expect(c.queryByRole('button', { name: 'Reply to this question' })).toBeNull()
+  changeChat(() => ({ creator: creator! }))
+  await c.findByRole('button', { name: CHOICES[0]! })
+  changeChat(x => ({ runs: x.runs.map(run => ({ ...run, state: 'stopped', endedAt: ago(1) })) }))
+  await onlyWords()
+}, onPage)
 
 const inFactory = (build: boolean) => () => {
   followSession({ waiting: true })()

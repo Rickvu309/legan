@@ -28,9 +28,9 @@ type SignInRow = { id: string; version: number; agent: string; mark: string | nu
 
 export const sourceKey = ({ id, version, agent, mark }: SignInRow): string => (mark ? `${agent}/mark/${mark}` : `${id}/${version}`)
 
-export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; buildRefusal: WorkFailure | null }
+export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: SourcePlace['unnamed'] | null; lostName?: true; buildRefusal: WorkFailure | null }
 
-const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
+const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected', account_unnamed: 'agent_not_ready' }
 
 export const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
 
@@ -42,7 +42,7 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
   if (state !== 'ready') return state
   const program = computer.agents.find(a => a.id === signIn.agent)
   const refused = refusal && REFUSED[refusal]
-  if (!program) return refused ?? 'agent_missing'
+  if (!program) return refusal === 'account_unnamed' ? 'agent_missing' : refused ?? 'agent_missing'
   if (program.problem === 'outdated') return 'agent_outdated'
   if (program.problem && program.problem !== 'signed_out') return 'agent_not_ready'
   return refused ?? (program.problem ? 'signed_out' : 'ready')
@@ -57,7 +57,8 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...uncheckedAt(computer, agent), shares: !!computer.proxy }
+      const unnamed = signIn.unnamed && signIn.refusal === 'account_unnamed' && state === 'agent_not_ready' && { unnamed: signIn.unnamed }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), shares: !!computer.proxy }
     })),
   }
 }

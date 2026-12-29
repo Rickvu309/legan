@@ -10,7 +10,9 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { computersOf } from '../../lib/agent/computer.ts'
+import { factoryOn } from '../../lib/available.ts'
+import { sandboxRepair } from '../../lib/agent/fixes.ts'
+import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
@@ -23,7 +25,8 @@ import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { AccountLine } from './AccountLine.tsx'
-import { SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
+import { OutsidePlace } from './outsideChoice.tsx'
+import { ElsewhereMenu, SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { useReplySources } from './replySources.ts'
 import { useSources } from './Sources.tsx'
@@ -41,6 +44,7 @@ import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
 import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
+import { keepFocus, useKeepFocus } from './keepFocus.ts'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
@@ -167,6 +171,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
+  const me = useStore(s => s.session.me)
+  const mine = !session.creator || session.creator === me
+  const waitsForMe = mine && last?.state === 'waiting_input'
   const held = useRef<ResultDraft | null>(null)
   const draft = held.current = draftOf(session.activities, last?.id, held.current)
   const waiting = useWaiting(session)
@@ -213,7 +220,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
-  const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
+  const refusal = useStore(s => s.refusedRuns?.[session.id])
+  const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)
   const names = useMemo(() => runMachineNames(facts, computers), [facts, computers])
   const machineOf = (run: Run) => names.get(run.id) ?? null
@@ -250,9 +258,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(line && run?.saving ? [<SavingTurn key="doc:saving" line={line} run={run} draft={draft?.run === run.id && !made.byRun.get(run.id)?.some(item => item.kind === draft.kind) ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(line && !run?.saving ? [<NotKeptTurn key="doc:saving" line={line} />] : []),
           ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} sentRun={run} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={mine ? onReply : null} onChoose={waitsForMe && a.runId === last.id ? onChoose : null} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
-            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
+            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
         ]
         const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
@@ -410,22 +418,10 @@ function atLimit(run: Run, a: Shown | null | undefined) {
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
-function keepFocus(button: HTMLElement) {
-  const thread = button.closest<HTMLElement>('.ses-thread')
-  const place = button.closest('.as-sess, .ap, .ses-card, .ses-threaded')
-  requestAnimationFrame(() => {
-    if (document.activeElement !== document.body) return
-    const box = place?.querySelector<HTMLElement>('textarea:not(:disabled)')
-    if (box) return box.focus({ preventScroll: true })
-    if (!thread) return
-    thread.tabIndex = -1
-    thread.focus({ preventScroll: true })
-  })
-}
-
-function RunEnd({ session, kind, run, a, onAgain, elsewhere, refused, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; elsewhere: ReactNode; refused: string | null; className?: string }) {
-  const others = useElsewhere(session, run.id)
-  const hubEnd = useHubEnd(run, a, !!onAgain && !!elsewhere && others.length > 0)
+function RunEnd({ session, kind, run, a, onAgain, refused, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
+  const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
+  const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
+  const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
   return (
     <div className={'ses-end ' + className} data-end={kind}>
       {kind === 'lost' ? (
@@ -434,14 +430,21 @@ function RunEnd({ session, kind, run, a, onAgain, elsewhere, refused, className 
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
+        <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
+      {onAgain && outside?.help && <p className="ses-note">{outside.help} <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></p>}
       {(onAgain || kind === 'lost') && (
         <div className="ses-end-actions">
-          {onAgain && <Button size="sm" onClick={e => { keepFocus(e.currentTarget); onAgain() }}>{againLabel(kind, run, a)}</Button>}
-          {onAgain && elsewhere}
+          {onAgain && !outside?.help && <Button size="sm" kind={outside ? 'primary' : undefined} onClick={e => {
+            const button = e.currentTarget
+            if (outside) return outside.choose(({ source }) => { keepFocus(button); void runAgain(session, source) })
+            keepFocus(button)
+            onAgain()
+          }}>{outside?.label ?? againLabel(kind, run, a)}</Button>}
+          {onAgain && outside && <OutsidePlace place={outside.place} />}
+          {onAgain && (!outside || outside.showMenu) && <ElsewhereMenu places={places} onSent={keepFocus} />}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
@@ -579,6 +582,16 @@ function writtenLine(items: readonly Shown[], runId: string) {
 
 const YOU_DECIDE = 'You decide'
 
+function Answers({ choices, onChoose }: { choices: string[]; onChoose: (choice: string) => void }) {
+  const group = useRef<HTMLDivElement>(null)
+  useKeepFocus(group)
+  return (
+    <div ref={group} className="ses-choices" role="group" aria-label="Answers">
+      {[...choices, YOU_DECIDE].map(choice => <Button key={choice} size="sm" className="ses-choice" onClick={() => onChoose(choice)}>{choice}</Button>)}
+    </div>
+  )
+}
+
 const READABLE = /\.(md|markdown|txt)$/i
 
 function Writing({ text, label }: { text: string; label: string }) {
@@ -590,6 +603,15 @@ function Writing({ text, label }: { text: string; label: string }) {
       </div>
     </div>
   )
+}
+
+function SandboxHelp({ run }: { run: Run }) {
+  const repair = useStore(s => {
+    if (!factoryOn(s)) return false
+    const machine = s.agentRuns?.find(record => record.id === run.id)?.machine
+    return s.computers?.some(computer => computer.id === machine && sandboxRepair(computer, run.agent))
+  })
+  return repair ? <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button> : null
 }
 
 const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, retryLabel, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
@@ -635,23 +657,22 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
           )}
         </div>
       )
-    case 'error': return (
-      <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
-        {a.resets && <p>{a.resets}</p>}
-        <p>{a.body}</p>
-        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button>}
-      </Callout>
-    )
+    case 'error': {
+      const sandbox = (a.reason ?? sentRun?.reason) === 'sandbox' && sentRun
+      return (
+        <Callout tone="error" title={a.title ?? (sandbox ? AGENTS[sandbox.agent].sandboxTitle : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
+          {a.resets && <p>{a.resets}</p>}
+          <p>{a.body}</p>
+          {sandbox && <SandboxHelp run={sandbox} />}
+        </Callout>
+      )
+    }
     case 'elicitation': return answered
       ? <div className={'ses-response ' + className}><Markdown text={a.body!} breaks /></div>
       : (
         <Callout tone="pending" icon="agent" title="Legan needs your input" className={'ses-callout ' + className}>
-          <p>{a.body}</p>
-          {onChoose && a.choices && (
-            <div className="ses-choices" role="group" aria-label="Answers">
-              {[...a.choices, YOU_DECIDE].map(choice => <Button key={choice} size="sm" className="ses-choice" onClick={() => onChoose(choice)}>{choice}</Button>)}
-            </div>
-          )}
+          <Markdown text={a.body ?? ''} breaks />
+          {a.choices && (onChoose ? <Answers choices={a.choices} onChoose={onChoose} /> : <div className="as-md"><ul aria-label="Answers">{a.choices.map(choice => <li key={choice}>{choice}</li>)}</ul></div>)}
           <div className="ses-callout-actions">
             {a.link && <Button size="sm" kind="primary" onClick={() => navigate(a.link!.to)}>{a.link.label}</Button>}
             {onReply && !(onChoose && a.choices) && <Button size="sm" aria-label="Reply to this question" onClick={() => onReply(a)}>Reply</Button>}

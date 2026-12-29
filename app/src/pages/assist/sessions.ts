@@ -29,6 +29,7 @@ import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll, unnumbered } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
+import { issueInputs } from './buildInputs.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
 import { answerInput, backInBox, followUpInput, joinedSources, picked, type Picks, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
@@ -84,9 +85,10 @@ type FactoryPlace = { record: string | null }
 
 type WorkTool = { id: string; template?: string }
 
-type RemoteStart = Picks & { quote?: QuoteSource | QuoteSource[] | undefined; tool: WorkTool | null; factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; touched: Touched | null; sources: string[]; files: unknown[] }
+type RemoteStart = Picks & { includeIssueInputs?: boolean; quote?: QuoteSource | QuoteSource[] | undefined; tool: WorkTool | null; factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; touched: Touched | null; sources: string[]; files: unknown[] }
 
 type WorkStart = Picks & {
+  includeIssueInputs?: boolean
   issue?: string | null | undefined
   prompt?: string | undefined
   quote?: QuoteSource | QuoteSource[] | undefined
@@ -108,7 +110,7 @@ type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
 type FollowUpOptions = Picks & { quoted?: QuotedFrom[] | undefined; tool?: WorkTool | null | undefined; touched?: Touched | null | undefined; documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined; past?: string | undefined; instead?: string | undefined }
 
-type Added = Picks & { quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
+type Added = Picks & { includeIssueInputs?: boolean; quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -233,7 +235,7 @@ const setPending = (id: string, fn: (pending: PendingStart | undefined) => Pendi
 export const hostedRuns = (): HostedRuns | null => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
 
 function unsent(id: string, error: Failure): false {
-  if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
+  if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error), code: error?.code }))
   else if (!getState().stoppedWork?.[id]) toast(failure(error), { tone: 'error' })
   return false
 }
@@ -407,6 +409,7 @@ export function retryStart(id: string, reply?: ReplyAdded, source: string | null
 }
 
 export { pendingOf, pendingStarts }
+export { OutsidePlace, useOutsideChoice } from './outsideChoice.tsx'
 export { useIssueWork } from './issueWork.ts'
 export { pickFor, runModel, touched } from './runModel.ts'
 export { AccountLine, usesHeader } from './AccountLine.tsx'
@@ -442,7 +445,7 @@ export function pendingSession(id: string, pending: Start) {
       ? 'Legan already has your first message. This chat shows it in a moment, and your reply goes back in the box.'
       : 'Legan already has this message. This chat shows it in a moment.',
   }] : []
-  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
+  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', ...(error && pending.code === 'not_held' && { reason: pending.code }), title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
   const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error || unsent ? 'failed' : 'queued'
   return {
@@ -699,13 +702,13 @@ function followUpTool(session: AgentSession, { ask, files, sources, tool, touche
   return true
 }
 
-function startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, addedByHand, files, factory, tool }: RemoteStart): string | null {
+function startRemote({ includeIssueInputs, issue, ask, quote, project, document, agent, model, touched, sources, addedByHand, files, factory, tool }: RemoteStart): string | null {
   const s = getState()
   const computer = startComputer(s)
   if (computer?.status !== 'online') return null
   const existing = issue && sessionOfIssue(s, issue.id)
   if (existing) {
-    if (!(tool ? followUpTool(existing, { ask: ask ?? '', files, sources, tool, touched }) : followUpRemote(existing, ask ?? '', undefined, null, { files, sources, addedByHand, touched }))) return null
+    if (!(tool ? followUpTool(existing, { ask: ask ?? '', files, sources, tool, touched }) : followUpRemote(existing, ask ?? '', undefined, null, { includeIssueInputs, files, sources, addedByHand, touched }))) return null
     delegate(issue, existing.id)
     return existing.id
   }
@@ -779,13 +782,14 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const carried = { documentId, quoted: added.quoted, past: added.past ?? run?.id, ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), ...brought }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead)
   else {
-    const taken = keepInBox(session.id, brought)
-    void queue(session.id, input).then(sent => { if (sent) taken() })
+    const taken = added.includeIssueInputs ? null : keepInBox(session.id, brought)
+    void queue(session.id, input).then(sent => { if (sent) taken?.() })
   }
   return true
 }
 
-export function startWork({ issue: issueId = null, prompt, quote, project = null, document = null, agent, model = null, touched = null, sources = [], addedByHand, files = [], connection = null, parent = null, factory = null, tool = null, toolDraft }: WorkStart = {}): string | null {
+export function startWork(start: WorkStart = {}): string | null {
+  const { issue: issueId = null, prompt, quote, project = null, document = null, agent, model = null, touched = null, sources = [], addedByHand, files = [], connection = null, parent = null, factory = null, tool = null, toolDraft } = start
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
@@ -794,7 +798,7 @@ export function startWork({ issue: issueId = null, prompt, quote, project = null
   const ask = prompt?.trim() || undefined
   if (tool && !canUseTools()) return null
   if (issue && toolDraft) saveDraft(toolDraftKey(issue.id), toolDraft)
-  if (hostedRuns()) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, addedByHand, files, factory, tool }) : null
+  if (hostedRuns()) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, includeIssueInputs: start.includeIssueInputs, ...issueInputs(s, start), addedByHand, factory, tool }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -844,7 +848,9 @@ export function followUp(id: string, text: string, { documentId, quote = null, q
 }
 
 const rerunning = (id: string, rerun: { from: string; at: string } | null): void => update(s => ({ rerunning: { ...s.rerunning, [id]: rerun } }))
-const refuse = (id: string, reason: string | null): void => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } as Record<string, string> }))
+const refuse = (id: string, run: string, error?: Failure): void => update(s => ({
+  refusedRuns: { ...s.refusedRuns, [id]: error ? { run, text: failure(error), code: error.code } : null },
+}))
 
 const markOf = (source: string) => {
   const agent = accountsOf(getState()).find(one => one.source === source)?.agent
@@ -859,12 +865,12 @@ export function runAgain(id: string, source: string | null = null) {
   const run = latestRun(session)
   const moves = source !== null && run?.state === 'queued'
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
-  refuse(id, null)
+  refuse(id, run.id)
   if (!moves) rerunning(id, { from: run.id, at: now() })
   return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
-    else refuse(id, failure(error))
+    else refuse(id, run.id, error ?? {})
     return false
   })
 }

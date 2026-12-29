@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { HttpError, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { CheckPress, CheckedCommit, ShownChecks, WorkAttempt, WorkEvidence } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { forPage } from './attemptWords.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { attemptsOf, factIn } from './feedback.ts'
@@ -95,7 +97,8 @@ export function createPresses(factory: Factory): Lane {
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const asked = pressBody.parse(await c.req.json())
-        return c.json({ attempt: await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, accountId, id, asked)) })
+        const attempt = await store.once(accountId, `press:${id}:${asked.requestId}`, tx => start(tx, accountId, accountId, id, asked))
+        return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },
   }

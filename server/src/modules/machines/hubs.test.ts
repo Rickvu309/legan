@@ -1187,7 +1187,7 @@ test('the answer to a hub’s report carries the newest revision of its list, al
   assert.equal((await ctx.send('DELETE', `/machines/${machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
   const again = { ...ANNA, id: 'guest_again', before: [ANNA.id] }
   const hub = sentBy(report({ guests: [again, BEN] }))
-  const body = pollBody(false).parse({ agents: [], running: [], version: LATEST_RUNNER_VERSION, hub })
+  const body = { ...pollBody(false).parse({ agents: [], running: [], version: LATEST_RUNNER_VERSION, hub }), open: () => true }
   const held = hubs.hold(machineId, accountId, body)
   t.after(held.end)
   const read = Promise.withResolvers<void>()

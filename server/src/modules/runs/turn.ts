@@ -1,4 +1,4 @@
-import { mayPick } from '../../platform/agents/agentList.ts'
+import type { AgentId } from '../../../../shared/index.ts'
 import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { Computer } from '../machines/index.ts'
 import type { StoredEvent } from './fold.ts'
@@ -9,16 +9,19 @@ export type TurnOutcome = { state: 'done' | 'asked'; text: string } | { state: '
 
 export type TurnKeeper = {
   begin(tx: Tx, accountId: AccountId, turn: string): Promise<string | null>
-  ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome): Promise<boolean>
+  ended(tx: Tx, accountId: AccountId, turn: string, outcome: TurnOutcome, agent: AgentId): Promise<boolean>
   cleaner?(accountId: AccountId, turn: string, written: string): Promise<Clean | null>
 }
 
-export type TurnWait = Pick<WaitsFor, 'state' | 'computer' | 'guest'>
+export type TurnRefusal = { agent?: never; state?: never; computer?: never; refused: { reason: 'agent_not_open' | 'agent_not_chosen'; text: string } }
+export type TurnChoice = { agent: AgentId; routed: boolean } | TurnRefusal
+export type TurnWait = (Pick<WaitsFor, 'state' | 'computer' | 'guest' | 'unnamed'> & { agent: AgentId }) | TurnRefusal
 
-export const turnWait = ({ state, computer, hub, guest }: WaitsFor): TurnWait => ({ state, computer: hub ?? computer, ...(guest && { guest }) })
+export const turnWait = ({ state, computer, hub, guest, unnamed }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }), ...(unnamed && { unnamed }) })
 
 export type ChatTurns = {
   questionPrefix: string
+  choice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
   waits(accountId: AccountId): Promise<TurnWait | null>
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>
@@ -93,5 +96,5 @@ export function turnOutcome(run: Ended): TurnOutcome {
 
 export const TURN_CLEARED = { result_text: null, question: null, error: null, agent_session_id: null, lost_while: null, lease_expires_at: null, queued_reason: null, queued_cause: null, held_since: null } as const
 
-export const readyForTurn = (computer: Computer): boolean =>
-  computer.status === 'online' && !computer.pausedAt && computer.agents.some(agent => mayPick(agent.id, 'botConversation') && !agent.problem)
+export const readyForTurn = (computer: Computer, agent: AgentId): boolean =>
+  computer.status === 'online' && !computer.pausedAt && computer.agents.some(({ id, problem }) => id === agent && !problem)

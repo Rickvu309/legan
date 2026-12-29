@@ -91,7 +91,6 @@ function RowLink({ row, strong = false, timed = false }: RowLook & { row: HomeRo
 function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
   const draft = `factory:${project}` as const
   const [text, setText] = useDraft(draft)
-  const pick = useStore(s => s.workView?.runWith)
   const box = useRef<HTMLDivElement>(null)
   const { AccountLine, ModelChip, PromptExtras } = actions
   const fill = (prompt: string) => {
@@ -113,9 +112,9 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip pick={pick} only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { ...s.workView?.runWith, agent, model, pickedAgent: true } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
-      {AccountLine && <AccountLine pick={pick} only={firstAble('factoryChat')} about={{ projectId: project }} />}
+      {AccountLine && <AccountLine only={firstAble('factoryChat')} about={{ projectId: project }} />}
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">
           {starters(facts).map(one => <Tooltip key={one.label} label={one.prompt}><Button size="sm" className="fac-ask-idea" onClick={() => fill(one.prompt)}><span>{one.label}</span></Button></Tooltip>)}

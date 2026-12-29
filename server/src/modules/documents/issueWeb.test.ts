@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { BODY, outsideSetup, REPORT, TAB_A } from './testing/documents.ts'
 
 const issueId = 'MKT-1'
@@ -236,4 +236,58 @@ test('a second message from someone else ends permission before the next run', a
   await s.allow(request)
   assert.ok(!(await s.read())?.web)
   assert.equal((await s.work({ issueId }, {})).spec.web, false)
+})
+
+async function allowedWhileQueued(t: TestContext) {
+  const s = await setup()
+  await s.newDocument(s.browser, documentId, { title: 'Brief', body: BODY, outside: true })
+  await s.issue(issueId, { document: documentId })
+  const { origins } = s.files
+  let answered = false
+  t.mock.method(s.files, 'origins', async (...asked: Parameters<typeof origins>) => {
+    if (!answered) {
+      answered = true
+      await s.allow()
+    }
+    return origins(...asked)
+  })
+  const { spec } = await s.work({ issueId }, {})
+  assert.ok(answered)
+  return { ...s, spec }
+}
+
+test('work on an issue keeps its own decision when the person allows the web, and the next work follows the person', async t => {
+  const s = await allowedWhileQueued(t)
+  assert.deepEqual([s.spec.mode, s.spec.web], ['outside', false])
+  const issue = await s.read()
+  assert.deepEqual([issue?.outside, issue?.web], [true, s.web])
+  assert.equal((await s.work({ issueId }, {})).spec.web, true)
+})
+
+test('new words from someone else end the permission on an issue', async t => {
+  const s = await allowedWhileQueued(t)
+  assert.deepEqual((await s.read())?.web, s.web)
+  const result = await s.records.markOutside(s.accountId, 'server:channels', { mutationId: 'channels:later', id: issueId })
+  assert.equal(result.status, 'applied')
+  assert.ok(!(await s.read())?.web)
+  assert.equal((await s.work({ issueId }, {})).spec.web, false)
+})
+
+test('work on an issue goes without the web once the permission has ended', async t => {
+  const s = await setup()
+  await s.issue(issueId, { outside: true })
+  await s.allow()
+  const { origins } = s.files
+  let ended = false
+  t.mock.method(s.files, 'origins', async (...asked: Parameters<typeof origins>) => {
+    if (!ended) {
+      ended = true
+      await s.records.markOutside(s.accountId, 'server:channels', { mutationId: 'channels:meanwhile', id: issueId })
+    }
+    return origins(...asked)
+  })
+  const { spec } = await s.work({ issueId }, {})
+  assert.ok(ended)
+  assert.deepEqual([spec.mode, spec.web], ['outside', false])
+  assert.ok(!(await s.read())?.web)
 })

@@ -1,6 +1,33 @@
+import type { WorkKind } from '../../../../../shared/index.ts'
+import { choicesFor, type Account } from '../../../lib/accounts/accounts.ts'
+import { AGENTS, NEEDS, anyAgent, can } from '../../../lib/agent/computer.ts'
 import { computerSaid } from '../computerWords.ts'
 
 export const asksAgent = (reason: string | undefined): boolean => reason === 'agent_not_chosen'
+
+const plain = (one: Account) => one.planSignIn === true && !one.paid
+const priority = (one: Account) => plain(one) ? 0 : one.hub?.guest ? 2 : 1
+
+export function placeFor(account: Account | null | undefined, accounts: readonly Account[], kind: WorkKind = 'chat') {
+  if (!account || plain(account)) return null
+  return choicesFor(kind, accounts).find(item => item.value === account.source) ?? null
+}
+
+export function outsideWork(reason: string | null | undefined, listed: readonly Account[], kind: WorkKind = 'chat', previous?: string | null, usual?: string | null) {
+  if (reason !== 'not_held') return null
+  const needs = NEEDS[kind]
+  const accounts = listed.filter(one => one.offered && one.canPick && !one.stops && can(one.agent, 'outsideText') && (!needs || can(one.agent, needs)))
+  const ranked = accounts.toSorted((a, b) => priority(a) - priority(b))
+  const first = ranked[0]
+  const others = first && ranked.filter(one => one.source !== previous && priority(one) === priority(first))
+  const account = others?.find(one => plain(one) && one.source === usual) ?? others?.[0] ?? first ?? null
+  const showMenu = accounts.some(one => one.source !== previous && one.source !== account?.source)
+  const name = account && AGENTS[account.agent].label
+  const label = name ? `Run with ${name}` : 'Open Router'
+  const chooseLabel = name ? `Choose ${name}` : label
+  const help = account ? null : `To run this, get ${anyAgent('outsideText')} ready on one of your computers.`
+  return { accounts, account, label, chooseLabel, help, showMenu, place: placeFor(account, accounts, kind) }
+}
 
 type SendComputer = { id: string; name: string; status: string }
 type SendWork = {
@@ -14,7 +41,7 @@ type SendWork = {
   files?: readonly { state: string }[]
   will?: { waiting: { text: string } | null; refused: { reason?: string; text: string } | null }
 }
-type SendReason = { text: string; action?: 'add' | 'choose' | 'agent' | 'computers'; blocked: boolean }
+type SendReason = { text: string; action?: 'add' | 'choose' | 'agent' | 'computers' | 'outside'; blocked: boolean }
 
 const count = (n: number) => n === 1 ? '1 file' : `${n} files`
 export const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -41,6 +68,6 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (text) return { text, blocked: true }
   const uploading = files.filter(f => f.state === 'uploading').length
   if (uploading) return { text: `Uploading ${count(uploading)}…`, blocked: true }
-  if (will?.refused) return { text: will.refused.text, action: asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
+  if (will?.refused) return { text: will.refused.text, action: will.refused.reason === 'not_held' ? 'outside' : asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
   return will?.waiting ? { text: will.waiting.text, blocked: false } : null
 }

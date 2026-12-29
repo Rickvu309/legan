@@ -4,7 +4,7 @@ import days from './days.json' with { type: 'json' }
 import { presentEntry } from './entries.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import { installCommands, isBehind, type InstallCommands } from './install.ts'
-import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
+import { COMPUTER_COLUMNS, isInstalled, shownComputer, type ComputerAgent, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import { holdLater, type ChangeHandler, type JoiningHandler, type MachineRef, type Part } from './parts.ts'
 import type { Report } from './poll.ts'
 
@@ -16,7 +16,7 @@ const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
 const AT_ONCE = 2
 const TOKEN_PREFIX = 'lgn_'
 
-export type Computer = Shown & { id: MachineId; owner: AccountId }
+export type Computer = Shown & { id: MachineId; owner: AccountId; missing?: ComputerAgent[] }
 
 export type PairingCode = { code: string; expiresAt: string; commands: InstallCommands }
 
@@ -59,7 +59,7 @@ export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
-  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string; os: string } | null>
+  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -94,7 +94,10 @@ export const CHECK: string = 'check:'
 export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>, comeBack: NonNullable<Part['returned']>, settled: NonNullable<Part['settled']>, joining: JoiningHandler): Store {
   const { db, clock } = platform
 
-  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin) })
+  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => {
+    const missing = row.agents.filter(agent => !isInstalled(agent))
+    return { id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin), ...(missing.length > 0 && { missing }) }
+  }
 
   const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
 
@@ -212,13 +215,15 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return { token, machineId, ...paired }
     },
 
-    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string; os: string } | null> {
-      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; name: string; os: string }>(
-        'select id, account_id, name, os from machines_computers where token_hash = $1 and revoked_at is null',
+    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; owner: AccountId; name: string; os: string; stored: string[] } | null> {
+      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; owner: AccountId; name: string; os: string; stored: string[] }>(
+        `select id, account_id, coalesce(owner_id, account_id) as owner, name, os,
+           array(select agent from machines_accounts where machine_id = c.id union select agent from machines_sources where machine_id = c.id and gone_at is null) as stored
+         from machines_computers c where token_hash = $1 and revoked_at is null`,
         [sha256(token)],
       )
       const row = rows[0]
-      return row ? { machineId: row.id, accountId: row.account_id, name: row.name, os: row.os } : null
+      return row ? { machineId: row.id, accountId: row.account_id, owner: row.owner, name: row.name, os: row.os, stored: row.stored } : null
     },
 
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
@@ -226,7 +231,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
           `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10, not_taken = $11
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
+          [machineId, clock.now(), JSON.stringify([...report.agents, ...report.missing ?? []]), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
         )
         const row = rows[0]
         if (!row) return false

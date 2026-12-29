@@ -279,6 +279,18 @@ test('a program that can’t be held to its folder is never given marked work, a
   assert.equal((await s.runs.get(accountId, old.id))?.reason, 'not_held')
 })
 
+test('work of a program that can’t be held to its folder, kept without its mode, names only that program while no computer has it ready', async () => {
+  const { s, accountId, token } = await begin(false)
+  const { id } = await s.start(accountId, { agent: 'codex' })
+  await s.platform.db.query('update runs_runs set mode = null, web = false where id = $1', [id])
+  await s.poll(token, [], [CLAUDE])
+  s.platform.clock.advance(5_000)
+  for (let look = 0; look < 5; look++) await s.runs.sweep()
+  const waiting = await s.runs.get(accountId, id)
+  assert.deepEqual([waiting?.state, waiting?.agent, waiting?.mode, waiting?.queuedCause], ['queued', 'codex', null, 'agent_not_ready'])
+  assert.equal(waiting?.queuedReason, 'No online computer has Codex ready. Only Codex may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.')
+})
+
 async function besideCodex() {
   const { s, accountId, token, write, issue, finish } = await begin()
   await issue('MKT-1', { outside: true })

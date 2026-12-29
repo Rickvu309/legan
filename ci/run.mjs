@@ -17,6 +17,7 @@ import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
 import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
+import { runnable as docsRuns } from './docs-lane.mjs'
 import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
@@ -40,7 +41,7 @@ const STORYBOOK = ['stories', 'a11y', 'parity']
 const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
 
 function usage() {
-  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--part runner|rest] [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
+  console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--part runner|rest] [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<docs part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
 }
 
@@ -71,7 +72,7 @@ const [k, n] = shard?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number) ?? []
 if (!MODES.includes(mode)) usage()
 const serverTests = extra.map(serverTestPath)
 if (extra.length && (mode !== 'server' || serverTests.some(path => !path))) usage()
-const onlyFits = mode === 'static' ? staticRuns(only) : mode === 'site' ? siteRuns(only) : mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : mode === 'install' ? INSTALL_PARTS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
+const onlyFits = mode === 'static' ? staticRuns(only) : mode === 'site' ? siteRuns(only) : mode === 'docs' ? docsRuns(only) : mode === 'journeys' ? journeyRuns(only) : mode === 'factory' ? Object.hasOwn(FACTORY, only ?? '') : mode === 'install' ? INSTALL_PARTS.includes(only) : ['stories', 'stories:all', 'a11y', 'parity', 'ui'].includes(mode) && storyPattern(only)
 if (only !== undefined && !onlyFits) usage()
 if (mode === 'ui' && only !== undefined && !uiTestsNamed(only).length) {
   console.error(noUiTest(only))
@@ -446,7 +447,11 @@ const STEPS = {
   ],
   runner: [shard ? atRoot('runner:test', `node ci/runner-tests.mjs ${shard}`) : cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
   site: only ? SITE[only] : [atOnce(...Object.values(SITE))],
-  docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
+  docs: only === 'build'
+    ? [atRoot('docs:build', 'bun run --cwd docs-site build'), atRoot('docs:test', 'bun run --cwd docs-site test')]
+    : only
+      ? [atRoot('docs:build', 'bun run --cwd docs-site build'), atRoot(`docs:browser:${only}`, `bun run --cwd docs-site check:browser ${only}`)]
+      : [atRoot('docs:check', 'bun run --cwd docs-site check')],
   image: [
     cached('railway:typecheck', atRoot('railway:typecheck', 'bun run --cwd .railway --silent typecheck')),
     atRoot('image:check', 'node ci/image.mjs'),

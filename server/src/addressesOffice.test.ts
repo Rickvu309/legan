@@ -136,6 +136,7 @@ const WAYS = [
   way('POST /api/documents/:id/ask', (at, own) => asking(own, { pick: chosen(at) })),
   way('POST /api/documents/:id/versions/:n/restore', at => ({ path: `/documents/${at('plan')}/versions/1/restore`, body: { requestId: fresh() } })),
   way('POST /api/documents/:id/save', at => ({ path: `/documents/${at('plan')}/save`, body: { requestId: fresh(), baseRev: 1, title: 'Another title', body: paragraph('Another text') } })),
+  way('POST /api/documents/:id/web', at => ({ path: `/documents/${at('plan')}/web`, body: { requestId: fresh(), allowed: false, seen: 1 } })),
   way('POST /api/sync/mutations', at => change({ id: at('issue'), op: 'delete' })),
   way('DELETE /api/auth/sessions/:id', at => ({ path: `/auth/sessions/${at('signIn')}` })),
   way('DELETE /api/auth/sessions', () => ({ path: '/auth/sessions' })),
