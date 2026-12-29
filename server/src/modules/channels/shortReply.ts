@@ -55,7 +55,7 @@ export function createShortReplies({ platform, conversation, channels, work }: {
       [accountId, itemId, id, channel],
     )
     const { before, later } = await startedOn(tx, claim, itemId)
-    const together = await work.stopTogether(tx, accountId, before, () => true)
+    const together = (await work.stopTogether(tx, accountId, before, ({ asked, runs }) => beganBefore(tx, claim, runs.at(-1) ?? asked))).filter(one => one.stopped)
     if (!waited && !together.length) return later ? { is: 'how_far', run: later } : { is: 'nothing_runs' }
     await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, together.map(({ asked }) => asked), id])
     await tx.query("update channels_inbound set outcome = coalesce(outcome, '{}') || jsonb_build_object('stopped', id) where id = $1", [id])

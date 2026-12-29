@@ -311,6 +311,51 @@ test('a stop that is read late leaves the work that a newer mail started, and sa
   assert.deepEqual(told(c).slice(before), ['Legan is still working on ISS-1 (Hợp đồng thuê).'])
 })
 
+async function heldUpAfter(c: Mailing, first: Awaited<ReturnType<Mailing['claimed']>>, goesOn: (to: string) => Promise<unknown>) {
+  const to = await replyTo(c)
+  c.clock.advance(1000)
+  await arrives(c.s, 'm2', 'Stop', { to })
+  assert.ok(await c.s.handle.claimNextInbound())
+  c.clock.advance(1000)
+  await goesOn(to)
+  const run = await c.claimed()
+  assert.notEqual(run.id, first.id)
+  const before = c.mails.length
+  await twoMinutesLater(c, run)
+  return { state: await stateOf(c, run), told: told(c).slice(before) }
+}
+
+const GOES_ON = { state: 'running', told: ['Legan is still working on ISS-1 (Hợp đồng thuê).'] }
+
+test('a stop that is read late leaves the work that a newer mail took on with its answer', async t => {
+  const c = await mailing(t)
+  const first = await c.started()
+  await c.computer.ask(first, 'Khoản nào?')
+  await settleAll(c.s)
+  assert.deepEqual(await heldUpAfter(c, first, to => c.post('m3', 'Khoản 4.', { to })), GOES_ON)
+})
+
+test('a stop that is read late leaves the work that the person tried again after it', async t => {
+  const c = await mailing(t)
+  const first = await c.started()
+  await c.computer.fail(first, 'The disk is full.')
+  await settleAll(c.s)
+  assert.deepEqual(await heldUpAfter(c, first, () => c.s.runs.rerun(c.accountId, first.id as Parameters<typeof c.s.runs.rerun>[1])), GOES_ON)
+})
+
+test('a stop ends work that the person’s answer took on before it', async t => {
+  const c = await mailing(t)
+  const first = await c.started()
+  await c.computer.ask(first, 'Khoản nào?')
+  await settleAll(c.s)
+  const to = await replyTo(c)
+  await c.post('m2', 'Khoản 4.', { to })
+  const run = await c.claimed()
+  await c.post('m3', 'Stop', { to })
+  assert.match(await stateOf(c, run), STOPS)
+  assert.equal(told(c).at(-1), STOPPED)
+})
+
 test('a stop that is read late about an issue deleted meanwhile leaves the work that a newer mail started, and names only the work before it', async t => {
   const c = await mailing(t)
   const run = await stopHeldUp(c)
