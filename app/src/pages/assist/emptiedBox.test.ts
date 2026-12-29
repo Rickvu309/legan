@@ -89,6 +89,24 @@ test('emptying the box writes nothing that was not there, and an entry without t
   assert.deepEqual(getState().composerDrafts, {})
 })
 
+test('emptying the text keeps the picked documents beside the other chips', async () => {
+  await putBack()
+  const left = { sources: ['outline', 'plan'], addedByHand: ['plan'], quote: null }
+  keepExtras(KEY, left)
+  type('')
+  assert.deepEqual(JSON.parse(saved() ?? '{}'), left)
+  assert.deepEqual(extrasOf(KEY), left)
+})
+
+test('a box filled by an older page keeps its sources when the text is cleared', async () => {
+  await putBack()
+  const left = { sources: ['outline', 'plan'], quote: null }
+  saveDraft(extrasKey(KEY), JSON.stringify({ ...left, quoted: PLACES, placed: ['> **Prices**\n> Rice costs more.'] }))
+  type('')
+  assert.deepEqual(JSON.parse(saved() ?? '{}'), left)
+  assert.deepEqual(extrasOf(KEY), left)
+})
+
 const SITE = 'https://legan.test'
 const AT = { task: 'https://task.legan.test', factory: 'https://factory.legan.test' }
 const load = async <T>(page: Page, path: string): Promise<T> => await import(`${new URL(path, import.meta.url).href}?page=${page.id}`) as T

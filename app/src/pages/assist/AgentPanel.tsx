@@ -13,7 +13,7 @@ import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
 import { replyDraftKey, useReplySending } from './replies.ts'
-import { COMPUTER_LINK, canStartWork, followUp, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
+import { COMPUTER_LINK, canStartWork, followUp, hostedRuns, markSeen, sessionOfIssue, setSessionModel, startWork, stopRun } from './sessions.ts'
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
@@ -32,7 +32,7 @@ import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
 import { lower } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
-import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { keepExtras, pickedSources, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
@@ -512,14 +512,14 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const runs = useStore(s => s.runs)
   const chatId = useRef<string | null | undefined>(st.chatId)
   const chat = runs.find(r => r.id === chatId.current)
-  const [draft, setDraft] = useState({ text: st.typed?.text ?? '', sources: st.sources || [] })
+  const [draft, setDraft] = useState({ text: st.typed?.text ?? '', sources: st.sources || [], addedByHand: undefined as string[] | undefined })
   const [newChat, setNewChat] = useDraft(newChatDraft(st.project))
   const [sessionId, setSessionId] = useState(st.session ?? null)
   const [reply, setReply] = useDraft(replyDraftKey(sessionId!))
   const text = chat ? chat.draft || '' : sessionId ? reply : onOpen ? newChat : draft.text
   const sources = chat?.sources || draft.sources
   const setText = (text: string) => chat ? patchRun(chat.id, { draft: text }) : sessionId ? setReply(text) : onOpen ? setNewChat(text) : setDraft(d => ({ ...d, text }))
-  const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, sources }))
+  const setSources = (sources: string[]) => chat ? patchRun(chat.id, { sources }) : setDraft(d => ({ ...d, ...pickedSources(d, sources) }))
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
   const factory = actions.factoryAgent
@@ -541,7 +541,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
-  const remote = !available('localRunner')
+  const remote = !!hostedRuns()
   const session = useSessionOrPending(sessionId)
   const attach = useReplySources(session)
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
@@ -671,7 +671,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? can(runChoice.agent, 'factoryChat') ? runChoice.agent : firstAble('factoryChat') : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? can(runChoice.agent, 'factoryChat') ? runChoice.agent : firstAble('factoryChat') : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, addedByHand: draft.addedByHand, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (quote) setQuote(null)
