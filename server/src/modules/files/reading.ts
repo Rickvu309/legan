@@ -18,5 +18,7 @@ async function linesIn(kind: string, bytes: Uint8Array): Promise<Extracted> {
   throw new Error(`no_reader_for_${kind}`)
 }
 
+const isBrokenPdf = (error: unknown) => error instanceof Error && error.name === 'InvalidPDFException'
+
 export const readFileText = (kind: string, bytes: Uint8Array): Promise<Extracted> =>
-  linesIn(kind, bytes).catch((error: unknown) => ({ status: 'failed', lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }))
+  linesIn(kind, bytes).catch((error: unknown) => ({ status: 'failed', lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown', ...(isBrokenPdf(error) && { damaged: true }) }))
