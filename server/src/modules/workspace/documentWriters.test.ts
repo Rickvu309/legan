@@ -17,6 +17,7 @@ async function setup(t: TestContext) {
   return { ...s, holds, listOf, own }
 }
 
+const plain = ({ mutationId: _id, ...answer }: Awaited<ReturnType<Setup['one']>>) => answer
 const told = ({ status, ...rest }: Awaited<ReturnType<Setup['one']>>) => [status, 'reason' in rest ? rest.reason : null]
 
 async function changesNothing(s: Setup, person: AccountId, id: string, writes: readonly Parameters<Setup['one']>[]) {
@@ -227,6 +228,68 @@ test('the later time of a move holds, up to a few minutes ahead of the clock', a
   assert.equal(await movedTo(s.member, now), now)
   const ahead = await movedTo(s.member, now + 1000 * MINUTE)
   assert.ok(typeof ahead === 'number' && ahead > now && ahead <= s.platform.clock.now().getTime() + 5 * MINUTE)
+})
+
+test('the time of a move is set by whoever may move the document, and by nobody else', async t => {
+  const s = await setup(t)
+  const now = s.platform.clock.now().getTime()
+  const people = [s.owner, s.admin, s.member, s.colleague, s.guest]
+  for (const [at, own] of people.entries()) {
+    const access = people.map(who => entry(who, who === own ? O : E))
+    for (const [nth, who] of people.entries()) {
+      const id = `d-${at}-${nth}`
+      await s.holds(id, { owner: own, access, movedAt: now - MINUTE })
+      assert.equal((await s.one(who, 'patch', 'documents', id, { title: 'Two', movedAt: now })).status, 'applied')
+      const isSet = (await s.stored(id))?.data?.['movedAt'] === now
+      const isMoved = (await s.one(who, 'patch', 'documents', id, { draft: true }, { baseRev: 2 })).status === 'applied'
+      assert.deepEqual([at, nth, isSet, isMoved], [at, nth, own === who && who !== s.guest, own === who && who !== s.guest])
+    }
+    const made = await s.one(own, 'put', 'documents', `new-${at}`, { owner: own, visibility: 'Restricted', movedAt: now })
+    assert.equal(made.status, 'applied')
+    assert.equal((await s.stored(`new-${at}`))?.data?.['movedAt'], own === s.guest ? undefined : now)
+  }
+})
+
+test('a document is linked only to an issue its writer may read, and hears one answer for a closed one and none', async t => {
+  const s = await setup(t)
+  for (const id of ['one', 'two', 'gone']) await s.put('issues', id, { title: id })
+  await s.one(s.owner, 'delete', 'issues', 'gone')
+  const no = ['refused', 'forbidden']
+  for (const [at, who] of [s.member, s.guest, s.admin].entries()) {
+    await s.holds(`d${at}`, { owner: who, issue: 'one' })
+    await s.holds(`x${at}`, { owner: who, issue: 'one' })
+    await s.one(who, 'delete', 'documents', `x${at}`)
+    const before = await s.stored(`d${at}`)
+    const answers = []
+    for (const issue of ['two', 'gone', 'nowhere', 7, ['two']]) {
+      answers.push(plain(await s.one(who, 'patch', 'documents', `d${at}`, { title: 'Two', issue })))
+      assert.deepEqual(told(await s.one(who, 'put', 'documents', `d${at}`, { owner: who, issue }, { baseRev: 1 })), no)
+      assert.deepEqual(told(await s.one(who, 'put', 'documents', `new${at}`, { owner: who, issue })), no)
+      assert.deepEqual(told(await s.one(who, 'put', 'documents', `x${at}`, { issue })), no)
+    }
+    for (const answer of answers) assert.deepEqual(answer, answers[0])
+    assert.deepEqual(answers[0] && told({ mutationId: 'm', ...answers[0] }), no)
+    assert.deepEqual(await s.stored(`d${at}`), before)
+    assert.equal(await s.stored(`new${at}`), null)
+    assert.equal((await s.one(who, 'patch', 'documents', `d${at}`, { title: 'Two', issue: 'one' })).status, 'applied')
+    assert.equal((await s.one(who, 'patch', 'documents', `d${at}`, { issue: null })).status, 'applied')
+    assert.deepEqual(told(await s.one(who, 'patch', 'documents', `d${at}`, { issue: 'one' })), no)
+    assert.equal((await s.one(who, 'put', 'documents', `x${at}`, { title: 'Again', issue: 'one' })).status, 'applied')
+  }
+})
+
+test('the workspace owner links a document to an issue, also to one made before it in the batch', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'one', { title: 'One' })
+  const [linked, issue, late, gone, after] = await s.send(s.owner,
+    ['put', 'documents', 'a', { owner: s.owner, issue: 'one' }],
+    ['put', 'issues', 'two', { title: 'Two' }],
+    ['patch', 'documents', 'a', { issue: 'two' }],
+    ['delete', 'issues', 'one'],
+    ['patch', 'documents', 'a', { issue: 'one' }],
+  )
+  assert.deepEqual([linked, issue, late, gone, after].map(answer => answer && told(answer)), [['applied', null], ['applied', null], ['applied', null], ['applied', null], ['refused', 'forbidden']])
+  assert.equal((await s.stored('a'))?.data?.['issue'], 'two')
 })
 
 test('the stored id of the workspace owner stays as it is when the list changes', async t => {

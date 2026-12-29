@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { MutationResult } from './index.ts'
+import type { Mutation, MutationResult, Policy } from './index.ts'
 import { LIMITS } from './limits.ts'
+import { applyMutations } from './mutate.ts'
+import { applyInParts } from './parts.ts'
+import { replayKey } from './replay.ts'
 import { entry, writers } from './testing/writers.ts'
 
 type Data = Record<string, unknown>
@@ -190,4 +193,46 @@ test('a long batch of one person finds their earlier answers', async t => {
   const again = await s.records.mutateInParts(s.readerOf(s.member), batch)
   assert.deepEqual(again?.map(({ mutationId, status }) => [mutationId, status]), batch.map(({ mutationId }) => [mutationId, 'duplicate']))
   assert.deepEqual(new Set((await s.records.mutateInParts(s.readerOf(s.colleague), batch))?.map(answer => 'reason' in answer && answer.reason)), new Set(['not_found']))
+})
+
+test('a long batch sent again is cut by the size of the answers its person got', async t => {
+  const usual = { ...LIMITS }
+  t.after(() => void Object.assign(LIMITS, usual))
+  const s = await writers(t)
+  await s.put('documents', 'd', { owner: s.member, visibility: 'Restricted', notes: 'x'.repeat(15_000) })
+  Object.assign(LIMITS, { recordBytes: 20_000, partBytes: 500_000, answerBytes: 2_000_000 })
+  const batch = s.mutations(Array.from({ length: 40 }, (_, n) => ['patch', 'documents', 'd', { title: `Title ${n}` }] as const))
+  const first = await s.records.mutateInParts(s.readerOf(s.member), batch)
+  assert.deepEqual(new Set(first?.map(({ status }) => status)), new Set(['applied']))
+  assert.equal((await s.one(s.member, 'patch', 'documents', 'd', { notes: '' })).status, 'applied')
+  const cut = async (who: typeof s.member) => {
+    const parts: string[][] = []
+    await applyInParts(s.db, new Map(), s.readerOf(who), batch, async part => (parts.push(part.map(m => m.mutationId)), []))
+    assert.deepEqual(parts.flat(), batch.map(m => m.mutationId))
+    return parts.length
+  }
+  assert.deepEqual([await cut(s.member) > 1, await cut(s.colleague)], [true, 1])
+})
+
+test('a record its module takes in keeps one answer for each person and request id', async t => {
+  const s = await writers(t)
+  s.records.policy('takenNotes', { owner: 'takers', reads: 'owner' })
+  const taken: string[] = []
+  const takes: Policy['takes'] = async (tx, workspace, m) => {
+    taken.push(m.id)
+    const [made] = await s.records.mutate(workspace, 'server:takers', [{ mutationId: `takers:${m.id}`, op: 'put', collection: 'takenNotes', id: m.id, data: { ...m.data } }], { tx })
+    if (made?.status !== 'applied') throw new Error('The note was not written.')
+    return { status: 'applied', seq: made.seq, record: made.record }
+  }
+  const rules = new Map<string, Policy>([['takenNotes', { owner: 'takers', reads: 'owner', takes }]])
+  const send = async (who: typeof s.member, id: string) => {
+    const sent: Mutation = { mutationId: 'one-id', op: 'put', collection: 'takenNotes', id, data: { text: id } }
+    const [answer] = await s.db.tx(tx => applyMutations(tx, s.platform.clock, rules, s.people, s.owner, 'browser', [sent], async () => {}, { keyOf: key => replayKey(s.readerOf(who), key).key, rule: async m => ({ m }) }))
+    const outcome = answer?.status === 'duplicate' ? answer.first : answer
+    return [answer?.status, outcome?.status === 'applied' ? outcome.record.data?.['text'] : outcome?.status === 'refused' && outcome.reason]
+  }
+  assert.deepEqual([await send(s.member, 'a'), await send(s.colleague, 'b')], [['applied', 'a'], ['applied', 'b']])
+  assert.deepEqual([await send(s.member, 'a'), await send(s.colleague, 'b')], [['duplicate', 'a'], ['duplicate', 'b']])
+  assert.deepEqual(await send(s.colleague, 'a'), ['refused', 'invalid_mutation'])
+  assert.deepEqual(taken, ['a', 'b'])
 })

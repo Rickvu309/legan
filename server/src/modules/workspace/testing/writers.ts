@@ -37,7 +37,7 @@ export async function writers(t: TestContext, { together = true } = {}) {
     const { rows } = await db.query<{ data: Data | null; rev: number; deleted: boolean }>('select data, rev::int as rev, deleted from workspace_records where account_id = $1 and collection = $2 and id = $3', [owner, collection, id])
     return rows[0] ?? null
   }
-  return { platform, db, records, members, owner, admin, member, colleague, guest, stranger, readerOf, mutations, send, one, asServer, put, stored }
+  return { platform, db, people, records, members, owner, admin, member, colleague, guest, stranger, readerOf, mutations, send, one, asServer, put, stored }
 }
 
 export const entry = (person: string, role: 'Owner' | 'Can edit' | 'Can view') => ({ person, role })

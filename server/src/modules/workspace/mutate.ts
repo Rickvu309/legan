@@ -190,6 +190,10 @@ async function rememberedIn(tx: Tx, accountId: AccountId, ids: readonly string[]
   return new Map(rows.map(row => [row.mutation_id, row]))
 }
 
+const keyedBy = (m: Mutation, by: By | undefined): Mutation => (by ? { ...m, mutationId: by.keyOf(m.mutationId) } : m)
+
+const keptTarget = ({ collection, id, changed }: RememberedRow): Parameters<typeof repeatOf>[0] => ({ collection, id, changed: changed === null ? null : { collection, id: changed } })
+
 function serverOwnedRepeat(rules: ReadonlyMap<string, Policy>, m: Mutation, stored: RememberedRow): boolean {
   return !!(rules.get(stored.collection)?.serverOwned || rules.get(m.collection)?.serverOwned)
 }
@@ -282,7 +286,7 @@ export async function applyBatch(
   by?: By,
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
-  const mutations = sent.map(withWholeText).map(m => (by ? { ...m, mutationId: by.keyOf(m.mutationId) } : m))
+  const mutations = sent.map(m => keyedBy(withWholeText(m), by))
   await lockAccount(tx, accountId)
   if (mutations.length === 0) return []
 
@@ -346,7 +350,7 @@ export async function applyBatch(
       continue
     }
     if (by) {
-      const kept = fromDb ? { ...fromDb, changed: fromDb.changed === null ? null : { collection: fromDb.collection, id: fromDb.changed } } : targets.get(m.mutationId)
+      const kept = fromDb ? keptTarget(fromDb) : targets.get(m.mutationId)
       if (kept && repeatOf(kept, m) === 'another target') {
         results.push({ mutationId: m.mutationId, ...refused('invalid_mutation') })
         continue
@@ -526,9 +530,11 @@ export async function applyBatch(
   return results
 }
 
-async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, m: Mutation): Promise<MutationResult> {
+async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, sent: Mutation, by?: By): Promise<MutationResult> {
+  const m = keyedBy(sent, by)
   await lockAccount(tx, accountId)
   const known = (await rememberedIn(tx, accountId, [m.mutationId])).get(m.mutationId)
+  if (by && known && repeatOf(keptTarget(known), m) === 'another target') return { mutationId: m.mutationId, ...refused('invalid_mutation') }
   if (known && serverOwnedRepeat(rules, m, known)) return { mutationId: m.mutationId, ...refused('server_owned') }
   if (known) return { mutationId: m.mutationId, status: 'duplicate', first: firstOf(known) ?? { status: 'conflict', record: await readOne(tx, accountId, known.collection, known.id) } }
   const policy = rules.get(m.collection)!
@@ -576,7 +582,7 @@ async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Pol
       continue
     }
     await applyOrdinary()
-    results.push(await takeOne(tx, clock, rules, accountId, withWholeText(m)))
+    results.push(await takeOne(tx, clock, rules, accountId, withWholeText(m), by))
   }
   await applyOrdinary()
   return results

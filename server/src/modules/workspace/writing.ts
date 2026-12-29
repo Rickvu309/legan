@@ -9,12 +9,13 @@ import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
 import { replayKey } from './replay.ts'
 import { gateIn } from './visible.ts'
+import { ISSUES_COLLECTION } from './work.ts'
 
 type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReaders'>
 type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 
 const DOCUMENTS = 'documents'
-const PLACES: readonly string[] = ['teams', 'projects', 'people']
+const OPENING: readonly string[] = ['teams', 'projects', 'people', ISSUES_COLLECTION]
 const OWNERS: readonly unknown[] = ['owner', 'workspace', 'projectFiles']
 const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
 
@@ -24,14 +25,14 @@ const isAbout = (outcome: Outcome, ...reasons: readonly RefusalReason[]) => outc
 
 function inRuns(mutations: readonly Mutation[]): Mutation[][] {
   const runs: Mutation[][] = []
-  let movesPlaces = false
+  let opensOthers = false
   for (const m of mutations) {
-    if (!runs.length || (movesPlaces && m.collection === DOCUMENTS)) {
+    if (!runs.length || (opensOthers && m.collection === DOCUMENTS)) {
       runs.push([])
-      movesPlaces = false
+      opensOthers = false
     }
     runs.at(-1)!.push(m)
-    movesPlaces ||= PLACES.includes(m.collection)
+    opensOthers ||= OPENING.includes(m.collection)
   }
   return runs
 }
@@ -59,7 +60,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const allowed = sent.filter(mayWrite)
   if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
   const members = new Set((await people.membersIn(tx, workspace)).map(one => one.person))
-  const documentsNow = () => documentWritesIn(tx, { reader, role, members, now: clock.now().getTime() })
+  const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
   const results: MutationResult[] = []
   for (const run of inRuns(allowed)) {
