@@ -3083,13 +3083,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         const signIn = signInOf(row)
-        if (listedAgent(row.agent)?.needsFingerprint && (!poll.agents.some(a => a.id === row.agent) || (signIn?.refusal === 'account_unnamed' && !signIn.lostName))) {
-          await requeue(tx, row)
-          continue
-        }
         const ended = signIn?.lostName ? 'unnamed' : ENDED_STATE[signIn?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding(ended, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
+          continue
+        }
+        if (listedAgent(row.agent)?.needsFingerprint && (signIn?.refusal === 'account_unnamed' || !poll.agents.some(a => a.id === row.agent && !a.problem))) {
+          await requeue(tx, row)
           continue
         }
         const older = await heldHere(row)
