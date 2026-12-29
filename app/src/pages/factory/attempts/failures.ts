@@ -1,4 +1,4 @@
-import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
+import type { Computer, PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
 import { AGENTS, can, knowsAgent } from '../../../lib/agent/computer.ts'
 import { hubEnding, isHubSource } from '../../../lib/hubs/hubs.ts'
@@ -85,11 +85,13 @@ const LINE = 160
 
 const withoutStop = (sentence: string) => sentence.replace(/\.$/, '')
 
-export function failureOf(attempt: Attempt): Failure | null {
+export function failureOf(attempt: Attempt, computers?: readonly Computer[]): Failure | null {
   const { state, reason, limit, error, target, repository } = attempt
   if (state !== 'failed' && state !== 'lost') return null
+  const known = (id: string) => computers && (computers.find(one => one.id === id) ?? null)
   const names = {
     computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), key: repository, folder: repository.split('/').at(-1) || repository, model: target.model,
+    update: known(target.machine), accountUpdate: known(target.accountMachine),
     onHub: isHubSource(target.account),
     hub: (isHubSource(target.account) && target.accountLabel) || 'the hub',
   }

@@ -32,6 +32,13 @@ test('an offline computer is started again where it is, and never sent to a comm
   }
 })
 
+const saysOlder = (needsCommand?: true) => saysWaiting({ state: 'runner_outdated', computer: 'Desk', ...(needsCommand && { needsCommand }) }, asked)
+
+test('work that waits for a newer Legan never says that it begins by itself when the update needs a command', () => {
+  assert.deepEqual(saysOlder(), { cause: 'chosen_not_ready', text: 'Legan on “Desk” is too old. It updates itself when it is idle, and the work begins.' })
+  assert.deepEqual(saysOlder(true), { cause: 'chosen_not_ready', text: 'Legan on “Desk” is too old. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins.' })
+})
+
 test('with more than one account and nothing that names one, a build asks on the work order and other work asks for a default computer', () => {
   const choose = { state: 'choose', computer: null } as const
   assert.deepEqual(saysWaiting(choose, { ...asked, kind: 'build', source: null }), { cause: 'sign_in', text: 'You have more than one Codex account. Choose the one for this build on the work order, then build again.' })
@@ -116,6 +123,7 @@ const STATES = {
 
 const everyReason = (kind: WorkKind): string[] => {
   const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
+  said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
   type Computers = Parameters<typeof waitingFor>[0]
   type SignIns = Parameters<typeof waitingFor>[1]
   const desk = { id: 'desk', name: 'Desk', status: 'online', pausedAt: null, agents: [{ id: 'codex' }] }

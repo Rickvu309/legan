@@ -4,6 +4,7 @@ import { AGENTS, AGENT_IDS, anyAgent, can, firstAble, knowsAgent, mayPick, model
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
+import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { whenText } from '../../../lib/when.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
@@ -25,6 +26,8 @@ export type Fix = { text: string; command?: string; action?: Act; also?: Act }
 
 export type Blocked = { reason: TargetReason; says: string; short: string; fix: Fix }
 
+type Updated = Pick<Computer, 'notTaken' | 'updateCommand'>
+
 export type TargetNames = {
   computer: string
   accountComputer: string
@@ -34,6 +37,8 @@ export type TargetNames = {
   guest?: boolean | undefined
   until?: string | null | undefined
   os?: string | undefined
+  update?: Updated | null | undefined
+  accountUpdate?: Updated | null | undefined
   runnerVersion?: string | null | undefined
   seen?: string | null | undefined
   detail?: string | undefined
@@ -63,7 +68,7 @@ export const STAYS = 'Legan won’t switch to another computer or account by its
 const agentName = (n: TargetNames) => AGENTS[n.agent].label
 const needsSandbox = (agent: AgentId) => can(agent, 'builds') && !can(agent, 'buildsWithoutCommands')
 const sandboxed = (n: TargetNames) => AGENTS[needsSandbox(n.agent) ? n.agent : AGENT_IDS.find(needsSandbox) ?? n.agent].label
-const UPDATE: Fix = { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } }
+const update = (computer: Updated | null | undefined): Fix => ({ text: howItUpdates('no_work', computer), ...(computer !== null && { action: { does: 'open_computers', label: 'Open computer', at: 'update' } }) })
 const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os), action: { does: 'open_computers', label: 'Open account', at: `account:${n.agent}` } })
 const withCommand = (n: TargetNames, verb: 'Install' | 'Update', command: string): Fix => knowsAgent(n.agent)
@@ -112,13 +117,13 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   hub_no_account: n => ({ says: `${capital(n.hub)} has no account for ${agentName(n)}.`, fix: { text: n.guest ? 'Ask its owner to turn on or add one, or choose another account.' : 'Turn on or add one on the hub’s computer, or choose another account.', action: CHOOSE.account } }),
   hub_unused: n => ({ says: `No Mac or Linux computer uses ${n.hub} now.`, fix: { text: 'Connect one to the hub in Router, or choose another account.', action: CHOOSE.account } }),
   hub_own: n => ({ says: `This access to ${n.hub} is for ${n.accountComputer}, and ${n.computer} has its own.`, fix: { text: `Choose the one for ${n.computer}.`, action: CHOOSE.account } }),
-  runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: UPDATE }),
-  account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: UPDATE }),
+  runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: update(n.update) }),
+  account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: update(n.accountUpdate) }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: withCommand(n, 'Install', AGENTS[n.agent].install) }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', AGENTS[n.agent].update) }),
   agent_cant_build: n => ({ says: notYet(n.agent, 'builds') ?? '', short: `Can’t ${NOT_YET.builds} yet.`, fix: { text: '', action: CHOOSE.account } }),
   agent_not_for_builds: n => ({ says: `${agentName(n)} can’t build on ${n.accountComputer} yet.`, fix: { text: 'Choose an account of another agent.', action: CHOOSE.account } }),
-  runner_outdated_for_agent: n => ({ says: `Legan on ${n.accountComputer} is too old to build with ${agentName(n)}.`, fix: UPDATE }),
+  runner_outdated_for_agent: n => ({ says: `Legan on ${n.accountComputer} is too old to build with ${agentName(n)}.`, fix: update(n.accountUpdate) }),
   account_not_lent: n => ({ says: `Legan can’t lend a ${agentName(n)} account to another computer yet.`, fix: { text: 'Choose another account.', action: CHOOSE.account } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
@@ -163,7 +168,7 @@ const usableFirst = <T extends { blocked: Blocked | null }>(list: T[]) => [...li
 export function computerOptions({ computers, answer }: Facts, repository: string | null): ComputerOption[] {
   return usableFirst(computers.map(computer => {
     const found = answer?.computers.find(c => c.id === computer.id)
-    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
+    const names = { computer: computer.name, repository: repository ? repositoryName(repository) : 'The repository', os: computer.os, update: computer, runnerVersion: computer.runnerVersion, seen: computer.lastSeenAt }
     return { computer, blocked: found?.block ? explainBlock(found.block, names) : null, warning: found?.warning ?? null }
   }))
 }
@@ -192,7 +197,7 @@ function throughOption(one: AgentAccount, through: HubPlace, { computers, hubs =
   const account = builder && !away ? { ...one, machine: builder.id } : one
   const computer = computers.find(c => c.id === account.machine) ?? null
   if (!computer) return { account, computer, blocked: explain('account_removed'), warning: null }
-  const names = { accountComputer: computer.name, computer: (builder ?? computer).name, hub: through.label, guest: through.guest, until: through.until, agent: account.agent, os: computer.os, seen: computer.lastSeenAt }
+  const names = { accountComputer: computer.name, computer: (builder ?? computer).name, hub: through.label, guest: through.guest, until: through.until, agent: account.agent, os: computer.os, update: builder ?? computer, accountUpdate: computer, seen: computer.lastSeenAt }
   const own = away && hubs.some(place => place.guest && place.label === through.label && place.users.includes(builder!.id))
   const reason = away ? own ? 'hub_own' : 'hub_left' : answer && !found ? notListed(through, builder) : null
   return { account, computer, blocked: reason ? explain(reason, names) : found?.block ? explainBlock(found.block, names) : null, warning: (!away && found?.warning) || null, through }
@@ -208,7 +213,7 @@ export function accountOptions(facts: Facts, machine: string | null, saved: stri
     if (through) return elsewhere(through, builder) && one.id !== saved ? [] : [throughOption(one, through, facts, builder, found)]
     const computer = computers.find(c => c.id === one.machine) ?? null
     if (!computer) return [{ account: one, computer, blocked: explain('account_removed'), warning: null }]
-    const names = { accountComputer: computer.name, ...(builder && { computer: builder.name }), agent: one.agent, os: computer.os, seen: computer.lastSeenAt }
+    const names = { accountComputer: computer.name, ...(builder && { computer: builder.name, update: builder }), agent: one.agent, os: computer.os, accountUpdate: computer, seen: computer.lastSeenAt }
     const home = answer?.computers.find(c => c.id === computer.id)
     const stranded = !builder && !found?.block && !!home?.block && !computer.proxy
     return [{ account: one, computer, blocked: cantBuild(one.agent) ?? (stranded ? explain('proxy_off', names) : found?.block ? explainBlock(found.block, names) : null), warning: found?.warning ?? null }]

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { needsCommand } from '../../platform/updates/updates.ts'
 import { isBehind, MARKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
@@ -37,6 +38,8 @@ export const computerState = (computer: Computer): SourceComputer['state'] => (c
 export const uncheckedAt = (computer: Computer, agent: AgentId): Pick<SourcePlace, 'unchecked'> =>
   computer.agents.some(({ id, problem }) => id === agent && problem === 'unchecked') ? { unchecked: true } : {}
 
+export const commandAt = (computer: Computer): Pick<SourcePlace, 'needsCommand'> => (needsCommand(computer) ? { needsCommand: true } : {})
+
 const checkingAt = (computer: Computer): Pick<SourceComputer, 'checking'> => {
   const checking = AGENT_IDS.filter(agent => uncheckedAt(computer, agent).unchecked)
   return checking.length ? { checking } : {}
@@ -68,7 +71,7 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
       const unnamed = signIn.unnamed && signIn.refusal === 'account_unnamed' && state === 'agent_not_ready' && { unnamed: signIn.unnamed }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), shares: !!computer.proxy }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: !!computer.proxy }
     })),
   }
 }

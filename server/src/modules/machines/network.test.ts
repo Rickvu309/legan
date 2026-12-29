@@ -219,6 +219,10 @@ test('an older Legan and a report that can’t be read never fail the poll or sa
   await ctx.poll(laptop, facts())
   await ctx.poll(desktop, undefined, '0.2.50')
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'runner_outdated')
+  const text = async () => (await ctx.others(laptop.machineId)).others[0]?.text
+  assert.equal(await text(), 'Legan on Desktop is too old to say. It updates itself when it’s online and not working.')
+  await ctx.platform.db.query('update machines_computers set not_taken = $2 where id = $1', [desktop.machineId, { version: LATEST_RUNNER_VERSION, why: 'needs_command' }])
+  assert.equal(await text(), 'Legan on Desktop is too old to say. The computer’s page in Legan shows the command for the update.')
   await ctx.poll(desktop, { tailscale: ['x'] }, LATEST_RUNNER_VERSION)
   assert.equal((await ctx.others(laptop.machineId)).others[0]?.reason, 'not_reported')
   await ctx.poll(desktop, facts())

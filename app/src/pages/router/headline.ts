@@ -3,6 +3,7 @@ import { accountView } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
+import { howTheyUpdate } from '../../lib/updates/updates.ts'
 
 type Headline = { title: string; text: string }
 
@@ -42,9 +43,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
   const signs = open.filter(computer => !computer.updateAvailable || accounts.some(account => account.machine === computer.id))
   if (!signs.length) return {
     title: open.length === 1 ? `Legan on ${open[0]!.name} is out of date` : 'Legan is out of date on your computers',
-    text: !open.some(computer => computer.notTaken?.why === 'needs_command') ? 'It updates by itself when it isn’t working, then your accounts show here.'
-      : open.length === 1 ? 'This update needs a command. The computer’s page has it. After you run it, your accounts show here.'
-      : 'Each computer’s page says how it updates. After the update, your accounts show here.',
+    text: howTheyUpdate(open),
   }
   return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} to start work.` }
 }

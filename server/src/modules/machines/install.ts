@@ -1,4 +1,4 @@
-import type { AgentId } from '../../../../shared/index.ts'
+import type { AgentId, Computer } from '../../../../shared/index.ts'
 
 export const LATEST_RUNNER_VERSION = '0.2.214'
 
@@ -52,3 +52,9 @@ export function isBehind(version: string | null, latest: string = LATEST_RUNNER_
   for (let i = 0; i < 3; i++) if (have[i] !== want[i]) return (have[i] ?? 0) < (want[i] ?? 0)
   return false
 }
+
+type NotTaken = NonNullable<Computer['notTaken']>
+
+export const stillNotTaken = (version: string | null, notTaken: NotTaken | null | undefined): NotTaken | null => (notTaken && isBehind(version) && !isBehind(notTaken.version) ? notTaken : null)
+
+export const waitsForCommand = (version: string | null, notTaken: NotTaken | null | undefined): boolean => stillNotTaken(version, notTaken)?.why === 'needs_command'

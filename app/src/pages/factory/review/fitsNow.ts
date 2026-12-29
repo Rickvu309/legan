@@ -1,10 +1,11 @@
 import type { Computer, FitsWait, OrderFits, WorkAttempt, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
+import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { mergedSince, mergedWords, type Facts } from './mergedSince.ts'
 
-type Place = Pick<Computer, 'status' | 'pausedAt'> | undefined
+type Place = Pick<Computer, 'status' | 'pausedAt'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>> | undefined
 
-const WAIT: Record<FitsWait, (machine: string) => string> = {
-  runner_outdated: machine => `Legan on ${machine} is too old to compare again. It updates itself when it is idle.`,
+const WAIT: Record<FitsWait, (machine: string, computer: Place) => string> = {
+  runner_outdated: (machine, computer) => `Legan on ${machine} is too old to compare again. ${howItUpdates('compares', computer ?? null)}`,
   machine_revoked: machine => `Legan can’t compare again, because ${machine} was removed.`,
   too_many: () => 'Legan compares only the 20 newest open results again.',
   branch_moved: () => 'Its pull request has newer commits, so Legan can’t compare it again.',
@@ -31,7 +32,7 @@ export function fitsNow(attempt: Attempt, order: Pick<WorkOrder, 'fits'> | undef
   if (own?.old) {
     const { merged, why } = own.old
     const key = facts.orders.find(one => one.id === merged)?.key ?? 'Another result'
-    const next = why ? WAIT[why](attempt.target.machineName) : soonWords(computer, attempt.target.machineName)
+    const next = why ? WAIT[why](attempt.target.machineName, computer) : soonWords(computer, attempt.target.machineName)
     return { fits, note: fits.answer === 'unknown' ? next : `${key} was merged after this comparison. ${next}` }
   }
   const since = mergedSince(attempt, fits, facts)
