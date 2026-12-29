@@ -77,5 +77,21 @@ export const DocumentTable: Story = {
     const c = within(canvasElement)
     for (const name of ['Add row', 'Add column', 'Row and column', 'Remove table']) await seen(await c.findByRole('button', { name }))
     await expect(c.getByRole('button', { name: 'Row and column' })).toBeDisabled()
+    const block = canvasElement.querySelector<HTMLElement>('[data-block="sales"]')!
+    const buttons = [...block.querySelectorAll<HTMLElement>('.ed-table-tools button')]
+    try {
+      for (const width of ['', '350px', '200px']) {
+        block.style.width = width
+        for (const button of buttons) {
+          const words = document.createRange()
+          words.selectNodeContents(button)
+          words.setEnd(button.firstChild!, button.firstChild!.textContent!.length)
+          await expect(new Set([...words.getClientRects()].map(rect => Math.round(rect.top))).size, `${button.textContent} stands in one line`).toBe(1)
+          await expect(button.getBoundingClientRect().bottom, `${button.textContent} leaves the text below free`).toBeLessThanOrEqual(block.nextElementSibling!.getBoundingClientRect().top)
+        }
+      }
+    } finally {
+      block.style.width = ''
+    }
   },
 }
