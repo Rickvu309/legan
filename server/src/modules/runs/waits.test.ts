@@ -38,6 +38,14 @@ test('with more than one account and nothing that names one, a build asks on the
   assert.deepEqual(saysWaiting(choose, { ...asked, source: null }), { cause: 'sign_in', text: 'You have more than one Codex account. Choose your default computer in Router, and the work begins.' })
 })
 
+const saysUnnamed = (unnamed: NonNullable<WaitsFor['unnamed']>, unchecked?: true) => saysWaiting({ state: 'agent_not_ready', computer: 'Desk', unnamed, ...(unchecked && { unchecked }) }, { ...asked, agent: 'grok' })
+
+test('an account that didn’t say its name waits for the check while its agent is still being checked, and an answer that is known stays', () => {
+  assert.deepEqual(saysUnnamed('account', true), { cause: 'chosen_not_ready', text: 'Grok Build on “Desk” isn’t ready yet. Legan is still checking it there, and then the work begins.' })
+  assert.match(saysUnnamed('account').text, /^Grok Build on “Desk” doesn’t say which account it uses/)
+  for (const known of ['key', 'team', 'organization', 'unclear'] as const) assert.deepEqual(saysUnnamed(known, true), saysUnnamed(known), known)
+})
+
 const gone = (page: string) => `The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or`
 
 test('with no place, the wait says whether a computer, the picked account or a program is missing', () => {

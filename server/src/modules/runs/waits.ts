@@ -110,7 +110,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '')
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
-  if (state === 'agent_not_ready' && unnamed) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)
+  if (state === 'agent_not_ready' && unnamed && !(unchecked && unnamed === 'account')) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)
   if (state === 'agent_not_ready' && unchecked) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} on ${computer ? `“${computer}”` : 'your computer'} isn’t ready yet. Legan is still checking it there, and then the work begins.` }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
