@@ -19,7 +19,7 @@ const PROGRAMS = {
   grok: `if (process.argv.includes('--version')) console.log('grok 1.0.121 (0000000)')\nelse if (process.argv[2] === 'models') console.log('You are logged in with grok.com.')`,
 }
 
-type Poll = { agents?: { id: string }[]; agentsHeld?: string[]; accounts?: { agent: string }[] | null }
+type Poll = { agents?: { id: string }[]; agentsHeld?: string[]; accounts?: { agent: string }[] | null; cut?: boolean }
 
 async function computer(t: TestContext, knows: string[] | null) {
   let handle: MachinesHandle | undefined
@@ -38,14 +38,17 @@ async function computer(t: TestContext, knows: string[] | null) {
   const polls: Poll[] = []
   const fetch = async (req: Request) => {
     const polled = new URL(req.url).pathname === '/api/runner/poll' ? ((await req.clone().json()) as Poll) : null
-    if (polled) polls.push(polled)
+    if (polled) {
+      polls.push(polled)
+      req.signal.addEventListener('abort', () => { polled.cut = true })
+    }
     const res = await app.fetch(req)
     if (!polled) return res
     assert.equal(res.status, 200, await res.clone().text())
-    if (!knows || !polled.agentsHeld?.length) return res
+    const { agents: _own, ...answer } = (await res.json()) as { agents?: string[] }
     const headers = new Headers(res.headers)
     headers.delete('content-length')
-    return Response.json({ ...((await res.json()) as object), agents: knows }, { headers })
+    return Response.json({ ...answer, ...(knows && polled.agentsHeld?.length && { agents: knows }) }, { headers })
   }
   const server = serve({ fetch, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
@@ -85,9 +88,9 @@ test('a real runner names Grok Build only to a server that says it knows it, and
   await waitFor('the newer server to hear of the third agent', async () => (await newer.agents()).includes('grok'))
   assert.deepEqual(await older.agents(), ['claude'])
   assert.ok(older.polls.some(({ agentsHeld }) => agentsHeld?.includes('grok')))
-  for (const { agentsHeld: _held, ...said } of older.polls) assert.ok(!JSON.stringify(said).includes('grok'), JSON.stringify(said))
+  for (const { agentsHeld: _held, cut: _cut, ...said } of older.polls) assert.ok(!JSON.stringify(said).includes('grok'), JSON.stringify(said))
   assert.deepEqual(await newer.agents(), ['claude', 'grok'])
   const at = newer.polls.findIndex(({ agents }) => agents?.some(({ id }) => id === 'grok'))
-  const held = newer.polls.flatMap(({ agentsHeld }, n) => (agentsHeld?.includes('grok') ? [n] : []))
+  const held = newer.polls.flatMap(({ agentsHeld, cut }, n) => (agentsHeld?.includes('grok') && !cut ? [n] : []))
   assert.ok(held.length === 1 && held[0]! < at, `held back at the polls ${held}, named at ${at}`)
 })
