@@ -178,15 +178,13 @@ test('a removed computer offers Choose another in the readiness list', () => {
   assert.deepEqual(rows.find(one => one.id === 'computer')?.fix, { verb: 'Choose another', does: 'choose_computer' })
 })
 
-test('an account that doesn’t say whose it is has to be changed before a build, in the server’s own words', () => {
-  const at = (more: Partial<AgentAccount>, computer: Partial<Computer> = {}, block: WorkBlock['reason'] | null = null) => read({ computer: { agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }], ...computer }, block, about: 'account', facts: { accounts: [account({ agent: 'grok', method: 'grok.com', state: 'unknown', ...more })] } })
-  const UNNAMED = 'Grok Build on Studio Mac doesn’t say which account it uses, so Legan can’t build with it. Check the sign-in there, or choose another account.'
-  const KEY = 'Legan uses Grok Build only with a grok.com account.'
+test('a Grok Build account can’t build yet, whatever its sign-in says, and the other agents’ accounts stay good', () => {
+  const at = (more: Partial<AgentAccount>, block: WorkBlock['reason'] | null = null) => read({ computer: { agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }, block, about: 'account', facts: { accounts: [account({ agent: 'grok', method: 'grok.com', state: 'unknown', ...more })] } })
   for (const block of [null, 'machine_offline', 'account_unnamed'] as const) {
-    assert.deepEqual([at({}, {}, block).fixes, at({}, {}, block).value('account')], [['account'], UNNAMED], String(block))
-    assert.deepEqual([at({ method: 'api_key' }, {}, block).fixes, at({ method: 'api_key' }, {}, block).value('account')], [['account'], KEY], String(block))
+    for (const more of [{}, { method: 'api_key' }, { state: 'ready' }] as const) {
+      const { fixes, value } = at(more, block)
+      assert.deepEqual([fixes, value('account')], [['account'], 'Can’t build work orders yet'], `${String(block)} ${JSON.stringify(more)}`)
+    }
   }
-  assert.equal(at({ state: 'ready' }).states['account'], 'good')
-  assert.equal(at({}, { status: 'offline' }, 'machine_offline').value('account'), 'Studio Mac is offline')
   for (const agent of ['claude', 'codex'] as const) assert.equal(at({ agent }).states['account'], 'good')
 })

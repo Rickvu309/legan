@@ -51,6 +51,11 @@ export function failedFiles(files: readonly { state: string }[]): string | null 
   return failed ? `${count(failed)} couldn’t upload. Remove ${failed === 1 ? 'it' : 'them'} to send.` : null
 }
 
+function chooseBeforeSending(): string {
+  const agent = anyAgent('outsideText')
+  return `This work includes a file or text from someone else, and Legan gives such work only to ${agent} for now. Choose ${agent} for this work, then send it.`
+}
+
 export function sendReason({ busy = false, waiting = null, issue = null, remote = false, code = false, chosen = null, computers = [], files = [], will }: SendWork): SendReason | null {
   if (busy) {
     const text = waiting ? `${issue!.id} is ${lower(waiting.label)}. Open it to see what it needs.` : `Legan is working on ${issue!.id}. Open it to follow along.`
@@ -68,6 +73,7 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   if (text) return { text, blocked: true }
   const uploading = files.filter(f => f.state === 'uploading').length
   if (uploading) return { text: `Uploading ${count(uploading)}…`, blocked: true }
-  if (will?.refused) return { text: will.refused.text, action: will.refused.reason === 'not_held' ? 'outside' : asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
+  if (will?.refused?.reason === 'not_held') return { text: chooseBeforeSending(), action: 'outside', blocked: true }
+  if (will?.refused) return { text: will.refused.text, action: asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
   return will?.waiting ? { text: will.waiting.text, blocked: false } : null
 }

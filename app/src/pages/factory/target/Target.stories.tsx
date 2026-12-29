@@ -197,6 +197,46 @@ export const BlockedAccount: Story = {
   },
 }
 
+export const GrokBuildCantBuild: Story = {
+  name: 'A Grok Build account can’t build work orders yet, and the page says which agents can',
+  args: { scene: { computers: [computer('box', 'Build box', { os: 'Ubuntu 24.04', agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] })], accounts: [account('a-claude', 'box'), account('a-grok', 'box', { agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' })], order: order({ machine: 'box', account: 'a-grok', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Grok Build can’t build work orders yet. Choose Claude Code or Codex.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+  },
+}
+
+export const GrokBuildInTheAccountMenu: Story = {
+  name: 'The account menu says that Grok Build can’t build work orders yet, and Claude Code can be chosen',
+  args: { scene: { computers: [computer('box', 'Build box', { os: 'Ubuntu 24.04', agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] })], accounts: [account('a-claude', 'box', { label: 'Claude Code account' }), account('a-grok', 'box', { agent: 'grok', method: 'grok.com', plan: null, label: 'Grok Build account' })], order: order({ machine: 'box', account: 'a-claude', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const build = await c.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    const openMenu = async () => {
+      await userEvent.click(c.getByRole('button', { name: /^Account/ }))
+      return screen.findByRole('menu', { name: 'Account' })
+    }
+    await userEvent.click(within(await openMenu()).getByRole('menuitemradio', { name: /^Claude Code Max/ }))
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Account' })).toBeNull())
+    await waitFor(() => expect(build).toBeEnabled())
+    const menu = await openMenu()
+    const claude = within(menu).getByRole('menuitemradio', { name: /^Claude Code Max/ })
+    const grok = within(menu).getByRole('menuitemradio', { name: /^Grok Build/ })
+    await expect(claude).toBeChecked()
+    await waitFor(() => expect(within(claude).getByText('On Build box')).toBeVisible())
+    await expect(menu).not.toHaveTextContent(/grok\.com/i)
+    await waitFor(() => {
+      const [row, shown] = [grok.getBoundingClientRect(), menu.getBoundingClientRect()]
+      return expect(row.top >= shown.top && row.bottom <= Math.min(shown.bottom, window.innerHeight), 'the row is read without scrolling').toBe(true)
+    })
+    await waitFor(() => expect(within(grok).getByText('Can’t build work orders yet.')).toBeVisible())
+    await expect(grok).not.toBeChecked()
+  },
+}
+
 export const CommandOfTwoLines: Story = {
   ...BlockedAccount,
   name: 'A command of two lines keeps clear of the edge of its box',

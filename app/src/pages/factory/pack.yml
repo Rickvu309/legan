@@ -10,6 +10,7 @@ dependencies:
   - app/src/lib/firstPick
   - app/src/lib/files
   - app/src/lib/hubs
+  - app/src/lib/notYet
   - app/src/lib/pastedLines
   - app/src/lib/places
   - app/src/lib/remote

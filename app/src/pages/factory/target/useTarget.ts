@@ -12,6 +12,7 @@ import { useFleet } from '../kit/fleet.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
+import { heardPick, isClicked } from './clicks.ts'
 import { standIn } from './standIn.ts'
 import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
@@ -82,6 +83,7 @@ export type Target = {
   repository: string | null
   choice: Choice
   touched: boolean
+  clicked: boolean
   state: TargetState
   ready: boolean
   about: string | null
@@ -111,6 +113,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })
 
   const pick = (next: Partial<Choice>) => {
+    heardPick(order.id, next)
     const full = picked(facts, order.repository, choice, next)
     const { machine, account, model } = full
     if (!machine || !account) return setView(order.id, { draft: full, opened: null })
@@ -125,11 +128,12 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
     const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
+    if (at === 'default-agent') return navigate(computersPath(order.project, '', at))
     if (at === 'both') return navigate(computersPath(order.project, '', both.join(' ') || 'computer'))
     navigate(machine ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
   }
 
   const about = state.computer?.blocked ? choice.machine : state.account?.account.machine ?? choice.machine
   const mayWait = checking && !!choice.machine && !!choice.account && !readTarget({ ...facts, answer: null, failed: false }, order.repository, choice).blocked
-  return { facts, repository: order.repository, choice, touched: !!wanted, state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
+  return { facts, repository: order.repository, choice, touched: !!wanted, clicked: isClicked(order.id, choice), state, about, ready: !checking && !!facts.answer && !state.blocked, opened: view.opened, open, pick, act, retry, checking, mayWait }
 }

@@ -78,7 +78,7 @@ export const createCalls = (request: Request) => ({
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {
     const { chosen, refused } = await request<SourceAnswer>('POST', '/runs/resolve', { json: { kind: 'build', repository, sessionId } })
     const at = chosen ?? refused
-    return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
+    return at && { machine: at.machine, account: refused?.reason === 'agent_not_chosen' ? null : at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
   },
   tryChecks: async (input: WithRequestId & { machine: string; repository: string }) => (await request<{ tried: CheckTry }>('POST', '/factory/checks', { json: kept(input) })).tried,
   checkAttempt: async (id: string, input: WithRequestId & { install: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/checks`, { json: kept(input) })).attempt,

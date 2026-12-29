@@ -41,6 +41,16 @@ export const ListDark: Story = { ...page(LIST, { setup: fleet() }), globals: { t
 
 export const One: Story = { ...page(`${LIST}/mach_studio`, { setup: fleet() }) }
 
+export const WithGrokBuild: Story = {
+  ...page(`${LIST}/mach_box`, { setup: fleet([box({ agents: [...studio().agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }], repos: [repo(PORTAL)] })], [account('mach_box'), account('mach_box', { id: 'acc-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' })]) }),
+  name: 'A computer with Grok Build says that it doesn’t work in the Factory yet, and which agents do',
+  play: async ({ canvasElement }) => {
+    const main = inPage(canvasElement)
+    await expect(await main.findByText('Version 1.0.121. Doesn’t work in the Factory yet. Use Claude Code or Codex.')).toBeVisible()
+    await expect(main.getByText('Version 2.1.347. Ready for chats and work orders.')).toBeVisible()
+  },
+}
+
 export const SharedPartsStayInTheFactory: Story = {
   ...page(LIST, { setup: fleet() }),
   name: 'The task app’s computer parts, shown here, lead only to Factory addresses and use the Factory’s words',
