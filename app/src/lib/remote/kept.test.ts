@@ -346,6 +346,48 @@ for (const [key, field] of NAMES) for (const when of ['both online', 'back onlin
   })
 }
 
+for (const [key, field] of [['factoryPhases', 'name'], ['projects', 'name'], ['projects', 'summary']] as const) {
+  test(`${key} ${field}: the review of a change received during typing survives a reload`, async () => {
+    const server = makeServer()
+    server.put(key, { id: 'item', [field]: 'Original' })
+    const browser = makeBrowser()
+    const page = await openPage(server, browser)
+    server.theirs(key, 'item', { [field]: 'Current' })
+    page.hear(key, 'item')
+    await turn()
+    assert.equal(page.client.reviewField(key, 'item', field, 'Original', 'Mine'), true)
+    assert.deepEqual(page.questions().map(q => [q.kind, q.mine[field], q.theirs?.[field]]), [['changed', 'Mine', 'Current']])
+    page.close()
+    const again = await openPage(server, browser)
+    assert.equal(server.get(key, 'item')?.[field], 'Current')
+    assert.equal(again.questions().length, 1)
+    again.answer(again.questions()[0]!.id, true)
+    await turn()
+    assert.equal(server.get(key, 'item')?.[field], 'Mine')
+    again.close()
+  })
+
+  test(`${key} ${field}: a change saved offline meets a newer value on reconnect`, async () => {
+    const server = makeServer()
+    server.put(key, { id: 'item', [field]: 'Original' })
+    const browser = makeBrowser()
+    const page = await openPage(server, browser, { fates: ['cut'] })
+    page.change(key, 'item', { [field]: 'Mine' })
+    await turn()
+    page.close()
+    server.theirs(key, 'item', { [field]: 'Current' })
+    const again = await openPage(server, browser)
+    await turn()
+    page.late[0]!()
+    assert.equal(server.get(key, 'item')?.[field], 'Current')
+    assert.deepEqual(again.questions().map(q => [q.mine[field], q.theirs?.[field]]), [['Mine', 'Current']])
+    again.answer(again.questions()[0]!.id, false)
+    await turn()
+    assert.equal(server.get(key, 'item')?.[field], 'Current')
+    again.close()
+  })
+}
+
 test('newer data in the same field stays, the person is asked, and only “use mine” puts theirs in its place', async () => {
   for (const use of [false, true]) {
     const server = seeded()

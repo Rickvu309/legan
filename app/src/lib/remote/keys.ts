@@ -129,7 +129,7 @@ export const ALONGSIDE: Partial<Record<string, readonly string[]>> = {
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {
   issues: ['title', 'status', 'description', 'priority', 'assignee', 'project', 'due', 'dueFull', 'dueSort', 'dueDate'],
-  projects: ['name', 'status'],
+  projects: ['name', 'summary', 'status'],
   factoryPhases: ['name'],
   documents: ['title', 'status'],
 }

@@ -17,7 +17,7 @@ const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
 }
-const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee', project: 'Project', dueDate: 'Due date' }
+const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', summary: 'Summary', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee', project: 'Project', dueDate: 'Due date' }
 const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FIELDS)
 
 function projectOf(id: unknown, unknown: string): string {
@@ -29,7 +29,7 @@ function projectOf(id: unknown, unknown: string): string {
 const dueOf = (side: Ask['theirs'] | undefined): string => dueFields(dueISO(side)).due ?? 'no due date'
 
 function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
-  if (field === 'description') return excerpt(value, other)
+  if (field === 'description' || field === 'summary') return excerpt(value, other)
   if (field === 'priority') return priorityLabel(String(value ?? 'none'))
   if (field === 'assignee') return value ? getState().people.find(person => person.id === value)?.name ?? 'someone else' : 'no assignee'
   if (field !== 'status') return quoted(value)
@@ -45,7 +45,7 @@ const pair = (ask: Ask, field: string) => {
 
 const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
   issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved`, project: id => `Project of ${id} wasn’t saved`, dueDate: id => `Due date of ${id} wasn’t saved` },
-  projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
+  projects: { name: () => 'Project name wasn’t saved', summary: () => 'Project summary wasn’t saved', status: () => 'Project status wasn’t saved' },
   factoryPhases: { name: () => 'Phase name wasn’t saved' },
   documents: { title: () => 'Document title wasn’t saved' },
 }

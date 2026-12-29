@@ -7,7 +7,7 @@ import type { FactoryPhase, Project } from '../../../../../shared/index.ts'
 type Field = { [prop: string]: unknown; value?: string; onChange?: (event: object) => void; onBlur: () => void; onKeyDown: (event: object) => void; ref?: { current: unknown } }
 type Effect = { deps: readonly unknown[] | undefined; stop: (() => void) | undefined }
 
-const page = { fields: {} as Record<string, Field>, toasts: [] as { said: string; undo?: () => void }[] }
+const page = { connected: true, reviews: [] as string[][], fields: {} as Record<string, Field>, toasts: [] as { said: string; undo?: () => void }[] }
 Object.assign(globalThis, { settingsPage: page })
 let cells: unknown[] = []
 let at = 0
@@ -52,6 +52,8 @@ const OWN: Record<string, string> = {
 }
 const written = new Map<string, string>()
 const standIns = new Map<string, string>()
+const keptField = new URL('../../../lib/keptField/keptField.ts', import.meta.url)
+standIns.set(`${keptField.href} ../remote/index.ts`, 'export const remote = () => globalThis.settingsPage.connected ? ({ reviewField: (...args) => { globalThis.settingsPage.reviews.push(args); return true } }) : null')
 for (const name of ['../phases/PhaseFields.tsx', './PhaseRow.tsx', './General.tsx']) {
   const url = new URL(name, import.meta.url)
   const source = readFileSync(url, 'utf8')
@@ -130,6 +132,8 @@ const drafts = () => getState().composerDrafts
 beforeEach(() => {
   cells = []
   page.toasts = []
+  page.connected = true
+  page.reviews = []
   update({
     composerDrafts: {},
     settings: { preferences: { weekStart: 'Monday' } } as never,
@@ -140,6 +144,7 @@ beforeEach(() => {
 
 test('a name or summary typed in a field that was not left is there again after the page fails, and is saved on leaving', () => {
   for (const place of ALL) {
+    reload()
     type(place, 'Ship')
     assert.equal(saved(place), 'Build', `${place}: nothing is sent while typing`)
     reload()
@@ -151,6 +156,7 @@ test('a name or summary typed in a field that was not left is there again after 
 })
 
 test('kept text does not come back over a name that was changed meanwhile, and is not thrown away', () => {
+  page.connected = false
   for (const place of ALL) {
     type(place, 'Ship')
     reload()
@@ -207,4 +213,40 @@ test('one Undo after a project is renamed brings the old name back', () => {
   assert.deepEqual([page.toasts.length, saved('name')], [1, 'Ship'])
   page.toasts[0]!.undo!()
   assert.deepEqual([saved('name'), shown('name'), drafts()], ['Build', 'Build', {}])
+})
+
+for (const place of ALL) {
+  for (const again of [false, true]) test(`${place}: leaving an edit after another rename offers both values${again ? ' after a reload' : ''}`, () => {
+    type(place, 'Ship')
+    setSaved(place, 'Theirs')
+    if (again) reload()
+    assert.equal(shown(place), again ? 'Theirs' : 'Ship')
+    leave(place)
+    const target = place === 'name' || place === 'summary' ? ['projects', 'p', place] : ['factoryPhases', 'one', 'name']
+    assert.equal(saved(place), 'Theirs')
+    assert.deepEqual(page.reviews, [[...target, 'Build', 'Ship']])
+    assert.deepEqual(drafts(), {})
+  })
+
+  test(`${place}: identical edits and returning to the original value need no review`, () => {
+    type(place, 'Ship')
+    setSaved(place, 'Ship')
+    leave(place)
+    reload()
+    type(place, 'Other')
+    setSaved(place, 'Theirs')
+    type(place, 'Ship')
+    leave(place)
+    assert.equal(saved(place), 'Theirs')
+    assert.deepEqual([page.reviews, page.toasts, drafts()], [[], [], {}])
+  })
+}
+
+for (const place of ['name', 'summary'] as const) test(`Undo leaves a newer project ${place} in place`, () => {
+  type(place, 'Ship')
+  leave(place)
+  setSaved(place, 'Theirs')
+  page.toasts[0]!.undo!()
+  assert.equal(saved(place), 'Theirs')
+  assert.equal(page.toasts[1]?.said, 'The text changed since. Nothing was replaced.')
 })

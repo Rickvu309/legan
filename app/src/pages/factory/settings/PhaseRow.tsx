@@ -4,7 +4,6 @@ import { ActionMenu, Badge, Button, DatePopover, Icon, Input, usePopover } from 
 import { Grip, type Move } from './useReorder.tsx'
 import { useKeptField } from '../../../lib/keptField/keptField.ts'
 import { useStore } from '../../../lib/store.ts'
-import { nameKey } from '../phases/phases.ts'
 import { isoDay } from './today.ts'
 import { dayText, phaseDates, phaseLength } from './phases.ts'
 
@@ -15,7 +14,7 @@ const NAME_LENGTH = 120
 type NameProps = { phase: FactoryPhase; editing: boolean; onEditing: (on: boolean) => void; onRename: (name: string) => string | null }
 
 function NameEdit({ phase, onRename, onDone }: Pick<NameProps, 'phase' | 'onRename'> & { onDone: (refocus: boolean) => void }) {
-  const field = useKeptField(nameKey(phase.id), phase.name)
+  const field = useKeptField('factoryPhases', phase.id, 'name', phase.name)
   const input = useRef<HTMLInputElement>(null)
   const done = useRef(false)
   useEffect(() => {
@@ -26,10 +25,9 @@ function NameEdit({ phase, onRename, onDone }: Pick<NameProps, 'phase' | 'onRena
   const finish = (save: boolean, leaving = false) => {
     if (done.current) return
     done.current = true
-    const name = input.current?.value.trim()
-    const refused = save && name && name !== phase.name ? onRename(name) : null
+    const refused = save && field.finish(onRename)
     if (!refused || leaving) {
-      field.forget()
+      if (!save || refused) field.forget()
       return onDone(!leaving)
     }
     done.current = false

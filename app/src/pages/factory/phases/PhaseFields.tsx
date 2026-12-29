@@ -4,7 +4,7 @@ import { Button, DatePopover, Input, toast, usePopover } from '../../../design-s
 import { saveDraft } from '../../../lib/drafts.ts'
 import { todayISO } from '../../../lib/issueFields.ts'
 import { useKeptField } from '../../../lib/keptField/keptField.ts'
-import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameKey, nameTaken, overlapOf, type Dates } from './phases.ts'
+import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
 import './phases.css'
 
 type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }
@@ -12,15 +12,15 @@ type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }
 const NAME = 120
 
 export function PhaseName({ phase, phases }: FieldProps) {
-  const field = useKeptField(nameKey(phase.id), phase.name)
+  const field = useKeptField('factoryPhases', phase.id, 'name', phase.name)
   const [problem, setProblem] = useState('')
   const taken = useRef('')
   const note = useId()
   useEffect(() => () => {
     if (!taken.current) return
-    saveDraft(nameKey(phase.id), '')
+    saveDraft(field.key, '')
     toast(`“${taken.current}” is taken. Not renamed.`, { tone: 'error' })
-  }, [phase.id])
+  }, [field.key])
   const forget = () => {
     field.forget()
     setProblem('')
@@ -33,8 +33,9 @@ export function PhaseName({ phase, phases }: FieldProps) {
       taken.current = name
       return setProblem('Another phase has this name. Choose a different one.')
     }
-    if (name && name !== phase.name) editPhase(phase.id, { name })
-    forget()
+    field.finish(next => editPhase(phase.id, { name: next }))
+    setProblem('')
+    taken.current = ''
   }
   return (
     <div className="ph-name">
