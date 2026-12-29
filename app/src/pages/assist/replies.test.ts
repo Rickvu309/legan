@@ -6,8 +6,9 @@ import { saveDraft } from '../../lib/drafts.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras, pickedSources } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
+import { moveFiles } from '../../lib/uploads/keptList.ts'
 import { runAfter } from './saveBeforeRun.ts'
-import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, moveToReply, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -707,4 +708,39 @@ test('the picker marks only new choices and a page source counts once removed an
   assert.deepEqual(extrasOf(KEY), { sources: ['outline'], quote: null })
   choose(['outline', 'voice'])
   assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice'], addedByHand: ['voice'], quote: null })
+})
+
+const typed = () => {
+  update({ composerDrafts: {}, pendingReplies: {}, olderReplies: {} })
+  saveDraft('work', 'Use the March list too')
+  keepExtras('work', { sources: ['doc_1'], addedByHand: ['doc_1'] })
+  saveDraft(filesKey('work'), JSON.stringify([{ key: 'file_1', fileId: 'file_1', name: 'March.csv', state: 'ready' }]))
+}
+const opens = () => moveToReply(ID, 'work', to => moveFiles(filesKey('work'), filesKey(to)))
+const holding = (key: 'work' | typeof KEY) => {
+  const drafts = getState().composerDrafts
+  return [drafts[key] ?? '', extrasOf(key).sources, extrasOf(key).addedByHand ?? [], savedFiles(drafts[filesKey(key)] ?? '').map(file => file.name)]
+}
+const FOLLOW_UP = ['Use the March list too', ['doc_1'], ['doc_1'], ['March.csv']]
+const EMPTY = ['', [], [], []]
+
+test('a follow-up typed in New chat moves into the reply field of the running chat, with its sources and files', () => {
+  typed()
+  assert.equal(opens(), true)
+  assert.deepEqual([holding(KEY), holding('work')], [FOLLOW_UP, EMPTY])
+})
+
+test('a reply field that already holds something keeps it, and the follow-up stays in New chat', () => {
+  const holds: [string, () => void][] = [
+    ['text', () => saveDraft(KEY, 'Ask Lan first')],
+    ['a source', () => keepExtras(KEY, { sources: ['doc_2'] })],
+    ['a file', () => saveDraft(filesKey(KEY), JSON.stringify([{ key: 'file_2', fileId: 'file_2', name: 'April.csv', state: 'ready' }]))],
+  ]
+  for (const [what, hold] of holds) {
+    typed()
+    hold()
+    const before = holding(KEY)
+    assert.equal(opens(), false, what)
+    assert.deepEqual([holding(KEY), holding('work')], [before, FOLLOW_UP], what)
+  }
 })
