@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { Keys, type ShortcutKeys } from '../../components/data-display/Kbd/Kbd.tsx'
 import { VirtualList, type VirtualListPosition } from '../../layout/VirtualList/VirtualList.tsx'
+import { useCutTip } from '../../hooks/useCut.ts'
+import { CutText, Tooltip } from '../Tooltip/Tooltip.tsx'
 import { useLayer } from '../layers.ts'
 import { useInstant } from '../modality.ts'
 import { findCommands, startAt } from './command/search.ts'
@@ -49,6 +51,11 @@ function groupItems(list: CommandItem[]) {
     g.items.push(it)
   }
   return groups
+}
+
+function RowContent({ children }: { children: ReactNode }) {
+  const [ref, tip] = useCutTip<HTMLSpanElement>(children)
+  return <Tooltip label={tip}><span ref={ref} className="cmdm-content">{children}</span></Tooltip>
 }
 
 export interface CommandMenuProps {
@@ -154,7 +161,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       onMouseDown={e => e.preventDefault()}
       onClick={() => run(it)}>
       <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
-      {it.content ?? <span className="cmdm-label">{it.label}</span>}
+      {it.content == null ? <CutText className="cmdm-label">{it.label}</CutText> : <RowContent>{it.content}</RowContent>}
       {it.shortcut && <CommandShortcut keys={it.shortcut} />}
       {(it.children?.length ?? 0) > 0 && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
     </div>
@@ -181,7 +188,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             activeKey={flat[active] && itemKey(flat[active])} renderItem={option} />
         ) : groups.map(g => (
           <div key={g.key || '_'} role="group" aria-label={g.key || undefined} className="cmdm-group">
-            {g.key && <div className="cmdm-heading" aria-hidden="true">{g.key}</div>}
+            {g.key && <div className="cmdm-heading" aria-hidden="true"><CutText className="cmdm-heading-text">{g.key}</CutText></div>}
             {g.items.map(it => option(it, ++index))}
           </div>
         ))}
@@ -189,7 +196,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           <div id={optionId(0)} role="option" aria-selected className="cmdm-item active" onMouseDown={e => e.preventDefault()} onClick={() => run(last)}>
             <span className="cmdm-icon">{last.icon && <Icon name={last.icon} />}</span>
             <span>{last.label}</span>
-            {last.hint && <span className="cmdm-label cmdm-hint">{last.hint}</span>}
+            {last.hint && <CutText className="cmdm-label cmdm-hint">{last.hint}</CutText>}
           </div>
         )}
         {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
