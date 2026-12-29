@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppState } from '../../lib/store.ts'
+
+globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
+const { joinTeam, startTeam } = await import('./teamChanges.ts')
+
+const state = (isShared: boolean) => ({
+  workspace: { isShared, role: 'Member' }, teams: [{ id: 'ops', name: 'Operations', members: ['b'], joined: false }],
+  people: [{ id: 'a', teams: [] }, { id: 'b', teams: ['ops'] }], teamActivity: {},
+}) as unknown as AppState
+
+test('beside others joining, leaving and starting a team leave the people and the team’s news to the server', () => {
+  const joined = joinTeam(state(true), 'ops', 'a', true)
+  assert.deepEqual([Object.keys(joined), joined.teams?.[0]?.members, joined.teams?.[0]?.joined], [['teams'], ['b', 'a'], true])
+  assert.deepEqual(joinTeam(state(true), 'ops', 'b', false).teams?.[0]?.members, [])
+  assert.deepEqual(startTeam(state(true), 'new', ['a', 'b']), {})
+})
+
+test('alone the people and the team’s news go along', () => {
+  const joined = joinTeam(state(false), 'ops', 'a', true)
+  assert.deepEqual([joined.people?.map(one => one.teams), joined.teamActivity?.['ops']?.map(line => [line.who, line.text, line.sub])], [[['ops'], ['ops']], [['a', 'joined the team', 'Operations']]])
+  const made = startTeam(state(false), 'new', ['a', 'b'])
+  assert.deepEqual([made.people?.map(one => one.teams), made.teamActivity], [[['new'], ['ops', 'new']], { new: [] }])
+})

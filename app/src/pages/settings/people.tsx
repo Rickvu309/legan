@@ -1,6 +1,7 @@
 import { useMemo, useState, type ComponentProps } from 'react'
 import type { Person, PersonRole, Team } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
@@ -159,7 +160,7 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
     const m = me()
     const id = uid('team')
     insert('teams', { id, name: nm, key: k, icon: 'teamClient', description: '', lead: m.id, members: [m.id], joined: true, pinned: true, access: vis === 'Private' ? 'invite' : 'open', created: stamped('Today') })
-    update(s => ({ people: s.people.map(p => p.id === m.id ? { ...p, teams: [...(p.teams || []), id] } : p) }))
+    if (!besideOthers()) update(s => ({ people: s.people.map(p => p.id === m.id ? { ...p, teams: [...(p.teams || []), id] } : p) }))
     logAudit(m.id, `Created the team ${nm}`)
     toast(`${nm} created`); close()
   }

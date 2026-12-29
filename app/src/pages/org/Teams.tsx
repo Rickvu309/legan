@@ -3,12 +3,13 @@ import type { ComponentProps } from 'react'
 import type { Person, Team, TeamAccess } from '../../../../shared/index.ts'
 import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { useStore, update, insert, uid } from '../../lib/store.ts'
+import { useStore, update, insert } from '../../lib/store.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
 import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
+import { joinTeam, startTeam } from './teamChanges.ts'
 
 type TeamColumn = ComponentProps<typeof DataTable<Team>>['columns'][number]
 
@@ -22,11 +23,7 @@ const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
   if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
-  update(s => ({
-    teams: s.teams.map(t => t.id === team.id ? { ...t, joined: join, members: join ? [...new Set([...t.members, me.id])] : t.members.filter(m => m !== me.id) } : t),
-    people: s.people.map(p => p.id === me.id ? { ...p, teams: join ? [...new Set([...p.teams, team.id])] : p.teams.filter(x => x !== team.id) } : p),
-    teamActivity: { ...s.teamActivity, [team.id]: [{ id: uid('ta'), who: me.id, text: join ? 'joined the team' : 'left the team', sub: team.name, time: 'Now' }, ...(s.teamActivity?.[team.id] || [])] },
-  }))
+  update(s => joinTeam(s, team.id, me.id, join))
   if (!join && !availableTeam({ ...team, joined: false }) && getRoute().path.startsWith('/team/') && getRoute().path.split('/')[2] === team.id) navigate('/teams')
   toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
 }
@@ -164,10 +161,7 @@ function NewTeam({ close }: { close: () => void }) {
     const id = teamId(name, teams)
     const members = [...new Set([me.id, leadId])]
     insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: stamped('Today') })
-    update(s => ({
-      people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
-      teamActivity: { ...s.teamActivity, [id]: [] },
-    }))
+    update(s => startTeam(s, id, members))
     close()
     toast(`Created ${name.trim()}`, { action: 'Open', onAction: () => navigate('/team/' + id) })
   }
