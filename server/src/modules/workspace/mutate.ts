@@ -37,7 +37,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   server_owned: 'Only the server may change this record or field.',
   taken_out: 'The list names someone who is no longer in it.',
   switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
-  agent_not_open: 'This agent isn’t open to you in this workspace yet. Choose another agent.',
+  agent_not_open: 'This agent isn’t open to you yet. Choose another agent.',
 }
 
 type Row = { person: AccountId | null; data: Record<string, unknown> | null; rev: string; deleted: boolean }
