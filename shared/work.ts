@@ -35,8 +35,8 @@ export type Issue = {
   subscribed?: boolean
   created?: string
   createdAt?: string
-  updated?: string
-  completedSort?: number
+  changedAt?: string
+  finishedAt?: string
   draft?: boolean
   drafts?: IssueDraftRef[]
   reviewers?: IssueReviewer[]
