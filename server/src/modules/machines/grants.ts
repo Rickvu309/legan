@@ -1,10 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import { UNREAD, type AccountNow } from './accounts.ts'
+import { isUnclear, UNREAD, type AccountNow } from './accounts.ts'
 import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
@@ -47,16 +47,20 @@ const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i).nullable()
 const grant = z.string().regex(/^lgg_[A-Za-z0-9_-]{43}$/)
 const session = z.uuid()
 
+const isLater = (agent: unknown) => typeof agent === 'string' && agent.length <= 40 && !isAgent(agent)
+const withoutLater = (agentOf: (entry: unknown) => unknown) => (value: unknown) => (Array.isArray(value) ? value.filter(entry => !isLater(agentOf(entry))) : value)
+const agentIn = (entry: unknown) => (entry as { agent?: unknown } | null)?.agent
+
 const openBody = z.object({ grant, address })
 const redeemBody = z.object({
   grant,
   session,
   address,
-  signedIn: z
+  signedIn: z.preprocess(withoutLater(agentIn), z
     .array(z.object({ agent: z.enum(AGENT_IDS), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
     .max(10)
-    .optional(),
-  unasked: z.array(z.enum(AGENT_IDS)).max(10).optional(),
+    .optional()),
+  unasked: z.preprocess(withoutLater(agent => agent), z.array(z.enum(AGENT_IDS)).max(10).optional()),
 })
 const sessionBody = z.object({ session })
 
@@ -171,7 +175,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       const found = await standing(tx, row, 'redeem')
       if (found.refusal) return found.refusal
       const { account, holder, caller } = found
-      if (!body.signedIn) return { value: { ok: true } }
+      if (!body.signedIn) return isUnclear({ agent: account.agent, fingerprint: null }) ? accountRefusal({ ...account, refusal: 'account_unnamed' }, holder, 'redeem') ?? unknown() : { value: { ok: true } }
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
       const unsure = (reason: WorkFailure, before: WorkFailure) => words(isBehind(caller.version, SAYS_UNSURE_FROM) ? before : reason)

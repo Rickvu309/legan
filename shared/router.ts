@@ -43,6 +43,7 @@ export type SourcePlace = {
   on: boolean
   unmarked?: boolean
   unchecked?: true
+  unnamed?: true
   version?: string | null
   shares: boolean
   hub?: string

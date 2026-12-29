@@ -72,7 +72,7 @@ function accountStateBlock({ agent, state, method }: AgentAccount, computer: Com
     case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${agent} there.`)
     case 'changed': return onAccount('account_changed', `A different person signed in to ${label} on ${computer.name}. Connect it again if builds may use the new sign-in.`)
     case 'disconnected': return onAccount('account_disconnected', `${label} on ${computer.name} isn’t connected to Legan. Connect it to use it for builds.`)
-    case 'unknown': return onAccount('machine_offline', `Legan can’t check the ${label} sign-in on ${computer.name}. Turn that computer on and check that it’s connected to the internet.`)
+    case 'unknown': return computer.status === 'online' && listed(agent)?.needsFingerprint ? onAccount('account_unnamed', `${label} on ${computer.name} doesn’t say which account it uses, so Legan can’t build with it. Check the sign-in there, or choose another account.`) : onAccount('machine_offline', `Legan can’t check the ${label} sign-in on ${computer.name}. Turn that computer on and check that it’s connected to the internet.`)
   }
 }
 
