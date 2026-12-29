@@ -95,7 +95,6 @@ export async function runServer(source: readonly Module[] | Promise<readonly Mod
   await once(server, 'listening')
   const { address: host, port } = server.address() as AddressInfo
   listening = true
-  log.info('server.listening', { host, port, version: config.version })
 
   let stopping: Promise<void> | null = null
   const stop = (signal: string) =>
@@ -131,5 +130,6 @@ export async function runServer(source: readonly Module[] | Promise<readonly Mod
       )
     })
   }
+  log.info('server.listening', { host, port, version: config.version })
   return { port, stop }
 }

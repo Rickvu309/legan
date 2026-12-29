@@ -83,8 +83,8 @@ export function judgeOf({ db }: Pick<Platform, 'db'>, records: Pick<WorkspaceHan
          from documents_versions v
          join unnest($2::text[], $3::int[]) as pick(document_id, n)
            on v.document_id = pick.document_id and v.n = pick.n
-         where v.account_id = $1`,
-        [accountId, toFetch.map(r => r.document_id), toFetch.map(r => r.n)],
+         where v.account_id = $1 and ($4::text is not null or v.at < $5)`,
+        [accountId, toFetch.map(r => r.document_id), toFetch.map(r => r.n), documentId, startOf(runId)],
       )
       const computedByKey = new Map<string, string | null>(toFetch.map(row => [versionKey(row.document_id, row.n), null]))
       const remember = (row: ContentRow, hash: string): void => {

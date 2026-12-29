@@ -56,3 +56,39 @@ test('a row with a title over the limit is imported with its title cut and its o
   assert.equal(made?.title, `${'a'.repeat(499)}…`)
   assert.equal(made?.description, 'All of it')
 })
+
+test('an imported issue keeps the creation date its file gives, as a day or as an exact time', () => {
+  const [header, ...rows] = parseCsv('Title,Owner,Created at\nPlan,me,2026-11-03\nReview,me,2026-11-04T08:15:00.000Z\nSign,,2026-11-05T15:15:00+07:00')
+  const { ready, skipped } = mapRows(rows, guessAll(header!), { ...state, defaultTeam: teams[0] })
+  assert.deepEqual(skipped.map(s => s.error), ['Missing owner'])
+  const made = importedIssues(state, [...ready, { ...skipped[0]!, assignee: 'ln' }], 'me')
+  const day = new Date(made[0]!.createdAt!)
+  assert.deepEqual([day.getFullYear(), day.getMonth() + 1, day.getDate()], [2026, 11, 3])
+  assert.match(made[0]!.createdAt!, /^\d{4}-\d{2}-\d{2}T.*Z$/)
+  assert.deepEqual(made.slice(1).map(i => i.createdAt), ['2026-11-04T08:15:00.000Z', '2026-11-05T08:15:00.000Z'])
+})
+
+test('an imported issue has no creation date when its file gives none', () => {
+  for (const file of ['Title\nPlan', 'Title,Created\nPlan,']) {
+    const [header, ...rows] = parseCsv(file)
+    const { ready, skipped } = mapRows(rows, guessAll(header!), { ...state, defaultTeam: teams[0] })
+    assert.equal(skipped.length, 0)
+    const [made] = importedIssues(state, ready, 'me')
+    assert.equal(made!.title, 'Plan')
+    assert.equal('createdAt' in made!, false)
+  }
+})
+
+test('a creation date column is not taken for the due date, and who created an issue is not a date', () => {
+  assert.deepEqual(guessAll(['Title', 'Created date', 'Due date']), ['Title', 'Creation date', 'Due date'])
+  assert.deepEqual(guessAll(['Title', 'created_at', 'Deadline']), ['Title', 'Creation date', 'Due date'])
+  assert.deepEqual(guessAll(['Title', 'Created by', 'Creation date']), ['Title', 'Skip column', 'Creation date'])
+})
+
+test('a creation date Legan can’t read leaves the issue without one and is counted', () => {
+  const { ready, skipped, undated } = mapRows([['A', '03/11/2026'], ['B', '2026-02-30'], ['C', '2026-02-30T08:00:00Z'], ['D', '2026-11-04T08:15:00']],
+    ['Title', 'Creation date'], { ...state, defaultTeam: teams[0] })
+  assert.equal(skipped.length, 0)
+  assert.equal(undated, 4)
+  assert.deepEqual(importedIssues(state, ready, 'me').map(i => 'createdAt' in i), Array(4).fill(false))
+})

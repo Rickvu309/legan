@@ -21,7 +21,7 @@ test('a Công văn, a memo and a report with a long table become PDFs with every
   const [letter, memo, report] = await Promise.all([LETTER, MEMO, REPORT].map(drawn)) as [ReadPdf, ReadPdf, ReadPdf]
   for (const { text } of [letter, memo, report]) assert.ok(text.replaceAll(' ', '').includes(ALPHABET))
 
-  for (const said of ['CÔNG TY KHO VẬN BẾN SÔNG', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Số: 12/CV-BS', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Công ty Bao bì Lá Xanh', '1. Diện tích thuê: 1.200 m², tại kho số 3.', 'Người Ký Mẫu']) assert.ok(letter.text.includes(said), said)
+  for (const said of ['CÔNG TY KHO VẬN MÂY ĐỒNG', 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', 'Số: 12/CV-MĐ', 'Hà Nội, ngày 16 tháng 12 năm 2026', 'Kính gửi: Công ty Bao bì Sếu Giấy', '1. Diện tích thuê: 1.200 m², tại kho số 3.', 'Người Ký Mẫu']) assert.ok(letter.text.includes(said), said)
   for (const said of ['BẢN GHI NHỚ PHÁP LÝ', 'Gửi: Ban giám đốc', 'V/v: Gia hạn hợp đồng thuê kho', 'Nên gia hạn, với hai điều kiện. Xem điều 7.', '☑ Đã đọc hợp đồng cũ', '☐ Chưa hỏi bên cho thuê']) assert.ok(memo.text.includes(said), said)
   assert.deepEqual(memo.links, ['https://example.com/dieu-7?a=1&b=2'])
   assert.deepEqual(memo.outline, ['Kết luận'])

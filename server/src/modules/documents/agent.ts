@@ -1,5 +1,5 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type FileId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type FileId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { ProposedIssue, SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
@@ -568,8 +568,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const textCopies = async (accountId: AccountId, run: RunView): Promise<string[]> => {
     const paths = new Set(run.inputs.map(input => input.path))
     const pairs = run.inputs.filter(input => input.path.endsWith('.txt') && paths.has(input.path.slice(0, -4)))
-    const metas = await Promise.all(pairs.map(input => stored.meta(accountId, input.fileId)))
-    return pairs.filter((_, i) => metas[i]?.source === 'export').map(input => input.path.slice(0, -4))
+    if (!pairs.length) return []
+    const ids = pairs.map(input => input.fileId).filter(id => parseId('file', id))
+    const origins = await stored.origins(accountId, ids)
+    const generated = new Set(origins.filter(file => file.source === 'export').map(file => file.id))
+    return pairs.filter(input => generated.has(input.fileId)).map(input => input.path.slice(0, -4))
   }
 
   const listsOf = async (accountId: AccountId, run: RunView): Promise<{ checks: VersionChecks | null; proposals: ProposedIssue[] | null }> => {

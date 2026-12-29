@@ -18,7 +18,7 @@ import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './O
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
-import { asked, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
+import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
 
@@ -152,8 +152,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
-    update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
-    uploads.clear(ready)
+    finishForm(slot, uploads, ready)
     onCreated()
   }
 

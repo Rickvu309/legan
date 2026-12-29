@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
@@ -119,6 +120,12 @@ jobs:
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: *fetch
+      - &halt-watch
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node ci/halt.mjs start
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
@@ -146,6 +153,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -177,6 +185,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - id: storybook-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -260,6 +269,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SPARSE: *stories-sparse-checkout
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -303,6 +313,7 @@ jobs:
       - *clean-checkout
       - *retry-stories
       - *fallback-stories
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -337,6 +348,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs cli-unit
         env:
@@ -359,6 +371,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -386,6 +399,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -431,12 +445,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
@@ -503,6 +518,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           DEPTH: 0
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -537,6 +553,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -575,6 +592,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -608,6 +626,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
@@ -625,6 +644,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -679,6 +699,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -723,12 +744,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3, 4]
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -746,6 +768,7 @@ jobs:
       - *clean-checkout
       - *retry-history
       - *fallback-history
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
@@ -830,6 +853,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+
+  halt:
+    if: always() && github.event_name == 'pull_request' && (needs.title.result == 'failure' || needs.pr-body.result == 'failure')
+    needs: [title, pr-body]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
+      - *fallback-default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/halt.mjs report
 
   ci:
     if: always()
