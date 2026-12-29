@@ -1,15 +1,16 @@
-import type { IssueFile } from '../../../../shared/index.ts'
+import type { IssueFile, IssueTemplate } from '../../../../shared/index.ts'
 import { update, type AppState } from '../../lib/store.ts'
-import { pastedInto, readTool, stopped, valueOf, type ToolDraft } from './office.ts'
+import { hasInputs, isWords, pastedInto, readTool, stopped, toolOf, valueOf, type ToolDraft } from './office.ts'
 
 type Drafts = AppState['issueDrafts']
 export type Draft = Omit<Drafts[string], 'tool'> & { tool?: ToolDraft | null }
 type Opened = Partial<Omit<Draft, 'tool' | 'outside' | 'importedPrivate'>> & { team: string; outside?: boolean | undefined; importedPrivate?: boolean | undefined }
 
-const freeSlot = (drafts: Drafts, team: string): string => {
+const holdsTool = (saved: Drafts[string] | undefined) => !!saved?.tool
+const freeSlot = (drafts: Drafts, team: string, taken = holdsTool): string => {
   for (let n = 1; ; n++) {
     const slot = n === 1 ? team : `${team}:${n}`
-    if (!drafts[slot]?.tool) return slot
+    if (!taken(drafts[slot])) return slot
   }
 }
 const savedSlot = (drafts: Drafts, team: string): string => (drafts[team] ? team : Object.keys(drafts).find(slot => slot.startsWith(team + ':')) ?? team)
@@ -35,8 +36,29 @@ export const worthKeeping = (form: Draft, files: number): Draft | null => (hasCo
 export function keptForm(drafts: Drafts | undefined, slot: string, form: Draft | null): { drafts: Drafts; slot: string } {
   const { [slot]: _mine, ...others } = drafts ?? {}
   if (!form) return { drafts: others, slot }
-  const kept = freeSlot(others, form.team)
+  const kept = freeSlot(others, form.team, saved => !!saved)
   return { drafts: { ...others, [kept]: form }, slot: kept }
+}
+
+export function fromTemplate(form: Draft, { team, subject, body }: IssueTemplate): Draft {
+  const title = subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim()
+  return { ...form, ...(team && team !== form.team && { team, project: null }), title, description: body || '', tool: null }
+}
+
+export type Replaced = { before: Draft; applied: Draft }
+
+export function undone(now: Draft, { before, applied }: Replaced): Draft {
+  const typed = (field: 'title' | 'description') => (now[field] === applied[field] || (field === 'title' && now.title === toolOf(now.tool)?.name) ? '' : now[field])
+  const own = before.title.trim(), tool = hasInputs(before.tool) ? before.tool : null
+  const known = [applied.description, now.description, ...Object.values(tool?.values ?? {})]
+  const inputs = Object.entries(now.tool?.values ?? {}).filter(([, value]) => value.trim() && !known.includes(value))
+  const files = (now.tool?.files ?? []).filter(file => !tool?.files.some(({ key }) => key === file.key))
+  return {
+    ...now, ...(now.team === applied.team && now.project === applied.project && { team: before.team, project: before.project }),
+    title: own ? before.title : typed('title'),
+    description: [before.description, own && typed('title'), typed('description'), ...(tool ? inputs.filter(([id]) => isWords(id)).map(([, value]) => value) : [])].filter(text => text.trim()).join('\n\n'),
+    tool: tool ? { ...tool, files: [...tool.files, ...files] } : now.tool && (inputs.length || files.length) ? now.tool : before.tool ?? null,
+  }
 }
 
 export function asked({ tool, description, outside }: Draft): string {
