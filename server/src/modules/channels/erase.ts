@@ -5,8 +5,8 @@ import { lockRawFile } from './store.ts'
 import type { Bots } from './telegram/bots.ts'
 import { closeTelegram, HELD_TELEGRAM } from './telegram/erase.ts'
 
-export const eraseRules = (platform: Platform, bots: Pick<Bots, 'disconnect'>): NonNullable<ModuleHandle['erase']> => ({
-  close: (accountId, tell) => closeTelegram(platform.db, bots, accountId, tell),
+export const eraseRules = (platform: Platform, bots: Pick<Bots, 'disconnect' | 'silence'>): NonNullable<ModuleHandle['erase']> => ({
+  close: (accountId, tell, closing) => closeTelegram(platform.db, bots, accountId, tell, closing),
   stop: accountId => removeWaitingFiles(platform, accountId),
   addresses: 'select account_id, address from channels_email_senders where verified_at is not null',
   files: { table: 'channels_inbound', column: 'raw_file_key', lock: lockRawFile },
