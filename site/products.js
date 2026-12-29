@@ -129,7 +129,7 @@ export const STEPS = [
     "text": "sends the work to a computer where the AI you chose is ready."
   },
   {
-    "who": "Claude Code or Codex",
+    "who": "Claude Code, Codex or Grok Build",
     "text": "does the work on that computer."
   },
   {

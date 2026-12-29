@@ -81,6 +81,11 @@ test('Grok Build is named once it is open to the account, for no computer yet or
   assert.deepEqual(said, [NONE, NONE, TWO, THREE, THREE, TWO, TWO])
 })
 
+test('every agent a person has to choose works on Linux only, as the sentence for everybody says of all of them', () => {
+  const offered = (id: AgentId) => ['Debian 13', 'macOS 16.2', 'Windows 11'].map(os => AGENTS[id].on({ os }).offered)
+  for (const id of AGENT_IDS.filter(id => LIST[id].byChoice)) assert.deepEqual(offered(id), [true, false, false], id)
+})
+
 test('the steps for commands name the agent that can build and can’t build without them', () => {
   const steps = () => sandboxSteps({ os: 'Debian 13', commands: false }, true).map(({ text }) => text)
   assert.deepEqual(steps(), ['Codex uses this small tool to build its sandbox.'])
