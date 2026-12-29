@@ -26,7 +26,7 @@ const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...re
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
 
 const blockedAt = ({ blocked, knowModes }: Known, modes: boolean, { machine, agent }: SourcePlace) =>
-  blocked.get(`${machine}/${agent}`) ?? (modes && !knowModes.has(machine) ? 'runner_outdated' : undefined)
+  blocked.get(`${machine}/${agent}`) ?? (modes && !knowModes.has(`${machine}/${agent}`) ? 'runner_outdated' : undefined)
 
 const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false): RuleFacts => ({
   starter,
