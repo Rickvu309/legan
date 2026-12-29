@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { DatabaseTimeout, HttpError, type AccountId } from '../../platform/index.ts'
+import { SOUND_PDF } from '../files/testing/pdfs.ts'
 import { email, MAIL_RAW_BUDGET } from './email/adapter.ts'
 import { asksForPdf } from './pdf.ts'
 import { ASK_LIMITS, askedFor } from './store.ts'
@@ -226,7 +227,7 @@ test('only the messages of the run’s own account can ask for its PDF', async t
 
 const LEGAN_MAKES_IT = /\nIf the person wants the document as a PDF, save only report\.md and make no PDF of it yourself: Legan makes the PDF from the document\. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one\.\n/
 const UNCHANGED = /\nIf they want that PDF and you leave report\.md as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan\.\n/
-const FORM = { path: 'Rent form.pdf', content: '%PDF-1.7 filled' }
+const FORM = { path: 'Rent form.pdf', content: SOUND_PDF }
 
 test('by mail and on Telegram the work is told that Legan makes the PDF, and one PDF goes out with its own words', async t => {
   const asked = await byMail(t, 'Send me the report as a PDF.')
