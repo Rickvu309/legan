@@ -17,6 +17,7 @@ const OWN: readonly (readonly [collection: string, id: string])[] = [
   ...['settings', 'favorites', 'sidebar', 'recents', 'issuesList', 'inboxView', 'searchView', 'projectsView', 'initiativesView', 'viewsView', 'workView', 'documentView', 'factoryViews', 'agentModel', 'agentStarred'].map(id => [VALUES, id] as const),
   ['homeDocumentViews', 'home'],
   ['drafts', 'launch'],
+  ['storeOrder', 'inbox'],
 ]
 
 type Data = Record<string, unknown>
@@ -388,7 +389,7 @@ test('the other values of the workspace stay the owner’s to change', async t =
   assert.deepEqual(statuses((await send(owner, ...others.map(key => put(owner, key)))).results), others.map(() => 'applied'))
   const before = await plainRows()
   for (const who of [admin, member, guest]) {
-    const { results, text } = await send(who, ...others.map(key => put(who, key)), ...others.map(key => put(who, key, { baseRev: 0 })), put(who, ['storeOrder', 'inbox']))
+    const { results, text } = await send(who, ...others.map(key => put(who, key)), ...others.map(key => put(who, key, { baseRev: 0 })), put(who, ['storeOrder', 'issues']))
     assert.deepEqual(new Set(statuses(results)), new Set(['refused:not_found']), who.name)
     assert.equal(text.includes(owner.name), false)
   }
@@ -473,4 +474,155 @@ test('a long batch is cut by the size of a person’s own record, also when it i
   assert.ok(await parts() > 1)
   assert.deepEqual(new Set(statuses((await records.mutateInParts(readerOf(member), batch))!)), new Set(['conflict']))
   assert.ok(await parts() > 1)
+})
+
+const shared = (enabled: boolean) => ({
+  workspace: { timeZone: enabled ? 'Asia/Tokyo' : 'UTC' },
+  features: { documents: { access: enabled ? 'Restricted' : 'Workspace' }, factory: { enabled } },
+})
+const personal = (who: Person) => ({ username: { mv: who.name }, notifications: { draftReady: false }, preferences: chosen(who) })
+const privateSettings = (who: Person, enabled: boolean) => ({
+  ...personal(who), ...shared(enabled), agent: { enabled, teams: [who.name] }, security: { domains: [who.name] }, billing: { plan: who.name }, unknown: who.name,
+})
+const expectedSettings = (who: Person, enabled: boolean) => ({ value: {
+  ...personal(who), ...shared(enabled),
+  agent: { enabled, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: [], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 0 },
+  security: { emailCode: true, google: true, domains: [], invite: 'Admins', session: '30 days' },
+  billing: { plan: 'Free', paymentMethod: 'No card on file', billingEmail: '', renews: '' },
+} })
+
+test('H11 a full settings write keeps personal fields and takes shared fields only from the Owner', async t => {
+  const { owner, member, admin, everybodyJoins, send, sync, plainRows } = await setup(t)
+  await everybodyJoins()
+  const value = privateSettings(owner, false)
+  await send(owner, put(owner, SETTINGS, { data: { value: { ...value, features: { ...value.features, factory: { enabled: false, accountsOnSeen: true } } } } }))
+  const before = await plainRows()
+  for (const who of [member, admin]) {
+    assert.deepEqual(await sync(who).snapshot(), [])
+    const data = { unknown: true, value: privateSettings(who, true) }
+    for (const op of ['put', 'patch'] as const) {
+      const [result] = (await send(who, put(who, SETTINGS, { op, data }))).results
+      assert.equal(result?.status, 'applied')
+      assert.deepEqual(result.record.data, expectedSettings(who, false))
+      assert.deepEqual((await sync(who).snapshot())[0]?.data, result.record.data)
+    }
+  }
+  assert.deepEqual(await plainRows(), before)
+})
+
+test('H11 only shared changes advance existing personal settings in snapshots and changes', async t => {
+  const { owner, member, admin, guest, everybodyJoins, send, sync, records } = await setup(t)
+  await everybodyJoins()
+  const save = (enabled: boolean) => send(owner, put(owner, SETTINGS, { data: { value: privateSettings(owner, enabled) } }))
+  await save(false)
+  for (const who of [member, admin]) await send(who, put(who, SETTINGS, { data: { value: personal(who) } }))
+  await save(true)
+  await send(owner, put(owner, SETTINGS, { data: { value: { ...privateSettings(owner, true), billing: { plan: 'new' } } } }))
+  for (const who of [member, admin]) {
+    const rows = await sync(who).changes()
+    assert.deepEqual(rows.map(row => [row.rev, row.data]), [[1, expectedSettings(who, false)], [2, expectedSettings(who, true)]])
+    assert.deepEqual((await sync(who).snapshot()).map(row => [row.rev, row.data]), [[2, expectedSettings(who, true)]])
+  }
+  assert.deepEqual(await sync(guest).snapshot(), [])
+  await send(member, put(member, SETTINGS, { data: { value: privateSettings(member, false) } }))
+  assert.deepEqual(await records.trueSince(owner.id, ...SETTINGS, ['value', 'features', 'factory', 'enabled'], 2), { rev: 3, now: true, from: 2 })
+  assert.deepEqual((await records.get<string>(owner.id, ...SETTINGS))?.data?.['value'], { ...privateSettings(owner, true), billing: { plan: 'new' } })
+})
+
+test('H11 a member cannot open the factory in the same batch as their settings write', async t => {
+  const { records, member, owner, everybodyJoins, send } = await setup(t)
+  await everybodyJoins()
+  records.policy('drafts', { owner: 'probe', reads: 'owner', openWhile: settings => (settings as ReturnType<typeof shared>).features.factory.enabled })
+  const save = (who: Person, enabled: boolean) => put(who, SETTINGS, { data: { value: shared(enabled) } })
+  await send(owner, save(owner, false))
+  const write = () => put(member, ['drafts', 'factory'])
+  assert.deepEqual(statuses((await send(member, save(member, true), write())).results), ['applied', 'refused:switched_off'])
+  await send(owner, save(owner, true))
+  assert.deepEqual(statuses((await send(member, save(member, false), write())).results), ['applied', 'applied'])
+})
+
+const bound: Parameters<typeof syncRead>[3] = async (_tx, _scope, batch) => new Map(batch.map(row => [row, { documents: [], allowWithoutDocuments: true }]))
+const inbox = (rows: readonly Row[]) => rows.filter(row => row.collection === 'inbox')
+const runNotice = (who: Person, outcome: 'done' | 'working' = 'done', id = 'session') => ({
+  mutationId: `runs:${id}:${outcome}`, id, person: who.id,
+  notice: { outcome, session: id, issue: null, run: who.name, at: '2026-12-01T00:00:00Z' },
+})
+
+test('H12 a bound old notice without a person follows the Owner role', async t => {
+  const { owner, admin, member, members, everybodyJoins, store, sync } = await setup(t)
+  await store('inbox', 'old', { line: 'old' })
+  await everybodyJoins()
+  const counts = () => Promise.all([owner, admin, member].map(async who => inbox(await sync(who, bound).snapshot()).length))
+  assert.deepEqual(await counts(), [1, 0, 0])
+  await members.setRole(owner.id, 'Member')
+  await members.setRole(admin.id, 'Owner')
+  assert.deepEqual(await counts(), [0, 1, 0])
+})
+
+test('H13 two runs in one session keep separate notices and unread counts', async t => {
+  const { records, owner, admin, member, everybodyJoins, sync } = await setup(t)
+  await everybodyJoins()
+  const notify = (who: Person, outcome: 'done' | 'working') => records.notify(owner.id, 'server:runs', runNotice(who, outcome))
+  const seen = async (who: Person) => inbox(await sync(who, bound).snapshot()).map(row => [row.id, row.data?.['run'], row.data?.['read']])
+  assert.equal((await notify(owner, 'done'))?.status, 'applied')
+  assert.equal(await notify(member, 'working'), null)
+  assert.equal((await notify(member, 'done'))?.status, 'applied')
+  assert.equal((await notify(member, 'working'))?.status, 'applied')
+  assert.deepEqual(await seen(member), [['session', member.name, true]])
+  assert.deepEqual(await seen(owner), [['session', owner.name, false]])
+  assert.deepEqual(await seen(admin), [])
+})
+
+test('H13 notice preferences and membership are checked for the named person', async t => {
+  const { records, owner, member, members, everybodyJoins, send, sync } = await setup(t)
+  await everybodyJoins()
+  const save = (who: Person, draftReady: boolean) => send(who, put(who, SETTINGS, { data: { value: { notifications: { draftReady } } } }))
+  const notify = (id: string) => records.notify(owner.id, 'server:runs', runNotice(member, 'done', id))
+  await save(owner, false)
+  assert.equal((await notify('first'))?.status, 'applied')
+  await save(member, false)
+  await save(owner, true)
+  assert.equal(await notify('second'), null)
+  await save(member, true)
+  assert.deepEqual(inbox(await sync(member, bound).snapshot()).map(row => row.id), ['first'])
+  await members.leave(member.id)
+  assert.equal(await notify('third'), null)
+})
+
+test('H13 an unbound own notice stays hidden on read, patch, conflict and repeat', async t => {
+  const { member, everybodyJoins, store, sync, send } = await setup(t)
+  await everybodyJoins()
+  await store('inbox', storedId('session', member), { line: 'sealed', read: false }, member)
+  assert.equal(inbox(await sync(member, bound).snapshot()).length, 1)
+  assert.deepEqual(await sync(member).snapshot(), [])
+  assert.deepEqual(await sync(member).changes(), [])
+  const patch = put(member, ['inbox', 'session'], { op: 'patch', data: { read: true } })
+  const conflict = { ...patch, mutationId: 'late', baseRev: 0 }
+  for (const [index, request] of [patch, conflict, patch, conflict].entries()) {
+    const { results, text } = await send(member, request)
+    assert.equal(text.includes('sealed'), false)
+    assert.equal(results[0]?.status, index === 0 ? 'applied' : 'refused')
+  }
+  assert.equal(inbox(await sync(member, bound).snapshot())[0]?.data?.['read'], true)
+})
+
+test('H13 a notice disappears when its document closes and returns on reopening', { todo: 'move to main with run sources and issue access' }, async t => {
+  const { owner, member, everybodyJoins, records, sync, store } = await setup(t)
+  await everybodyJoins()
+  await records.notify(owner.id, 'server:runs', runNotice(member))
+  const count = async () => inbox(await sync(member).snapshot()).length
+  for (const visibility of ['Workspace', 'Restricted', 'Workspace']) {
+    await store('documents', 'source', { owner: owner.id, visibility })
+    assert.equal(await count(), visibility === 'Workspace' ? 1 : 0)
+  }
+})
+
+test('H13 the Owner retains notices after a member joins', { todo: 'move to main with run sources' }, async t => {
+  const { owner, member, join, records, sync } = await setup(t)
+  const { id, mutationId, notice } = runNotice(owner)
+  await records.notify(owner.id, 'server:runs', { id, mutationId, notice })
+  const before = inbox(await sync(owner).snapshot())
+  assert.equal(before.length, 1)
+  await join(member, 'Member')
+  assert.deepEqual(inbox(await sync(owner).snapshot()), before)
 })
