@@ -260,7 +260,7 @@ export function Teams() {
           ) },
           { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
           available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
-            ? <Tooltip label="Only its members see this team"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
+            ? <Tooltip label="Only its members can open its issues and projects"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => metaOf(t, issues).numbers.members ?? '-' },
           { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).numbers.issues ?? '-' },
@@ -283,19 +283,19 @@ export function TeamSettings({ id }: { id: string }) {
   const vis = teamVisibility(team)
   if (!team.members) return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : undefined}
+      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : undefined}
       actions={<Button kind="primary" disabled={team.joined} onClick={() => actions.joinTeam?.(team)}>Join team</Button>} />
   )
   const intake = (kind: string) => !feeding ? null : feeding.includes(kind) ? 'Lands here' : 'Off'
   const setVis = (v: string) => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : available('members') ? 'Accessible to all workspace members' : undefined}>
+      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : available('members') ? 'Accessible to all workspace members' : undefined}>
       <SettingsSection className="s-section">
         <SettingsCard flush>
           <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
           <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
-          {available('members') && <SettingsRow icon="sSecurity" label="Visibility" description="Private teams are hidden from everyone else"
+          {available('members') && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
             control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>

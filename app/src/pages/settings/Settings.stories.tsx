@@ -159,7 +159,7 @@ export const SettingsTeam: Story = {
     await expect(await c.findByRole('heading', { level: 1, name: 'Advisory' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
-    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await expect(await c.findByText('Only its members can open its issues and projects')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /^General/ }))
     const edit = await screen.findByRole('dialog', { name: 'Edit team' })
     await waitFor(() => expect(edit).toBeVisible())
