@@ -284,3 +284,26 @@ test('an event or a session takes no replies and clearing the mail mark is a sep
     assert.equal(answer?.status, 'refused')
   }
 })
+
+for (const { name, send } of s.ways) test(`events and session lines carry neither replies nor reactions, ${name}`, async () => {
+  const issue = await holds({ team: 'studio' })
+  const session = next('session')
+  const lines = [
+    { issue, kind: 'event', who: member.accountId, text: 'Created' },
+    { issue, kind: 'event', who: 'legan', text: 'changed status to In Progress' },
+    { issue, kind: 'session', who: 'legan', session },
+  ]
+  const extras = [member, colleague].flatMap(who => [{ replies: [reply('first', who)] }, { reactions: { ok: [who.accountId] } }])
+  const sent = lines.flatMap(entry => extras.map(extra => change('put', 'activity', next('line'), { ...entry, ...extra })))
+  const answers = await send(member, sent)
+  assert.deepEqual(answers.map(one => one.status === 'refused' && one.reason), sent.map(() => 'forbidden'))
+  for (const { id } of sent) assert.equal(await stored('activity', id), null)
+  for (const entry of lines) {
+    const id = next('line')
+    const [made] = await send(member, [change('put', 'activity', id, entry)])
+    assert.equal(made?.status, 'applied')
+    const edits = await send(member, extras.map(extra => change('patch', 'activity', id, extra)))
+    assert.deepEqual(edits.map(one => one.status), extras.map(() => 'refused'))
+    assert.deepEqual((await stored('activity', id))?.data, entry)
+  }
+})

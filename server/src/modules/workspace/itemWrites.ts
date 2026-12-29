@@ -144,6 +144,7 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
   async function activity(m: Mutation, before: Data | null, after: Data) {
     if ((!before || after['issue'] !== before['issue']) && !await open(after['issue'])) return missing
     if (!before && after['kind'] === 'event' && actor.mine(after['who']) && !serverFields.some(key => !absent(after[key]))) {
+      if ('replies' in after || 'reactions' in after) return forbidden
       return { m: { ...m, data: { ...after, who: actor.name } } as Mutation }
     }
     if (!before && after['who'] === 'legan') {
