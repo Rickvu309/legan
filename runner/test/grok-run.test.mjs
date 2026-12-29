@@ -393,9 +393,9 @@ test('a server that refuses a report hears next only of the agents that every se
   const before = machine().told.length
   backend.behave({ knownAgents: null })
   backend.pollModes.push({ status: 400 })
-  await backend.until(() => machine().agentsHeld?.includes('grok'), 15000, 'the next report')
+  await backend.until(() => machine().told.length > before && !machine().told.at(-1).includes('grok'), 15000, 'the next report')
+  assert.equal(machine().agentsHeld, undefined)
   assert.deepEqual(machine().agents.map(({ id }) => id), ['claude', 'codex'])
-  assert.ok(!machine().told.at(-1).includes('grok') && machine().told.length > before)
 })
 
 test('a run of Grok Build goes on to its end while the server doesn’t say that it knows it', UNIX, async t => {
