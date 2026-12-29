@@ -3,7 +3,7 @@ import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.t
 import { getState, useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, said } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
@@ -53,7 +53,7 @@ export function useAccountChoice() {
     const { label } = AGENTS[account.agent]
     const stored = storedOf(account.id)
     const done = await confirmDialog({
-      title: `Disconnect ${label} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
+      title: `${said(`Disconnect ${label}`)} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
       body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on the computer.`,
       onConfirm: async () => {
         try {
