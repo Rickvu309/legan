@@ -367,10 +367,25 @@ const SITE = {
     atRoot('site:build:lab:rest', 'bun run --cwd site build:lab'),
     atRoot('site:browser:rest', 'bun run --cwd site check:browser rest'),
   ],
-  app: [
-    atRoot('site:build:app', 'bun run --cwd site build:preview'),
-    atRoot('site:build:lab:app', 'bun run --cwd site build:lab'),
-    atRoot('site:browser:app', 'bun run --cwd site check:browser app'),
+  sign: [
+    atRoot('site:build:sign', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:sign', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:sign', 'bun run --cwd site check:browser sign'),
+  ],
+  skew: [
+    atRoot('site:build:skew', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:skew', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:skew', 'bun run --cwd site check:browser skew'),
+  ],
+  parts: [
+    atRoot('site:build:parts', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:parts', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:parts', 'bun run --cwd site check:browser parts'),
+  ],
+  move: [
+    atRoot('site:build:move', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:move', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:move', 'bun run --cwd site check:browser move'),
   ],
   stack: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
