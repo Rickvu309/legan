@@ -99,6 +99,12 @@ test('each group of steps of the install check runs in one job on every system, 
   }
   assert.equal(job.match(/macos/g).length, mac.length)
   assert.ok(job.includes('node ci/run.mjs install --only ${{ matrix.part }}\n'))
+  const run = read('run.mjs')
+  assert.ok(run.includes("'tests-builds-1': ['builds-1']"))
+  assert.ok(run.includes("'tests-builds-2': ['builds-2']"))
+  assert.ok(run.includes("'tests-builds-3': ['builds-3']"))
+  assert.equal(run.includes('--test-shard'), false)
+  for (const name of ['builds-1', 'builds-2', 'builds-3']) assert.match(read(`../runner/test/${name}.test.mjs`), /^test\(/m)
 })
 
 test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {
