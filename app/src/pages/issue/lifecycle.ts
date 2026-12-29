@@ -10,6 +10,8 @@ function queues(inbox: AppState['inbox'], reviews: AppState['reviews']) {
   return { inbox, inboxUnread: unreadCount(inbox), reviews, reviewsPending: pendingCount(reviews) }
 }
 
+const withServer = (inbox: AppState['inbox']) => ({ inbox, inboxUnread: unreadCount(inbox) })
+
 export function detachIssue(state: AppState, issue: Issue): { changes: Partial<AppState>; restore: (s: AppState) => Restored | null } {
   const { id } = issue
   const workspace = state.session.workspace
@@ -20,6 +22,7 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
   const feed = state.activity[id]
   const activity = { ...state.activity }
   delete activity[id]
+  const alone = !state.workspace?.isShared
   const removed = {
     favorites: state.favorites.filter(favorite),
     runs: state.runs.filter(belongs),
@@ -32,9 +35,11 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
     issues: state.issues.filter(i => i.id !== id).map(i => children.has(i.id) ? { ...i, parent: null } : i),
     favorites: state.favorites.filter(f => !favorite(f)),
     activity,
-    runs: state.runs.filter(others),
-    agentSessions: state.agentSessions.filter(others),
-    ...queues(state.inbox.filter(others), state.reviews.filter(others)),
+    ...(alone ? {
+      runs: state.runs.filter(others),
+      agentSessions: state.agentSessions.filter(others),
+      ...queues(state.inbox.filter(others), state.reviews.filter(others)),
+    } : withServer(state.inbox.filter(others))),
   }
   function restore(s: AppState): Restored | null {
     if (s.session.workspace !== workspace || !s.retiredIssues?.includes(id) || s.issues.some(i => i.id === id)) return null
@@ -43,9 +48,11 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
       issues: [issue, ...s.issues.map(i => children.has(i.id) && !i.parent ? { ...i, parent: id } : i)],
       favorites: [...s.favorites, ...removed.favorites],
       activity: feed ? { ...s.activity, [id]: feed } : s.activity,
-      runs: [...removed.runs, ...s.runs],
-      agentSessions: [...removed.agentSessions, ...s.agentSessions],
-      ...queues([...removed.inbox, ...s.inbox], [...removed.reviews, ...s.reviews]),
+      ...(alone ? {
+        runs: [...removed.runs, ...s.runs],
+        agentSessions: [...removed.agentSessions, ...s.agentSessions],
+        ...queues([...removed.inbox, ...s.inbox], [...removed.reviews, ...s.reviews]),
+      } : withServer([...removed.inbox, ...s.inbox])),
     }
   }
   return { changes, restore }

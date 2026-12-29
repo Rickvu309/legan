@@ -4,6 +4,7 @@ import { copyWithToast, HealthBadge, Avatar, Button, Crumbs, EmptyState, Icon, I
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { patch, update, useStore } from '../../lib/store.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -97,7 +98,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const st = INITIATIVE_STATUS.find(s => s.id === ini.status) || INITIATIVE_STATUS[1]
   const go = (t: string, write?: string): void => navigate('/initiative/' + ini.id + (t === 'overview' ? '' : '?tab=' + t + (write ? '&compose=' + write : '')))
   const del = () => {
-    update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }))
+    update(s => ({ initiatives: s.initiatives.filter(i => i.id !== ini.id), projects: s.projects.map(p => (p.initiative === ini.id ? { ...p, initiative: null } : p)), ...(!besideOthers(s) && { updates: s.updates.filter(u => !(u.kind === 'initiative' && u.target === ini.id)) }) }))
     toast('Initiative deleted')
     navigate('/initiatives')
   }

@@ -48,3 +48,13 @@ test('Undo leaves alone what the person changed after the delete', () => {
 test('a project that is not there cannot be deleted', () => {
   assert.equal(detachProject(state(), 'missing'), null)
 })
+
+test('beside others the server takes the updates along, so the page sends none of them', () => {
+  const before = { ...state(), workspace: { isShared: true } }
+  const detached = detachProject(before, 'p')
+  assert.ok(detached)
+  assert.equal('updates' in detached.changes, false)
+  const back = detached.restore(apply(before, detached.changes))
+  assert.ok(back && !('updates' in back))
+  assert.ok('projects' in back && 'issues' in back)
+})
