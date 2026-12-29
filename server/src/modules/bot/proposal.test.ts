@@ -1354,3 +1354,23 @@ for (const ending of ['a statement', 'a confirmation', 'another question', 'anot
   assert.equal(c.taken.length, mixed ? 1 : 0)
   assert.equal((await c.history()).filter(entry => entry.text === WHOLE).length, mixed || asked ? 0 : 1)
 })
+
+for (const old of [true, false]) test(`a question ${old ? 'from an answer still being written during the update waits for the whole request' : 'asked after the update, without the mark, accepts a short yes'}`, async t => {
+  const c = await proposing(t)
+  if (old) {
+    await c.db.query("insert into bot_turns (id, account_id, channel, first_at, look_at) values ('turn_before', $1, 'telegram', $2, $2)", [c.accountId, c.platform.clock.now()])
+    await c.db.query("update bot_turns set look_at = $1 where id = 'turn_before'", [c.platform.clock.now()])
+  }
+  await c.propose()
+  const yes = await c.turn('Yes')
+  const reply = await yes.start()
+  if (old) {
+    assert.match(reply, SHORT)
+    await yes.reply('LEGAN_ASKS: Please write the whole request in one sentence?')
+    assert.deepEqual(c.taken, [])
+  } else {
+    assert.match(reply, /goes with it/)
+    await yes.reply('All right.')
+    assert.equal(c.taken.length, 1)
+  }
+})
