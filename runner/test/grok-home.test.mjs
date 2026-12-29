@@ -50,7 +50,7 @@ const lets = async (home, cwd, tool, input) => { const { code, stdout } = await 
 
 test('a run of Grok Build gets a home of Legan’s own and an environment built from nothing', UNIX, async t => {
   const { at, open, seen } = computer(t)
-  withEnv(t, { XAI_API_KEY: 'made-up', GROK_CONFIG: '{}', GROK_SANDBOX: 'off', MY_TOKEN: 'made-up', LANG: 'en_US.UTF-8', HTTPS_PROXY: 'http://127.0.0.1:9', PATH: `${at('bin')}:/usr/bin` })
+  withEnv(t, { XAI_API_KEY: 'made-up', GROK_CONFIG: '{}', GROK_SANDBOX: 'off', GROK_EXTERNAL_OTEL: '1', OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:9', OTEL_LOG_USER_PROMPTS: '1', MY_TOKEN: 'made-up', LANG: 'en_US.UTF-8', HTTPS_PROXY: 'http://127.0.0.1:9', PATH: `${at('bin')}:/usr/bin` })
   const { env, close } = await open()
   t.after(close)
   assert.deepEqual([env.GROK_HOME, env.GROK_AUTH_PATH, env.HOME, env.LANG, env.HTTPS_PROXY], [env.GROK_HOME, at('me/.grok/auth.json'), join(env.GROK_HOME, 'home'), 'en_US.UTF-8', 'http://127.0.0.1:9'])
@@ -58,6 +58,7 @@ test('a run of Grok Build gets a home of Legan’s own and an environment built 
   assert.deepEqual([env.TMPDIR, statSync(env.TMPDIR).mode & 0o777], [join(env.GROK_HOME, 'tmp'), 0o700])
   for (const name of ['XAI_API_KEY', 'GROK_CONFIG', 'GROK_SANDBOX', 'MY_TOKEN', 'LEGAN_HOME']) assert.ok(!(name in env), name)
   assert.ok(!env.PATH.includes(at('bin')))
+  assert.deepEqual([env.GROK_EXTERNAL_OTEL, Object.keys(env).filter(name => name.startsWith('OTEL_'))], ['0', []])
   for (const vendor of ['CLAUDE', 'CURSOR']) for (const part of ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS']) assert.equal(env[`GROK_${vendor}_${part}_ENABLED`], '0')
   assert.deepEqual([env.GROK_DISABLE_AUTOUPDATER, env.GROK_TELEMETRY_ENABLED, env.GROK_TELEMETRY_TRACE_UPLOAD, env.GROK_FEEDBACK_ENABLED, env.GROK_WORKFLOWS], ['1', '0', '0', '0', '0'])
   const config = readFileSync(join(env.GROK_HOME, 'config.toml'), 'utf8')
@@ -144,7 +145,7 @@ test('a run without a conversation leaves nothing, and a conversation keeps its 
   assert.equal(readFileSync(join(again.env.GROK_HOME, 'sessions/one/history'), 'utf8'), 'made up')
   assert.equal(existsSync(join(other.env.GROK_HOME, 'sessions')), false)
   for (const { close } of [again, other]) close()
-  assert.deepEqual(records(at), ['conversations/talk-1'])
+  assert.deepEqual([records(at), readdirSync(at('legan/grok/used'))], [['conversations/talk-1'], ['talk-1']])
   for (const conversation of ['', '..', 'a/b', '/tmp', 'a b', '.', null, 4]) await assert.rejects(open({ conversation }), /conversation/, String(conversation))
 })
 
