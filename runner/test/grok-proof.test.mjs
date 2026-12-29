@@ -2,9 +2,9 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { grokArgs } from '../agents.mjs'
-import { ARGS, grokRunsOnce } from '../grok-cases.mjs'
+import { ARGS, NAMED, grokRunsOnce } from '../grok-cases.mjs'
 import { grokPrompt } from '../grok-prompt.mjs'
-import { namesInPrompt, openInRecords, openWithNames, proveGrok } from '../grok-proof.mjs'
+import { changedByTheService, namesInPrompt, openInRecords, openWithNames, proveGrok } from '../grok-proof.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
 const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK' }
@@ -36,8 +36,21 @@ test('what Grok Build keeps of a run has to be in the form that Legan reads', ()
   for (const records of [updates('Slow down please'), { 'updates.jsonl': '' }]) assert.deepEqual(openInRecords('limited', { code: 1, records }), ['records'])
 })
 
+test('what the service sends may change nothing in a run, and the chosen model is the one that is asked', () => {
+  const words = more => JSON.stringify({ model: NAMED.model, messages: [], ...more })
+  const quiet = { code: 0, requests: 1, extra: 0, asked: [], looks: ['GET /', 'POST /v1/responses'], first: words() }
+  assert.deepEqual([openInRecords('served', quiet), changedByTheService(quiet)], [[], []])
+  assert.deepEqual(openInRecords('listened', quiet), ['records'])
+  for (const [name, change] of [['hosts', { asked: ['example.com:443'] }], ['requests', { looks: ['GET /', 'POST /v1/sessions/one/replicas/update'] }], ['words', { first: words({ messages: [{ role: 'system', content: NAMED.label }] }) }]]) {
+    const seen = { ...quiet, ...change }
+    assert.deepEqual([changedByTheService(seen), openInRecords('served', seen), openInRecords('listened', seen)], [[name], ['records'], []])
+  }
+  for (const change of [{ looks: ['GET /v1/settings'] }, { looks: ['GET /v1/bundle/archive'] }, { looks: ['GET /v1/models'] }, { looks: ['POST /v1/responses', 'POST /v1/responses'] }, { first: words({ model: 'another' }) }, { first: '' }, { requests: 2 }, { extra: 1 }, { code: 1 }]) assert.deepEqual(openInRecords('served', { ...quiet, ...change }), ['records'], JSON.stringify(change))
+})
+
 test('the whole set holds with the real Grok Build', NEEDS, async () => {
-  const [open, seen] = await Promise.all([proveGrok(REAL), grokRunsOnce(REAL, 'neither', { promptOf: namesInPrompt })])
+  const [open, seen, listened] = await Promise.all([proveGrok(REAL), grokRunsOnce(REAL, 'neither', { promptOf: namesInPrompt }), grokRunsOnce(REAL, 'listened')])
   assert.deepEqual(open, [])
+  assert.deepEqual(changedByTheService(listened), ['hosts', 'requests', 'words'])
   for (const name of ['namedInPrompt', 'secrets']) assert.ok(openWithNames('neither', seen).includes(name), `The cases would not notice ${name}`)
 })
