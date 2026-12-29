@@ -22,6 +22,8 @@ type Data = Record<string, unknown>
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+export const isRecordId = (id: unknown): id is string => typeof id === 'string' && RECORD_ID.test(id) && id.isWellFormed()
+
 export const isTooDeep = (m: Mutation): boolean => [m.data, m.from].some(isNestedTooDeep)
 
 function isNestedTooDeep(value: unknown): boolean {
@@ -193,7 +195,7 @@ function validate(m: Mutation): RefusalReason | null {
   if (m.op !== 'put' && m.op !== 'patch' && m.op !== 'delete') return 'invalid_mutation'
   if (m.baseRev !== undefined && !(Number.isSafeInteger(m.baseRev) && m.baseRev >= 0)) return 'invalid_mutation'
   if (typeof m.collection !== 'string' || !COLLECTION.test(m.collection)) return 'invalid_collection'
-  if (typeof m.id !== 'string' || !RECORD_ID.test(m.id) || !m.id.isWellFormed()) return 'invalid_id'
+  if (!isRecordId(m.id)) return 'invalid_id'
   if (isTooDeep(m)) return 'too_deep'
   return null
 }

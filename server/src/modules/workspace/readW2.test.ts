@@ -168,10 +168,10 @@ for (const { collection, field, list, made } of PLACES) {
   test(`a taken id and a named id in ${collection} are answered alike`, async () => {
     const { account, member, add } = await place()
     await add(['teams', 'quiet', team([account], 'invite')], [collection, 'taken', collection === 'teams' ? team([account], 'invite') : project('quiet', [])], ['issues', 'one', { title: 'Agenda', [field]: 'ghost' }])
-    for (const data of [made(member.person), {}]) {
-      const answers = await send(member, [change('put', collection, 'taken', data), change('put', collection, 'ghost', data)])
-      assert.deepEqual(answers.map(plain), [GONE, GONE])
-    }
+    const answers = await send(member, [change('put', collection, 'taken', made(member.person)), change('put', collection, 'ghost', made(member.person))])
+    assert.deepEqual(answers.map(plain), [GONE, GONE])
+    const [named, free] = await send(member, [change('put', collection, 'ghost', {}), change('put', collection, 'free', {})])
+    assert.deepEqual([named?.status, plain(named)], ['refused', plain(free)])
   })
 
   const ownKinds = collection === 'teams' ? ['documents', 'savedViews', 'orgViews'] : ['documents']
@@ -213,6 +213,27 @@ test('a project is judged as it will be stored, whatever the change says it star
   const answers = await send(admin, [change('patch', 'projects', 'two', { lead: null, name: 'Mine' }, { from: { lead: null } })])
   assert.deepEqual(statuses(answers), ['applied'])
   assert.deepEqual((await stored('projects', 'two'))?.data, { ...project(null, [account]), lead: account, name: 'Mine' })
+})
+
+test('a run looks once for the records that name its new ids, and a refused change does not look', async () => {
+  const { account, member, guest } = await place()
+  const own = Array.from({ length: 3 }, (_, n) => change('put', 'savedViews', `view-${n}`, { name: 'View', owner: member.person, shared: 'named' }))
+  assert.deepEqual(new Set(statuses(await send(member, own))), new Set(['applied']))
+  await ws.mutate(account, 'browser', [change('put', 'issues', 'one', { title: 'Agenda', team: 'taken-3' })])
+  const asks = async (by: Reader, changes: readonly Mutation[]) => {
+    let count = 0
+    const answers = await db.tx(tx => send(by, changes, { tx: { ...tx, query: ((text: string, values?: unknown[]) => {
+      if (/workspace_(records|changes)/.test(text) && /as asked\(one\)|as ends|ends as/.test(text)) count++
+      return tx.query(text, values)
+    }) as Tx['query'] } }))
+    return { count, answers: answers.map(refusedAs) }
+  }
+  const makes = (ids: readonly string[], person = member.person) => ids.map(id => change('put', 'teams', id, team([person], 'invite')))
+  assert.deepEqual(await asks(member, makes(['a'])), { count: 2, answers: ['applied'] })
+  assert.deepEqual(await asks(member, makes(['taken-1', 'taken-2', 'taken-3', 'taken-4'])), { count: 2, answers: ['applied', 'applied', 'not_found', 'applied'] })
+  assert.deepEqual(await asks(member, makes(['named'])), { count: 3, answers: ['applied'] })
+  assert.deepEqual(await asks(guest, makes(['b', 'c'], guest.person)), { count: 0, answers: ['not_found', 'not_found'] })
+  assert.deepEqual(await asks(member, [change('put', 'teams', 'd', {}), change('put', 'projects', 'e', {})]), { count: 0, answers: ['forbidden', 'forbidden'] })
 })
 
 test('a long text that says it is unchanged is judged and stored as the text that is stored', async () => {

@@ -6,28 +6,54 @@ const NAMED_IN = {
   teams: { fields: ['team', 'shared', 'visibility'], lists: ['teams'], feed: 'teamActivity' },
   projects: { fields: ['project'], lists: ['projects'], feed: null },
 } as const
-
 const MADE_BY_THEIR_OWNER = ['documents', 'savedViews', 'orgViews']
 
-export async function namedElsewhere(tx: Tx, { workspace, person }: Reader, place: keyof typeof NAMED_IN, id: string): Promise<boolean> {
-  const { fields, lists, feed } = NAMED_IN[place]
-  const names = (data: string) => [...fields.map(field => `${data} ->> '${field}' = $2`), ...lists.map(list => `${data} -> '${list}' ? $2`)].join(' or ')
-  const { rows } = await tx.query(
-    `select 1 from (
-       select r.collection, r.id, r.data from workspace_records r
-       where r.account_id = $1 and not r.deleted and (${names('r.data')} or (r.collection = $4 and r.id = $2))
-       union all
-       select c.collection, c.id, c.data from workspace_records r
-       join workspace_changes c on c.account_id = r.account_id and c.collection = r.collection and c.id = r.id
-       where r.account_id = $1 and r.deleted and (${names('c.data')} or (r.collection = $4 and r.id = $2 and c.data is not null))
-         and not exists (select 1 from workspace_changes later where later.account_id = $1 and later.collection = c.collection and later.id = c.id and later.seq > c.seq and later.data is not null)
-     ) as named
-     where not (named.collection = any($6::text[]) and coalesce(named.data ->> 'owner' = $3, false) and coalesce((
-       select starts_with(made.mutation_id, $5) and made.data ->> 'owner' = $3 from workspace_changes made
-       where made.account_id = $1 and made.collection = named.collection and made.id = named.id order by made.seq limit 1
-     ), false))
-     limit 1`,
-    [workspace, id, person, feed, PERSON_KEYS, MADE_BY_THEIR_OWNER],
+type Hit = { collection: string; id: string; seq: string | null; isOwn: boolean; named: string[] }
+
+const keyOf = ({ collection, id }: Pick<Hit, 'collection' | 'id'>) => `${collection}\0${id}`
+
+const isFeed = (id: string) => `(collection = $4 and id = ${id})`
+
+function hitsSql({ fields, lists }: (typeof NAMED_IN)[keyof typeof NAMED_IN], seq: string): string {
+  const any = [...fields.map(field => `data ->> '${field}' = any($2::text[])`), ...lists.map(list => `data -> '${list}' ?| $2::text[]`)]
+  const one = [...fields.map(field => `data ->> '${field}' = one`), ...lists.map(list => `data -> '${list}' ? one`)]
+  return `select collection, id, ${seq} as seq, coalesce(collection = any($5::text[]) and data ->> 'owner' = $3, false) as "isOwn",
+      array(select one from unnest($2::text[]) as asked(one) where ${[...one, isFeed('one')].join(' or ')}) as named
+    from rows where ${[...any, isFeed('any($2::text[])')].join(' or ')}`
+}
+
+async function madeBy(tx: Tx, { workspace, person }: Reader, hits: readonly Hit[]) {
+  if (!hits.length) return new Map<string, { last: string | null; isMade: boolean }>()
+  const { rows } = await tx.query<{ collection: string; id: string; last: string | null; isMade: boolean }>(
+    `with ends as (
+       select collection, id, min(seq) as first, max(seq) filter (where data is not null) as last from workspace_changes
+       where account_id = $1 and (collection, id) in (select * from unnest($2::text[], $3::text[])) group by collection, id
+     )
+     select ends.collection, ends.id, ends.last, coalesce(starts_with(made.mutation_id, $5) and made.data ->> 'owner' = $4, false) as "isMade"
+     from ends join workspace_changes made on made.seq = ends.first`,
+    [workspace, hits.map(hit => hit.collection), hits.map(hit => hit.id), person, PERSON_KEYS],
   )
-  return rows.length > 0
+  return new Map(rows.map(row => [keyOf(row), row]))
+}
+
+export async function namedElsewhere(tx: Tx, reader: Reader, place: keyof typeof NAMED_IN, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const named = NAMED_IN[place]
+  const asked = [reader.workspace, ids, reader.person, named.feed, MADE_BY_THEIR_OWNER]
+  const live = await tx.query<Hit>(
+    `with rows as not materialized (select collection, id, data from workspace_records where account_id = $1 and not deleted)
+     ${hitsSql(named, 'null')}`,
+    asked,
+  )
+  const gone = await tx.query<Hit>(
+    `with rows as not materialized (
+       select c.collection, c.id, c.seq, c.data from workspace_records r
+       join workspace_changes c on c.account_id = r.account_id and c.collection = r.collection and c.id = r.id
+       where r.account_id = $1 and r.deleted and c.data is not null offset 0
+     )
+     ${hitsSql(named, 'seq')}`,
+    asked,
+  )
+  const known = await madeBy(tx, reader, [...live.rows.filter(hit => hit.isOwn), ...gone.rows])
+  const stands = (hit: Hit) => (hit.seq === null || known.get(keyOf(hit))?.last === hit.seq) && !(hit.isOwn && known.get(keyOf(hit))?.isMade)
+  return new Set([...live.rows, ...gone.rows].filter(stands).flatMap(hit => hit.named))
 }

@@ -81,7 +81,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const results: MutationResult[] = []
   for (const run of inRuns(allowed)) {
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
-    const places = placeWritesIn(tx, reader, membership)
+    const places = placeWritesIn(tx, reader, membership, run)
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
       rule: async (m, stored) => (documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }),

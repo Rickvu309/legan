@@ -2,7 +2,7 @@ import { newId, type Clock, type Tx } from '../../platform/index.ts'
 import { moveInTeam, profileWrite, projectWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
 import type { Rule } from './documentWrites.ts'
 import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
-import { applyBatch } from './mutate.ts'
+import { applyBatch, isRecordId } from './mutate.ts'
 import { recordTooLarge } from './limits.ts'
 import { namedElsewhere } from './namedPlaces.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
@@ -33,12 +33,13 @@ export const isRuled = (collection: string) => RULED.includes(collection)
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
+export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, run: readonly Mutation[]) {
   const { workspace } = reader
   const actor = { ...reader, role: membership.role, sole: membership.sole }
   let opened: ReturnType<typeof gateIn> | undefined
   const gate = () => (opened ??= gateIn(tx, reader, async () => membership))
   const files = projectFilesIn(tx, reader, gate)
+  const namedIds = new Map<string, ReturnType<typeof namedElsewhere>>()
   const changedTeams = new Map<string, { id: string; before: Data }>()
 
   let teams: ReturnType<typeof readTeams> | undefined
@@ -51,6 +52,13 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
       const place = placeOf(data)
       return place ? [[id, place] as const] : []
     }))
+  }
+
+  async function isNamedElsewhere(collection: typeof TEAMS | typeof PROJECTS, id: string) {
+    const isAsked = (m: Mutation) => m.op === 'put' && m.collection === collection && isRecordId(m.id)
+    const named = namedIds.get(collection) ?? namedElsewhere(tx, reader, collection, [...new Set(run.filter(isAsked).map(m => m.id))])
+    namedIds.set(collection, named)
+    return (await named).has(id)
   }
 
   async function heldIn(field: 'team' | 'project', id: string) {
@@ -88,10 +96,9 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
       if (removed.kind === 'refused') return { refused: removed.as === 'missing' ? 'not_found' : m.op === 'put' ? 'forbidden' : 'deleted' }
       if (m.op !== 'put') return { refused: 'deleted' }
     }
-    const madePlace = !row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) ? m.collection : null
-    if (madePlace && await namedElsewhere(tx, reader, madePlace, m.id)) return { refused: 'not_found' }
     const decision = await decisionOn(asked)
     if (decision.kind === 'refused') return { refused: decision.as === 'missing' ? 'not_found' : 'forbidden' }
+    if (!row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) && await isNamedElsewhere(m.collection, m.id)) return { refused: 'not_found' }
     if (m.op === 'delete' || !data) return { m }
     if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
     if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)
