@@ -132,6 +132,7 @@ export const pidsIn = text => text.split('\n').filter(Boolean).map(said => {
   if (!/^[1-9]\d*$/.test(said)) throw new Error(`${JSON.stringify(said)} is not the number of a process`)
   return Number(said)
 })
+export const wholeLines = file => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1).filter(Boolean) : []
 export const hasPid = file => existsSync(file) && readFileSync(file, 'utf8') !== ''
 export function pidIn(file) {
   const pids = pidsIn(readFileSync(file, 'utf8'))
