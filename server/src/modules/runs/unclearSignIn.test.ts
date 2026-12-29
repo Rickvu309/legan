@@ -5,6 +5,8 @@ import { account, bench, MARK } from './testing/router.ts'
 
 const NAMED = [account('claude', MARK), account('codex', null)]
 const UNCLEAR = [account('claude', MARK), account('codex', null, { fingerprint: null })]
+const KEY = [account('claude', MARK), account('codex', null, { method: 'api_key', fingerprint: null })]
+const KEY_TEXT = 'Legan uses Codex with a ChatGPT account, not with an API key yet.'
 const TEXT = 'Codex on “laptop” doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.'
 
 async function world(t: TestContext, router: boolean, accounts: unknown[]) {
@@ -27,6 +29,15 @@ for (const router of [true, false]) {
     const kept = await s.run(waiting.id)
     assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', 'codex', TEXT])
     assert.ok((await s.given(NAMED)).includes(waiting.id))
+  })
+
+  test(`${said}, work that waits with an API key says which account Legan needs`, async t => {
+    const s = await world(t, router, KEY)
+    const waiting = await s.startCodex()
+    assert.deepEqual(await s.given(KEY), [])
+    await s.settled()
+    const kept = await s.run(waiting.id)
+    assert.deepEqual([kept.state, kept.agent, kept.queuedReason], ['queued', 'codex', KEY_TEXT])
   })
 
   test(`${said}, a run handed out just before isn’t given again once its sign-in no longer says which account it is`, async t => {

@@ -8,7 +8,8 @@ import { settingFor } from './setting.ts'
 import { account, AGENTS, bench, MARK, REPO } from './testing/router.ts'
 import { readyForTurn } from './turn.ts'
 
-const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then send this again.'
+const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then stop this work and '
+const NEXT = { true: 'run it again.', false: 'send a new message.' }
 const [CLAUDE, CODEX] = [account('claude', MARK), account('codex', null)]
 const ready = (id: AgentId) => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer)
 const place = (agent: AgentId): SourcePlace => ({ source: `${agent}/mark/one`, own: 'agac_1/1', agent, label: 'm•••@e•••.com', machine: 'desk', machineName: 'Desk', owner: 'acct_me', state: 'ready', on: true, shares: false })
@@ -70,7 +71,7 @@ for (const router of [true, false]) {
     const waits = await s.start()
     await s.settled()
     const shown = await s.run(waits.id)
-    assert.deepEqual([shown.agent, shown.state, shown.queuedCause, shown.queuedReason], ['claude', 'queued', 'agent_not_ready', SAYS])
+    assert.deepEqual([shown.agent, shown.state, shown.queuedCause, shown.queuedReason], ['claude', 'queued', 'agent_not_ready', SAYS + NEXT[`${router}`]])
     assert.deepEqual(await s.poll(desk, [CODEX], [], ONLY_CODEX), [])
     await s.set({ agent: 'codex' })
     assert.equal((await s.start()).agent, 'codex')
