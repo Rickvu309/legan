@@ -14,6 +14,8 @@ test('the question before logging out names what is unsent the way its own page 
     'comment:ENG-1': 'An unfinished comment on ENG-1', 'comment:ENG-1:tool': 'Inputs for a tool on ENG-1', 'reply:c-1': 'An unfinished reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'work:new-issue': 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
     'factory:comment:requirement:r-1': 'An unfinished comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'An unfinished comment on REQ-1', 'factory:reply:c-2': 'An unfinished reply to a comment',
     'factory:edit:workOrders:w-1': 'An unfinished edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An unfinished edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
+    'factory:field:projects:p:name': 'An unfinished edit to “Untitled”', 'factory:field:projects:p-9:summary': 'An unfinished edit to a project', 'factory:field:factoryPhases:phs-1:name': 'An unfinished edit to a phase',
+    'factory:comment-edit:c-1:m-1': 'An unfinished edit to a comment', 'factory:title:requirement:f-1': 'An unfinished title',
     'attempt:a-1:answer': 'An answer to Legan', 'factory:p': 'A message to Legan', 'factory-chat:p': 'A message to Legan',
   }
   for (const [id, name] of Object.entries(names)) assert.equal(named(id), name, id)
