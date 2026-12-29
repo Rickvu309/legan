@@ -697,11 +697,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   type Starter = AccountId | 'anybody' | null
 
-  const openTo = async (accountId: AccountId, starter: Starter, ids: readonly string[], { tx }: { tx?: Tx } = {}): Promise<ReadonlySet<string>> => {
-    if (starter === 'anybody' || !starter || !ids.length) return new Set(starter ? ids : [])
-    const open = (current: Tx) => records.openTo(current, { workspace: accountId, person: starter }, ids)
-    return tx ? open(tx) : db.tx(open)
-  }
+  const openTo = async (accountId: AccountId, starter: Starter, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>> =>
+    starter === 'anybody' || !starter ? new Set(starter ? ids : []) : records.openTo({ workspace: accountId, person: starter }, ids, options)
 
   const starterOf = async (tx: Tx, accountId: AccountId, runId: string): Promise<Starter> => (await runs.askedBy(tx, accountId, runId as RunId))?.person ?? null
 
