@@ -224,7 +224,11 @@ export function VirtualList<T>({
     atEnd.current.measures = measures.current
     if (pending || !uneven || !on || !listRef.current) return
     const scroller = scrollerOf(listRef.current)
-    const follow = () => { if (!settled && atEnd.current.on) scroller.scrollTop = scroller.scrollHeight }
+    const follow = () => {
+      if (settled || !atEnd.current.on) return
+      scroller.scrollTop = scroller.scrollHeight
+      seen.current.top = scroller.scrollTop
+    }
     follow()
     update()
     follow()
