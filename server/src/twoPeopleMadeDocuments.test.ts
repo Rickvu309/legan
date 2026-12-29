@@ -392,6 +392,20 @@ test('a change that not everybody who opens the document may see goes into one c
   assert.match((await stored(common)).text, /Whippance/)
 })
 
+test('a member and the Owner continue in their copies with long conversation and document ids', async () => {
+  desks.set(owner, await deskFor(owner))
+  const documentId = await page('shared-' + 'd'.repeat(65))
+  for (const who of [owner, member]) {
+    const asked = { sessionId: fresh() + 's'.repeat(65), documentId }
+    const secret = await source(fresh(), { visibility: 'Only you' }, who)
+    const first = await edits(who, { ...asked, sources: [secret] }, text => `${text}\n\nFirst Sandown.\n`)
+    await edits(who, asked, text => `${text}\n\nSecond Sandown.\n`)
+    const copy = `doc-${first.id}`
+    assert.equal(await versionsOf(copy), 2)
+    assert.match((await stored(copy)).text, /First Sandown.*Second Sandown/)
+  }
+})
+
 test('two people in one conversation each continue in their own copy of the same document', async () => {
   const access = [member, colleague].map(({ accountId: person }) => ({ person, role: 'Can view' }))
   const documentId = await page('shared-chat', { visibility: 'Restricted', team: null, access }, owner)
