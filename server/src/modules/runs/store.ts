@@ -237,6 +237,7 @@ type RunRow = {
   agreed_from: string | null
   instead_of: string[] | null
   used_web: boolean | null
+  given_again: boolean
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -751,11 +752,11 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of, used_web, given_again`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'used_web', 'given_again',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late'])
@@ -1604,7 +1605,10 @@ function ownCost(cost: number | null, reported: Reported | null, before: readonl
   return cost < earlier ? cost : Number((cost - earlier).toFixed(8))
 }
 
-const usedWebIn = (event: IncomingEvent | undefined): boolean | null => (typeof event?.['usedWeb'] === 'boolean' ? event['usedWeb'] : null)
+const usedWebIn = (row: Pick<RunRow, 'given_again'>, event: IncomingEvent | undefined): boolean | null => {
+  const said = event?.['usedWeb']
+  return said === true || (said === false && !row.given_again) ? said : null
+}
 
 async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   const reported = reportedTokens(tokens)
@@ -3321,7 +3325,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         }
         const next = lease()
         const shown = unconfirmed(row)
-        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
+        Object.assign(row, { lease_hash: next.hash, lease_expires_at: next.expires, confirmed_at: null, offered_at: at, given_again: true, agent_model: droppedModel(row, poll.agents), ...(own && { sign_in: own.used }) })
         if (shown) await save(tx, row)
         else await show(tx, row, false)
         commands.push({ type: 'run', run: spec(row, next.token, await movedFiles(tx, row), poll.agents, poll.version, { tools: await toolsFor(tx, row, poll), proxy: grant?.proxy ?? null, signIn: expects(row), hub, own: own?.local ?? null, material: material.text }) })
@@ -3420,7 +3424,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
           const next = lease()
-          Object.assign(row, { state: 'running', sign_in: own?.used ?? signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
+          Object.assign(row, { state: 'running', sign_in: own?.used ?? signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, given_again: row.given_again || row.claimed_at !== null, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })
           if (row.turn) await tx.query(`update runs_runs set state = 'running', prompt = $2 where id = $1`, [row.id, row.prompt])
           await chooseSession(tx, row, poll.machineId)
           await show(tx, row, true)
@@ -3529,7 +3533,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const spent = { ...row, agent_session_id: next.session ?? row.agent_session_id, cost_usd: num(end['costUsd']) }
     await takeSpent(tx, spent, end['tokens'])
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
-    if (!row.used_web) row.used_web = usedWebIn(end)
+    if (!row.used_web) row.used_web = usedWebIn(row, end)
     await show(tx, row, false)
     await wake.notify(tx, row.account_id)
     logFor(row).info('runs.late_taken', { type: end.type, files: next.end.files?.length ?? 0 })
@@ -3610,7 +3614,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended) await takeSpent(tx, row, heard.at(-1)?.['tokens'])
-      if (ended) row.used_web = usedWebIn(heard.at(-1))
+      if (ended) row.used_web = usedWebIn(row, heard.at(-1))
       if (ended && row.state === 'done' && rules.hasMoreResults && !row.work && !row.turn && (row.result_files.length || (await rules.hasMoreResults(tx, row.account_id, row.id)))) row.saving_since = now
       const looked = ended && (row.state === 'done' || row.state === 'waiting_input') && rules.namedFiles && heardFiles(row.read, heard.at(-1)?.['read'])
       if (looked) await platform.outbox.add(tx, FILES_LOOKED_TOPIC, row.id, { order: 'none', account: row.account_id, run: row.id } satisfies FilesLooked)

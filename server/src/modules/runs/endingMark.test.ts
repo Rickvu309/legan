@@ -203,7 +203,7 @@ test('the same run given out again after its conversation is gone starts without
   assert.equal(again?.id, run.id)
   assert.equal(await markOf(s, run.id), UNKNOWN)
   await s.end({ id: run.id, lease: again!.leaseToken }, NO)
-  assert.equal(await markOf(s, run.id), NO)
+  assert.equal(await markOf(s, run.id), UNKNOWN)
 })
 
 test('an ending that comes late keeps its mark and never lowers one that is there', async () => {
