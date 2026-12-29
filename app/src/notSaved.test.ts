@@ -100,6 +100,7 @@ const CHANGES: [string, Record<string, unknown>, string][] = [
   ['projects', { targetDate: '2027-01-08' }, 'Your change to the project “Harbour” wasn’t saved.'],
   ['documents', { project: 'p1' }, 'Your change to the document “Plan” wasn’t saved.'],
   ['projects', { comments: [{ id: 'c1', who: 'mv', text: 'On time' }] }, 'Your change to the project “Harbour” wasn’t saved.'],
+  ['documents', { parent: 'doc2' }, 'Your change to the document “Plan” wasn’t saved.'],
 ]
 
 for (const [collection, fields, words] of CHANGES) {
@@ -170,7 +171,7 @@ test('a change that is told in another place, or that no person made, is not tol
   const said: string[] = []
   let tell: Parameters<Parameters<typeof tellNotSaved>[0]['onRefused']>[0] = () => {}
   tellNotSaved({ onRefused: fn => { tell = fn; return () => {} } }, () => null, text => said.push(text))
-  for (const [collection, data] of [['issues', { title: 'New' }], ['projects', { status: 'done' }], ['documents', { body: [] }], ['documents', { parent: 'doc2' }], ['documents', { viewed: 1 }], ['documents', { updated: 'Dec 29', touched: 1 }], ['feedback', { title: 'New' }], ['storeValues', { value: [] }], ['storeOrder', { ids: [] }], ['activity', { replies: [] }]] as const) {
+  for (const [collection, data] of [['issues', { title: 'New' }], ['projects', { status: 'done' }], ['documents', { body: [] }], ['documents', { viewed: 1 }], ['documents', { updated: 'Dec 29', touched: 1 }], ['feedback', { title: 'New' }], ['storeValues', { value: [] }], ['storeOrder', { ids: [] }], ['activity', { replies: [] }]] as const) {
     tell({ op: 'patch', collection, id: 'recents', data })
     await setImmediate()
   }

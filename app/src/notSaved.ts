@@ -25,7 +25,7 @@ const VALUES = new Map([['settings', 'Settings'], ['favorites', 'Favorites']])
 const TOLD_ELSEWHERE = new Map([
   ['issues', ['title', 'status', 'description', 'priority', 'assignee']],
   ['projects', ['name', 'status']],
-  ['documents', ['parent', 'body', 'slides', 'design']],
+  ['documents', ['body', 'slides', 'design']],
 ])
 
 const BY_LEGAN = ['updated', 'touched', 'viewed']
