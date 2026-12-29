@@ -20,7 +20,7 @@ test('the lane without --only is its parts and nothing else, so no step is lost 
   assert.ok(!runnable('no-such-part'))
 })
 
-test('the pages part runs every script of the check of site/, and both groups of its browser check', () => {
+test('the pages part runs every script of the check of site/, and each group of its browser check', () => {
   const commands = JSON.parse(read('site/package.json')).scripts
   const steps = name => {
     const parts = commands[name].split(' && ').map(command => /^bun run ([\w:]+)$/.exec(command)?.[1])
@@ -48,7 +48,7 @@ test('the two halves of the stack tests take the same files and the same pattern
 test('the browser check refuses a group it does not have', () => {
   const refused = spawnSync(process.execPath, [join(root, 'site/scripts/check-browser.mjs'), 'no-such-group'], { encoding: 'utf8' })
   assert.deepEqual([refused.status, refused.stdout], [2, ''], refused.stderr)
-  assert.match(refused.stderr, /^Usage: .*\[public\|app\]/)
+  assert.match(refused.stderr, /^Usage: .*\[home\|read\|rest\|app\]/)
 })
 
 test('the site job takes its parts from the change map', () => {
@@ -59,4 +59,10 @@ test('the site job takes its parts from the change map', () => {
   assert.ok(job.includes('run: exec node ci/run.mjs site --only "$PART"'))
   assert.ok(job.includes('PART: ${{ matrix.part }}'))
   assert.ok(job.includes('fail-fast: false'))
+  assert.ok(job.includes("browser: ${{ matrix.part != 'stack' && matrix.part != 'pages' && 'true' || 'false' }}"))
+  for (const part of PARTS) {
+    const start = body.indexOf(`\n  ${part}: [\n`)
+    const steps = body.slice(start, body.indexOf('\n  ],', start))
+    assert.equal(steps.includes('check:browser'), part !== 'pages' && part !== 'stack', part)
+  }
 })

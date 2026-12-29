@@ -540,10 +540,10 @@ jobs:
       - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
-          browser: ${{ matrix.part == 'pages' && 'true' || 'false' }}
+          browser: ${{ matrix.part != 'stack' && matrix.part != 'pages' && 'true' || 'false' }}
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server-site
-          save-cache: ${{ matrix.part == 'pages' && 'true' || 'false' }}
+          save-cache: ${{ matrix.part == 'home' && 'true' || 'false' }}
       - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
