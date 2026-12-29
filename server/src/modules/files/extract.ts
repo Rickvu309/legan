@@ -13,7 +13,7 @@ const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
 
 const HERE = import.meta.dirname
 export const READER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const READER_ARGS: readonly string[] = confined(join(HERE, 'extract-process.ts'), import.meta.resolve('unpdf'), READER_HEAP_MB)
+export const READER_ARGS: readonly string[] = confined(join(HERE, process.env['LEGAN_BUILT_READER'] === '1' ? 'extract-process.built.js' : 'extract-process.ts'), import.meta.resolve('unpdf'), READER_HEAP_MB)
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
