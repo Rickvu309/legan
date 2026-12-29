@@ -225,6 +225,30 @@ export const EmptySearch: Story = {
   },
 }
 
+export const NoIssuesYet: Story = {
+  name: 'Open issue in an empty workspace says that there is none yet',
+  parameters: { controls: { disable: true } },
+  render: ({ onSelect, ...args }) => (
+    <CommandMenu {...args} items={[
+      { id: 'new-issue', group: 'Issues', label: 'Create new issue…', icon: 'plus', onSelect: () => onSelect('new-issue') },
+      { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…', empty: 'No issues yet', children: [] },
+    ]} />
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('combobox'))
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(canvas.getByRole('status')).toHaveTextContent('No issues yet')
+    await expect(canvas.queryAllByRole('option')).toHaveLength(0)
+    await userEvent.keyboard('{Backspace}')
+    await expect(canvas.queryByText('No issues yet')).not.toBeInTheDocument()
+    await expect(canvas.getAllByRole('option')).toHaveLength(2)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(canvas.getByRole('status')).toHaveTextContent('No issues yet')
+    await expect(args.onClose).not.toHaveBeenCalled()
+  },
+}
+
 export const SearchWithoutAccents: Story = {
   name: 'Search without accents',
   parameters: { controls: { disable: true }, docs: { description: { story: 'The search ignores accents and reads đ as d. The highlight starts on the first row that holds the letters as typed, else on the first row found.' } } },
