@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
+import { watchAccounts } from '../accounts.mjs'
 import { bootOf, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
 import { calls } from './fake-agents.mjs'
@@ -260,13 +261,16 @@ async function doubted(t, grokMs) {
 }
 
 test('while the account of a working run is in doubt no other work starts with it, and the same account lets it start', UNIX, async t => {
-  const { dir, backend, first, queue, over } = await doubted(t, { giveUpMs: 60_000 })
+  const { dir, home, commands, backend, first, queue, over } = await doubted(t, { giveUpMs: 60_000 })
   const [second, left] = ['two', 'three'].map(folder => queue({ folder }))
   const other = queue({ agent: 'claude', folder: 'four' })
   assert.equal((await over(other)).at(-1).type, 'done')
   backend.askStop(left.id)
   assert.equal((await over(left)).at(-1).type, 'stopped')
-  await sleep(500)
+  for (const turn of ['first', 'second', 'third']) {
+    const ofItsOwn = await watchAccounts({ commands, home, grokMs: DOUBT }).problem('grok', undefined, AbortSignal.timeout(60_000))
+    assert.equal(ofItsOwn.reason, 'account_unnamed', `a work that asks for itself now would fail, the ${turn} time`)
+  }
   assert.deepEqual([types(backend.events(second.id)), calls(dir, 'grok').length], [[], 1])
   account(join(dir, 'account'))
   assert.equal((await over(second)).at(-1).type, 'done')
