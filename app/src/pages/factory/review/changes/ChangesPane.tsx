@@ -3,7 +3,7 @@ import { Button, EmptyState, Icon, useHotkey } from '../../../../design-system/i
 import { LINE_LIMIT, type ChangeEntry } from './entries.ts'
 import { HUNK_HEAD, CODE_PAD, lastAtOrBefore, layoutChanges, ROW, type EntryLayout } from './layout.ts'
 import { safeEnd, squeezed, visibleText, type LineKind, type PatchHunk, type PatchLine } from './parse.ts'
-import { ChangeCounts, FilePath, shortPath, VisibleText, WholeLineDialog, type WholeLine } from './parts.tsx'
+import { ChangeCounts, FilePath, RenamedFrom, shortPath, VisibleText, WholeLineDialog, type WholeLine } from './parts.tsx'
 import { Unnamed } from '../Unnamed.tsx'
 import { LoadingLines, PaneHead, PatchNotice } from './PaneHead.tsx'
 import { useChanges, type ChangesInput } from './useChanges.ts'
@@ -134,7 +134,7 @@ const File = memo(function File({ id, entry, layout, top, unnamed, from, to, onT
     <>
       {folds && <Icon name="chevronDown" className={'diffv-chev chev' + (open ? '' : ' shut')} />}
       <span className="fac-cg-file-path">
-        {entry.from && <><FilePath path={entry.from} /><span className="fac-cg-arrow" aria-hidden="true">→</span><span className="sr-only"> to </span></>}
+        {entry.from && <RenamedFrom path={entry.from} />}
         <FilePath path={entry.path} />
       </span>
       <span className="fac-cg-file-meta">

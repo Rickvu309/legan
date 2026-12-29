@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { builtSize, draftOf, draftSize, draftTitle, finishedSlides, plainLabel, slideTitles } from './resultDraft.ts'
+import { resultLine, builtSize, draftOf, draftSize, draftTitle, finishedSlides, plainLabel, slideTitles } from './resultDraft.ts'
 
 const step = (id: string, label: string, body?: string, state: 'active' | 'done' = 'active', tool = 'Write') => ({ id, runId: 'r1', type: 'action' as const, ...(body !== undefined && { body }), action: { tool, label, state, detail: '' } })
 
@@ -81,4 +81,21 @@ test('counts finished slides when the server says which are, and slides so far w
   assert.equal(builtSize({ slides, waiting: true }, false), 'Waiting for a free place')
   assert.equal(builtSize(null, false), 'Planning the slides', 'before the first slide the card says what is going on')
   assert.equal(builtSize(null, true), null, 'a change to a deck that exists is not a new plan')
+})
+
+test('a saved result shares its turn with the result still to come', () => {
+  const files = [{ path: 'report.md' }, { path: 'deck.json' }]
+  const document = { kind: 'document' as const }, deck = { kind: 'deck' as const }
+  for (const [saved, kind] of [[document, 'deck'], [deck, 'document']] as const) {
+    assert.equal(resultLine([saved], files, true), 'Saving the ' + kind + '…')
+    assert.equal(resultLine([saved], files, false), 'The ' + kind + ' wasn’t saved.')
+  }
+  assert.equal(resultLine([document, deck], files, false), '')
+  assert.equal(resultLine([document], [files[0]!], true), '')
+  assert.equal(resultLine([deck], [], true, true), '')
+  assert.equal(resultLine([document], [files[0]!], true, true), 'Saving the deck…')
+  assert.equal(resultLine([document], [], true), 'Saving another result…')
+  assert.equal(resultLine([deck], [], false), 'Another result wasn’t saved.')
+  assert.equal(resultLine([], files, true), 'Saving the result…')
+  assert.equal(resultLine([], files, false), 'The result wasn’t saved as a document.')
 })

@@ -5,6 +5,7 @@ import { devNull } from 'node:os'
 import { join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { capture } from './checks.mjs'
+import { namesOf } from './facts.mjs'
 import { validFolder } from './files.mjs'
 
 const MAX_COPIES = 50
@@ -18,7 +19,7 @@ const PACKAGE_LISTS = new RegExp(`(?:^|/)(?:${[
   String.raw`gradle\.lockfile`, String.raw`libs\.versions\.toml`, String.raw`[^/]+\.(?:cs|fs|vb)proj`, String.raw`packages\.lock\.json`, String.raw`mix\.(?:exs|lock)`, String.raw`pubspec\.(?:yaml|lock)`, String.raw`Package\.(?:swift|resolved)`,
 ].join('|')})$`)
 
-export const packageLists = files => [...new Set(files.flatMap(({ path, from }) => from ? [from, path] : [path]))].filter(path => PACKAGE_LISTS.test(path))
+export const packageLists = files => [...new Set(files.flatMap(namesOf))].filter(path => PACKAGE_LISTS.test(path))
 
 const held = new Map()
 export const isHeld = dir => held.has(dir)

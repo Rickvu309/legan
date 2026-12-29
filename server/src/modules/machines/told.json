@@ -12,6 +12,7 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "agents": "Which agents are installed",
+      "agentsHeld": "Which agents are installed",
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
       "stopping": "which of them it was told to stop",

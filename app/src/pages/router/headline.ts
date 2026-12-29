@@ -1,6 +1,6 @@
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
 
 type Headline = { title: string; text: string }
@@ -20,7 +20,7 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
   const on = (state: AgentAccount['state']) => accounts.filter(account => account.state === state && open.some(computer => computer.id === account.machine))
   const [off] = on('disconnected')
   if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
-  if (usable.length) return { title: 'Your AI needs a fix', text: 'Open a computer’s page to see what stops Claude Code or Codex there.' }
+  if (usable.length) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent()} there.` }
   const key = on('expired').find(account => !PEOPLE.has(account.method))
   if (key) return { title: `Replace a key for ${AGENTS[key.agent].label}`, text: `The key or token on ${open.find(computer => computer.id === key.machine)!.name} has expired. Replace it there.` }
   const signs = open.filter(computer => !computer.updateAvailable || accounts.some(account => account.machine === computer.id))
@@ -28,12 +28,13 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
     title: open.length === 1 ? `Legan on ${open[0]!.name} is out of date` : 'Legan is out of date on your computers',
     text: 'It updates by itself when it isn’t working, then your accounts show here.',
   }
-  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: 'Sign in to Claude Code or Codex to start work.' }
+  return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: `Sign in to ${anyAgent()} to start work.` }
 }
 
-export function headlineOf(computers: readonly Computer[], accounts: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
+export function headlineOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
+  const accounts = every.filter(({ agent }) => knowsAgent(agent))
   const [first] = computers
-  if (!first) return { title: 'Add your first computer', text: 'Legan runs your work on a computer where you’ve signed in to Claude Code or Codex.' }
+  if (!first) return { title: 'Add your first computer', text: `Legan runs your work on a computer where you’ve signed in to ${anyAgent()}.` }
   const online = computers.filter(computer => computer.status === 'online')
   if (!online.length) return computers.length === 1
     ? { title: `${first.name} is offline`, text: 'Wake it, or start Legan on it again.' }

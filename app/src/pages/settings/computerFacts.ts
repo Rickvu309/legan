@@ -1,8 +1,8 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
-import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, can, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -22,7 +22,13 @@ export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: strin
   return agent ? agent.problem ?? null : 'missing'
 }
 
-const readyIds = (computer: Computer) => AGENT_IDS.filter(id => !problemOf(computer, id))
+const quietlyMissing = (computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): boolean => AGENTS[id].byChoice && problemOf(computer, id) === 'missing'
+
+export const notHereYet = (computer: { os?: string | undefined }, id: AgentId): boolean => isWindows(computer) && !can(id, 'windows')
+
+export const agentsShown = (computer: Partial<Pick<Computer, 'agents' | 'os'>>): AgentId[] => AGENT_IDS.filter(id => !quietlyMissing(computer, id) && !notHereYet(computer, id))
+
+const readyIds = (computer: Computer) => agentsShown(computer).filter(id => !problemOf(computer, id))
 
 const NO_FAULT: ReadonlySet<string> = new Set(['signed_out', 'missing'])
 
@@ -32,7 +38,7 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
   if (!readyIds(computer).length && !readyWithoutSignIn(list, { machine: computer.id }).length) {
-    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
+    const holdsReady = agentsShown(computer).every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
@@ -66,9 +72,9 @@ export function updateWords(computer: Partial<Pick<Computer, 'notTaken' | 'runne
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function agentWords(computer: Computer, list: readonly Account[]): string {
-  const works = AGENT_IDS.filter(id => !problemOf(computer, id) || readyWithoutSignIn(list, { machine: computer.id, agent: id }).length)
+  const works = agentsShown(computer).filter(id => !problemOf(computer, id) || readyWithoutSignIn(list, { machine: computer.id, agent: id }).length)
   const ready = works.map(id => AGENTS[id].label)
-  const rest = AGENT_IDS.flatMap(id => {
+  const rest = agentsShown(computer).flatMap(id => {
     const problem = works.includes(id) ? null : problemOf(computer, id)
     return problem ? [`${AGENTS[id].label} ${problemWords(problem).toLowerCase()}`] : []
   })

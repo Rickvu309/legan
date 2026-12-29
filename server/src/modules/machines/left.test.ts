@@ -68,7 +68,7 @@ test('a window is kept with its name, the share used, its reset time and the tim
 })
 
 test('what makes no sense is left out, and the rest of the report still counts', () => {
-  assert.deepEqual(readableLeft([said(5), said(101), said(-1), said(1.5), said(5, { window: 'Five hour!' }), said(5, { agent: 'grok' }), said(5, { agoMs: -1 }), 7, null]), [said(5)])
+  assert.deepEqual(readableLeft([said(5), said(101), said(-1), said(1.5), said(5, { window: 'Five hour!' }), said(5, { agent: 'somebody' }), said(5, { agoMs: -1 }), 7, null]), [said(5)])
   assert.deepEqual(readableLeft([said(5, { resetsAt: 'soon' })]), [said(5, { resetsAt: null })])
   for (const value of [undefined, null, 'text', {}]) assert.deepEqual(readableLeft(value), [])
 })

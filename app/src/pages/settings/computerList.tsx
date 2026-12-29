@@ -5,7 +5,7 @@ import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useDates } from './dates.ts'
-import { NOT_WINDOWS, ON_WINDOWS, isWindows, notTakenWords, problemWords } from './computerFacts.ts'
+import { NOT_WINDOWS, ON_WINDOWS, agentsShown, isWindows, notTakenWords, problemWords } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -99,11 +99,11 @@ function Agents({ computer }: { computer: Listed }) {
   const accounts = useAccounts()
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
-      <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {AGENT_IDS.map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
+      <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {agentsShown({}).map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
     </div>
   )
   const notTaken = notTakenWords(computer)
-  const lines = AGENT_IDS.map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0])])
+  const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0])])
   return (
     <ul className="pc-agents">
       {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : 'pending'} /></span><span>{line.text}</span></li>)}
@@ -163,7 +163,7 @@ export function AgentList({ computers = [] }: { computers?: Listed[] }) {
   const accounts = useAccounts()
   return (
     <SettingsCard flush className="pc-list">
-      {AGENT_IDS.map(id => {
+      {AGENT_IDS.filter(id => computers.some(computer => agentsShown(computer).includes(id)) || (!computers.length && agentsShown({}).includes(id))).map(id => {
         const line = agentLine(computers, id, accounts)
         return (
           <SettingsRow key={id} className="pc-device" icon={<Icon name="bot" size={16} />} label={AGENTS[id].label} description={line.note}>

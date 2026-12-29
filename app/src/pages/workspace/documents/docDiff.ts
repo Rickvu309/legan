@@ -16,7 +16,7 @@ const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'cal
 
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
   : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
-const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'picture' ? '\u0000' + b.file : '')
+const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'picture' ? '\u0000' + b.file : b.type === 'table' && b.chartKind ? '\u0000' + b.chartKind : '')
 const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
 function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {

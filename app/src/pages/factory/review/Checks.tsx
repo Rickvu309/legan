@@ -41,7 +41,7 @@ function Touched({ touched, left = 0 }: { touched: readonly TouchedFile[]; left?
   return (
     <section className="fac-rv-touched" aria-label="Tests and checks in this change">
       <h3 className="fac-rv-label">Tests and checks in this change</h3>
-      <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
+      <ul>{shown.map(({ path, how }) => <li key={`${path}:${how}`}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
       {more}
       <NotListed n={left} />
     </section>
