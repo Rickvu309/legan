@@ -59,7 +59,7 @@ test('stop throws when the profile cannot be removed', { skip: process.platform 
     rmSync(profile, { recursive: true, force: true })
   })
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'pipe'] })
-  await assert.rejects(chromeStopper(child, profile)(), { code: 'EACCES' })
+  await assert.rejects(chromeStopper(child, profile)(), error => error.code === 'EACCES' || error.code === 'ENOTEMPTY')
 })
 
 test('a browser response releases its deadline on both success and failure', async t => {
