@@ -39,6 +39,10 @@ export function personIn<T>(workspace: Reader['workspace'], stored: T): T | Read
   return stored === STORED_OWNER ? workspace : stored
 }
 
+export function storedPerson(workspace: Reader['workspace'], person: Reader['person']): string {
+  return person === workspace ? STORED_OWNER : person
+}
+
 export function placesOf(workspace: Reader['workspace']) {
   const people = (place: { members: readonly string[]; lead: string | null }): string[] => [...new Set([...place.members, ...(place.lead === null ? [] : [place.lead])].map(one => personIn(workspace, one)))].toSorted()
   return {

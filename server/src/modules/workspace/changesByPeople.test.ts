@@ -5,6 +5,7 @@ import { testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type Mutation, type MutationResult, type Reader } from './index.ts'
 import { LIMITS } from './limits.ts'
+import { personIn } from './reading.ts'
 
 type Data = Record<string, unknown>
 type Seed = readonly [collection: string, id: string, data: Data | null]
@@ -244,7 +245,7 @@ test('the Owner who adds themselves to a private team stands in the feed of the 
   await add(['teams', 'quiet', team([member.person], 'invite')], ['teamActivity', 'quiet', { value: [line] }])
   assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'quiet', { members: [member.person, account] })])), ['applied'])
   const lines = linesOf(await stored('teamActivity', 'quiet'))
-  assert.deepEqual([lines.length, lines[0]?.who, lines[1]], [2, account, line])
+  assert.deepEqual([lines.length, lines[0]?.who, lines[1]], [2, 'mv', line])
   assert.equal(linesOf(await ws.get(member, 'teamActivity', 'quiet') as { data: Data | null } | null).length, 2)
   assert.equal(await ws.get(admin, 'teamActivity', 'quiet'), null)
 })
@@ -340,7 +341,7 @@ test('the Owner who enters a private team leaves one line for each time, and no 
   assert.deepEqual(reasons(await send(owner, [change('patch', 'teams', 'quiet', { members: [member.person, account] })])), ['taken_out'])
   assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'quiet', { members: [member.person, account] }, { from: { members: [member.person] } })])), ['applied'])
   const lines = linesOf(await stored('teamActivity', 'quiet'))
-  assert.deepEqual(lines.map(({ who, text }) => [who, text]), [[account, 'joined the team'], [account, 'joined the team']])
+  assert.deepEqual(lines.map(({ who, text }) => [who, text]), [['mv', 'joined the team'], ['mv', 'joined the team']])
   assert.equal(new Set(lines.map(({ id }) => id)).size, 2)
 })
 
@@ -420,7 +421,8 @@ test('everybody who joins or leaves an open team leaves one line for each time',
     assert.equal(linesOf(await stored('teamActivity', 'studio')).length, 2, role)
     assert.deepEqual(statuses(await send(by, [moved('studio', all, others, { joined: false }), moved('studio', others, all)])), ['applied', 'applied'])
     const lines = linesOf(await stored('teamActivity', 'studio')) as (typeof line & { sub?: string })[]
-    assert.deepEqual(lines.map(({ who, text, sub }) => [who, text, sub]), [[by.person, 'joined the team', 'Design'], [by.person, 'left the team', 'Design'], [by.person, 'joined the team', 'Design'], ['someone', 'joined the team', undefined]])
+    const who = role === 'owner' ? 'mv' : by.person
+    assert.deepEqual(lines.map(one => [one.who, one.text, one.sub]), [[who, 'joined the team', 'Design'], [who, 'left the team', 'Design'], [who, 'joined the team', 'Design'], ['someone', 'joined the team', undefined]])
     assert.equal(new Set(lines.map(({ id }) => id)).size, 4)
   }
 })
@@ -481,4 +483,16 @@ test('a feed that is full takes a new line in place of its oldest ones', async t
   assert.deepEqual(words({ data: { value: lines } })[0], [member.person, 'joined the team'])
   assert.ok(lines.length > 8 && lines.length <= 12)
   assert.deepEqual(lines.slice(1), old.slice(0, lines.length - 1))
+})
+
+test('the line of the Owner names the person the page knows as the Owner, and counts as their own', async () => {
+  const { account, owner, member, stored, add } = await place()
+  await add(['people', 'mv', { id: 'mv', name: 'Alex' }], ['people', member.person, { id: member.person, name: 'Sam' }])
+  await add(['teams', 'studio', team([], 'open')], ['teams', 'quiet', team([member.person], 'invite')])
+  assert.deepEqual(statuses(await send(owner, [moved('studio', [], ['mv']), moved('quiet', [member.person], [member.person, 'mv'])])), ['applied', 'applied'])
+  assert.deepEqual(statuses(await send(member, [moved('studio', ['mv'], ['mv', member.person])])), ['applied'])
+  const people = [...linesOf(await stored('teamActivity', 'studio')), ...linesOf(await stored('teamActivity', 'quiet'))].map(({ who }) => who)
+  assert.deepEqual(people, [member.person, 'mv', 'mv'])
+  assert.deepEqual(await Promise.all(people.map(async who => (await stored('people', who))?.data?.['name'])), ['Sam', 'Alex', 'Alex'])
+  assert.deepEqual(people.map(who => personIn(account, who)), [member.person, account, account])
 })

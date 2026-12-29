@@ -8,7 +8,7 @@ import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
 import { projectFilesIn } from './projectWrites.ts'
 import { readOne } from './read.ts'
-import { placesOf } from './reading.ts'
+import { placesOf, storedPerson } from './reading.ts'
 import type { Rights } from './rights.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
@@ -102,7 +102,7 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
       if (!move) continue
       const stored = (await readOne(tx, workspace, FEED, team.id))?.data?.['value']
       const now = clock.now().getTime()
-      const line = { id: newId('ta', now), who: reader.person, text: `${move} the team`, sub: next['name'], time: 'Now' }
+      const line = { id: newId('ta', now), who: storedPerson(workspace, reader.person), text: `${move} the team`, sub: next['name'], time: 'Now' }
       const lines = [line, ...(Array.isArray(stored) ? stored : [])]
       while (lines.length > 1 && recordTooLarge({ value: lines })) lines.pop()
       const [written] = await applyBatch(tx, clock, FEED_RULES, rights, workspace, 'server:workspace', [{ mutationId: `workspace:feed:${newId('mut', now)}`, op: 'put', collection: FEED, id: team.id, data: { value: lines } }], 'workspace')
