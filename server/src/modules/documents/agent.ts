@@ -69,6 +69,8 @@ const REPORT_FORMAT = [
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
 
+const TITLE_RULE = '- Start report.md with one line, “# ” and the document’s title: the name the person gave it, else a few words that say what it is about. Legan names the document with it and takes the line out of the text. So write it also when they say exactly what the text may hold.'
+
 const PICTURE_RULE = '- A line that holds only ![what it shows](picture:ID) is a picture the person added. Keep that line as it is, or move or remove the whole line. You can’t add a picture or change its ID.'
 
 const REPORT_RULES = [
@@ -129,6 +131,7 @@ function newResultRules(forIssue: boolean): string {
   return [
     `If the person asks for a written document, such as a report, memo, plan or letter, save it as report.md in this folder: Legan turns report.md into ${document}. If they ask for slides, save them as deck.json in this folder: Legan turns deck.json into ${deck}. Save at most one of the two, and neither when they ask for something else, such as an answer about a file. Any other file you save is sent as it is.`,
     'Write report.md as Markdown, this way:',
+    TITLE_RULE,
     ...REPORT_FORMAT,
     '- Images and horizontal rules are dropped.',
     'Write deck.json as valid JSON, this way:',
@@ -210,6 +213,7 @@ function createRules(kind: DocumentKind, target: DocState): string {
   return [
     `This work item has no ${noun(kind)} yet. If the person asks for ${asked}, save ${kind === 'deck' ? 'them' : 'it'} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)} in this work item, and ${quote(target.title)} stays as it is unless you also change ${FILE_FOR[target.kind]}. Save at most one new ${noun(kind)}, and none when they ask for something else.`,
     ...formatRules(kind),
+    ...(kind === 'document' ? [TITLE_RULE] : []),
     `In your reply, call it ${called(kind)}, never ${name}.`,
     PDF_RULES[kind],
   ].join('\n')
