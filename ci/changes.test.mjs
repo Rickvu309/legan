@@ -6,7 +6,8 @@ import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { PAGES_STORIES, SERVER_PARTS, appTestReads, changes, landedLanes, staticRoots } from './changes.mjs'
+import { PAGES_STORIES, SERVER_PARTS, changes, landedLanes, staticRoots } from './changes.mjs'
+import { readsOutsideApp } from './checks/app-test-reads.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
 import { LIST } from './products.mjs'
@@ -239,15 +240,8 @@ test('a pull request that changes only the prompt of a build tries it with the r
   for (const path of ['server/src/modules/machines/poll.ts', 'server/src/modules/runs/states.ts', 'server/src/modules/documents/index.ts']) assert.ok(!changes([path]).lanes.includes('install'), path)
 })
 
-test('a file outside app/ that an app test reads starts the static lane, and Nx knows it', () => {
-  const ROOT = join(import.meta.dirname, '..')
-  const read = new Set(globSync(['app/src/**/*.test.{ts,tsx,js,mjs}', 'app/scripts/**/*.test.mjs'], { cwd: ROOT }).flatMap(file =>
-    [...readFileSync(join(ROOT, file), 'utf8').matchAll(/['"`](?:\.\.\/)+((?:server|site|runner|cli)\/[\w./-]+\.\w+)['"`]/g)].map(found => found[1])))
-  assert.ok(read.has('server/src/modules/factory/changes.ts') && read.has('site/src/kept.js'))
-  for (const path of read) {
-    assert.ok(appTestReads.includes(path), `add ${path} to appTestReads in nx.json`)
-    assert.ok(changes([path]).lanes.includes('static'), path)
-  }
+test('a file outside app/ that an app test reads starts the static lane', () => {
+  for (const path of readsOutsideApp(join(import.meta.dirname, '..')).keys()) assert.ok(changes([path]).lanes.includes('static'), path)
   assertSelects(['server/src/modules/factory/changes.ts'], { lanes: ['static', ...buildCode.lanes], stories: null })
 })
 
