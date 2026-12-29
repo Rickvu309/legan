@@ -15,8 +15,14 @@ function framed(id, { src = `${ORIGIN}/iframe.html?id=${id}&viewMode=story`, set
   }
 }
 
-const waiting = (frames, options) => waitForFrames(expression => runInNewContext(expression, {
-  URL, Date, Promise, setTimeout, location: { origin: ORIGIN },
+function pageClock() {
+  let offset = 0
+  return { Date: { now: () => Date.now() + offset }, moveTo: at => { offset = new Date(at).getTime() - Date.now() }, moveBy: ms => { offset = ms } }
+}
+const outcome = (wait, ms = 1000) => Promise.race([wait, new Promise(ok => setTimeout(ok, ms, 'still waiting'))])
+
+const waiting = (frames, options, clock = Date) => waitForFrames(expression => runInNewContext(expression, {
+  URL, Date: clock, performance, Promise, setTimeout, location: { origin: ORIGIN },
   document: { querySelectorAll: () => frames.map(f => f.frame) },
 }), () => 'settle', options)
 
@@ -43,6 +49,23 @@ test('a framed story that fails, never renders or never settles is named', async
   assert.equal(await waiting([moving]), 'The story inside the frame, pages--moving: Still animating after 5000ms')
 })
 
+test('a frame is still waited for when the clock of the page is set far ahead', async () => {
+  const ahead = pageClock()
+  const inner = framed('pages--inbox')
+  const wait = waiting([inner], { timeout: 1000 }, ahead.Date)
+  ahead.moveTo('2100-01-15T10:30:00+07:00')
+  await new Promise(ok => setTimeout(ok, 80))
+  inner.tell('storyRendered', 'pages--inbox')
+  assert.equal(await wait, '')
+})
+
+test('a frame that never renders ends at the limit when the clock of the page is set back', async () => {
+  const behind = pageClock()
+  const silent = waiting([framed('pages--silent')], { timeout: 60 }, behind.Date)
+  behind.moveBy(-3000)
+  assert.equal(await outcome(silent), 'The story inside the frame, pages--silent, did not render within 0.06 s')
+})
+
 test('a page with no framed story, or a frame of something else, is not held up', async () => {
   assert.equal(await waiting([]), '')
   assert.equal(await waiting([framed('x', { src: 'https://example.com/iframe.html?id=x' }), framed('x', { src: `${ORIGIN}/print.html` })]), '')
@@ -50,7 +73,7 @@ test('a page with no framed story, or a frame of something else, is not held up'
 
 const OUTER = 'pages--outer'
 
-function opened() {
+function opened(clock = Date) {
   const seen = {}
   const listeners = {}
   const channel = { sender: 'page', last: name => seen[name], on: (name, heard) => { (listeners[name] ??= []).push(heard) } }
@@ -60,7 +83,7 @@ function opened() {
     seen[name] = [value]
   }
   return { tell, listens: () => Object.keys(listeners).length > 0, context: {
-    window: { __STORYBOOK_ADDONS_CHANNEL__: channel }, location: { search: '?id=' + OUTER }, URLSearchParams, Date, Promise, setTimeout,
+    window: { __STORYBOOK_ADDONS_CHANNEL__: channel }, location: { search: '?id=' + OUTER }, URLSearchParams, Date: clock, performance, Promise, setTimeout,
     requestAnimationFrame: run => setTimeout(run, 0), document: { getElementById: () => root, querySelector: () => null },
   } }
 }
@@ -99,6 +122,25 @@ test('a story that never draws times out, also when a frame draws a story of the
     if (name) page.tell('storyRendered', name, 'frame')
     assert.deepEqual(await result, { timeout: true }, String(name))
   }
+})
+
+test('a story that sets the clock of its page far ahead is still waited for', async () => {
+  const clock = pageClock()
+  const page = opened(clock.Date)
+  const result = preview(page)
+  await looked()
+  clock.moveTo('2100-01-15T10:30:00+07:00')
+  await looked()
+  page.tell('storyRendered', OUTER)
+  assert.deepEqual(await result, {})
+})
+
+test('a story that sets the clock of its page back still ends at the limit', async () => {
+  const clock = pageClock()
+  const result = preview(opened(clock.Date), 120)
+  await looked()
+  clock.moveBy(-3000)
+  assert.deepEqual(await outcome(result), { timeout: true })
 })
 
 test('a story that ends in an error says so, before and after it drew', async () => {
