@@ -383,3 +383,12 @@ test('a computer that left the list was connected again only when one new entry 
   assert.equal(again(entry('new', 'Laptop')), null)
   assert.equal(again(entry('new'), entry('newer')), null)
 })
+
+test('a computer named as the same one while both were listed is the one that goes on', () => {
+  const entry = (id: string, name = 'Studio') => ({ id, name }) as Computer
+  const again = (next: string | null, ...list: Computer[]) => connectedAgain({ name: 'Studio', ids: new Set(['old', 'new']), next }, list)?.id ?? null
+  assert.equal(again('new', entry('new')), 'new')
+  assert.equal(again('new', entry('new'), entry('newer')), 'new')
+  assert.equal(again('new', entry('newer')), 'newer')
+  assert.equal(again(null, entry('new')), null)
+})

@@ -342,17 +342,17 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const { list, one, sub, ready, jobs, leaves } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
   const own = computer?.name
-  const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string> } | null>(null)
+  const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
-    if (name !== undefined && own !== undefined) { known.current = { shown: name, name: own, ids: new Set(computers.map(c => c.id)) }; return }
+    if (name !== undefined && own !== undefined) { known.current = { shown: name, name: own, ids: new Set(computers.map(c => c.id)), next: computers.find(c => c.sameAs?.id === id)?.id ?? null }; return }
     const before = known.current
     if (before === null || leaving.current) return
     known.current = null
     const again = connectedAgain(before, computers)
     navigate(again ? one(again.id) : list, { replace: true })
     toast(again ? `“${again.name}” was connected again` : `“${before.shown}” was removed`)
-  }, [name, own, computers, list, one])
+  }, [id, name, own, computers, list, one])
   if (!computer) return (
     <Page crumbs={crumbs}>
       <EmptyState title="Computer not found" text="It may have been removed from Legan." />
