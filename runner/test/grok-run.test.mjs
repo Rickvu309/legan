@@ -9,7 +9,7 @@ import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { grokHome } from '../grok-home.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
-import { calls, fakeGrok } from './fake-agents.mjs'
+import { calls, fakeAgent, fakeGrok } from './fake-agents.mjs'
 import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, sleep, types, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
@@ -312,6 +312,50 @@ test('where the server leaves Grok Build out, no program of it starts and the ot
   backend.behave({ knownAgents: ['claude', 'codex', 'grok'] })
   await backend.until(() => machine().agents.some(({ id }) => id === 'grok') && machine().accounts.some(({ agent }) => agent === 'grok'), 15000, 'the third agent')
   assert.deepEqual([machine().agentsHeld, (await run({ prompt: 'write', folder: 'later' })).queued.status], [undefined, 'done'])
+})
+
+test('a server that names Grok Build and refuses the report that names it hears of it only after pauses that grow, and the others work on', UNIX, async t => {
+  const { backend, start, run, machine } = await withGrok(t, { refusesAgent: 'grok' })
+  const began = Date.now()
+  let now = began
+  start({ clock: () => now, wakeCheckMs: 3_600_000 })
+  await backend.until(() => backend.naming.some(({ refused }) => refused), 15000, 'the first refusal')
+  const said = []
+  for (; now - began < 3_600_000; now += 10_000) {
+    if (backend.naming.length > said.length) said.push(...backend.naming.slice(said.length).map(() => Math.round((now - began) / 60_000)))
+    await sleep(20)
+  }
+  const refusals = backend.naming.filter(({ refused }) => refused).length
+  assert.ok(refusals <= 4 && backend.naming.length <= 10, `${backend.naming.length} requests named it in one hour, ${refusals} were refused, at the minutes ${said}`)
+  assert.ok(refusals >= 3, 'it is asked again later')
+  assert.deepEqual(machine().agents.map(({ id }) => id), ['claude', 'codex'])
+  for (const agent of ['claude', 'codex']) assert.equal((await run({ agent, prompt: 'write', folder: agent })).queued.status, 'done')
+})
+
+test('a server that answers each naming of Grok Build at once, without opening it, is not asked faster than usual', UNIX, async t => {
+  const { backend, start, machine } = await withGrok(t, { knownAgents: ['claude', 'codex'], answersHeld: true, holdMs: 400 })
+  start({ quickAnswerMs: 200 })
+  await backend.until(() => machine().accounts?.length === 2, 15000, 'the sign-ins of the others')
+  const polls = machine().polls
+  await sleep(2000)
+  assert.ok(machine().polls - polls <= 12, `${machine().polls - polls} polls in five pauses`)
+})
+
+test('once a server named Grok Build it is not held back again, whatever this computer finds of it', UNIX, async t => {
+  const oldOne = "if (process.argv.includes('--version')) { console.log('grok 1.0.99 (0000000)'); process.exit(0) }"
+  const silent = 'process.exit(1)'
+  const later = "if (process.argv.includes('--version')) { console.log('grok 1.9.0 (0000000)'); process.exit(0) }\nprocess.exit(1)"
+  for (const [name, code] of [['too old', oldOne], ['missing', silent], ['unchecked', later]]) {
+    const { dir, backend, commands, start, machine } = await withGrok(t)
+    commands.grok = fakeAgent(dir, 'other-grok', code)
+    start({ probeEveryMs: 150 })
+    await backend.until(() => backend.naming.length, 15000, name)
+    const { polls } = machine()
+    await sleep(1200)
+    assert.ok(machine().polls - polls <= 9, `${name}: ${machine().polls - polls} polls in six pauses`)
+    assert.equal(backend.naming.length, 1, name)
+    assert.equal(machine().agentsHeld, undefined)
+  }
 })
 
 const MISSING = { claude: '/nowhere/claude', codex: '/nowhere/codex' }

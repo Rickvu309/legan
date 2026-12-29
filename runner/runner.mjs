@@ -62,6 +62,8 @@ const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 const KNOWN_EVERYWHERE = ['claude', 'codex']
+const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
+const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
@@ -77,7 +79,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
-  killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
+  killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
@@ -116,6 +118,7 @@ export function createRunner({
   let polling = null
   let sourcesOpen = false
   let knownThere = new Set(KNOWN_EVERYWHERE)
+  const unnamedAgents = { times: 0, until: -Infinity, atOnce: 0 }
   let wellSince = null
   const { promise: done, resolve: finished, reject: failed } = Promise.withResolvers()
 
@@ -1216,11 +1219,21 @@ export function createRunner({
 
   const isKnown = ({ agent, id }) => knownThere.has(agent ?? id)
 
+  function namesHeld() {
+    const left = unnamedAgents.until - clock()
+    return !(left > 0 && left <= UNNAMED_MS.at(-1))
+  }
+
+  function stopNaming() {
+    unnamedAgents.until = clock() + UNNAMED_MS[Math.min(unnamedAgents.times++, UNNAMED_MS.length - 1)]
+    unnamedAgents.atOnce = 0
+  }
+
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
     const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, ...agent }) => agent)
-    const agentsHeld = agents?.filter(agent => !isKnown(agent)).map(({ id }) => id)
+    const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
@@ -1311,6 +1324,7 @@ export function createRunner({
       const began = performance.now()
       const cut = new AbortController()
       let asked = null
+      let named = null
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
@@ -1321,13 +1335,17 @@ export function createRunner({
         const checking = [...(near.checking ?? []), ...connections.checking()]
         const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
+        named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
         answer = await api.poll(report, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
-        if (error instanceof Refused) knownThere = new Set(KNOWN_EVERYWHERE)
+        if (error instanceof Refused) {
+          knownThere = new Set(KNOWN_EVERYWHERE)
+          if (named?.later) stopNaming()
+        }
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
         await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
@@ -1347,7 +1365,9 @@ export function createRunner({
       }
       hub.heard(answer?.hub, asked)
       sourcesOpen = answer?.sources === true
-      if (Array.isArray(answer?.agents)) {
+      if (performance.now() - began >= quickAnswerMs) unnamedAgents.atOnce = 0
+      else if (named.held && !answer?.commands?.length && ++unnamedAgents.atOnce >= MOST_AT_ONCE) stopNaming()
+      if (Array.isArray(answer?.agents) && namesHeld()) {
         knownThere = new Set([...KNOWN_EVERYWHERE, ...answer.agents])
         openKnown()
       }
