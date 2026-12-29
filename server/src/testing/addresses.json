@@ -14,7 +14,7 @@
   "POST /api/auth/workspace": ["signed-in", "own account and workspace", "office"],
   "PATCH /api/auth/workspace": ["signed-in", "own account and workspace", "office"],
   "GET /api/sync/snapshot": ["signed-in", "all records of the workspace", "office"],
-  "GET /api/sync/project-history": ["signed-in", "projects by day", "office"],
+  "GET /api/sync/project-history": ["signed-in", "daily counts for readable issues and projects", "office"],
   "GET /api/sync/stream": ["signed-in", "an open stream of changed records", "office"],
   "POST /api/sync/mutations": ["signed-in", "results with the record as saved", "office"],
   "POST /api/issues/:id/web": ["signed-in", "an issue", "office"],

@@ -50,7 +50,7 @@ function matchesEtag(header: string, target: string, legacy: number | null): boo
   })
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection'>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection, membershipIn }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection' | 'membershipIn'>) {
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
@@ -72,11 +72,11 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   })
 
   app.get('/sync/project-history', async c => {
-    const accountId = await requireAccount(c)
+    const reader = await requireReader(c)
     const dayOf = dayIn(c.req.query('zone') ?? '')
     if (!dayOf) throw new HttpError(400, 'invalid_time_zone', 'The zone must name a time zone, such as Asia/Ho_Chi_Minh.')
     c.header('cache-control', 'no-store')
-    return c.json({ projects: await readHistory(platform.db, accountId, dayOf) })
+    return c.json({ projects: await readHistory(platform.db, reader, membershipIn, dayOf) })
   })
 
   app.post(
