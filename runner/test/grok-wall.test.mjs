@@ -184,7 +184,7 @@ test('Grok Build doesn’t start on a Mac, nor where no sandbox starts, and each
   await assert.rejects(openGrokWall({}, { state, contained: () => assert.fail('nothing starts') }), { reason: 'sandbox_unavailable' })
 })
 
-test('on a Mac a run may reach only the ports it was given, and writes only where it may', () => {
+test('on a Mac a run may reach only the ports it was given, and writes only where it may', { skip: process.platform === 'win32' && 'its paths are not those of Windows' }, () => {
   const place = { folder: '/work', temp: '/t', ownHome: '/h', reads: ['/home'], writes: ['/home/sessions'], hidden: [], online: false }
   const lines = macProfile({ ...place, ports: [4001, 4002] }).split('\n')
   assert.deepEqual(lines.filter(line => line.includes('localhost')), ['(allow network-outbound (remote ip "localhost:4001"))', '(allow network-outbound (remote ip "localhost:4002"))'])
