@@ -76,5 +76,6 @@ export const DocumentTable: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     for (const name of ['Add row', 'Add column', 'Row and column', 'Remove table']) await seen(await c.findByRole('button', { name }))
+    await expect(c.getByRole('button', { name: 'Row and column' })).toBeDisabled()
   },
 }

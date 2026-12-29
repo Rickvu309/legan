@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
+import type { ClipboardEvent, DragEvent, FocusEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Checkbox, ContextMenu, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
@@ -266,22 +266,26 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
   const runs = cellRuns(table)
   const numeric = numericColumns(b.rows!)
   const press = useRef<Press | null>(null)
-  const stood = useRef({ row: 1, column: 0 })
+  const [stood, setStood] = useState<{ row: number; column: number } | null>(null)
   const selected = (cell: HTMLElement) => selectionIn(cell)?.collapsed === false
   const itemsAt = (row: number, column: number) => cellItems(asSlideTable(table), documentTableActions(table, on.reshape), row - 1, column)
   const itemsOver = (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, row: number, column: number) => opensCellMenu({
     keyboard: e.type === 'keydown', pointer: (e.nativeEvent as Partial<PointerEvent>).pointerType, press: press.current,
     selected: selected(e.currentTarget), link: !!(e.target as Element).closest('a'),
   }) ? itemsAt(row, column) : null
+  const leave = (e: FocusEvent<HTMLElement>) => {
+    const to = e.relatedTarget as HTMLElement | null
+    if (to && !e.currentTarget.contains(to) && (to.isContentEditable || to.matches('input:not([type="checkbox"], [type="radio"], [type="file"]), textarea'))) setStood(null)
+  }
   return (
-    <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
+    <div data-block={b.id} onBlur={leave} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
       <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
               <tr key={r}>{row.map((_, c) => (
                 <ContextMenu as="td" key={c} disabled={!!readOnly} className={r === 0 ? 'wx-head' : ''} data-number={numeric[c] ? '' : undefined} items={e => itemsOver(e, r, c)}
-                  onFocus={() => { stood.current = { row: r, column: c } }} onPointerDown={e => { press.current = { pointer: e.pointerType, selected: selected(e.currentTarget) } }}>
+                  onFocus={() => setStood({ row: r, column: c })} onPointerDown={e => { press.current = { pointer: e.pointerType, selected: selected(e.currentTarget) } }}>
                   <Cell id={cellId(b.id, r, c)} html={toHtml(runs(r, c))} head={r === 0} label={`Row ${r + 1}, column ${c + 1}`} reg={reg} readOnly={readOnly} on={on} />
                 </ContextMenu>
               ))}</tr>
@@ -293,8 +297,8 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
         <div className="ed-table-tools">
           <button onClick={() => on.replace(withRow(table))}>Add row</button>
           <button onClick={() => on.replace(withColumn(table))}>Add column</button>
-          <ActionMenu label="Row and column" align="start" width={220} items={() => itemsAt(Math.min(stood.current.row, table.rows.length - 1), Math.min(stood.current.column, table.rows[0]!.length - 1))}>
-            <Button kind="ghost" size="sm">Row and column<Icon name="caretDown" /></Button>
+          <ActionMenu label="Row and column" align="start" width={220} items={() => (stood ? itemsAt(Math.min(stood.row, table.rows.length - 1), Math.min(stood.column, table.rows[0]!.length - 1)) : [])}>
+            <Button kind="ghost" size="sm" disabled={!stood}>Row and column<Icon name="caretDown" /></Button>
           </ActionMenu>
           <button onClick={() => on.remove(b.id)}>Remove table</button>
         </div>

@@ -605,6 +605,8 @@ export const TableMenuLeavesTheBrowsers: Story = {
     const c = within(canvasElement)
     const rows = () => (latest()[0] as Extract<Block, { type: 'table' }>).rows
     const field = c.getByRole('textbox', { name: 'Row 3, column 1' })
+    const button = c.getByRole('button', { name: 'Row and column' })
+    await expect(button, 'no cell had the caret yet').toBeDisabled()
     const press = async (pointerType: string) => {
       const how = { bubbles: true, cancelable: true, button: 2, pointerType }
       await fireEvent(field, new PointerEvent('pointerdown', how))
@@ -623,9 +625,13 @@ export const TableMenuLeavesTheBrowsers: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     await userEvent.click(field)
-    await userEvent.click(c.getByRole('button', { name: 'Row and column' }))
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete row' }))
     await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']]))
     await waitFor(() => expect(document.activeElement).toBe(c.getByRole('textbox', { name: 'Row 2, column 1' })))
+    await expect(button, 'the caret stands in the row that is left').toBeEnabled()
+    await userEvent.click(at(canvasElement, 'z'))
+    await waitFor(() => expect(button, 'the caret left the table').toBeDisabled())
   },
 }
