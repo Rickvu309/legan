@@ -15,6 +15,7 @@ import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
+import { REPORT_FILE } from './files.mjs'
 
 const READ_MS = 10_000
 const STEADY_MS = 100
@@ -24,6 +25,7 @@ const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
 const SETTINGS_AGAIN_MS = 60_000
+const UNANSWERED_AGAIN_MS = [1, 2, 5].map(minutes => minutes * 60_000)
 const ADDRESS_TURN_MS = 1000
 const ADDRESS_MS = 4000
 const OUT = { state: 'out' }
@@ -330,6 +332,12 @@ export const grokUnnamed = why => ({ reason: 'account_unnamed', error: GROK_REFU
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
 const GROK_UNCHECKED = { reason: 'account_unnamed', error: 'Legan couldn’t check whether Grok Build still uses the same account on this computer, so this work ended. Check the sign-in there, then try again.' }
+const GROK_KEPT = 'Grok Build finished, but Legan couldn’t check whether it still uses the same account, so'
+export function grokHeld(found, files, document) {
+  if (found !== GROK_UNCHECKED || !files.length) return found
+  const ending = document && files.includes(REPORT_FILE) && `the document wasn’t ${document}. The finished text stays on the computer it ran on until you try again. Check the sign-in there first.`
+  return { ...found, error: `${GROK_KEPT} ${ending || 'its files weren’t sent to Legan. They are still on the computer it ran on. Check the sign-in there, then try again.'}` }
+}
 export const grokChanged = ({ mark, state }) => state === 'unanswered' ? GROK_UNCHECKED : mark || state === 'team'
   ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
   : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
@@ -404,25 +412,38 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const left = {}
   const unsure = new Set()
   const watches = new Set()
-  const certain = async (some, signal) => {
-    const waits = () => !signal?.aborted && [...some].some(watch => watch.doubts())
+  const certain = async (some, signal, waitsFor = 'doubts') => {
+    const waits = () => !signal?.aborted && [...some].some(watch => watch[waitsFor]())
     while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
   }
   const tidied = grokTidied(home.grok)
   let looked = grokLook()
   let healthy = null
-  const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
+  let unanswered = 0
+  let againAt = null
+  const missed = ({ state, why }) => state === 'unclear' && why !== 'outdated'
+  const saysNamed = () => !!kept.grok?.account?.fingerprint && stillKnown(kept.grok, marked)
+  function heed(agent, seen) {
+    if (agent === 'grok' && !missed(seen)) [unanswered, againAt] = [0, null]
+    if (agent === 'grok' && seen.why === 'busy' && unanswered < 2 && !unsure.has(agent) && saysNamed()) return
+    if (seen.state === 'unclear') unsure.add(agent)
+    else unsure.delete(agent)
+  }
+  const again = () => againAt !== null && ticks() >= againAt
+  const unchecked = agent => agent === 'grok' && unsure.has(agent)
 
   const report = (told = () => true) => {
-    const list = Object.keys(SIGN_IN).filter(agent => agent !== 'grok' || !unsure.has(agent)).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
+    const list = Object.keys(SIGN_IN).filter(agent => !unchecked(agent)).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
     return settled || list.length ? list : null
   }
 
-  function keep(changes, before = JSON.stringify(report())) {
+  const said = () => JSON.stringify([report(), unchecked('grok')])
+
+  function keep(changes, before = said()) {
     const was = JSON.stringify(kept)
     kept = { ...kept, ...changes }
     if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
-    if (JSON.stringify(report()) !== before) onChange()
+    if (said() !== before) onChange()
   }
 
   function used(agent, reading) {
@@ -474,25 +495,32 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(take)])
   }
 
-  async function readGrokNow(read) {
+  let looking = null
+  const readGrokNow = read => looking ??= lookAtGrok(read).finally(() => { looking = null })
+
+  async function lookAtGrok(read) {
+    const planned = againAt
+    againAt = null
     await tidied
     if (await shut('grok')) {
       looked = grokLook()
       healthy = null
-      unsure.add('grok')
+      heed('grok', UNCLEAR)
       return []
     }
     const now = commands.grok ? grokStamp(commands.grok) : null
     if (now && healthy?.now === now) return healthy.found
     const found = await read(['grok'])
-    const [[, { state, look, account }]] = found
+    const [[, seen]] = found
+    const { state, look, account } = seen
     looked = look ?? grokLook()
     healthy = state === 'in' && account.fingerprint ? { now: grokStamp(commands.grok), found } : null
+    if (missed(seen)) againAt = planned > ticks() ? planned : unanswered < UNANSWERED_AGAIN_MS.length ? ticks() + UNANSWERED_AGAIN_MS[unanswered++] : null
     return found
   }
 
   function takeFound(found, began) {
-    const before = JSON.stringify(report())
+    const before = said()
     for (const [agent, seen] of found) heed(agent, seen)
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])), before)
@@ -518,6 +546,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   return {
     report,
+    unchecked,
     hears,
     left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
@@ -529,20 +558,22 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       return problem ? { problem } : { kept }
     },
     during(agent, held, onChanged) {
-      if (agent !== 'grok' || !held) return { stop() {}, doubts: () => false }
-      const { lookMs, laterMs, giveUpMs } = grokMs
-      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs })
+      if (agent !== 'grok' || !held) return { stop() {}, hold() {}, same: () => true, doubts: () => false }
+      const { lookMs, laterMs, giveUpMs, heldMs } = grokMs
+      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs, heldMs })
       watches.add(watch)
-      return { stop() { watch.stop(); watches.delete(watch) }, doubts: watch.doubts, certain: signal => certain([watch], signal) }
+      return { ...watch, stop() { watch.stop(); watches.delete(watch) }, certain: signal => certain([watch], signal) }
     },
-    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal) },
+    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal, 'delays') },
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null
       const closed = await shut(agent)
       if (closed) return { reason: closed.reason, error: closed.error }
       if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })
+      const before = said()
       heed(agent, seen)
+      if (said() !== before) onChange()
       if (agent === 'grok') {
         const problem = grokSignInProblem(sent, seen)
         doubted ||= !!problem
@@ -566,7 +597,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       doubted = true
       return seen.state === 'out' ? signedOut(agent) : signedInElse(agent)
     },
-    due: () => markedAt(home) !== marked || (open('grok') && grokLook() !== looked) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
+    due: () => markedAt(home) !== marked || (open('grok') && (grokLook() !== looked || again())) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
@@ -574,7 +605,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         if (refusedAt && !now.cleared) keep({ [agent]: accepted })
         return null
       }
-      if (agent === 'grok' && unsure.has(agent) && grokModelUnknown(error)) return { reason: 'account_unasked', error: 'xAI didn’t confirm the Grok Build sign-in on this computer, so this work did not start. Nothing else was tried. Try again in a few minutes.' }
+      if (agent === 'grok' && (unsure.has(agent) || unanswered > 0) && grokModelUnknown(error)) return { reason: 'account_unasked', error: 'xAI didn’t confirm the Grok Build sign-in on this computer, so this work did not start. Nothing else was tried. Try again in a few minutes.' }
       if (!signInRefused(agent, error)) return null
       if (now?.account && !now.refusedAt) {
         log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)

@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, grokChanged, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
@@ -63,7 +63,7 @@ const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ?
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
-const KNOWN_EVERYWHERE = ['claude', 'codex']
+export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
@@ -899,6 +899,7 @@ export function createRunner({
           const { outcome } = ending
           if (event === outcome) {
             run.spent = spentAt(event)
+            if (event.type === 'done') account.hold()
             if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
             if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
               saving.add(run)
@@ -947,7 +948,7 @@ export function createRunner({
         return dispatch(run, { type: 'closed' })
       }
       const settled = settles?.({ outcome: ending.outcome, parse, reach, sessionId: run.sessionId, source: !!source, since })
-      if (held && !moved && !account.doubts()) emit(run, { ...held, text: settled ?? held.text })
+      if (held && !moved && account.same()) emit(run, { ...held, text: settled ?? held.text })
       const dropped = drop()
       if (reach.close) await dropped
       if (saving.delete(run)) {
@@ -957,6 +958,7 @@ export function createRunner({
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${shownWords(error)}` })
+      if (moved && run.state === 'running' && ending.outcome?.type === 'done') differs = grokHeld(differs, (await changedFiles(run.cwd, known(run.folder)).catch(() => null))?.changed.map(({ path }) => path) ?? [], !run.chat && (Object.hasOwn(known(run.folder), REPORT_FILE) ? 'changed' : 'saved'))
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       return closedInCheck(code)
@@ -1381,10 +1383,12 @@ export function createRunner({
     unnamedAgents.atOnce = 0
   }
 
+  const notChecked = ({ id }) => accounts.unchecked(id)
+
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, ...agent }) => agent)
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => !agent.problem && notChecked(agent) ? { ...agent, problem: 'unchecked' } : agent)
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }

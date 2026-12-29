@@ -209,7 +209,7 @@ async function lookAt(command, scratch, stamp) {
   if (!version) return null
   if (isOld(version)) return { version, problem: 'outdated' }
   const { state, models } = await grokState({ command, scratch })
-  const found = { version, ...(state === 'signed_out' && { problem: 'signed_out' }), ...(models.length && { models }) }
+  const found = { version, ...(state === 'signed_out' && { problem: 'signed_out' }), ...(state === 'unknown' && { unsure: true }), ...(models.length && { models }) }
   if (state === 'signed_in' && stamp) looks.get(command).healthy = { stamp: grokStamp(command), found }
   return found
 }
