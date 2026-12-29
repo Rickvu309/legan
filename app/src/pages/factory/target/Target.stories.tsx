@@ -226,13 +226,13 @@ export const GrokBuildInTheAccountMenu: Story = {
     const claude = within(menu).getByRole('menuitemradio', { name: /^Claude Code Max/ })
     const grok = within(menu).getByRole('menuitemradio', { name: /^Grok Build/ })
     await expect(claude).toBeChecked()
-    await expect(within(claude).getByText('On Build box')).toBeVisible()
+    await waitFor(() => expect(within(claude).getByText('On Build box')).toBeVisible())
     await expect(menu).not.toHaveTextContent(/grok\.com/i)
     await waitFor(() => {
       const [row, shown] = [grok.getBoundingClientRect(), menu.getBoundingClientRect()]
       return expect(row.top >= shown.top && row.bottom <= Math.min(shown.bottom, window.innerHeight), 'the row is read without scrolling').toBe(true)
     })
-    await expect(within(grok).getByText('Can’t build work orders yet.')).toBeVisible()
+    await waitFor(() => expect(within(grok).getByText('Can’t build work orders yet.')).toBeVisible())
     await expect(grok).not.toBeChecked()
   },
 }
