@@ -1,5 +1,6 @@
 import { AGENTS, AGENT_IDS, agentsFor } from '../../lib/agent/computer.ts'
 import { available } from '../../lib/available.ts'
+import { getState } from '../../lib/store.ts'
 
 type Need = 'usage' | 'agentAccess' | 'reviews' | 'billing' | 'integrations' | 'localSettings' | 'localWorkspace'
 type Searchable = { words: string; only?: Partial<Record<Need, string>>; rows?: readonly (string | readonly [string, Need | 'builds'])[] }
@@ -117,7 +118,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
 }
 
 function unnamedAgents(): ReadonlySet<string> {
-  const named = agentsFor()
+  const named = [...agentsFor(), ...getState()?.session.openAgents ?? []]
   return new Set(AGENT_IDS.filter(id => !named.includes(id)).map(id => AGENTS[id].label))
 }
 
