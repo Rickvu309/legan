@@ -186,7 +186,8 @@ test('PowerPoint shares repeated icons and clears the drawing surface between di
 })
 
 type PaintedSlide = PaintedDeck['slides'][number]
-const readable = (html: string) => html.replace(/<[^>]*>/g, '').replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>' }
+const readable = (html: string) => Array.from(html.matchAll(/(?:^|>)([^<]*)/g), ([, words = '']) => words).join('').replace(/&(?:amp|lt|gt);/g, sign => ENTITIES[sign] ?? sign)
 const chartIn = async (script: string) => {
   const { held, run } = openDeck()
   await run(script)
