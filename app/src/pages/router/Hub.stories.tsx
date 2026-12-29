@@ -360,7 +360,7 @@ export const StopUsing: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
-    await waitFor(() => expect(box.getByText('Its key ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('Its key ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress. Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.')).toBeVisible())
     await userEvent.click(box.getByRole('button', { name: 'Stop using' }))
     await waitFor(async () => expect((await rows(canvasElement, 'Computers'))[0]).toBe('LaptopDoesn’t use this hub.Use the hub on Desktop'))
   },

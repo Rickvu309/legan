@@ -163,7 +163,7 @@ export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): bool
 
 const KEY_ENDS = 'ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.'
 
-export const STOPPING = `Its key ${KEY_ENDS}`
+export const STOPPING = `Its key ${KEY_ENDS} Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.`
 
 export const REMOVING = `Their key ${KEY_ENDS} To let them in again, send a new code.`
 
