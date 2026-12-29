@@ -1,5 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
-import { can, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
@@ -17,7 +17,34 @@ export const AGENT_UNKNOWN = {
 export const waitsForUnknown = (agent: string): Said | null =>
   isAgent(agent) ? null : { cause: 'agent_not_ready', text: 'This version of Legan doesn’t know the agent this work was sent to. Send it again with another agent.' }
 
-export const saysChoose = ({ agent, computer }: ToChoose): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then send this again.` })
+export const notForBuilds = (agent: string): string => `Legan can’t build with ${nameOf(agent)} yet. Choose an account of another agent.`
+
+export const waitsForAgent = (agent: string, kind: WorkKind): Said | null =>
+  waitsForUnknown(agent) ?? (kind === 'build' && !can(agent, 'builds') ? { cause: 'agent_not_ready', text: notForBuilds(agent) } : null)
+
+export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
+  cause: 'agent_not_ready',
+  text: `${nameOf(agent)} isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${buildsAgain(kind) ? 'stop this work, choose another agent, then start it again' : 'send this again with another agent'}.`,
+})
+
+function notOwnAccount(unnamed: WaitsFor['unnamed'], program: string, { so = '', next, changed = false }: { so?: string; next: string; changed?: boolean }): string | null {
+  if (unnamed === 'unclear') return `Legan can’t tell ${changed ? 'any more ' : ''}if ${program} is signed in with your own account, or as a team or an organization${so}. Sign in again with your own account there, ${next}.`
+  if (unnamed !== 'team' && unnamed !== 'organization') return null
+  return `${program} is ${changed ? 'now ' : ''}signed in as a team or an organization. Legan doesn’t support that yet${so}. Sign in with your own account there, ${next}.`
+}
+
+export const endsUnnamed = (unnamed: WaitsFor['unnamed'], program: string, what: string, again: string): string =>
+  notOwnAccount(unnamed, program, { so: `, so this ${what} ended`, next: `then ${again}`, changed: true }) ?? `${program} no longer says which account it uses, so this ${what} ended. Check the sign-in there, then ${again}.`
+
+export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label}.` : notOwnAccount(unnamed, `${nameOf(agent)} on ${computer}`, { next: 'or send this again with another agent' }) ?? `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
+
+export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${agent === 'grok' ? next : 'send this again'}.` })
+
+const isOneAgent = (names: string): boolean => AGENT_IDS.some(id => nameOf(id) === names)
+
+export const onlyWith = (names: string, work = 'This'): string => isOneAgent(names)
+  ? `${work} works with ${names} only. Choose ${names}, then send it again.`
+  : `${work} works only with ${names}. Choose one of them, then send it again.`
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 
@@ -61,7 +88,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, unchecked, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -79,6 +106,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, hub, g
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '')
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
+  if (state === 'agent_not_ready' && unnamed) return waitsUnnamed(agent, computer ? `“${computer}”` : 'your computer', unnamed)
   if (state === 'agent_not_ready' && unchecked) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} on ${computer ? `“${computer}”` : 'your computer'} isn’t ready yet. Legan is still checking it there, and then the work begins.` }
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
@@ -90,7 +118,10 @@ export function saysWaiting({ state, computer, version = null, unchecked, hub, g
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   const offer = toChoose?.()
-  if (offer) return saysChoose(offer)
-  if (NEEDS[kind]) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
+  if (offer && kind === 'message') return saysChoose(offer)
+  if (offer) return saysChoose(offer, builds ? 'build again' : 'stop this work and run it again')
+  const needs = NEEDS[kind]
+  if (needs && isOneAgent(namesOf(needs))) return { cause: 'agent_not_ready', text: `This works with ${namesOf(needs)} only, and none of your computers has it ready. Install it on one and sign in, and the work begins.` }
+  if (needs) return { cause: 'agent_not_ready', text: `This was sent to ${nameOf(agent)}, and none of your computers has it ready. Install it on one and sign in, and the work begins.` }
   return { cause: 'agent_not_ready', text: `None of your computers has ${nameOf(agent)} ready. Install it on one and sign in, and the work begins.` }
 }

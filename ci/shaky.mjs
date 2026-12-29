@@ -17,6 +17,7 @@ export const READ_BUDGET_MS = 60 * 1000
 export const BODY_LIMIT = 65_000
 const SEEN_DAYS = 3
 const ERROR_CHARS = 160
+const NEVER_FAILED = 'the first run\'s log names it'
 const FEWEST_ROWS = 20
 const MINUTE = 60 * 1000
 
@@ -36,9 +37,10 @@ export function readShaky(dir) {
 
 export function passedOnRetry(state) {
   const last = state.at(-1) ?? {}
+  const before = state.at(-2) ?? {}
   return Object.entries(last)
-    .filter(([, test]) => test.passed_on_attempt >= 1 && !test.children?.length)
-    .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+$/, '') }))
+    .filter(([key, test]) => test.passed_on_attempt >= 1 && !(key in before) && !test.children?.length)
+    .map(([key, test]) => ({ name: test.name, file: key.replace(/:\d+:\d+(:\(\d+\))?$/, '') }))
 }
 
 export const rerunStateFile = (name, pid = process.pid) => join(tmpdir(), `legan-rerun-${pid}-${name.replace(/\W+/g, '-')}.json`)
@@ -65,7 +67,7 @@ export async function rerunFailures({ lane, step, env, attempt, note }) {
 export function firstFailureOf(output, name) {
   const lines = stripVTControlCharacters(String(output)).split('\n').map(line => line.trim())
   const at = lines.findLastIndex(line => line.startsWith(`✖ ${name} (`))
-  return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'the first run\'s log names it'
+  return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'it did not run the first time, because its file or its group failed before'
 }
 
 const escape = text => String(text).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
@@ -172,6 +174,7 @@ export function merge(data, runs, now = new Date()) {
     if (seen[artifact]) continue
     seen[artifact] = at
     for (const record of run.records) {
+      if (record.error === NEVER_FAILED) continue
       const key = `${record.lane} ${record.name}`
       entries[key] ??= { lane: record.lane, name: record.name, times: [] }
       entries[key].times.push({ at: run.at, url: run.url, pr: run.pr, own: record.own, error: record.error })
@@ -212,7 +215,7 @@ function packed({ entries, seen, before }) {
 
 function unpacked({ runs, entries, seen, before }) {
   return {
-    entries: mapped(entries, ({ earlier, whole, error }, key) => ({
+    entries: mapped(Object.fromEntries(Object.entries(entries).filter(([, { error }]) => error !== NEVER_FAILED)), ({ earlier, whole, error }, key) => ({
       lane: key.slice(0, key.indexOf(' ')),
       name: key.slice(key.indexOf(' ') + 1),
       times: [...earlier.map(minute => ({ at: atOf(minute) })), ...whole.map(([minute, run, pr, own]) => ({ at: atOf(minute), url: `${runs}${run}`, pr, own: !!own, error }))].sort((a, b) => a.at.localeCompare(b.at)),

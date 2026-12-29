@@ -1,0 +1,7 @@
+.web-access { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--caption); line-height: 16px; }
+.web-access > .ico { flex: none; color: var(--muted); }
+.web-access > span { min-width: 0; overflow-wrap: anywhere; }
+.web-question p { margin: 0 0 var(--space-3); }
+.web-question ul { margin: 0 0 var(--space-3); padding-inline-start: var(--space-5); }
+.web-question p:last-child { margin-bottom: 0; }
+@media print { .web-access { display: none; } }

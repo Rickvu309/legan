@@ -1,6 +1,7 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
 import { accountView } from '../../../lib/accounts/accountStates.ts'
-import { AGENTS } from '../../../lib/agent/computer.ts'
+import { AGENTS, firstAble } from '../../../lib/agent/computer.ts'
+import { NOT_YET } from '../../../lib/notYet/notYet.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
@@ -46,6 +47,10 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   account_computer_folder: (_, home) => [`${home} uses a wrong folder`, 'How to fix'],
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
+  agent_cant_build: () => [`Can’t ${NOT_YET.builds} yet`, 'Choose another'],
+  agent_not_for_builds: (agent, home) => [`${agent} can’t build on ${home} yet`, 'Choose another'],
+  runner_outdated_for_agent: (_, home) => [`${home} needs an update`, 'Update'],
+  account_not_lent: agent => [`Legan can’t lend ${agent} yet`, 'Choose another'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
   hub_limit: () => ['Your limit on this hub is reached', 'How to fix'],
   hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],
@@ -108,7 +113,7 @@ function accountRow(asked: Asked): ReadyRow {
   if (!facts.accounts.length && !account) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
   const blocked = accountBlock(asked)
-  const agent = AGENTS[account?.account.agent ?? 'claude'].label
+  const agent = AGENTS[account?.account.agent ?? firstAble('builds')].label
   const home = account?.computer
   if (!blocked && computer?.blocked && account?.account.state === 'unknown') return row('account', 'waiting', `Waiting for ${home?.name}`)
   if (!blocked && account?.address) return row('account', 'good', account.address.name)

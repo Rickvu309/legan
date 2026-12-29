@@ -750,3 +750,30 @@ test('without an answer from the runner there is no mark, and a new version of a
   const patched = await t.sync(t.person, { mutationId: 'own', collection: 'blueprints', id: t.blueprintId, op: 'patch', data: { read: { repository: REPO, commit: COMMIT, files: MARKS } } })
   assert.notEqual(patched?.status, 'applied')
 })
+
+test('the same change to a text, or the same take-back, sent again after its answer was lost leaves what the first one did', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const version = await t.versionOf(spec, 'REQ-1')
+  const change = { key: 'REQ-1', version, title: 'Remind every client', why: 'Clearer.' }
+  assert.equal((await t.use(spec, 'suggest_text', change)).refused, false)
+  const kept = await t.suggestions()
+  const again = await t.use(spec, 'suggest_text', change)
+  assert.match(again.text, /^REQ-1 changed since you read it\./)
+  assert.deepEqual([kept.length, await t.suggestions()], [1, kept])
+  const [open] = kept
+  assert.ok(open)
+  assert.equal((await t.use(spec, 'take_back', { id: open.id })).refused, false)
+  const taken = await t.suggestions()
+  const repeated = await t.use(spec, 'take_back', { id: open.id })
+  assert.deepEqual([repeated.refused, await t.suggestions()], [true, taken])
+})
+
+test('the tools for suggestions go only to an agent whose version is known, and the rules say what suggestions need', async () => {
+  for (const [version, has] of [['2.1.400', true], ['newest', false]] as const) {
+    const t = await setupAgent()
+    const spec = await t.start({}, { ...CLOSES, agents: [{ id: 'claude', name: 'Claude Code', version }] })
+    assert.equal(!!spec.tools, has, version)
+    assert.match(spec.prompt, /^- If you don’t have the tools named here, you can’t suggest in this run\. Answer from the text below, put any new text in your reply, and say that suggestions need Claude Code on their computer, in its newest version\.$/m)
+  }
+})

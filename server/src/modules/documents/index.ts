@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
 import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
@@ -66,6 +67,7 @@ const saveBody = z.object({
 })
 const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
+const webBody = z.object({ requestId, allowed: z.boolean(), seen: z.number().int().min(0).max(MAX_VERSION) })
 const askBody = z.object({
   requestId,
   sessionId: recordId,
@@ -118,7 +120,7 @@ export const documents: Module<DocumentsHandle> = {
     const agentRuns = use(runs)
     const engine = use(decks)
     const keeps = keepsOrigins(records)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web'], undeletedFields: ['web'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
@@ -211,6 +213,11 @@ export const documents: Module<DocumentsHandle> = {
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
         })
+        app.post('/documents/:id/web', async c => {
+          const accountId = await accounts.requireAccount(c)
+          await store.allowWeb(accountId, documentParam(c), webBody.parse(await c.req.json()))
+          return c.json({})
+        })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
           const accountId = await accounts.requireAccount(c)
           const given = answerBody.parse(await c.req.json())
@@ -221,8 +228,9 @@ export const documents: Module<DocumentsHandle> = {
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
-          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
-          return c.json({ run })
+          const page = pageAgents(c)
+          const run: RunView = await work.ask(accountId, id, { ...body, knows: page.knows, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
+          return c.json({ run: page.run(run) })
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)

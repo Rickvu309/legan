@@ -4,6 +4,7 @@ import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { useStore } from '../../lib/store.ts'
 import { byHand, type Touched } from './pick.ts'
+import { placeLine } from './placeLine.ts'
 import { outsideWork, type placeFor } from './work/sendReason.ts'
 
 type Picked = Touched & { source: string }
@@ -23,5 +24,6 @@ export function useOutsideChoice(reason: string | null | undefined, kind: WorkKi
 
 export function OutsidePlace({ place }: { place: ReturnType<typeof placeFor> }) {
   if (!place) return null
-  return <Text variant="caption" tone="muted">{breakable(place.label)}{place.description && <> <span>{breakable(place.description)}</span></>}</Text>
+  const { label, description } = placeLine(place)
+  return <Text variant="caption" tone="muted">{breakable(label)}{description && <> <span>{breakable(description)}</span></>}</Text>
 }

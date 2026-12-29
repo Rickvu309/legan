@@ -8,22 +8,14 @@ import { computersPath, settingsPath } from '../frame/paths.ts'
 import { useMayBuild } from '../target/mayBuild.ts'
 import { ReadyList, type OnFix } from '../target/ReadyList.tsx'
 import { readinessOf } from '../target/readiness.ts'
-import { accountOptions, readTarget, usualChoice, type Facts } from '../target/target.ts'
+import { accountOptions, readTarget, usualChoice, waitsForChoice } from '../target/target.ts'
 import { useTargetFacts } from '../target/useTarget.ts'
+import { ownAccount } from './ownAccount.ts'
 import { repositoryLines } from './places.ts'
 import { pointAt } from './pointAt.ts'
 
 const NONE: never[] = []
 const NO_PICKER = ['choose_computer', 'choose_account'] as const
-
-function ownAccount(facts: Facts, machine: string | null): string | null {
-  const usual = facts.answer?.usual?.account
-  const all = accountOptions(facts, machine)
-  if (isHubSource(usual) && all.some(one => one.account.id === usual)) return usual
-  const options = all.filter(one => !isHubSource(one.account.source))
-  const here = options.filter(one => one.account.machine === machine)
-  return (here.find(one => one.account.id === usual) ?? here[0] ?? options.find(one => !one.blocked))?.account.id ?? null
-}
 
 export function Ready({ project, computer }: { project: string; computer: string | null }) {
   const orders = useStore(s => s.workOrders) ?? NONE
@@ -37,7 +29,7 @@ export function Ready({ project, computer }: { project: string; computer: string
   const usual = facts.answer?.usual ?? usualChoice(facts, repository, null)
   const ruled = isHubSource(usual.account) && usual.machine === computer
   const choice = computer && !ruled ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
-  const known = choice.account || !facts.accounts.length ? facts : { ...facts, accounts: NONE }
+  const known = choice.account || !facts.accounts.length || waitsForChoice(accountOptions(facts, choice.machine)) ? facts : { ...facts, accounts: NONE }
   const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild)
   const onFix: OnFix = (does, at, part) => {
     if (does === 'add_computer') return actions.addComputer?.()

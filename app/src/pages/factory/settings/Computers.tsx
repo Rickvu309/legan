@@ -10,6 +10,7 @@ import { whenThere } from '../frame/whenThere.ts'
 import { useBuildAnswer } from '../target/mayBuild.ts'
 import { Ready } from './Ready.tsx'
 import { pointAt } from './pointAt.ts'
+import { readySays } from './readySays.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -22,9 +23,7 @@ const MAY: ComputersAt['may'] = [
   { label: 'Change files, run commands or search the web in a Factory chat', description: 'A chat reads the project’s records and a copy of any repository you chose for it, then suggests changes. You decide.', allowed: false },
 ]
 
-const SAYS: ComputersAt['says'] = {
-  ready: (agent, builds) => agent === 'claude' ? builds ? 'Ready for chats and work orders.' : 'Ready for chats.' : builds ? 'Ready for work orders.' : '',
-}
+const SAYS: ComputersAt['says'] = { ready: readySays }
 
 export function Computers({ project, computer }: { project: Project; computer: string | null }) {
   const { query } = useRoute()

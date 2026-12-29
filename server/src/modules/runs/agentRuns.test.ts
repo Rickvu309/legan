@@ -33,6 +33,7 @@ test('an agent that writes documents without the slide tools checks a report in 
   const own = reportCheckRules('reply')
   for (const version of [LATEST_RUNNER_VERSION, '0.2.13']) assert.deepEqual(answers(agent => promptOf({ ...row, agent }, version, null).includes(own)), [false, true, false, false])
   assert.equal(promptOf({ ...row, agent: 'grok' }, LATEST_RUNNER_VERSION, null), promptOf({ ...row, agent: 'codex' }, LATEST_RUNNER_VERSION, null))
+  for (const agent of ['codex', 'grok'] as const) assert.equal(promptOf({ ...row, agent, tool: { id: 'client-memo' } }, LATEST_RUNNER_VERSION, null), `Do it\n${reportCheckRules('list')}\n\n---\n\nThe rest`)
   assert.deepEqual(answers(agent => promptOf({ ...row, agent, check_rules: null }, LATEST_RUNNER_VERSION, null) === row.prompt), [true, true, true, true])
 })
 

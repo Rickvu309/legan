@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import { UNREAD, type AccountNow } from './accounts.ts'
-import { LEGAN, tooOldToLend } from './availability.ts'
+import { isUnclear, UNREAD, usesPlanOnly, type AccountNow } from './accounts.ts'
+import { notOwnAccount } from './whose.ts'
+import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -47,16 +48,20 @@ const address = z.string().max(45).regex(/^[0-9a-f.:]+$/i).nullable()
 const grant = z.string().regex(/^lgg_[A-Za-z0-9_-]{43}$/)
 const session = z.uuid()
 
+const isLater = (agent: unknown) => typeof agent === 'string' && agent.length <= 40 && !isAgent(agent)
+const withoutLater = (agentOf: (entry: unknown) => unknown) => (value: unknown) => (Array.isArray(value) ? value.filter(entry => !isLater(agentOf(entry))) : value)
+const agentIn = (entry: unknown) => (entry as { agent?: unknown } | null)?.agent
+
 const openBody = z.object({ grant, address })
 const redeemBody = z.object({
   grant,
   session,
   address,
-  signedIn: z
+  signedIn: z.preprocess(withoutLater(agentIn), z
     .array(z.object({ agent: z.enum(AGENT_IDS), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
     .max(10)
-    .optional(),
-  unasked: z.array(z.enum(AGENT_IDS)).max(10).optional(),
+    .optional()),
+  unasked: z.preprocess(withoutLater(agent => agent), z.array(z.enum(AGENT_IDS)).max(10).optional()),
 })
 const sessionBody = z.object({ session })
 
@@ -69,8 +74,11 @@ const unknown = () => refusal('grant_refused', 'Legan gave no permission for thi
 
 const ENDED: Partial<Record<string, string>> = { run: 'The run has ended in Legan.', finished: 'This permission was used already. Run the work order again.', replaced: 'A newer attempt has taken over from this one.' }
 
+const ENDS_BUILDS: Partial<Record<AccountNow['state'], WorkFailure>> = { changed: 'account_changed', disconnected: 'account_disconnected' }
+
 function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
   const agent = account ? nameOf(account.agent) : 'the agent'
+  const notOwn = (so: string, changed: boolean) => account && notOwnAccount(account.unnamed, { agent: account.agent, computer: holder.name, so, next: ' there, then run the work order again', changed })
   const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
   const words: Partial<Record<WorkFailure, string>> = {
     account_disconnected: `${which} is disconnected in Legan. Connect it again, or choose another account.`,
@@ -78,11 +86,10 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
-    account_unnamed: `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
+    account_unnamed: moment === 'beat' ? notOwn(', so the run was ended', true) ?? `${agent} on ${holder.name} no longer says which account it uses, so the run was ended. Check the sign-in there, then run the work order again.` : account?.unnamed === 'key' ? usesPlanOnly(account.agent) : notOwn(', so this build did not start', false) ?? `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
-  const reason = account ? account.refusal : 'account_disconnected'
+  const reason = !account ? 'account_disconnected' : moment === 'beat' ? ENDS_BUILDS[account.state] ?? (account.lostName ? 'account_unnamed' : null) : account.refusal
   if (!reason || reason === 'machine_offline') return null
-  if (moment === 'beat' && reason !== 'account_disconnected' && reason !== 'account_changed') return null
   return refusal(reason, words[reason] ?? `${which} can’t be used now.`)
 }
 
@@ -102,7 +109,9 @@ function machineRefusal(machine: Side, moment: Moment): Refusal | null {
 }
 
 function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, moment: Moment): Refusal | null {
-  if (moment === 'beat' || !account || caller.id === holder.id || !tooOldToLend(account.agent, holder.version)) return null
+  if (moment === 'beat' || !account || caller.id === holder.id) return null
+  if (neverLends(account.agent)) return refusal('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet. Choose another account, then run the work order again.`)
+  if (!tooOldToLend(account.agent, holder.version)) return null
   return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
 }
 
@@ -169,7 +178,7 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       const found = await standing(tx, row, 'redeem')
       if (found.refusal) return found.refusal
       const { account, holder, caller } = found
-      if (!body.signedIn) return { value: { ok: true } }
+      if (!body.signedIn) return isUnclear({ agent: account.agent, fingerprint: null }) ? accountRefusal({ ...account, refusal: 'account_unnamed' }, holder, 'redeem') ?? unknown() : { value: { ok: true } }
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
       const unsure = (reason: WorkFailure, before: WorkFailure) => words(isBehind(caller.version, SAYS_UNSURE_FROM) ? before : reason)

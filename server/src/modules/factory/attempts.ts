@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
+import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -61,7 +63,7 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
 }
 
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
 })
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
@@ -171,7 +173,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
     const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick })
+    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick, starts: true })
+    refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
@@ -245,18 +248,17 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
           const prepared = await starts.prepare(accountId, id, input)
           return store.once(accountId, key, tx => starts.start(tx, accountId, accountId, id, input, prepared))
         }
-        return c.json({
-          attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {
-            if (error instanceof HttpError && error.code === CHANGED) return begin()
-            throw error
-          })),
-        })
+        const attempt = await joined(accountId, key, () => begin().catch((error: unknown) => {
+          if (error instanceof HttpError && error.code === CHANGED) return begin()
+          throw error
+        }))
+        return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)
         const attempt = await attempts.content(accountId, idIn(c))
         if (!attempt) throw new HttpError(404, 'not_found', 'Nothing is here.')
-        return c.json({ attempt })
+        return c.json({ attempt: forPage(attempt, pageAgents(c)) })
       })
     },
   }

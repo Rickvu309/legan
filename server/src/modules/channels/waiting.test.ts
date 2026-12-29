@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { untilItStarts } from './reply.ts'
 import { ALBUM_QUIET_MS } from './queue.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
@@ -78,6 +80,34 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   await computer.finish(spec as never, 'Báo cáo xong.')
   await drain(s)
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
+})
+
+for (const agent of ['codex', 'grok'] as const) for (const router of [true, false]) test(`a private chat offers ${AGENTS[agent].name} just as the page does, ${router ? 'with' : 'without'} the choice of accounts`, async t => {
+  const { name, oldest, planSignIn, byChoice } = AGENTS[agent]
+  t.after(() => Object.assign(AGENTS[agent], { byChoice }))
+  Object.assign(AGENTS[agent], { byChoice: true })
+  const s = await setup(t, { router, grokBuild: 'open' })
+  const accountId = await account(s)
+  await telegram(s, accountId)
+  const { token } = await runner(s, accountId)
+  const agents = [{ id: agent, name, version: oldest, model: null }]
+  const accounts = [{ agent, method: planSignIn.method, fingerprint: 'b'.repeat(64), mark: null, plan: null, label: null, address: null, expiresAt: null }]
+  const reported = await s.app.request('/api/runner/poll', {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agents, accounts, running: [], version: AGENTS.grok.runsFrom }),
+  })
+  assert.equal(reported.status, 200)
+  await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }))
+  const run = await onlyRun(s, accountId)
+  const offer = `${name} is ready on “CI laptop”. Choose it as your default agent, then ${agent === 'grok' ? 'stop this work and send a new message' : 'send this again'}.`
+  assert.equal(run.queuedReason, offer)
+  assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Soạn thư mời họp). ${offer}`])
+})
+
+test('a chat keeps the usual Claude Code message when an account needs a choice', () => {
+  const queuedReason = 'No Claude Code account is ready on your computers. “Work” is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with “Work”.'
+  const run = { state: 'queued', agent: 'claude', mode: 'work', queuedCause: 'agent_not_ready', queuedReason } as RunView
+  assert.equal(untilItStarts(run), 'Claude Code is not ready on any online computer, so it starts by itself once it is ready on one.')
 })
 
 test('a person with only Codex who sends a mail reads that Claude Code is missing, why, and what to do', async t => {

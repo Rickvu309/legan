@@ -164,6 +164,7 @@ export type AskInput = {
   message: string
   pick?: SourcePick | null
   agent?: Agent
+  knows?: (agent: unknown) => boolean
   model?: string | null
   machineId?: MachineId | null
   issueId?: string | null
@@ -372,6 +373,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       documentId,
       message: input.message.trim(),
       pick: input.pick ?? null,
+      ...(input.knows && { knows: input.knows }),
       ...(input.agent && { agent: input.agent }),
       model: input.model ?? null,
       machineId: input.machineId ?? null,

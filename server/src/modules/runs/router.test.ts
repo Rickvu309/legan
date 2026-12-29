@@ -381,7 +381,7 @@ test('thread: a turn takes the account and the Claude model of the setting, keep
   for (const [{ token }, running] of [[desk, []], [laptop, [run!.id]]] as const) {
     assert.equal((await s.request('POST', '/api/runner/poll', { token, body: { ...RUNNER, version: '0.2.30', agents: AGENTS, running, accounts: [account('claude', MARK)] } })).status, 200)
   }
-  assert.deepEqual([await turns.waits(s.person.accountId), await turns.queue(s.person.accountId, 'turn_2')], Array.from({ length: 2 }, () => ({ state: 'runner_outdated', computer: 'Laptop' })))
+  assert.deepEqual([await turns.waits(s.person.accountId), await turns.queue(s.person.accountId, 'turn_2')], Array.from({ length: 2 }, () => ({ agent: 'claude', state: 'runner_outdated', computer: 'Laptop' })))
   assert.equal((await rows()).length, 1)
 })
 
@@ -392,7 +392,7 @@ for (const router of [true, false]) test(`thread: with ${router ? 'the rule on' 
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
   await s.platform.outbox.drain()
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'disconnected', computer: 'Desk' })
   assert.equal((await s.platform.db.query('select 1 from runs_runs')).rowCount, 0)
 })
 test('thread: every turn is new work: it follows the setting, and waits for that computer instead of going to another account', async () => {
@@ -412,7 +412,7 @@ test('thread: every turn is new work: it follows the setting, and waits for that
   assert.deepEqual(rows, Array.from({ length: 2 }, () => ({ kind: 'thread', source: SHARED, computer_reason: 'your_default' })))
   s.platform.clock.advance(5 * 60_000)
   await s.poll(laptop)
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { state: 'offline', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_3'), { agent: 'claude', state: 'offline', computer: 'Desk' })
 })
 
 test('thread: a turn waits when the setting names an account that is disconnected, also while another one is ready', async () => {
@@ -422,7 +422,7 @@ test('thread: a turn waits when the setting names an account that is disconnecte
   await s.set({ routes: { thread: { agent: 'claude', source: SHARED, model: null } } })
   assert.equal((await s.request('DELETE', '/api/runner/accounts/claude', { token: desk.token })).status, 204)
   for (const computer of [desk, laptop]) await s.poll(computer)
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'disconnected', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'disconnected', computer: 'Desk' })
   assert.deepEqual(await s.poll(laptop), [])
 })
 

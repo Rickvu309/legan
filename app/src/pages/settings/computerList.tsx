@@ -157,7 +157,7 @@ function agentLine(computers: Listed[], id: AgentId, accounts: readonly Account[
   const first = firstShowing(reported, id) ?? reported[0]!
   const unused = unusedSignIn(first, id, signIns)
   const { text } = readiness(first, id, undefined, unused)
-  return { ...unreadyState(first, id, unused), note: reported.length > 1 ? <>{text} ({first.name})</> : text }
+  return { ...unreadyState(first, id, unused), note: reported.length > 1 && !unused?.namesComputer ? <>{text} ({first.name})</> : text }
 }
 
 export function AgentList({ computers = [] }: { computers?: Listed[] }) {

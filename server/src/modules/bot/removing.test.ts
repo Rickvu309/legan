@@ -116,7 +116,7 @@ test('an answer that ends while its message is being deleted goes too', async t 
   assert.ok(id)
   let going: Promise<void> | undefined
   await c.db.tx(async tx => {
-    await c.handle.ended(tx, c.accountId, turn.id, answered('Noted, apples.'))
+    await c.handle.ended(tx, c.accountId, turn.id, answered('Noted, apples.'), 'claude')
     going = c.remove(id)
     await new Promise(resolve => setTimeout(resolve, 300))
   })

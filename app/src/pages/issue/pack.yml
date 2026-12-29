@@ -4,6 +4,7 @@ layer: feature
 public: { runtime: [data.ts, demo.ts, index.tsx, issue.css], testing: [testing/unsent.ts] }
 dependencies:
   - app/src/pages/assist/kit
+  - app/src/pages/web-access
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib

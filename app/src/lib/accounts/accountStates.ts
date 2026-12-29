@@ -82,13 +82,20 @@ function addressLine({ address, method }: AgentAccount, where?: string): string 
 const nameOf = (account: AgentAccount): string =>
   account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
 
-const unusedLine = (account: AgentAccount, where: string): string => takesNoKey(account)
-  ? `Legan uses ${AGENTS[account.agent].label} only with a ${AGENTS[account.agent].planSignIn!.label}.`
-  : `${AGENTS[account.agent].label} on ${where} doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.`
+function unusedLine(account: AgentAccount, where: string, inList = false): string {
+  if (takesNoKey(account)) return `Legan uses ${AGENTS[account.agent].label} only with a ${AGENTS[account.agent].planSignIn!.label}.`
+  if (account.agent === 'grok') {
+    const place = inList ? where : 'this computer'
+    const signIn = inList ? 'Sign in there' : 'Sign in'
+    if (account.whose === 'team' || account.whose === 'organization') return `Grok Build on ${place} is signed in as a team or an organization. Legan doesn’t support that yet. ${signIn} with your own account, or choose another agent.`
+    if (account.whose === 'unclear') return `Legan can’t tell if Grok Build on ${place} is signed in with your own account, or as a team or an organization. ${signIn} again with your own account, or choose another agent.`
+  }
+  return `${AGENTS[account.agent].label} on ${where} doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.`
+}
 
-export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
+export function accountView(computer: Seen & { inList?: boolean }, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
-  const why = account && situation === 'unnamed' ? unusedLine(account, computer.name) : null
+  const why = account && situation === 'unnamed' ? unusedLine(account, computer.name, computer.inList) : null
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
@@ -191,7 +198,7 @@ function sourceOf(key: string, held: readonly Held[]): Source {
     lines: [
       [`${custom ? agent : name.replace(/ on this computer$/, '')} on ${listed(here)}.`, 'Only you.', priceOf(account)].filter(Boolean).join(' '),
       situation === 'different_sign_in' ? 'Connect it if Legan may use it.' : null,
-      situation === 'unnamed' ? unusedLine(account, listed(here)) : null,
+      situation === 'unnamed' ? unusedLine(account, listed(here), true) : null,
       ...others.map(group => group.situation === 'offline'
         ? `${listed(group.held)} ${group.held.length === 1 ? 'is' : 'are'} offline.`
         : `${STATES[group.situation].state} on ${listed(group.held)}.`),
