@@ -74,7 +74,8 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
-    const context: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
+    const { requireReader, membershipIn } = use(identity)
+    const context = { ...parts, requireReader, membershipIn, starts: createStarts(parts), holds: createHolds(parts) }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)

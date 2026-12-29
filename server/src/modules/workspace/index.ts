@@ -7,6 +7,8 @@ import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
+import { ownId, plainId } from './own.ts'
+import { replayKey } from './replay.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { soleOwner, storedPerson } from './reading.ts'
@@ -127,7 +129,7 @@ export type WorkspaceHandle = {
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
   allowWeb(accountId: AccountId, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
-  notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
+  notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice; person?: AccountId }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
 }
 
@@ -271,14 +273,38 @@ export const workspace: Module<WorkspaceHandle> = {
         return issue
       }),
       async notify(accountId, origin, write, options = {}) {
-        if (noticeRewrites(write.notice.outcome)) {
-          const row = await readOne(options.tx ?? platform.db, accountId, INBOX_COLLECTION, write.id)
-          if (row?.data) return own(accountId, origin, noticeRewritten(write), options)
-          if (write.notice.quiet || !noticeAdds(write.notice.outcome)) return null
+        const { person } = write
+        const choose = async (q: Queryable, idOf: (id: string) => string) => {
+          if (noticeRewrites(write.notice.outcome)) {
+            const row = await readOne(q, accountId, INBOX_COLLECTION, idOf(write.id))
+            if (row?.data) return noticeRewritten(write)
+            if (write.notice.quiet || !noticeAdds(write.notice.outcome)) return null
+          }
+          const settings = await readValue(q, accountId, SETTINGS_RECORD.id, idOf(SETTINGS_RECORD.id))
+          return noticeWanted(settings?.data ?? null, write.notice.outcome) ? noticeAdded(write) : null
         }
-        const settings = await readValue(options.tx ?? platform.db, accountId, SETTINGS_RECORD.id)
-        if (!noticeWanted(settings?.data ?? null, write.notice.outcome)) return null
-        return own(accountId, origin, noticeAdded(write), options)
+        if (person === undefined) {
+          const mutation = await choose(options.tx ?? platform.db, id => id)
+          return mutation && own(accountId, origin, mutation, options)
+        }
+        return inTx(platform.db, options.tx, async tx => {
+          await lockForWrite(tx, accountId)
+          const reader = { workspace: accountId, person }
+          const membership = await signedIn.membershipIn(tx, reader)
+          if (!membership) return null
+          const idOf = (id: string) => membership.role === 'Owner' ? id : ownId(id, person)
+          const mutation = await choose(tx, idOf)
+          if (!mutation) return null
+          const [result] = await noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace', undefined, undefined, {
+            keyOf: id => replayKey(reader, id).key,
+            rule: async m => ({ m }),
+            own: { person, idOf: m => idOf(m.id) },
+          }))
+          if (!result) throw new Error('A batch of one mutation returned no result.')
+          const outcome = result.status === 'duplicate' ? result.first : result
+          if (outcome.record) outcome.record = plainId(outcome.record)
+          return { ...result, mutationId: write.mutationId }
+        })
       },
     }
     return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn) }

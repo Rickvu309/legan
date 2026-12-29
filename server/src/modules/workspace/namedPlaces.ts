@@ -1,5 +1,6 @@
 import type { Tx } from '../../platform/index.ts'
 import type { Reader } from './index.ts'
+import { isMarked, isOwnKind } from './own.ts'
 import { PERSON_KEYS } from './replay.ts'
 
 const NAMED_IN = {
@@ -63,7 +64,8 @@ export async function namedElsewhere(tx: Tx, reader: Reader, place: keyof typeof
      ${hitsSql(named, 'seq')}`,
     asked,
   )
-  const known = await madeBy(tx, reader, [...live.rows.filter(hit => hit.isOwn), ...gone.rows])
+  const shared = [...live.rows, ...gone.rows].filter(hit => !isMarked(hit.id) && !isOwnKind(hit))
+  const known = await madeBy(tx, reader, shared.filter(hit => hit.isOwn || hit.seq !== null))
   const stands = (hit: Hit) => (hit.seq === null || known.get(keyOf(hit))?.last === hit.seq) && !(hit.isOwn && known.get(keyOf(hit))?.isMade)
-  return new Set([...live.rows, ...gone.rows].filter(stands).flatMap(hit => hit.named))
+  return new Set(shared.filter(stands).flatMap(hit => hit.named))
 }

@@ -4,7 +4,7 @@ import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, 
 import type { Rule } from './documentWrites.ts'
 import { fingerprint } from './fingerprint.ts'
 import { checkBatch, refused } from './grammar.ts'
-import { plainId } from './own.ts'
+import { ownId, ownSettings, plainId, sharedSettings } from './own.ts'
 import { personCollections } from './policy.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
@@ -90,7 +90,7 @@ function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[]
   return kept
 }
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean, shared?: ReturnType<typeof sharedSettings>): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -143,8 +143,9 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  if (!takingOut && recordTooLarge(next, current)) return { outcome: refused('too_large') }
-  return { data: next }
+  const data = shared ? ownSettings(next, shared) : next
+  if (!takingOut && recordTooLarge(data, current)) return { outcome: refused('too_large') }
+  return { data }
 }
 
 type RememberedRow = {
@@ -295,6 +296,26 @@ export async function unmarkInPlace(tx: Tx, accountId: AccountId, collection: st
   }
 }
 
+async function refreshSettings(tx: Tx, accountId: AccountId, shared: ReturnType<typeof sharedSettings>, now: Date) {
+  const { rows } = await tx.query<{ id: string; data: Data }>(
+    `select id, data from workspace_records where account_id = $1 and collection = $2
+     and id = $3 || chr(31) || person and not deleted order by id for update`,
+    [accountId, SETTINGS_RECORD.collection, SETTINGS_RECORD.id],
+  )
+  if (!rows.length) return
+  await tx.query(
+    `with updated as (
+       update workspace_records r set data = u.data, rev = r.rev + 1
+       from unnest($3::text[], $4::jsonb[], $5::text[]) u(id, data, mutation_id)
+       where r.account_id = $1 and r.collection = $2 and r.id = u.id
+       returning r.*, u.mutation_id
+     )
+     insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at, person)
+     select account_id, collection, id, 'put', data, rev, 'server:workspace', mutation_id, $6, person from updated order by id`,
+    [accountId, SETTINGS_RECORD.collection, rows.map(row => row.id), rows.map(row => JSON.stringify(ownSettings(row.data, shared))), rows.map(() => `workspace:${newId('mut')}`), now],
+  )
+}
+
 export async function applyBatch(
   tx: Tx,
   clock: Clock,
@@ -337,7 +358,9 @@ export async function applyBatch(
     if (!invalidOf.get(m)) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
   }
 
-  if (origin === 'browser' && mutations.some(m => rules.get(m.collection)?.openWhile)) recordKeys.set(SETTINGS_KEY, SETTINGS_RECORD)
+  const personalId = by?.own && ownId(SETTINGS_RECORD.id, by.own.person)
+  const personalSettings = (m: Mutation) => m.collection === SETTINGS_RECORD.collection && m.id === personalId && own.has(m)
+  if (mutations.some(personalSettings) || (origin === 'browser' && mutations.some(m => rules.get(m.collection)?.openWhile))) recordKeys.set(SETTINGS_KEY, SETTINGS_RECORD)
 
   const recordMap = new Map<string, Row>()
   if (recordKeys.size > 0) {
@@ -356,6 +379,8 @@ export async function applyBatch(
     }
   }
 
+  const shared = () => sharedSettings(recordMap.get(SETTINGS_KEY)?.data)
+  const before = recordMap.get(SETTINGS_KEY)?.data
   const inBatch = new Map<string, BatchEntry>()
   const targets = new Map<string, Parameters<typeof repeatOf>[0]>()
   const storedPasts = new Map<string, ReturnType<typeof readPast>>()
@@ -466,7 +491,7 @@ export async function applyBatch(
     }) : { m: again.m, staysOut: false }
     const settled = by?.afterMembers && 'm' in ruled && !closed ? await by.afterMembers(listed.m, known()) : 'm' in ruled ? { m: listed.m } : ruled
     const turnedAway = 'refused' in settled ? { outcome: refused(settled.refused) } : 'conflict' in settled ? { outcome: currentConflict(m.collection, m.id) } : null
-    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide('m' in settled ? settled.m : listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut'))
+    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide('m' in settled ? settled.m : listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined))
     const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if ('outcome' in decision) {
       const outcome = decision.outcome
@@ -576,6 +601,7 @@ export async function applyBatch(
       for (const dup of entry.duplicates) dup.seq = seq
     }
   }
+  if (dirtyRecords.has(SETTINGS_KEY) && !isDeepStrictEqual(sharedSettings(before), shared())) await refreshSettings(tx, accountId, shared(), now)
   if (pendingMutations.length > 0) await remember(tx, accountId, pendingMutations, now)
   if (touched.size > 0) await advanceRights(tx, rights, accountId, touched)
   if (pendingChanges.length > 0) await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])

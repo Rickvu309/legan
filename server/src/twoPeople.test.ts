@@ -339,14 +339,19 @@ test('H3 a line of activity about a document is read by who reads the document',
   await onlyFor(t, '2c with sources', ['Ullapool'], [member, colleague], { control: [] })
 })
 
-test('H6 the settings, sidebar, recent pages, favorites, views and drafts of the owner are read by the owner', async t => {
-  const names = ['sidebar', 'recents', 'favorites', 'issuesList', 'pins']
-  const words = [...names, 'settings', 'view', 'draft'].map(name => `Own ${name}.`)
+test('H6 the settings, sidebar, recent pages, favorites, views and drafts of the owner are read by the owner', async () => {
+  const names = ['sidebar', 'recents', 'favorites', 'issuesList']
+  const words = [...names, 'settings', 'draft'].map(name => `Own ${name}.`)
   for (const name of names) await owner.put('storeValues', name, { value: [`Own ${name}.`] })
   await owner.put('storeValues', 'settings', { value: { username: 'Own settings.' } })
-  await owner.put('savedViews', 'own', { name: 'Own view.' })
   await owner.put('drafts', 'own', { value: { text: 'Own draft.' } })
-  await onlyFor(t, '2b, 2c', words, [owner])
+  assert.deepEqual(await whoFinds([...everyone, stranger], words, read), eachFinds([owner], words))
+})
+
+test('H6 pins and saved views follow their own sharing rules', async t => {
+  await owner.put('storeValues', 'pins', { value: ['Own pins.'] })
+  await owner.put('savedViews', 'own', { name: 'Own view.' })
+  await onlyFor(t, '2b, 2c', ['Own pins.', 'Own view.'], [owner])
 })
 
 test('H7 issues, teams, projects and labels are read by everybody but a guest', async t => {
@@ -383,21 +388,29 @@ test('H10 an issue of a private team stays with the team in a project of other p
 
 const settingsOf = async (who: Person) => (await who.all('storeValues')).find(({ id }) => id === 'settings')?.data ?? null
 
-test('H11 each person has settings of their own', async t => {
+test('H11 each person has settings of their own', async () => {
   const own = { value: { username: 'Username owner.' } }
   const theirs = { value: { username: 'Username member.' } }
   await owner.put('storeValues', 'settings', own)
-  const first = await settingsOf(member)
-  await waitsFor(t, 'R2', async () => {
-    await member.put('storeValues', 'settings', theirs)
-    const after = [await settingsOf(owner), await settingsOf(member)]
-    await owner.put('storeValues', 'settings', own)
-    assert.deepEqual([first, ...after, await settingsOf(member)], [null, own, theirs, theirs])
-  })
+  assert.equal(await settingsOf(member), null)
+  await member.put('storeValues', 'settings', theirs)
+  assert.deepEqual(await settingsOf(owner), own)
+  const saved = await settingsOf(member)
+  assert.ok(saved)
+  assert.equal((saved['value'] as typeof theirs.value).username, theirs.value.username)
+  await owner.put('storeValues', 'settings', own)
+  assert.deepEqual(await settingsOf(member), saved)
+})
+
+test('H11 only the Owner may enable the factory', async () => {
+  for (const who of everyone) {
+    const state = await who.ok<{ mayEnable: boolean }>('GET', '/factory')
+    assert.equal(state.mayEnable, who === owner, who.name)
+  }
 })
 
 test('H13 the inbox of a person is read by that person', async t => {
-  await waitsFor(t, 'R2', async () => {
+  await waitsFor(t, 'move to main with run sources', async () => {
     await member.put('inbox', 'notice', { issue: null, who: member.accountId, kind: 'mention', line: 'Whithorn', read: false, archived: false, snoozed: null })
     assert.deepEqual(await whoFinds([...everyone, stranger], ['Whithorn'], read), eachFinds([member], ['Whithorn']))
   })

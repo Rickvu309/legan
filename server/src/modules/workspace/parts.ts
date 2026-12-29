@@ -12,9 +12,9 @@ type Sizes = { known: ReadonlyMap<string, number>; conflicts: ReadonlyMap<string
 const keyOf = (collection: unknown, id: unknown) => `${String(collection)}\0${String(id)}`
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '')
 
-const isAddedTo = (rules: ReadonlyMap<string, Policy>) => ({ collection, op }: Mutation): boolean => {
+const isAddedTo = (rules: ReadonlyMap<string, Policy>, personal: boolean) => ({ collection, id, op }: Mutation): boolean => {
   const policy = rules.get(collection)
-  return !!policy?.rewrite || (op === 'put' && !!policy?.undeleted)
+  return (personal && collection === 'storeValues' && id === 'settings') || !!policy?.rewrite || (op === 'put' && !!policy?.undeleted)
 }
 
 export function inParts(mutations: readonly Mutation[], { known, conflicts, records }: Sizes, room: number, isLargest: (m: Mutation) => boolean = () => false): Mutation[][] {
@@ -84,11 +84,12 @@ export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, w
   if (mutations.length * LIMITS.recordBytes <= LIMITS.partBytes) return apply(mutations)
   checkBatch('browser', mutations, rules, null)
   const isAccount = typeof writer === 'string'
+  const personal = !isAccount && writer.person !== writer.workspace
   const keyed = isAccount ? mutations : mutations.map(m => ({ ...m, mutationId: replayKey(writer, m.mutationId).key }))
-  const sizes = await readSizes(db, isAccount ? writer : writer.workspace, isAccount || writer.person === writer.workspace ? null : writer.person, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
+  const sizes = await readSizes(db, isAccount ? writer : writer.workspace, personal ? writer.person : null, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
   let at = 0
-  const bySize = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules)).map(part => mutations.slice(at, at += part.length))
-  const parts = isAccount || writer.person === writer.workspace ? bySize : bySize.flatMap(inTurns)
+  const bySize = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules, personal)).map(part => mutations.slice(at, at += part.length))
+  const parts = personal ? bySize.flatMap(inTurns) : bySize
   let results: MutationResult[] | null = []
   let answered = 0
   for (const part of parts) {
