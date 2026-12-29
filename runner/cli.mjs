@@ -10,6 +10,7 @@ import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
 import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { OLDEST_GROK, grokChecking, grokSettled } from './grok-account.mjs'
+import { grokWallLines } from './grok-wall.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { hubLog } from './hub-log.mjs'
@@ -406,7 +407,10 @@ async function status(home) {
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
   const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
-  for (const line of repos.length || agents.some(({ id, problem }) => id === 'grok' && problem === 'sandbox') ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
+  const noWall = agents.some(({ id, problem }) => id === 'grok' && problem === 'sandbox')
+  const general = repos.length || noWall ? await sandboxLines() : []
+  const forGrok = noWall && !general.length ? await grokWallLines() : []
+  for (const line of [...general, ...forGrok, ...forCodex, ...(repos.length || noWall ? installLines(repos) : [])]) print(line)
   return code
 }
 

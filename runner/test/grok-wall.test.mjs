@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { HOSTS, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
-import { grokWallProblem, openGrokWall } from '../grok-wall.mjs'
-import { macProfile, sandboxProblem } from '../sandbox.mjs'
+import { WALL_PATH, grokWallLines, grokWallProblem, openGrokWall } from '../grok-wall.mjs'
+import { macProfile, sandboxProblem, sandboxState } from '../sandbox.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { eventually, withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
@@ -182,6 +182,35 @@ test('Grok Build doesn’t start on a Mac, nor where no sandbox starts, and each
   assert.equal(reason, 'sandbox_unavailable')
   assert.match(error, /only inside the safety sandbox.*It is not there\. Run .* status/)
   await assert.rejects(openGrokWall({}, { state, contained: () => assert.fail('nothing starts') }), { reason: 'sandbox_unavailable' })
+})
+
+test('the look at the sandbox asks for the programs that the wall of Grok Build starts, wherever the person’s own lead', WALL, async t => {
+  const dir = folderOf(t)
+  const place = (name, programs) => {
+    mkdirSync(join(dir, name))
+    for (const [program, from] of Object.entries(programs)) if (from) symlinkSync(from, join(dir, name, program))
+    return join(dir, name)
+  }
+  const own = fakeAgent(dir, 'own', 'process.exit(0)')
+  const never = fakeAgent(dir, 'never', 'process.exit(1)')
+  const [bwrap, socat] = ['/usr/bin/bwrap', '/usr/bin/socat']
+  withEnv(t, { PATH: `${place('broken', { bwrap: never, socat: never })}:${process.env.PATH}` })
+  assert.equal(await grokWallProblem(), null)
+  const { open, env } = await walled(t)
+  const wall = await open({ env: { ...env, PATH: join(dir, 'broken') } })
+  wall.close()
+  assert.equal(wall.start.env.PATH, WALL_PATH)
+  assert.equal(await sandboxState({ path: place('whole', { bwrap, socat }) }), null)
+  withEnv(t, { PATH: `${join(dir, 'whole')}:${process.env.PATH}` })
+  for (const [name, programs] of [['none', {}], ['no-socat', { bwrap }], ['no-bwrap', { socat }], ['closed-inside', { bwrap, socat: own }]]) {
+    const path = place(name, programs)
+    const state = await sandboxState({ path })
+    assert.match(state?.problem ?? 'ready', /bubblewrap and socat in a system folder/, name)
+    assert.ok(state.fix.length, name)
+    const [first, ...fix] = await grokWallLines({ sandboxState: async () => sandboxState({ path }) })
+    assert.deepEqual([first, fix], [`Grok Build: ${state.problem} To fix that, run:`, state.fix.map(line => `  ${line}`)], name)
+  }
+  assert.deepEqual(await grokWallLines(), [])
 })
 
 test('on a Mac a run may reach only the ports it was given, and writes only where it may', { skip: process.platform === 'win32' && 'its paths are not those of Windows' }, () => {

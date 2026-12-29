@@ -9,6 +9,7 @@ const SHOWN_ON_MAC = false
 const [NOT_ON_MAC, NO_SANDBOX] = ['not_on_mac', 'sandbox']
 export const WALL_PROBLEMS = [NOT_ON_MAC, NO_SANDBOX]
 const MAC = process.platform === 'darwin'
+export const WALL_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 const MADE = ['config.toml', 'limits.json', 'hooks']
 const WRITABLE = ['home', 'tmp', 'sessions']
 const LOCK = 'managed_config.lock'
@@ -36,8 +37,14 @@ function madeUp(signIn) {
 
 export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC } = {}) {
   if (mac && !shownOnMac) return { error: 'Legan doesn’t work with Grok Build on a Mac. Choose another agent on this computer.', reason: 'sandbox_unavailable', problem: NOT_ON_MAC }
-  const state = await sandboxState()
+  const state = await sandboxState({ path: WALL_PATH })
   return state && { error: `${NOT_STARTED} ${sandbox.told(state)}`, reason: 'sandbox_unavailable', problem: NO_SANDBOX }
+}
+
+export async function grokWallLines({ sandboxState = sandbox.sandboxState } = {}) {
+  const state = await sandboxState({ path: WALL_PATH })
+  if (!state) return []
+  return [`Grok Build: ${state.problem}${state.fix.length ? ' To fix that, run:' : ''}`, ...state.fix.map(line => `  ${line}`)]
 }
 
 const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/tmp/${name}) </dev/null >/dev/null 2>&1 &
@@ -73,7 +80,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
     })
     const address = `http://127.0.0.1:${at}`
     return {
-      start: { ...start, env: { ...others, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
+      start: { ...start, env: { ...others, PATH: WALL_PATH, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
       trouble: door.trouble, close: door.close,
     }
   } catch (error) {
