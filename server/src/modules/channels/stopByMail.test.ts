@@ -90,6 +90,22 @@ test('stop by mail when nothing runs starts nothing and says so, each time', asy
   assert.equal(c.mails.at(-1)?.text.split('\n')[0], 'Nothing you started is running on one of your issues. Open Legan to see it.')
 })
 
+test('a second stop by mail while the work is still stopping is not told that nothing is running', async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  const to = await replyTo(c)
+  await c.post('m2', 'Stop', { to })
+  assert.equal(await stateOf(c, run), 'stopping')
+  const before = c.mails.length
+  await c.post('m3', 'Stop', { to })
+  assert.deepEqual(told(c).slice(before), [STOPPED])
+  assert.equal(await stateOf(c, run), 'stopping')
+  await c.computer.events(run, [{ seq: 1, type: 'stopped' }])
+  await settleAll(c.s)
+  assert.equal(c.mails.length, before + 1)
+  assert.deepEqual((await c.computer.claim()).map(next => next.id), [])
+})
+
 test('the same stop sent again by mail once the work has stopped starts nothing', async t => {
   const c = await mailing(t)
   const run = await c.started()
