@@ -5,7 +5,7 @@ import { newAgent, type Entry, type Facts } from './newAgent.ts'
 
 const QUILL = 'quill' as AgentId
 const ENTRY: Entry = { label: 'Quill', maker: 'Inkwell', byChoice: true }
-const QUESTION = { title: 'Use Quill?', body: 'Quill sends Inkwell what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures, under your own account.', confirm: 'Use Quill' }
+const QUESTION = { title: 'Use Quill?', body: 'Under your own account, Quill sends Inkwell what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.', confirm: 'Use Quill' }
 const computer = (more: Partial<ThisComputer> = {}): ThisComputer => ({ status: 'online', name: 'Laptop', os: null, worker: null, agent: 'claude', agents: {}, enabled: {}, models: {}, ...more })
 const ACCOUNT = { id: 'one', machine: 'laptop', agent: QUILL, source: 'quill/mark/one' } as AgentAccount
 const run = (more: Partial<AgentRun>) => ({ id: 'run', agent: QUILL, machine: 'laptop', ...more }) as AgentRun

@@ -21,5 +21,5 @@ const answersElsewhere = ({ agentAccounts }: Facts, source: Choice['source']): b
 export function newAgent(state: Facts, { agent, source }: Choice, entry: Entry = AGENTS[agent]) {
   if (!entry.byChoice || answersElsewhere(state, source) || chosenBefore(state, agent)) return null
   const { label, maker } = entry
-  return { title: `Use ${label}?`, body: `${label} sends ${maker} what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures, under your own account.`, confirm: `Use ${label}` }
+  return { title: `Use ${label}?`, body: `Under your own account, ${label} sends ${maker} what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.`, confirm: `Use ${label}` }
 }
