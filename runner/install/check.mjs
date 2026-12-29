@@ -565,6 +565,10 @@ async function main() {
       if (process.platform === 'linux' && existsSync(join(import.meta.dirname, '../grok-wall.mjs'))) await step('Grok Build stays inside its wall', async () => {
         console.log(`Tested with the sandbox on, the wall of Grok Build: ${inSandbox('grok-wall.test.mjs', 23)} tests passed, 0 skipped`)
       })
+      group = 'build'
+      await step("a build works when Legan's folder is reached through a link", async () => {
+        console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox.test.mjs', 4)} tests passed, 0 skipped`)
+      })
     }
 
     console.log(`\n${results.join('\n')}\nAll ${results.length} install checks passed on ${process.platform}-${process.arch}.`)

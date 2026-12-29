@@ -5,17 +5,16 @@ import { basename, join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
-import { capture, runCheck } from '../checks.mjs'
+import { runCheck } from '../checks.mjs'
 import { anywhere } from '../command.mjs'
 import { repo } from '../repos.mjs'
 import { NotArranged, codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
 import { legan } from '../home.mjs'
-import { ciOnly } from './real-processes.mjs'
-import { claimFolder, keepPackages } from '../place.mjs'
-import { build, checkout, forgetOld, parseChanges } from '../work.mjs'
+import { claimFolder } from '../place.mjs'
+import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
+import { alive, WIDE, eventually, hasPid, keeperMisses, linkedHome, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const ready = mkdtempSync(join(tmpdir(), 'legan-builds-source-'))
@@ -710,19 +709,6 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
 })
 
-function linkedHome(t, link) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-link-')))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const person = join(root, 'person')
-  const target = join(root, 'storage')
-  mkdirSync(person)
-  mkdirSync(target)
-  const alias = join(link === 'outside' || link === 'home' ? root : person, link === '.legan' ? '.legan' : 'link')
-  symlinkSync(link === 'home' ? person : target, alias)
-  withEnv(t, { HOME: link === 'home' ? alias : person, LEGAN_HOME: ['home', '.legan'].includes(link) ? '' : join(alias, 'new', 'legan') })
-  return { root, home: legan() }
-}
-
 test('a held build folder stays in place through either name of a link', UNIX, async t => {
   const { home } = linkedHome(t, 'inside')
   const claim = await claimFolder({ repository: 'app', key: 'WO-1' }, { id: buildId(1), home, repo: { install: 'true' }, signal: new AbortController().signal, log: assert.fail })
@@ -737,29 +723,6 @@ test('the Linux sandbox gives a command the home it mounts through a link', { sk
   const { root } = linkedHome(t, 'home')
   const box = contained('true', { folder: root, temp: root, ownHome: root })
   assert.equal(box.env.HOME, join(root, 'person'))
-})
-
-for (const link of ['inside', '.legan', 'outside', 'home']) test(`a build works when Legan's folder is reached through a link (${link})`, ciOnly(UNIX), async t => {
-  const { root, home } = linkedHome(t, link)
-  const { folder, first } = repository(root, 'app', { '.gitignore': 'installed\n' })
-  const signal = AbortSignal.timeout(60000)
-  const context = { id: buildId(1), home, repo: { install: 'true' }, contained, signal, log: assert.fail }
-  const { dir, kept, release } = await claimFolder({ repository: 'app', key: 'WO-1' }, context)
-  try {
-    const place = await checkout({ path: folder }, dir, { base: first, start: first }, 'main', { signal, contain: contained, reads: [] })
-    const result = await capture(contained('touch installed && echo kept > "$HOME/package"', { folder: place.code, temp: place.temp, ownHome: place.ownHome }), { signal, timeout: 10000 })
-    assert.ok(result.ok, result.stderr)
-    await keepPackages(place, kept, { commit: first })
-    place.setAside([place.ownHome])
-    rmSync(join(place.code, 'installed'))
-    await place.givePackages(kept)
-    assert.ok(existsSync(join(place.code, 'installed')))
-    const codex = await place.giveAgentHome(kept, 'codex')
-    for (const path of [place.ownHome, codex]) assert.equal(readFileSync(join(path, 'package'), 'utf8'), 'kept\n')
-  } finally {
-    await release()
-  }
-  assert.ok(!existsSync(join(dir, 'code', 'installed')))
 })
 
 test('the runner clears only its own old entries from the work folder', async t => {
