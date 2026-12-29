@@ -123,3 +123,18 @@ test('a computer that can’t take the picked work is refused with what is true 
   assert.deepEqual(await refused({ source, machine: desk.machineId }), ['machine_unknown', 'That computer can’t use this account. Choose another computer, then send it again.'])
   assert.deepEqual([await refused({ agent: 'claude', machine: old.machineId }), await refused({ source, machine: old.machineId })], [gone, gone])
 })
+
+for (const [state, says] of [
+  ['offline', '“Desk” is offline. Wake it up, or choose another computer. If it’s on already, start Legan again there.'],
+  ['paused', '“Desk” is paused. Resume it in Router, or choose another computer.'],
+] as const) test(`a picked computer that is ${state} before the check of the agent has an answer is said to be ${state}`, async () => {
+  const s = await grokBench()
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  await s.poll(desk, [], [], [CHECKING])
+  if (state === 'offline') s.platform.clock.advance(10 * 60_000)
+  else assert.ok((await s.request('PUT', `/api/machines/${desk.machineId}/paused`, { headers: s.person.headers, body: { paused: true } })).ok)
+  const response = await s.request('POST', '/api/runs/resolve', { headers: { ...s.person.headers, 'x-legan-agents': 'claude,codex,grok' }, body: { kind: 'chat', pick: { agent: GROK, ...CLICKED, machine: desk.machineId } } })
+  assert.equal(response.status, 200)
+  const { refused } = (await response.json()) as SourceAnswer
+  assert.deepEqual([refused?.reason, refused?.text], ['machine_unknown', says])
+})
