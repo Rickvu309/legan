@@ -35,9 +35,12 @@ const cleanIn = (value: unknown, clean: Clean): unknown =>
 const stringsIn = (value: unknown): string[] =>
   typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : []
 
-const isWritten = ({ type, data }: StoredEvent): boolean => (type === 'text' || type === 'textDelta') && typeof data['text'] === 'string'
+export type TurnText = Pick<StoredEvent, 'type' | 'data'>
+export const TURN_TEXT_TYPES: readonly string[] = ['text', 'textDelta']
 
-function lastText(events: readonly StoredEvent[]): string {
+const isWritten = ({ type, data }: TurnText): boolean => TURN_TEXT_TYPES.includes(type) && typeof data['text'] === 'string'
+
+function lastText(events: readonly TurnText[]): string {
   let text = ''
   let id: unknown = null
   for (const { type, data } of events.filter(isWritten)) {
@@ -47,10 +50,10 @@ function lastText(events: readonly StoredEvent[]): string {
   return text
 }
 
-export const writtenIn = (page: readonly StoredEvent[], before: readonly StoredEvent[]): string =>
+export const writtenIn = (page: readonly StoredEvent[], before: readonly TurnText[]): string =>
   [lastText([...before, ...page]), ...page.filter(event => !isWritten(event)).flatMap(({ data }) => stringsIn(data))].join('\n')
 
-export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean): StoredEvent[] {
+export function cleanPage(page: readonly StoredEvent[], before: readonly TurnText[], clean: Clean): StoredEvent[] {
   const last = page.findLast(isWritten)
   const text = lastText([...before, ...page])
   return page.flatMap((event): StoredEvent[] => {

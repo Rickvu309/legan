@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LateAnswer, WorkSpec } from '../../../../shared/index.ts'
 import { startModules, type MachineId, type ModuleHandle } from '../../platform/index.ts'
-import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, inThisOrder, testPlatform } from '../../platform/testing/index.ts'
 import { setPollHold } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { bench, REPO, SHARED } from './testing/router.ts'
@@ -357,18 +357,10 @@ test('the newer run of the same agent conversation keeps its own cost when the l
 test('the report and "run again" decide one after the other: the run is back, or its answer is late', async () => {
   for (const reportFirst of [true, false]) {
     const s = await lost()
-    let report: Response | Promise<Response> | undefined
-    let again: Promise<unknown> | undefined
-    await s.platform.db.tx(async tx => {
-      await tx.query('select 1 from runs_runs where id = $1 for update', [s.first.id])
-      if (reportFirst) report = s.say([{ seq: 2, type: 'text', text: 'Back.' }])
-      else again = s.again().catch((error: unknown) => error)
-      await pause()
-      if (reportFirst) again = s.again().catch((error: unknown) => error)
-      else report = s.say([{ seq: 2, ...DONE }])
-      await pause()
-    })
-    const [res, other] = [await report!, await again!]
+    const report = async () => s.say([{ seq: 2, ...(reportFirst ? { type: 'text', text: 'Back.' } : DONE) }])
+    const again = () => s.again().catch((error: unknown) => error)
+    const answers = await inThisOrder(s.platform, tx => tx.query('select 1 from runs_runs where id = $1 for update', [s.first.id]), reportFirst ? [report, again] : [again, report])
+    const [res, other] = (reportFirst ? answers : answers.toReversed()) as [Response, unknown]
     assert.equal(res.status, 200)
     assert.equal((await s.run(s.first.id)).state, reportFirst ? 'running' : 'lost')
     if (reportFirst) assert.equal((other as { code?: string }).code, 'session_busy')

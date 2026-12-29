@@ -1,11 +1,11 @@
-import { useCallback, useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import type { PaintedSlide, Slide, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
 import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system/index.ts'
 import { layoutLabel, makeSlide } from './deckModel.ts'
-import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
+import { chartWords } from './chartLabel.ts'
+import { chartPoints, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.ts'
 import { enterAddsNoLine, oneLine } from './tableActions.ts'
-import { useScrollCue } from './tableScroll.ts'
 import { Bullets } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
@@ -129,15 +129,17 @@ type SectionProps = FrameProps & {
 
 function SlideSection({ slide, set, quiet, cover, ...frame }: SectionProps) {
   const Body = BODIES[slide.layout] || ActionText
+  const unnamed = quiet && blank('title', slide.title)
+  const title = unnamed ? '' : slide.title.trim()
   return (
     <SectionFrame slide={slide} {...frame} layout={layoutLabel(slide.layout)}>{name => <>
-      {cover ? <h2 className="sr-only">{name}: {slide.title?.trim()}</h2> : !(quiet && blank('title', slide.title)) && <h2 className="dr-title">
+      {cover || unnamed ? <h2 className="sr-only">{name}: {title || 'Untitled'}</h2> : <h2 className="dr-title" aria-label={title ? undefined : `${name}: Untitled`}>
         <span className="sr-only">{name}: </span>
         {set
           ? <Textarea bare autoSize rows={1} value={slide.title} placeholder={TITLE_HINTS[slide.layout] || 'Write the message of this slide'}
             aria-label={`${name} title`} onChange={e => set({ title: e.target.value.replace(/\n/g, ' ') })}
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
-          : slide.title.trim()}
+          : title}
       </h2>}
       <Body slide={slide} set={set} name={name} quiet={quiet} onOpen={frame.onOpen} />
       {slide.layout !== 'title' && <Source slide={slide} set={set} name={name} quiet={quiet} />}
@@ -229,18 +231,19 @@ function ChartText({ slide, set, name, quiet, onOpen }: BodyProps) {
     const width = (Math.abs(value) / reach) * (split ? 50 : 100)
     return split ? { width: width + '%', marginLeft: (value < 0 ? 50 - width : 50) + '%' } : { width: width + '%' }
   }
-  const format = chartValuesShown(slide)
+  const words = chartWords(slide)
+  const values = points.map(p => words.value(p.value))
   return (
     <>
       {points.length > 0 && (
         <div className="dr-table-scroll">
           <table className="dr-table dr-chart" role="table">
-            <caption>{chart!.label}</caption>
+            <caption>{words.label}</caption>
             <tbody role="rowgroup">
               {points.map((p, i) => (
                 <tr key={i} role="row">
                   <th scope="row" role="rowheader">{p.label}</th>
-                  <td className="num" role="cell">{format(p.value)}</td>
+                  <td className="num" role="cell">{values[i]!.number}{values[i]!.unit && <span className="sr-only">{values[i]!.unit}</span>}</td>
                   <td className={'dr-chart-bar' + (split ? ' dr-chart-split' : '')} aria-hidden="true">
                     <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={bar(p.value)} />
                   </td>
@@ -282,8 +285,6 @@ function ColumnsText({ slide, set, name, quiet }: BodyProps) {
 
 function TableText({ slide, set, name }: BodyProps) {
   const [scroll, scrolls] = useCut()
-  const [cue, more] = useScrollCue()
-  const box = useCallback((el: HTMLDivElement | null) => { scroll(el); cue(el) }, [scroll, cue])
   const table = slide.table
   if (!table) return null
   const numeric = numericColumns(table)
@@ -291,7 +292,7 @@ function TableText({ slide, set, name }: BodyProps) {
     ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
     : <span className="dr-cell">{value}</span>
   return (
-    <div className={'dr-table-scroll' + (more ? ' scrolls' : '')} ref={box} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
+    <div className="dr-table-scroll table-fade" ref={scroll} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
       <table className="dr-table">
         <thead>
           <tr>{table.columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>

@@ -8,7 +8,8 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
-import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
+import { itemLimit, LIMITS, MAX_PROBLEMS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
+import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
 import { underlinedHeadings } from './underline.ts'
 
@@ -26,6 +27,7 @@ type Draft = Block extends infer B ? (B extends Block ? Omit<B, 'id' | 'by'> : n
 export type MarkdownToBlocksOptions = {
   previous?: DocumentBody
   newBlockId?: () => string
+  reportCharts?: boolean
   by?: string
 }
 
@@ -332,7 +334,14 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
   const walk: Walk = { src: source, defs, out: [] }
-  for (const node of tree.children) flow(node, walk, null)
+  const misread: Problem[] = []
+  for (const node of tree.children) {
+    if (!options.reportCharts || node.type !== 'code' || node.lang !== REPORT_CHART) { flow(node, walk, null); continue }
+    const chart = readReportChart(node.value)
+    if (!chart.success) misread.push(...problemsOf(chart.error, 'block', [walk.out.length]))
+    walk.out.push(chart.success ? { type: 'table', ...reportChartTable(chart.data) } : { type: 'code', text: node.value })
+  }
+  if (misread.length) return { ok: false, problems: misread.slice(0, MAX_PROBLEMS) }
 
   if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
 
@@ -371,7 +380,7 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
 function canonical(b: Draft): Draft {
   switch (b.type) {
     case 'code': return { type: 'code', text: b.text }
-    case 'table': return { type: 'table', ...tableFields(tableRuns(b)) }
+    case 'table': return { type: 'table', ...(reportChartIn(b) && { chartKind: b.chartKind }), ...tableFields(tableRuns(b)) }
     case 'picture': return { type: 'picture', file: b.file, alt: oneLine(b.alt), width: 0, height: 0 }
     case 'issue': case 'doc': return { type: b.type, ref: b.ref }
     case 'h': return { type: 'h', ...(b.level === 1 || b.level === 3 ? { level: b.level } : {}), ...inlineFields(blockRuns(b)) }
@@ -486,6 +495,8 @@ function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): s
       return `${fence}\n${text}${text ? '\n' : ''}${fence}`
     }
     case 'table': {
+      const chart = reportChartIn(b)
+      if (chart) return writeReportChart(chart)
       const [head = [], ...body] = tableRuns(b)
       const line = (row: Run[][]) => `| ${row.map(runs => tableCell(inline(runs))).join(' | ')} |`
       return [line(head), `|${head.map(() => ' --- ').join('|')}|`, ...body.map(line)].join('\n')
@@ -515,7 +526,7 @@ function cleanText<T extends { text: string; html?: string | undefined }>(b: T):
 }
 
 function cleanDraft(b: Draft): Draft {
-  if (b.type === 'table') return { type: 'table', ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
+  if (b.type === 'table') return { type: 'table', ...(b.chartKind && { chartKind: b.chartKind }), ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
   if (b.type === 'issue' || b.type === 'doc' || b.type === 'picture' || b.type === 'code') return b
   return cleanText(b)
 }
@@ -530,7 +541,7 @@ export function blocksToMarkdown(body: DocumentBody): string {
     number = block.type === 'ol' ? number + 1 : 0
     const want = canonical(cleanDraft(block as Draft))
     let md = serialize(want, number, inlineMarkdown)
-    if (!roundTrips(md, want)) md = serialize(want, number, inlineHtml)
+    if (!(want.type === 'table' && want.chartKind) && !roundTrips(md, want)) md = serialize(want, number, inlineHtml)
     const sameList = prev && ((bullet(prev.type) && bullet(block.type)) || (prev.type === 'ol' && block.type === 'ol'))
     out.push(i === 0 ? md : (sameList ? '\n' : '\n\n') + md)
   })

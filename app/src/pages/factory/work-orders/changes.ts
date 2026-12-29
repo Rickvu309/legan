@@ -61,7 +61,7 @@ export function changeStage({ id, key, stage }: Pick<OrderRow, 'id' | 'key' | 's
   void confirmDialog({
     title: `Cancel ${key}?`,
     body: stageIs(stage, 'beingBuilt') ? 'The build that is running stops. The work order stays in the list with its attempts and reviews.' : 'It stays in the list with its attempts and reviews. You can reopen it later.',
-    confirm: 'Cancel work order', cancel: 'Keep it', danger: true,
+    confirm: 'Cancel work order', cancel: 'Keep it', tone: 'danger',
     onConfirm: () => send(id, 'cancel').then(done).catch(error => { throw new Error(refusalOf(error, 'Look at the stage before you try again.'), { cause: error }) }),
   })
 }

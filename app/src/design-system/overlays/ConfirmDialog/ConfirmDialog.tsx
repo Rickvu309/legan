@@ -15,7 +15,7 @@ export interface ConfirmDialogProps {
   children?: ReactNode
   confirm?: ReactNode
   cancel?: ReactNode
-  danger?: boolean
+  tone?: 'neutral' | 'danger'
   afterFailure?: { retry: ReactNode; anyway: ReactNode }
   onConfirm?: () => void | PromiseLike<unknown>
   onClose?: (confirmed: boolean) => void
@@ -25,8 +25,9 @@ export interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  title, body, children, confirm = 'Confirm', cancel = 'Cancel', danger = false, afterFailure, onConfirm, onClose, width = 440, top, className = '',
+  title, body, children, confirm = 'Confirm', cancel = 'Cancel', tone = 'neutral', afterFailure, onConfirm, onClose, width = 440, top, className = '',
 }: ConfirmDialogProps) {
+  const danger = tone === 'danger'
   const bodyId = useId()
   const confirmRef = useRef<HTMLButtonElement>(null)
   const cancelRef = useRef<HTMLButtonElement>(null)
