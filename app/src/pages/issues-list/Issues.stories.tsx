@@ -54,6 +54,18 @@ export const BulkShortcutAfterScroll: Story = {
     await expect(getState().issues.find(i => i.id === 'CL-1')?.priority).toBe('none')
   },
 }
+export const DueDateOfLastYear: Story = {
+  ...page('/team/mkt/issues', { now: atClock('2027-01-02T10:30:00+07:00'), setup: () => {
+    const issue: IssueRecord = { id: 'ADV-401', team: 'mkt', title: 'Send the lease to the landlord', status: 'todo', priority: 'none', assignee: 'mv', creator: 'mv', labels: [], due: 'Dec 30', dueSort: -2, dueDate: '2026-12-30' }
+    update({ issues: [issue, { ...issue, id: 'ADV-402', title: 'Book the meeting room', due: 'Jan 15', dueSort: 15, dueDate: '2027-01-15' }] })
+  } }),
+  name: 'Team issues, a due date of last year shows its year',
+  play: async ({ canvasElement }) => {
+    const due = (id: string) => canvasElement.querySelector(`.issue-row[data-id="${id}"] .issue-due`)
+    await waitFor(() => expect(due('ADV-401')).toHaveTextContent(/^Due date Dec 30, 2026$/))
+    await expect(due('ADV-402')).toHaveTextContent(/^Due date Jan 15$/)
+  },
+}
 export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',
