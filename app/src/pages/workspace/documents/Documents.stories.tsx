@@ -2577,6 +2577,27 @@ export const DeckManyPointsPresented: Story = {
     await expect(shown.querySelector('.dk-slide-points-more')).toBeEmptyDOMElement()
   },
 }
+const unevenColumns = oneSlideDeck({ layout: 'twoColumn', title: 'Rent or buy', columns: [{ heading: 'Rent', text: Array.from({ length: 20 }, (_, i) => `Reason ${i + 1}`).join('\n') }, { heading: 'Buy', text: 'Near\nOurs\nQuiet' }] })
+export const DeckPointsInOneColumn: Story = {
+  ...page('/document/market-entry-deck', { setup: unevenColumns }), name: 'Deck, Two columns with a full and a short column: only the full one gets smaller',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Column 1 point 20' })
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    for (const slide of [canvasElement.querySelector('.dk-canvas .dk-slide')!, shown]) {
+      const [full, short] = [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets')] as [HTMLElement, HTMLElement]
+      await waitFor(() => expect(Number(full.style.getPropertyValue('--dk-points-scale'))).toBeLessThan(1))
+      await expect(short.style.getPropertyValue('--dk-points-scale'), 'the short column keeps its size').toBe('')
+      const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
+      for (const box of slide.querySelectorAll('.dk-slide-points')) await expect(box.getBoundingClientRect().bottom, 'a column ends above the slide number').toBeLessThanOrEqual(foot + 1)
+    }
+    await expect(pointsOutside(shown)).toBe(0)
+    const off = [...shown.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility === 'hidden').length
+    const [said, none] = [...shown.querySelectorAll('.dk-slide-points-more')].map(more => more.textContent)
+    await expect([said, none]).toEqual([off ? `+${off} point${off === 1 ? '' : 's'}` : '', ''])
+  },
+}
 export const DeckPointsPastSlide: Story = {
   ...page('/document/market-entry-deck', { setup: manyPoints(30) }), name: 'Deck, points that can’t fit at a readable size are counted, and stay in reach while editing',
   play: async ({ canvasElement }) => {
