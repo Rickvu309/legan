@@ -24,9 +24,9 @@ export type Placed = { source: string | null; label: string | null; machine: str
 
 export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
 
-export type Refusal = 'agent_unknown' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
+export type Refusal = 'agent_unknown' | 'agent_not_for_builds' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
 
-export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null }
+export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null; agent?: AgentId }
 
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
@@ -171,6 +171,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
   if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
+  if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) model = address.custom?.model ?? null
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
