@@ -197,9 +197,11 @@ test('a document goes only to a team or project its writer is let into', async t
   await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.member] })
   await s.put('projects', 'theirs', { name: 'Theirs', team: 'quiet', members: [] })
   await s.put('projects', 'shared', { name: 'Shared', team: 'quiet', members: [s.colleague] })
+  await s.put('projects', 'launch', { name: 'Launch', team: 'open', members: [s.colleague] })
   const places: [Data, boolean][] = [
     [{ visibility: 'Open', team: 'open' }, true],
-    [{ visibility: 'Shared', project: 'shared' }, true],
+    [{ visibility: 'Launch', project: 'launch' }, true],
+    [{ visibility: 'Shared', project: 'shared' }, false],
     [{ visibility: 'Quiet', team: 'quiet' }, false],
     [{ visibility: 'Restricted', team: 'quiet' }, false],
     [{ visibility: 'Theirs', project: 'theirs' }, false],
@@ -212,6 +214,20 @@ test('a document goes only to a team or project its writer is let into', async t
     await s.one(s.colleague, 'put', 'documents', `old-${at}`, { owner: s.colleague, visibility: 'Restricted' })
     assert.deepEqual(told(await s.one(s.colleague, 'patch', 'documents', `old-${at}`, place, { baseRev: 1 })), want)
   }
+})
+
+test('a person who is only on the list of a project in a private team opens there their own document and one shared with them by name', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.member] })
+  await s.put('projects', 'shared', { name: 'Shared', team: 'quiet', members: [s.colleague] })
+  const place = { visibility: 'Shared', project: 'shared' }
+  await s.put('documents', 'own', { owner: s.colleague, title: 'own', ...place })
+  await s.holds('named', { ...place, access: [s.own, entry(s.colleague, V)] })
+  await s.holds('theirs', place)
+  const opened = []
+  for (const id of ['own', 'named', 'theirs']) if (await s.records.get(s.readerOf(s.colleague), 'documents', id)) opened.push(id)
+  assert.deepEqual(opened, ['own', 'named'])
+  assert.equal((await s.one(s.colleague, 'patch', 'documents', 'own', { title: 'Two' })).status, 'applied')
 })
 
 test('the later time of a move holds, up to a few minutes ahead of the clock', async t => {
