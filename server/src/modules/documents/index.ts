@@ -138,7 +138,7 @@ export const documents: Module<DocumentsHandle> = {
     const editSlides = createSlideEdits(platform.db, store, engine, records)
     const writer = async (c: Context<Env>, id: string) => {
       const reader = await accounts.requireReader(c)
-      await store.writing(reader, id, async () => {})
+      await store.checkWriter(reader, id)
       return reader
     }
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })

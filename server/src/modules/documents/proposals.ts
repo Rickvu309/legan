@@ -101,7 +101,7 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
       return store.writing(reader, documentId, async tx => {
         const member = await accounts.membershipIn(tx, reader)
         const alone = member?.sole === true && member.role === 'Owner'
-        const person = alone ? given : reader.person
+        const person = alone ? given : records.storedPerson(reader)
         const doc = await store.read(accountId, documentId, { tx })
         const kept = doc && (await store.versions.proposals(tx, accountId, documentId, n))
         const proposal = kept?.find(item => item.id === proposalId)

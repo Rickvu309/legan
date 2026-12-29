@@ -1274,7 +1274,7 @@ test('an Owner outside the private team of the source cannot accept its proposal
   assert.equal((await on.issues()).length, 1)
   await on.patch('teams', 'ops', { members: ['mv'] })
   assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept', { person: 'someone' })), { kind: 'accepted', issue: 'OPS-2' })
-  assert.equal((await on.issues()).find(one => one.id === 'OPS-2')?.data?.['creator'], on.accountId)
+  await checkAttribution(on, ME)
 })
 
 test('a deleted source team gives the Owner a closed team and a Member a missing source', async t => {
@@ -1288,4 +1288,34 @@ test('a deleted source team gives the Owner a closed team and a Member a missing
   on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
   await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
   assert.equal((await on.issues()).length, 1)
+})
+
+async function checkAttribution(on: typeof s, person: string) {
+  const creator = (await on.issues()).find(one => one.id === 'OPS-2')?.data?.['creator']
+  const authors = (await on.comments()).filter(entry => entry['issue'] === 'OPS-2').map(entry => entry['who'])
+  assert.deepEqual([creator, ...authors], [person, person])
+}
+
+test('a Member accepting a proposal is named on the issue and its activity', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const other = await testSignIn(on.app, on.platform)
+  await on.patch('teams', 'ops', { access: 'open', members: [other.accountId] })
+  await on.patch('documents', id, { owner: ME, visibility: 'Restricted', access: [{ person: other.accountId, role: 'Can edit' }] })
+  on.people.membershipIn = async (_tx, reader) => ({ role: reader.person === on.accountId ? 'Owner' : 'Member', sole: false, rightsRevision: '0' })
+  on.people.requireReader = async () => ({ workspace: on.accountId, person: other.accountId })
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, other.accountId)
+})
+
+test('an Owner alone keeps the supplied person and a deleted document no longer answers a proposal', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  const accept = () => decide(on, id, 'p1', 'accept', { person: 'someone' })
+  assert.deepEqual(await decided(await accept()), { kind: 'accepted', issue: 'OPS-2' })
+  await checkAttribution(on, 'someone')
+  await on.put('documents', id, null)
+  const answer = await accept()
+  assert.equal(answer.status, 404)
+  assert.equal(await answer.text(), '{"error":{"code":"not_found","message":"Nothing is here."}}')
 })

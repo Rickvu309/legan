@@ -97,6 +97,7 @@ export type Store = {
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; behind?: string[] }): Promise<Commit>
+  checkWriter(reader: Reader, id: string): Promise<void>
   writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
   save(reader: Reader, documentId: string, input: SaveInput): Promise<SaveResult>
   restore(reader: Reader, documentId: string, n: number, requestId: string): Promise<RestoreResult>
@@ -169,10 +170,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     return { status: 'applied', rev, version: written }
   }
 
-  const writing: Store['writing'] = (reader, id, work) => locked(reader.workspace, id, async tx => {
-    const role = await records.documentWriter(tx, reader, id)
+  const requireWriter = async (tx: Tx, reader: Reader, id: string, phase: 'check' | 'write') => {
+    const role = await records.documentWriter(tx, reader, id, phase)
     if (!role) throw notFound()
     if (role === 'Can view') throw new HttpError(403, 'forbidden', 'You can only view this document.')
+  }
+
+  const checkWriter: Store['checkWriter'] = (reader, id) => db.tx(async tx => {
+    await tx.query('set transaction isolation level repeatable read, read only')
+    await requireWriter(tx, reader, id, 'check')
+  })
+
+  const writing: Store['writing'] = (reader, id, work) => locked(reader.workspace, id, async tx => {
+    await requireWriter(tx, reader, id, 'write')
     return work(tx)
   })
 
@@ -236,5 +246,5 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  return { versions, writing, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore }
+  return { versions, checkWriter, writing, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore }
 }

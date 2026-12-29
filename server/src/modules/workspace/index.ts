@@ -82,7 +82,8 @@ type Reading = { tx?: Queryable }
 export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
-  documentWriter(tx: Tx, reader: Reader, id: string): Promise<DocAccessRole | null>
+  storedPerson(reader: Reader): string
+  documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
   mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
@@ -166,11 +167,13 @@ export const workspace: Module<WorkspaceHandle> = {
         const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
         return new Set(visible.map(row => row.id))
       },
-      async documentWriter(tx, reader, id) {
-        await lockForWrite(tx, reader.workspace)
+      storedPerson: reader => storedPerson(reader.workspace, reader.person),
+      async documentWriter(tx, reader, id, phase) {
+        if (phase === 'write') await lockForWrite(tx, reader.workspace)
+        const reading = await readingIn(tx, reader, signedIn.membershipIn)
+        if (phase === 'check' && soleOwner(reading)) return 'Owner'
         const doc = await readOne(tx, reader.workspace, 'documents', id)
-        if (!doc?.data || doc.deleted) return null
-        return (await readingIn(tx, reader, signedIn.membershipIn)).documentRole(doc.data)
+        return doc?.data ? reading.documentRole(doc.data) : null
       },
       mutate: async (writer, origin, mutations, options = {}) => {
         const accountId = typeof writer === 'string' ? writer : writer.workspace

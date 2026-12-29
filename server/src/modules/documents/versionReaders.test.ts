@@ -507,3 +507,49 @@ test('a saved answer loses private checks, the run and a closed accepted proposa
   await s.joins('Member')
   assert.deepEqual(await (await save()).json(), first)
 })
+
+async function reply(send: () => Response | Promise<Response>) {
+  const response = await send()
+  assert.equal(response.status, 200)
+  return response.text()
+}
+
+test('an Owner alone keeps the same save and restore replies after deletion', async () => {
+  const s = await setup()
+  const rev = (await s.records.get(s.home, 'documents', NOTE))?.rev
+  const save = () => s.call(s.owner, 'POST', savePath, { ...change, baseRev: rev })
+  const restore = () => s.call(s.owner, 'POST', `${NOTE_PATHS[1]}/restore`, { requestId: longest })
+  await reply(save)
+  await reply(restore)
+  const before = [await reply(save), await reply(restore)]
+  await s.remove(NOTE)
+  assert.deepEqual([await reply(save), await reply(restore)], before)
+})
+
+test('an Owner alone cannot repeat a slide edit after deletion', async () => {
+  const s = await setup()
+  const deck = JSON.parse((await s.opens(s.owner, DECK_PATHS[2]!)).body) as { slides: { texts: { node: string; text: string }[] }[] }
+  const { node, text } = deck.slides[0]!.texts[0]!
+  const edit = () => s.call(s.owner, 'POST', slidePath, { requestId: longest, edit: { kind: 'text', node, was: text, text: 'May' } })
+  assert.equal((await edit()).status, 200)
+  await s.remove(DECK)
+  const answer = await edit()
+  assert.equal(answer.status, 404)
+  assert.equal(await answer.text(), '{"error":{"code":"not_found","message":"Nothing is here."}}')
+})
+
+test('the first writer check takes no advisory locks and the save takes both', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const { documentWriter } = s.records
+  const checks: number[] = []
+  s.records.documentWriter = async (tx, ...args) => {
+    const role = await documentWriter(tx, ...args)
+    const { rows } = await tx.query<{ held: number }>("select count(*)::int as held from pg_locks where pid = pg_backend_pid() and locktype = 'advisory' and granted")
+    checks.push(rows[0]!.held)
+    return role
+  }
+  assert.equal((await s.call(who, 'POST', savePath, change)).status, 200)
+  assert.deepEqual(checks, [0, 2])
+})
