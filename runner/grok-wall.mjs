@@ -16,7 +16,7 @@ const LOCK = 'managed_config.lock'
 const INNER = 18080
 const TRIES = 200
 const PROXIES = /^(?:https?|all|no)_proxy$/i
-const NOT_STARTED = 'Legan starts Grok Build only inside the safety sandbox of this computer, so it didn’t start it.'
+const NOT_STARTED = 'Legan works with Grok Build only inside the safety sandbox of this computer, so the work didn’t start.'
 
 const problem = (error, reason) => Object.assign(new Error(error), { reason })
 const PLACES = ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH']
@@ -56,7 +56,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   if (missing) throw problem(missing.error, missing.reason)
   if (outOfReach(company)) throw problem('The company settings for Grok Build on this computer are in a place that Legan keeps closed during its work, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
-  if (standIn === undefined && env.XAI_API_KEY) throw problem('Legan uses Grok Build only with a grok.com account for now, so the work didn’t start. Choose an account that is signed in with grok.com, or another agent.', 'sandbox_unavailable')
+  if (standIn === undefined && env.XAI_API_KEY) throw problem('Legan uses Grok Build only with a grok.com account, so the work didn’t start. Choose an account that is signed in with grok.com, or another agent.', 'sandbox_unavailable')
   const ports = standIn === undefined ? own : [standIn]
   const program = whole(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')

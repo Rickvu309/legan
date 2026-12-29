@@ -4,7 +4,7 @@ import pkg from './package.json' with { type: 'json' }
 import { programFile } from './reach.mjs'
 import { newer } from './update.mjs'
 
-export const PROVEN = ['1.0.121']
+export const PROVEN = ['1.0.121', '1.0.122']
 const AGAIN_MS = 6 * 60 * 60 * 1000
 const PLAIN = /^\d+\.\d+\.\d+$/
 

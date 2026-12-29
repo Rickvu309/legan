@@ -173,14 +173,14 @@ test('the way out is gone when the runner is killed', LINUX, async t => {
   await assert.rejects(asking(folder, 'example.com:443'))
 })
 
-test('Grok Build doesn’t start on a Mac, nor where no sandbox starts, and each says what to do', async () => {
+test('no work with Grok Build starts on a Mac, nor where no sandbox starts, and each says what to do', async () => {
   const ready = async () => null
   assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /^Legan doesn’t work with Grok Build on a Mac\. Choose another agent on this computer\.$/)
   assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready }), null)
   const state = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
   const { error, reason } = await grokWallProblem(state)
   assert.equal(reason, 'sandbox_unavailable')
-  assert.match(error, /only inside the safety sandbox.*It is not there\. Run .* status/)
+  assert.match(error, /^Legan works with Grok Build only inside the safety sandbox of this computer, so the work didn’t start\..*It is not there\. Run .* status/)
   await assert.rejects(openGrokWall({}, { state, contained: () => assert.fail('nothing starts') }), { reason: 'sandbox_unavailable' })
 })
 
@@ -328,7 +328,7 @@ test('from inside the wall only the service and the ports of this run can be rea
   assert.equal(await run(`return heard(${given})`, { ports: [] }), 'no')
 })
 
-test('a check with a stand-in reaches only that, and never starts with the person’s sign-in', WALL, async t => {
+test('a wall that is opened for a stand-in leads only to that, and refuses the person’s sign-in', WALL, async t => {
   const service = await saying(t, 'the service')
   const [standIn, beside] = await neighbours(t, 'the stand-in', 'beside')
   const { at, env, open, run } = await walled(t, { standIn, reach: to(service) }, 'legan-proof-')
