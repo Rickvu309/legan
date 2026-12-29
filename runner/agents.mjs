@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
-import { OLDEST_GROK, grokReason, probeGrok } from './grok-account.mjs'
+import { OLDEST_GROK, grokReason, grokStillLooks, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
@@ -137,7 +137,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrok, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -354,12 +354,12 @@ export function agentFolderProblem(agent, command = agent) {
   return { problem: own ? 'own_folder' : 'system_folder', error: folderSaid(name, own ? agent : null, AGENTS[agent].name, 'a folder that holds too many other files') }
 }
 
-export async function probeAgents(commands, scratch, { open = () => true } = {}) {
-  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe }]) => {
+export async function probeAgents(commands, scratch, { open = () => true, whole = false } = {}) {
+  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe, wholeProbe }]) => {
     if (!commands[id]) return null
     if (!open(id)) return process.platform !== 'win32' && resolveCommand(commands[id]) ? { id, name, held: true } : null
     await mkdir(scratch, { recursive: true })
-    if (probe) return ownProbe({ id, name, model: defaultModel }, await probe({ command: commands[id], scratch }))
+    if (probe) return ownProbe({ id, name, model: defaultModel }, await (whole ? wholeProbe : probe)({ command: commands[id], scratch: grokFolder(scratch) }))
     const [versionOut, sandbox, signedOut] = await Promise.all([
       quiet(commands[id], ['--version']),
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
@@ -374,6 +374,8 @@ export async function probeAgents(commands, scratch, { open = () => true } = {})
   return agents.filter(Boolean)
 }
 
+const grokFolder = scratch => join(scratch, '..', 'grok')
+
 function ownProbe(agent, found) {
   if (!found) return null
   const { models = [], problem, ...seen } = found
@@ -383,7 +385,10 @@ function ownProbe(agent, found) {
 }
 
 export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
-  return Promise.all(agents.map(async ({ models: old, ...agent }) => {
+  const late = Object.keys(AGENTS).filter(id => commands[id] && AGENTS[id].probing?.(commands[id]))
+  const found = await Promise.all(late.map(async id => ownProbe({ id, name: AGENTS[id].name, model: AGENTS[id].defaultModel }, await AGENTS[id].wholeProbe({ command: commands[id], scratch: grokFolder(scratch) }))))
+  const seen = [...agents.filter(({ id }) => !late.includes(id)), ...found.filter(Boolean)]
+  return Promise.all(seen.map(async ({ models: old, ...agent }) => {
     if (AGENTS[agent.id].probe) return { ...agent, ...(old && { models: old }) }
     const models = agent.ownProvider ? [] : await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
     return { ...agent, ...(models.length && { models }) }
