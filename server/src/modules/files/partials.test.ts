@@ -11,6 +11,7 @@ import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { files, type FilesHandle } from './index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
+import { startWith } from './testing/start.ts'
 
 const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
 const { platform } = await testApp([identity, workspace, files])
@@ -23,10 +24,7 @@ after(async () => {
 function start(own: typeof platform = platform) {
   const jobs = new Map<number, () => unknown>()
   const watched = { ...own, every: (ms: number, job: () => unknown) => void jobs.set(ms, job) }
-  const identityHandle = identity.start(watched, () => {
-    throw new Error('identity uses no module')
-  })
-  const handle: FilesHandle = files.start(watched, (() => identityHandle) as Parameters<typeof files.start>[1])
+  const { handle } = startWith(watched)
   return { handle, hourly: () => jobs.get(PARTIAL_IDLE_MS)?.() }
 }
 

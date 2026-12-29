@@ -1,6 +1,7 @@
 import type { Clock, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { documentWritesIn } from './documentWrites.ts'
+import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
+import { documentWritesIn, type Rule } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
 import { applyMutations, lockAccount } from './mutate.ts'
@@ -49,12 +50,16 @@ async function rowsOf(tx: Tx, { workspace }: Reader, targets: readonly Mutation[
   return new Map(rows.map(row => [keyOf(row), { data: row.data, rev: Number(row.rev), deleted: row.deleted }]))
 }
 
-export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7]): Promise<MutationResult[]> {
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[]): Promise<MutationResult[]> {
   checkBatch('browser', sent, rules, null)
   const { workspace } = reader
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
-  const apply = (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => applyMutations(tx, clock, rules, people, workspace, 'browser', mutations, onDeleted, by)
+  const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
+    const results = await applyMutations(tx, clock, rules, people, workspace, 'browser', mutations, onDeleted, by)
+    await noteLinked(tx, workspace, files, results)
+    return results
+  }
   if (membership && soleOwner(membership)) return apply(sent)
 
   const role = membership?.role
@@ -65,14 +70,19 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
   const projects = projectWritesIn(tx, reader, membership)
+  const links = fileLinksIn(tx, reader, files)
   const results: MutationResult[] = []
   for (const run of inRuns(allowed)) {
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
+    const ownRule: Rule = async (m, stored) => {
+      if (m.collection === PROJECTS) return projects(m, stored)
+      return documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }
+    }
     results.push(...await apply(run, {
       keyOf: id => replayKey(reader, id).key,
       rule: async (m, stored) => {
-        if (m.collection === PROJECTS) return projects(m, stored)
-        return documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }
+        const ruled = await ownRule(m, stored)
+        return 'm' in ruled ? links(ruled.m, stored) : ruled
       },
     }))
   }

@@ -1,18 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { modules } from '../../modules.ts'
 import { migrate, newId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
+import { files } from '../files/index.ts'
+import { identity } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { runsHolding, RUNS_SQL } from './fileHolders.ts'
+import { runs } from './index.ts'
 
-const listed = (files: readonly string[]) => JSON.stringify(files.map(fileId => ({ fileId, path: fileId })))
+const listed = (ids: readonly string[]) => JSON.stringify(ids.map(fileId => ({ fileId, path: fileId })))
 const holder = (id: string, isOpen: boolean) => ({ kind: 'run', id, isOpen })
 
 test('a run holds what it was given and what it made, for the person who started it', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
   const { db } = platform
-  await migrate(db, modules)
+  await migrate(db, [identity, workspace, files, machines, runs])
   const [owner, member, elsewhere] = [newId('acct'), newId('acct'), newId('acct')]
   const run = (id: string, account: string, startedBy: string | null, inputs: readonly string[], results: readonly string[] = []) =>
     db.query(`insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, result_files, folder, state, created_at, started_by)

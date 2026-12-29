@@ -4,7 +4,8 @@ dependencies:
   - server/src/platform#testing
   - server/src/platform/ownProcess
   - server/src/platform/turns
-  - server/src/modules/identity
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - server/src/modules/workspace
 public: [index.ts]
 enforce_public_types: true

@@ -1,6 +1,7 @@
 import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
+import { noteLinked, type LinkedFiles } from './attaching.ts'
 import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
@@ -119,6 +120,7 @@ export type WorkspaceHandle = {
   madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
+  onFilesLinked(files: LinkedFiles): void
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -142,8 +144,13 @@ export const workspace: Module<WorkspaceHandle> = {
     const whenRead = new Map<string, WhenRead>()
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
+    const linkedFiles: LinkedFiles[] = []
+    const noted = async (tx: Tx, accountId: AccountId, results: MutationResult[]) => {
+      await noteLinked(tx, accountId, linkedFiles, results)
+      return results
+    }
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
-      const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace'))
+      const [result] = await inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyBatch(tx, platform.clock, rules, signedIn, accountId, origin, [mutation], 'workspace')))
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
@@ -156,14 +163,14 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues)))
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles))
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues)))
+        return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues))))
       },
       mutateInParts: (writer, mutations) => applyInParts(platform.db, rules, writer, mutations, part => handle.mutate(writer, 'browser', part)),
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
@@ -235,6 +242,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
       fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
+      onFilesLinked: files => void linkedFiles.push(files),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,

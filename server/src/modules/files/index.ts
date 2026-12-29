@@ -35,7 +35,9 @@ export const files: Module<FilesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const store = fileStore(platform)
-    const rights = fileRights(platform.db, accounts, use(workspace))
+    const records = use(workspace)
+    const rights = fileRights(platform.db, accounts, records)
+    records.onFilesLinked(rights)
     let sweeping: Promise<unknown> | null = null
     const sweep = () =>
       (sweeping ??= sweepPartials(platform)

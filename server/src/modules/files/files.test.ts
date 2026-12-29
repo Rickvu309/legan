@@ -13,18 +13,11 @@ import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { files, type FilesHandle, type PutInput, type TextLine } from './index.ts'
 import { toRef } from './store.ts'
+import { startWith } from './testing/start.ts'
 
 const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
-const startFiles = (): FilesHandle => {
-  const identityHandle = identity.start(platform, () => {
-    throw new Error('identity uses no module')
-  })
-  return files.start(platform, (module => {
-    if (module !== identity) throw new Error(`files does not use ${module.name}`)
-    return identityHandle
-  }) as Parameters<typeof files.start>[1])
-}
+const startFiles = (): FilesHandle => startWith(platform).handle
 const handle = startFiles()
 
 const MINUTE = 60 * 1000
@@ -69,13 +62,7 @@ function withClock(broken: () => Error | null = () => null, afterLook: () => Pro
       return error ? new Readable({ read() { this.destroy(error) } }) : platform.files.open(key)
     } },
   }
-  const identityHandle = identity.start(platform, () => {
-    throw new Error('identity uses no module')
-  })
-  const store = files.start(own, (module => {
-    if (module !== identity) throw new Error(`files does not use ${module.name}`)
-    return identityHandle
-  }) as Parameters<typeof files.start>[1])
+  const { handle: store } = startWith(own)
   const pass = (minutes: number) => {
     now += minutes * MINUTE
   }
@@ -802,13 +789,7 @@ describe('reading files', () => {
         },
       },
     }
-    const identityHandle = identity.start(spyPlatform, () => {
-      throw new Error('identity uses no module')
-    })
-    const spyFiles = files.start(spyPlatform, (module => {
-      if (module !== identity) throw new Error(`files does not use ${module.name}`)
-      return identityHandle
-    }) as Parameters<typeof files.start>[1])
+    const { handle: spyFiles } = startWith(spyPlatform)
     const account = newId('acct')
     const bufRes = await putRead(spyFiles, account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
     assert.equal(bufRes.text.status, 'ok')

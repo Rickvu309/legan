@@ -16,7 +16,7 @@ const stored = z.strictObject({
   binding: z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('legacy') }),
     z.strictObject({ kind: z.literal('held') }),
-    z.strictObject({ kind: z.literal('upload'), uploader: id, everHeld: z.boolean() }),
+    z.strictObject({ kind: z.literal('upload'), uploader: id.nullable(), everHeld: z.boolean() }),
     z.strictObject({ kind: z.literal('channel'), attributed: z.boolean() }),
     z.strictObject({ kind: z.literal('result'), verifiedAtRequest: z.boolean(), verifiedAtTake: z.boolean() }),
     z.strictObject({ kind: z.literal('copy'), original }),

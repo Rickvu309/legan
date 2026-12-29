@@ -1,8 +1,10 @@
-import { parseId, type Db, type FileId, type Tx } from '../../platform/index.ts'
+import { parseId, type AccountId, type Db, type FileId, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { fileAccess } from './fileAccess.ts'
+import { checkFileLinks } from './fileLinks.ts'
 
+type Links = Pick<Parameters<typeof checkFileLinks>[1], 'target' | 'previous' | 'next'>
 type Rule = Parameters<typeof fileAccess>
 type Member = NonNullable<Rule[0]>
 type StoredFile = NonNullable<Rule[1]>
@@ -21,7 +23,7 @@ const originalFile = ({ original }: Row) => (original && typeof original === 'ob
 function bindingOf({ source, uploader, ever_held: everHeld, original }: Row, isHeld: boolean): StoredFile['binding'] {
   if (original) return { kind: 'copy', original: original as Extract<StoredFile['binding'], { kind: 'copy' }>['original'] }
   if (everHeld === null) return { kind: 'legacy' }
-  if (source === 'upload') return uploader ? { kind: 'upload', uploader, everHeld: everHeld || isHeld } : { kind: 'legacy' }
+  if (source === 'upload') return { kind: 'upload', uploader, everHeld: everHeld || isHeld }
   return source === 'channel' ? { kind: 'channel', attributed: uploader !== null } : { kind: 'held' }
 }
 
@@ -87,8 +89,28 @@ export function fileRights(db: Pick<Db, 'tx'>, people: Pick<IdentityHandle, 'mem
     }))
   }
 
+  async function mayLink(tx: Tx, reader: Reader, { target, previous, next }: Links): Promise<boolean> {
+    const added = next.filter(id => !previous.includes(id))
+    if (!added.length) return true
+    const member = await people.membershipIn(tx, reader)
+    if (!member) return false
+    if (isAlone(member)) return true
+    const { workspace, person } = reader
+    const known = await knownIn(tx, reader, member.role, added)
+    const isThere = (id: string) => !!known.get(id)?.checked.holders.some(({ kind, id: holder, state }) => state === 'readable' && kind === target.kind && holder === target.id)
+    return checkFileLinks(tx, { actor: reader, target, previous: [...previous, ...added.filter(isThere)], next }, async (_tx, ids) => ({
+      member: { workspace, person, role: member.role },
+      files: ids.flatMap(id => {
+        const one = known.get(id)
+        return one ? [{ file: one.file, before: one.checked, destination: { workspace, person, file: id, target, writable: true } }] : []
+      }),
+    }))
+  }
+
   return {
     openIn,
+    mayLink,
+    linked: async (tx: Tx, workspace: AccountId, ids: readonly string[]) => void await tx.query('update files_files set ever_held = true where account_id = $1 and id = any($2::text[]) and ever_held = false', [workspace, ids]),
     opens: (reader: Reader, file: FileId) => db.tx(async tx => {
       await tx.query('set transaction isolation level repeatable read, read only')
       return (await openIn(tx, reader, [file])).has(file)

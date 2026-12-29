@@ -70,7 +70,7 @@ test('E4 a file that a person may not open is attached nowhere by them', async t
     return taken
   }
   assert.deepEqual(await attached(member), places(member).map(([name]) => `${member.name}: ${name}`))
-  await waitsFor(t, '5a', async () => assert.deepEqual(await attached(colleague), []))
+  await waitsFor(t, '5a, the door', async () => assert.deepEqual(await attached(colleague), []))
 })
 
 test('E6 a finished result is read by who reads what holds it, also when its source is deleted', async t => {

@@ -13,6 +13,7 @@ import { EXTRACT_LIMITS } from './extract.ts'
 import { files, type FilesHandle } from './index.ts'
 import { PDF_LIMITS } from './pdf.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS } from './store.ts'
+import { startWith } from './testing/start.ts'
 
 const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
@@ -20,11 +21,7 @@ after(() => platform.close())
 type Store = Pick<typeof platform.files, 'open'>
 
 function server(store: Partial<Store> = {}, every: typeof platform.every = platform.every): FilesHandle {
-  const own = { ...platform, every, files: { ...platform.files, ...store } }
-  const accounts = identity.start(own, () => {
-    throw new Error('identity uses no module')
-  })
-  return files.start(own, (() => accounts) as unknown as Parameters<typeof files.start>[1])
+  return startWith({ ...platform, every, files: { ...platform.files, ...store } }).handle
 }
 
 async function until(isTrue: () => boolean | Promise<boolean>, what: string) {

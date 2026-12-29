@@ -236,7 +236,7 @@ test('E1 a file that is on nothing yet is read by who sent it', async () => {
   assert.deepEqual(await whoIsTold([owner, admin, colleague, guest], id, [bytes, text]), [])
 })
 
-test('E2 a file on two documents is read by who reads one of them, and by nobody when both are deleted', async t => {
+test('E2 a file on two documents is read by who reads one of them, and by nobody when both are deleted', async () => {
   const id = await upload(member, 'twice.txt', 'Twice')
   await document(member, 'holds-one', { ...holding(id), visibility: 'Restricted' })
   await document(member, 'holds-two', { ...holding(id), visibility: 'Restricted', access: listed })
@@ -245,11 +245,9 @@ test('E2 a file on two documents is read by who reads one of them, and by nobody
     for (const who of everyone) if ((await who.ask('GET', bytes(id))).status === 200) people.push(who)
     return people.map(({ name }) => name)
   }
-  const both = await opens()
-  assert.ok(both.includes(member.name) && both.includes(colleague.name))
+  assert.deepEqual(await opens(), [member.name, colleague.name])
   await member.ok('POST', '/sync/mutations', { mutations: ['holds-one', 'holds-two'].map(held => ({ mutationId: fresh(), collection: 'documents', id: held, op: 'delete' })) })
-  const none = await opens()
-  await waitsFor(t, '5a', async () => assert.deepEqual([both, none], [[member.name, colleague.name], []]))
+  assert.deepEqual(await opens(), [])
 })
 
 test('E3 a file on a document is read by who may read the document', async () => {
