@@ -16,7 +16,7 @@ const READERS = [
   POLL, HUBS, HUB_USES,
   'server/src/modules/machines/accounts.ts', 'server/src/modules/machines/left.ts', 'server/src/modules/machines/network.ts', 'server/src/modules/machines/own-sources.ts', 'server/src/modules/machines/sources.ts',
 ]
-const LEFT_OUT = ['accounts.whose', 'agentsHeld']
+const LEFT_OUT = []
 
 const OBJECTS = new Set(['object', 'looseObject', 'strictObject', 'extend', 'safeExtend'])
 const TYPES = new Set(['typeAnnotation', 'returnType', 'typeArguments', 'typeParameters'])

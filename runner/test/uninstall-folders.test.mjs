@@ -14,7 +14,7 @@ function folders(t) {
   const home = mkdtempSync(join(tmpdir(), 'folder [check] '))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const path = name => join(home, name)
-  const run = () => execFileSync('bash', ['-c', `${functions}\nhub=no sources=no linger=no\n${report}`], {
+  const run = () => execFileSync('bash', ['-c', `${functions}\nhub=no sources=no linger=no grok=no\n${report}`], {
     cwd: home, env: { PATH: process.env.PATH, HOME: home, LEGAN_HOME: home }, encoding: 'utf8',
   })
   return { path, run }

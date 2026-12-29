@@ -135,7 +135,7 @@ test('a hub that hears nothing from Legan for 60 minutes lets a teammate’s wor
 const people = ${JSON.stringify(PEOPLE)}
 if (action === 'whois') console.log(JSON.stringify({ Node: { StableID: 'device-' + ip, ComputedName: 'computer-' + people[ip], User: people[ip], Addresses: [ip + '/32'], AllowedIPs: [ip + '/32'] } }))
 else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(status))})`)
-    const env = { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: program('claude', CLAUDE), LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale, NODE_OPTIONS: clockOf(join(own, 'clock')) }
+    const env = { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: program('claude', CLAUDE), LEGAN_CODEX: join(own, 'none'), LEGAN_GROK: join(own, 'no-grok'), LEGAN_TAILSCALE: tailscale, NODE_OPTIONS: clockOf(join(own, 'clock')) }
     const legan = (args: string[]) => {
       const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       let said = ''

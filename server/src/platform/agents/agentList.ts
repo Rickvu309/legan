@@ -2,7 +2,7 @@ import type { AgentAbility, AgentId, ListedAgent } from '../../../../shared/inde
 
 export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly AgentId[]
 
-const GROK_FROM = '0.2.211'
+const GROK_FROM = '0.2.213'
 
 export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
   claude: {

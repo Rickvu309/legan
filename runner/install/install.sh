@@ -562,6 +562,11 @@ legan_names() {
     hub/usage) printf '%s' "^(ledger\.json$number|stopped)\$" ;;
     hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
+    grok) printf '%s' '^(checked|refused)\.json(\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp)?$' ;;
+    grok/runs) printf '%s' '^[0-9]+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
+    grok/in-use) printf '%s' '^[0-9a-f]{32}$' ;;
+    grok/in-use/notes) printf '%s' '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.half)?$' ;;
+    grok/conversations|grok/used) printf '%s' '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
     node/link) printf '%s' "/runtime/node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner/link) printf '%s' "/runner/$version\$" ;;
     setup) printf '%s' '^\.setup\.[A-Za-z0-9]{6}$' ;;
@@ -609,6 +614,123 @@ legan_drop_empty() {
   if legan_real_folder "$1"; then rmdir "$1" 2>/dev/null || true; fi
 }
 
+legan_open_folders() { find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null || true; }
+
+legan_begins() { [ -f "$1" ] && [ ! -L "$1" ] && [[ "$(head -c "${#2}" "$1" 2>/dev/null || true)" == "$2" ]]; }
+
+legan_grok_check() { legan_real_folder "$1/home" && legan_real_folder "$1/empty"; }
+
+legan_grok_home() {
+  if ! legan_real_folder "$1" || ! legan_named "${1##*/}" "$2"; then return 1; fi
+  if [ "$2" = grok/runs ] || legan_real_folder "$1/sessions"; then return 0; fi
+  [ -f "$1/config.toml" ] && [ ! -L "$1/config.toml" ]
+}
+
+legan_grok_kept() {
+  local folder="$LEGAN_HOME/grok" part entry
+  if ! legan_real_folder "$folder"; then return 1; fi
+  if legan_begins "$folder/checked.json" '{"version":' || legan_begins "$folder/refused.json" '{"version":'; then return 0; fi
+  for part in runs conversations; do
+    if ! legan_real_folder "$folder/$part"; then continue; fi
+    for entry in "$folder/$part"/*; do
+      if legan_grok_home "$entry" "grok/$part"; then return 0; fi
+    done
+  done
+  return 1
+}
+
+legan_boot() {
+  if [ "$LEGAN_OS" = linux ]; then cat /proc/sys/kernel/random/boot_id 2>/dev/null || true
+  else /usr/sbin/sysctl -n kern.bootsessionuuid 2>/dev/null || true
+  fi
+}
+
+legan_start_of() {
+  local said
+  if [ "$LEGAN_OS" = linux ]; then
+    said=$(cat "/proc/$1/stat" 2>/dev/null) || return 0
+    printf '%s %s' "$(legan_boot)" "$(printf '%s' "${said##*)}" | awk '{ print $20 }')"
+  else
+    env -i PATH=/bin:/usr/bin TZ=UTC LC_ALL=C /bin/ps -o lstart= -p "$1" 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true
+  fi
+}
+
+legan_hidden_grok() {
+  local one said
+  for one in /proc/[0-9]*; do
+    if [ -r "$one/environ" ]; then continue; fi
+    said=''
+    { read -r said <"$one/comm"; } 2>/dev/null || true
+    case "$said" in *grok*) return 0 ;; esac
+  done
+  return 1
+}
+
+legan_mark_is_gone() {
+  local all
+  if [ "$LEGAN_OS" = darwin ]; then
+    all=$(/bin/ps -A -Eww -o command= 2>/dev/null) || return 1
+    case " ${all//$'\n'/ } " in *" LEGAN_KEPT=$1 "*) return 1 ;; esac
+    return 0
+  fi
+  if ! printf 'a\0b\0' | grep -qzxF b 2>/dev/null; then return 1; fi
+  if [ -n "$(grep -slzxF "LEGAN_KEPT=$1" /proc/[0-9]*/environ 2>/dev/null || true)" ]; then return 1; fi
+  ! legan_hidden_grok
+}
+
+legan_note_ended() {
+  local text boot now form='^\{"kind":"([a-z]+)","pid":([0-9]+),"started":"([^"]+)","boot":"([^"]+)"\}$'
+  text=$(head -c 1000 "$1" 2>/dev/null || true)
+  if ! [[ "$text" =~ $form ]] || [[ "$1" == *.half ]]; then
+    [ -n "$(find "$1" -mmin +1 -print 2>/dev/null || true)" ]
+    return
+  fi
+  local pid="${BASH_REMATCH[2]}" started="${BASH_REMATCH[3]}" noted="${BASH_REMATCH[4]}"
+  boot=$(legan_boot)
+  if [ -z "$boot" ]; then return 1; fi
+  if [ "$boot" != "$noted" ]; then return 0; fi
+  now=$(legan_start_of "$pid")
+  if [ "$now" = "$started" ]; then return 1; fi
+  if [ -z "$now" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
+  legan_mark_is_gone "${1##*/}"
+}
+
+legan_drop_notes() {
+  local all="$HOME/.legan/grok/in-use" folder note
+  for folder in "$HOME/.legan" "$HOME/.legan/grok" "$all"; do
+    if ! legan_real_folder "$folder"; then return 0; fi
+  done
+  for folder in "$all"/*; do
+    if ! legan_real_folder "$folder" || ! legan_named "${folder##*/}" grok/in-use; then continue; fi
+    for note in "$folder"/*; do
+      if [ -f "$note" ] && [ ! -L "$note" ] && legan_named "${note##*/}" grok/in-use/notes && legan_note_ended "$note"; then rm -f "$note"; fi
+    done
+    legan_drop_empty "$folder"
+  done
+  legan_drop_empty "$all"
+}
+
+legan_still_works() {
+  local home all said
+  home=$(CDPATH='' cd -- "$LEGAN_HOME" && pwd -P) || return 0
+  all=$(ps -ww -U "$(id -u)" -o command= 2>/dev/null) || return 0
+  while IFS= read -r said; do
+    case "$said" in
+      *" $home/runner/"*/keeper.mjs|*" $home/runner/"*'/cli.mjs service'|*" ${LEGAN_HOME%/}/runner/"*'/cli.mjs service') return 0 ;;
+    esac
+  done <<<"$all"
+  return 1
+}
+
+legan_work_ended() {
+  local i=0
+  while legan_still_works; do
+    if [ "$i" -ge 40 ]; then return 1; fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+}
+
 legan_drop_own() {
   local folder="$LEGAN_HOME/$1" entry
   case "$1" in
@@ -617,6 +739,35 @@ legan_drop_own() {
   esac
   case "$1" in
     hub) legan_drop_own hub/usage ;;
+    grok)
+      for entry in runs conversations used; do legan_drop_own "grok/$entry"; done
+      if legan_real_folder "$folder/check" && legan_grok_check "$folder/check"; then
+        legan_open_folders "$folder/check"
+        rm -rf "$folder/check" 2>/dev/null || true
+      fi
+      for entry in "$folder"/checked.json* "$folder"/refused.json*; do
+        if legan_named "${entry##*/}" grok && legan_begins "$entry" '{"version":'; then rm -f "$entry"; fi
+      done
+      legan_drop_empty "$folder"
+      return 0
+      ;;
+    grok/runs|grok/conversations)
+      for entry in "$folder"/*; do
+        if legan_grok_home "$entry" "$1"; then
+          legan_open_folders "$entry"
+          rm -rf "$entry" 2>/dev/null || true
+        fi
+      done
+      legan_drop_empty "$folder"
+      return 0
+      ;;
+    grok/used)
+      for entry in "$folder"/*; do
+        if legan_named "${entry##*/}" "$1" && legan_begins "$entry" '{"used":'; then rm -f "$entry"; fi
+      done
+      legan_drop_empty "$folder"
+      return 0
+      ;;
     hub/usage) legan_drop_own hub/usage/days; legan_drop_own hub/usage/records ;;
     sources)
       for entry in "$folder"/*; do
@@ -704,14 +855,14 @@ legan_is_own() {
   case "$folder/$name" in
     ./tasks|./unsent|./work) legan_real_folder "$entry"; return ;;
     ./node) legan_own_link "$entry" node/link; return ;;
-    ./bin|./runtime|./runner|./runner-runs|./sources|./proxy-sessions|./hub|./hub-sessions)
+    ./bin|./runtime|./runner|./runner-runs|./sources|./proxy-sessions|./hub|./hub-sessions|./grok)
       if ! legan_real_folder "$entry"; then return 1; fi
       for entry in "$entry"/* "$entry"/.[!.]*; do
         if [ -e "$entry" ] || [ -L "$entry" ]; then legan_is_own "$name" "${entry##*/}" || return 1; fi
       done
       return 0
       ;;
-    hub/usage) legan_real_folder "$entry"; return ;;
+    hub/usage|grok/runs|grok/conversations|grok/used|grok/in-use|grok/check) legan_real_folder "$entry"; return ;;
     runner/current) legan_own_link "$entry" runner/link; return ;;
   esac
   if legan_real_folder "$entry"; then
@@ -783,7 +934,12 @@ legan_remaining() {
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no linger=no theirs='' file
+  local hub=no sources=no linger=no grok=no theirs='' file place="$LEGAN_HOME/grok"
+  case "$place" in /*) ;; *) place="$PWD/$place" ;; esac
+  if legan_grok_kept; then
+    grok=yes
+    legan_say "This also removes the conversations and settings that Legan kept for Grok Build in $place. Your own Grok Build and its sign-in stay as they are."
+  fi
   if [ -d "$LEGAN_HOME/hub" ]; then
     for file in "$LEGAN_HOME"/hub/*.json; do if legan_named "${file##*/}" hub; then hub=yes; fi; done
   fi
@@ -806,11 +962,23 @@ legan_uninstall() {
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
   for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
+  if [ "$grok" = yes ] || legan_real_folder "$LEGAN_HOME/grok/in-use" || legan_real_folder "$LEGAN_HOME/grok/check"; then
+    if legan_work_ended; then
+      legan_drop_notes
+      legan_drop_own grok
+    else grok=busy
+    fi
+  else legan_drop_notes
+  fi
   legan_drop_folders "$LEGAN_HOME" setup
   legan_drop_files "$LEGAN_HOME" .
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
   if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
+  case "$grok" in
+    yes) if ! legan_grok_kept; then legan_say 'The conversations that Legan kept for Grok Build are gone too.'; fi ;;
+    busy) legan_say "Work that Legan started may still be going on, so $place is still there. Delete that folder yourself when it has ended." ;;
+  esac
   case "$linger" in
     ours) legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")" ;;
     theirs) legan_say "The services of your user account still run while you are logged out. That setting stays on, because other programs may need it. To turn it off, run: sudo loginctl disable-linger $(legan_quote "$(id -un)")" ;;
@@ -819,7 +987,10 @@ legan_uninstall() {
   legan_remaining tasks 'Your task folders' ' They hold the files from your Legan work. Legan doesn’t delete them.'
   legan_remaining unsent 'Answers that Legan couldn’t store' ' Legan no longer cleans them up.'
   rmdir "$LEGAN_HOME" 2>/dev/null || true
-  legan_say_left "$LEGAN_HOME" tasks unsent work
+  if [ "$grok" = yes ] && legan_real_folder "$LEGAN_HOME/grok"; then legan_say_left "$LEGAN_HOME/grok"; fi
+  if [ "$grok" = no ]; then legan_say_left "$LEGAN_HOME" tasks unsent work
+  else legan_say_left "$LEGAN_HOME" tasks unsent work grok
+  fi
   LEGAN_STEP='done'
 }
 

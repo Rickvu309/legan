@@ -3,17 +3,21 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
+import { GROK_MISSING, grokAgain, grokLook, grokModelUnknown, grokProgram, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
+import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
+const STEADY_MS = 100
 const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
@@ -30,6 +34,7 @@ export const unasked = name => ({ reason: 'account_unasked', error: `Legan could
 const METHODS = {
   'claude.ai': { label: 'Claude account', person: true },
   chatgpt: { label: 'ChatGPT account', person: true },
+  'grok.com': { label: 'grok.com account', signIn: true },
   oauth_token: { label: 'Token set on this computer' },
   api_key: { label: 'API key' },
   api_key_helper: { label: 'API key from a script' },
@@ -41,19 +46,20 @@ const KEYS = new Set(['api_key', 'api_key_helper'])
 const ACCOUNT_QUESTION = ['account/read', { refreshToken: false }]
 const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party', gcp: 'third_party' }
 const CODEX_WORDS = [[/bedrock/i, 'third_party'], [/chatgpt/i, 'chatgpt'], [/api key/i, 'api_key']]
-const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'] }
+const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'], grok: ['login'] }
+const LENT = new Set(['claude', 'codex'])
 
 const REFUSED = {
   claude: /OAuth session expired|\blogin expired|reached its time limit|OAuth (?:access )?token (?:revoked|has expired)|Invalid API key|API Error: 401\b|authentication_error/i,
   codex: /access token could not be refreshed|session could not be refreshed automatically|refresh token (?:has expired|was revoked|was already used)|401 Unauthorized/i,
 }
 
-export const signInRefused = (agent, error) => typeof error === 'string' && !!REFUSED[agent]?.test(error)
+export const signInRefused = (agent, error) => typeof error === 'string' && (agent === 'grok' ? grokRefused(error) : !!REFUSED[agent]?.test(error))
 
 function refusal(agent, method, computer) {
   const { name } = AGENTS[agent]
   const here = computer ? `“${computer}”` : 'this computer'
-  const error = method && !METHODS[method].person
+  const error = method && !METHODS[method].person && !METHODS[method].signIn
     ? `${name} on ${here} was refused: its key or token no longer works. Replace it on that computer, then try again.`
     : `Your ${name} sign-in on ${here} has expired. To sign in again, run this on that computer: ${ANYWHERE} account login ${agent}`
   return { error, reason: 'account_expired' }
@@ -125,7 +131,7 @@ function ownSettingsDecide(method) {
   return Object.entries(own.env ?? {}).some(([name, value]) => PARTS_OF[method]?.test(name) && plain(value) !== plain(process.env[name]))
 }
 
-function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null, sentTo } = {}) {
+function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null, sentTo, fingerprint = null } = {}) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]
   const masked = person ? maskEmail(email) : null
@@ -137,7 +143,7 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
     state: 'in',
     account: {
       agent, method: known, plan: person ? planOf(plan) : null, label: custom ? 'Custom address' : masked ?? label,
-      fingerprint: who ? hmac(keyOf(home), who) : null,
+      fingerprint: who ? hmac(keyOf(home), who) : fingerprint,
       mark: key && shared ? hmac(key, shared) : null,
       ...(place !== undefined && { address: place }),
       expiresAt: dateOf(expiresAt),
@@ -151,6 +157,17 @@ async function readClaude(command, home, key, { build, times }) {
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
+}
+
+const namedGrok = (command, home, { signal, ...times }) => grokNamed({ command, scratch: home.grok, seal: value => hmac(keyOf(home), value), signal, ...times })
+
+async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
+  if (!grokThere(command)) return OUT
+  const { state, mark, look, stands } = await namedGrok(command, home, { signal, ...grokMs }).catch(() => ({ state: 'unclear' }))
+  if (state === 'out') return OUT
+  if (!grokAnswered(state)) return { ...UNCLEAR, why: state }
+  const { account } = signedIn(home, 'grok', { method: state === 'key' ? 'api_key' : 'grok.com' }, { fingerprint: mark })
+  return { state: 'in', account: { ...account, ...(stands && { whose: stands.team ? 'team' : stands.organisation ? 'organization' : 'unclear' }) }, look, why: state }
 }
 
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
@@ -190,7 +207,7 @@ export async function addressNow(agent, { command, home, signal } = {}) {
   }
 }
 
-const READERS = { claude: readClaude, codex: readCodex }
+const READERS = { claude: readClaude, codex: readCodex, grok: readGrok }
 
 export async function readAccount(agent, { command, home, key = null, build = false, learnLeft = false, ...times }) {
   mkdirSync(home.tasks, { recursive: true })
@@ -199,11 +216,14 @@ export async function readAccount(agent, { command, home, key = null, build = fa
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
 
+const bare = ({ state, account, why }) => state === 'in' && account.agent === 'grok' && account.method === 'grok.com' && !account.fingerprint && !Object.hasOwn(GROK_REFUSED, why)
+
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  if (names(first) || first === UNASKED || where.signal?.aborted) return first
+  if ((names(first) && !bare(first)) || first === UNASKED || where.signal?.aborted) return first
   const second = await readAccount(agent, { ...where, turnMs: READ_MS })
-  return second.state === 'unclear' ? first : second
+  if (second.state === 'unclear') return bare(first) ? second : first
+  return bare(second) && !bare(first) ? first : second
 }
 
 export async function readLimits(agent, { command, home, signal }) {
@@ -276,9 +296,11 @@ function shown(kept) {
   return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
 }
 
-export async function signedInNow(agent, { command, home, signal }) {
+export async function signedInNow(agent, { command, home, signal, own = false }) {
+  if (!LENT.has(agent) && !own) return null
   const seen = await readTwice(agent, { command, home, signal, turnMs: LENT_TURN_MS })
   if (seen.state !== 'in') return seen.state === 'out' ? null : { unasked: true }
+  if (agent === 'grok' && !seen.account.fingerprint) return null
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
   return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
 }
@@ -288,6 +310,37 @@ const agree = (sent, seen) => !sent || !seen || sent === seen
 function signInDiffers(sent, seen) {
   if (sent.method !== seen.method || !agree(sent.fingerprint, seen.fingerprint) || !agree(sent.mark, seen.mark)) return true
   return sent.address !== undefined && sent.address !== (seen.address?.custom ? seen.address.host : null)
+}
+
+const signedOut = agent => ({ reason: 'account_signed_out', error: `${AGENTS[agent].name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` })
+const signedInElse = agent => ({ reason: 'account_changed', error: `${AGENTS[agent].name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` })
+const GROK_UNNAMED = 'Legan can’t tell which account Grok Build uses on this computer, so this work didn’t start.'
+const GROK_REFUSED = {
+  team: 'Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet, so this work didn’t start. Sign in with your own account, or choose another agent.',
+  unsaid: 'Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization, so this work didn’t start. Sign in again with your own account, or choose another agent.',
+  rules: 'A company’s rules apply to Grok Build with this account. Legan can’t follow them yet, so this work didn’t start. Choose another agent.',
+}
+const GROK_NEXT = {
+  busy: 'Another check of its sign-in is still running. Try again in a few minutes.',
+  silent: 'Check this computer’s connection to the internet, then try again. If it stays like this, xAI or your company may have switched off the answer Legan needs.',
+  outdated: 'This version of Grok Build is too old. Update it on this computer, then try again.',
+  elsewhere: `Its sign-in isn’t in the usual place. Sign in again on this computer: ${ANYWHERE} account login grok`,
+}
+export const grokUnnamed = why => ({ reason: 'account_unnamed', error: GROK_REFUSED[why] ?? `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
+const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
+const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
+const GROK_UNCHECKED = { reason: 'account_unnamed', error: 'Legan couldn’t check whether Grok Build still uses the same account on this computer, so this work ended. Check the sign-in there, then try again.' }
+export const grokChanged = ({ mark, state }) => state === 'unanswered' ? GROK_UNCHECKED : mark || state === 'team'
+  ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
+  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
+
+export function grokSignInProblem(sent, seen) {
+  if (seen.state === 'out') return grokKeyHere() ? { reason: 'account_signed_out', error: `${GROK_KEY}, so this work did not start. To sign in, run this on that computer: ${ANYWHERE} account login grok` } : signedOut('grok')
+  if (sent?.method === 'api_key') return { reason: 'account_unnamed', error: `${GROK_KEY}, so this work did not start.` }
+  if (seen.state !== 'in' || !sent?.fingerprint) return grokUnnamed(seen.why)
+  if (sent.method !== 'grok.com' || seen.account.method !== 'grok.com') return signedInElse('grok')
+  if (!seen.account.fingerprint) return grokUnnamed(seen.why)
+  return seen.account.fingerprint === sent.fingerprint ? null : signedInElse('grok')
 }
 
 export async function buildSignInProblem({ command, home, sent }) {
@@ -335,7 +388,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now, ticks = () => performance.now() }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, shut = async () => null, clock = Date.now, ticks = () => performance.now(), grokMs = {} }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -349,14 +402,23 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   let settingsAt = -Infinity
   let settled = false
   const left = {}
+  const unsure = new Set()
+  const watches = new Set()
+  const certain = async (some, signal) => {
+    const waits = () => !signal?.aborted && [...some].some(watch => watch.doubts())
+    while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
+  }
+  const tidied = grokTidied(home.grok)
+  let looked = grokLook()
+  let healthy = null
+  const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
 
-  const report = () => {
-    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+  const report = (told = () => true) => {
+    const list = Object.keys(SIGN_IN).filter(agent => agent !== 'grok' || !unsure.has(agent)).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
     return settled || list.length ? list : null
   }
 
-  function keep(changes) {
-    const before = JSON.stringify(report())
+  function keep(changes, before = JSON.stringify(report())) {
     const was = JSON.stringify(kept)
     kept = { ...kept, ...changes }
     if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
@@ -395,30 +457,63 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     onKey()
   }
 
-  async function checkAll() {
+  async function checkAll(only) {
     await learnKey()
-    marked = markedAt(home)
-    doubted = false
-    const stamp = settingsStamp()
-    if (stamp !== settings) settingsAt = ticks()
-    settings = stamp
+    if (!only) {
+      if (doubted || markedAt(home) !== marked) grokAgain()
+      marked = markedAt(home)
+      doubted = false
+      const stamp = settingsStamp()
+      if (stamp !== settings) settingsAt = ticks()
+      settings = stamp
+    }
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
+    const read = agents => Promise.all(agents.map(async agent => [agent, await (agent === 'grok' || began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true, grokMs })]))
+    const take = found => takeFound(found, began)
+    const asked = Object.keys(SIGN_IN).filter(agent => only ? agent === only : open(agent))
+    await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(take)])
+  }
+
+  async function readGrokNow(read) {
+    await tidied
+    if (await shut('grok')) {
+      looked = grokLook()
+      healthy = null
+      unsure.add('grok')
+      return []
+    }
+    const now = commands.grok ? grokStamp(commands.grok) : null
+    if (now && healthy?.now === now) return healthy.found
+    const found = await read(['grok'])
+    const [[, { state, look, account }]] = found
+    looked = look ?? grokLook()
+    healthy = state === 'in' && account.fingerprint ? { now: grokStamp(commands.grok), found } : null
+    return found
+  }
+
+  function takeFound(found, began) {
+    const before = JSON.stringify(report())
+    for (const [agent, seen] of found) heed(agent, seen)
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
-    keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
+    keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])), before)
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
 
+  const saysProblem = error => log(`Couldn't check the accounts on this computer: ${error.message}`)
+
   function check() {
-    checking ??= checkAll()
-      .catch(error => log(`Couldn't check the accounts on this computer: ${error.message}`))
-      .finally(() => {
-        checking = null
-        const unknown = report() === null
-        settled = true
-        if (unknown) onChange()
-      })
+    checking ??= checkAll().catch(saysProblem).finally(() => {
+      checking = null
+      const first = !settled
+      settled = true
+      if (first) onChange()
+    })
     return checking
+  }
+
+  async function checkOne(agent) {
+    await checking
+    await checkAll(agent).catch(saysProblem)
   }
 
   return {
@@ -427,9 +522,33 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
-    async problem(agent, sent, signal) {
-      if (!sent) return null
-      const seen = await readTwice(agent, { command: commands[agent], home, key, signal })
+    checkOne,
+    async before(agent, sent, signal, more) {
+      let kept = null
+      const problem = await this.problem(agent, sent, signal, { ...more, hold: found => { kept = found } })
+      return problem ? { problem } : { kept }
+    },
+    during(agent, held, onChanged) {
+      if (agent !== 'grok' || !held) return { stop() {}, doubts: () => false }
+      const { lookMs, laterMs, giveUpMs } = grokMs
+      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs })
+      watches.add(watch)
+      return { stop() { watch.stop(); watches.delete(watch) }, doubts: watch.doubts, certain: signal => certain([watch], signal) }
+    },
+    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal) },
+    async problem(agent, sent, signal, { address = false, hold } = {}) {
+      if (!sent && (agent !== 'grok' || address)) return null
+      const closed = await shut(agent)
+      if (closed) return { reason: closed.reason, error: closed.error }
+      if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
+      const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })
+      heed(agent, seen)
+      if (agent === 'grok') {
+        const problem = grokSignInProblem(sent, seen)
+        doubted ||= !!problem
+        if (!problem) hold?.({ look: seen.look, mark: seen.account.fingerprint })
+        return problem
+      }
       const { name } = AGENTS[agent]
       if (seen === UNASKED) {
         doubted = true
@@ -445,11 +564,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         if (!kept[agent] || !signInDiffers(sent, kept[agent].account)) return null
       } else if (seen.state === 'in' && !other) return null
       doubted = true
-      return seen.state === 'out'
-        ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
-        : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
+      return seen.state === 'out' ? signedOut(agent) : signedInElse(agent)
     },
-    due: () => markedAt(home) !== marked || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
+    due: () => markedAt(home) !== marked || (open('grok') && grokLook() !== looked) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
@@ -457,6 +574,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         if (refusedAt && !now.cleared) keep({ [agent]: accepted })
         return null
       }
+      if (agent === 'grok' && unsure.has(agent) && grokModelUnknown(error)) return { reason: 'account_unasked', error: 'xAI didn’t confirm the Grok Build sign-in on this computer, so this work did not start. Nothing else was tried. Try again in a few minutes.' }
       if (!signInRefused(agent, error)) return null
       if (now?.account && !now.refusedAt) {
         log(`${AGENTS[agent].name} was refused: its sign-in on this computer no longer works.`)
@@ -469,9 +587,10 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 }
 
 const USAGE = `Usage:
-  legan account list                    the Claude Code and Codex sign-ins on this computer
-  legan account login claude|codex      sign in with the official command, then check it
-  legan account disconnect claude|codex stop Legan from using it; the sign-in stays`
+  legan account list                    the sign-ins of Claude Code, Codex and Grok Build on this computer
+  legan account login claude|codex|grok sign in with the official command, then check it
+  legan account disconnect claude|codex|grok
+                                        stop Legan from using it; the sign-in stays`
 
 const WORDS = {
   ready: 'Connected to Legan.',
@@ -485,9 +604,14 @@ const WORDS = {
 const planName = plan => (plan ? `, ${plan} plan` : '')
 const describe = account => `${account.label}${planName(account.plan)}`
 
-export async function account(home, [action, agent, ...options], { commands, print }) {
+export async function account(home, [action, agent, ...options], { commands, print, wallProblem }) {
   const known = Object.hasOwn(SIGN_IN, agent ?? '')
-  if (action === 'list' && !agent) return list(home, commands, print)
+  if (action === 'list' && !agent) return list(home, commands, print, wallProblem)
+  const shut = action === 'login' && known && await shutOut(agent, wallProblem)
+  if (shut) {
+    print(shut.error)
+    return 1
+  }
   if (action === 'login' && known) return login(home, agent, options, commands, print)
   if (action === 'disconnect' && known && !options.length) return disconnect(home, agent, print)
   print(usage(USAGE))
@@ -499,7 +623,9 @@ async function look(home, agent, command) {
   return { seen, account: seen.state === 'in' ? shown(follow(readKept(home)[agent], seen, markedAt(home))) : null }
 }
 
-async function list(home, commands, print) {
+const shutOut = async (agent, wallProblem = AGENTS[agent].wall) => AGENTS[agent].wall ? wallProblem() : null
+
+async function list(home, commands, print, wallProblem) {
   const config = home.readConfig()
   let connected = null
   if (config?.token) {
@@ -511,6 +637,12 @@ async function list(home, commands, print) {
   }
   for (const agent of Object.keys(SIGN_IN)) {
     const { name } = AGENTS[agent]
+    if (agent === 'grok' && !(commands.grok && await grokVersion(commands.grok, home.grok))) continue
+    const shut = await shutOut(agent, wallProblem)
+    if (shut) {
+      print(`${name}: ${shut.error}`)
+      continue
+    }
     const began = performance.now()
     const { seen, account } = await look(home, agent, commands[agent])
     const silent = !names(seen) && performance.now() - began >= READ_MS
@@ -527,9 +659,9 @@ async function list(home, commands, print) {
 
 async function login(home, agent, options, commands, print) {
   const { name } = AGENTS[agent]
-  const resolved = resolveCommand(commands[agent])
+  const resolved = agent === 'grok' ? grokProgram(commands.grok) : resolveCommand(commands[agent])
   mkdirSync(home.tasks, { recursive: true })
-  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false })
+  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false, ...(agent === 'grok' && { env: { ...process.env, GROK_FOLDER_TRUST: '1' } }) })
   const code = child ? await once(child, 'close').then(([exit]) => exit, () => null) : null
   if (code === null) {
     print(`${name} couldn't be started. Check that it is installed on this computer.`)

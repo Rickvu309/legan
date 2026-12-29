@@ -16,8 +16,8 @@ const PROFILE = String.raw`printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\n
 const START = ['--unshare-user', '--ro-bind', '/', '/', 'true']
 const PROBE = ['--unshare-user', '--unshare-pid', '--unshare-net', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', 'unshare', '--user', '--map-root-user', 'true']
 
-export function linuxFix({ missing, restricted, strict, apt }) {
-  const install = missing ? [apt ? 'sudo apt-get install -y bubblewrap socat' : 'Install bubblewrap and socat with the package manager of this computer.'] : []
+export function linuxFix({ missing, restricted, strict, apt, inSystem = false }) {
+  const install = missing ? [apt ? 'sudo apt-get install -y bubblewrap socat' : `Install bubblewrap and socat with the package manager of ${inSystem ? 'the system, so that both are in /usr/bin' : 'this computer'}.`] : []
   if (!restricted) return missing ? install : ['See https://code.claude.com/docs/en/sandbox-troubleshooting']
   const replace = strict ? [`sudo ln -sf ${STRICT_PROFILE} /etc/apparmor.d/disable/`, `sudo apparmor_parser -R ${STRICT_PROFILE}`] : []
   return [...install, ...replace, PROFILE, 'sudo systemctl reload apparmor']
@@ -34,7 +34,7 @@ const canRun = path => {
   }
 }
 
-const firstBwrap = (path = process.env.PATH ?? '') => path.split(delimiter).filter(Boolean).map(folder => join(folder, 'bwrap')).find(canRun) ?? null
+const firstOn = (name, path = process.env.PATH ?? '') => path.split(delimiter).filter(Boolean).map(folder => join(folder, name)).find(canRun) ?? null
 
 export function codexFix({ restricted, starts, bwrap, installed, strict, shipped, off, apt }) {
   if (!restricted || starts) return null
@@ -64,23 +64,27 @@ export function switchedOff(look = lstatSync) {
 
 async function codexState() {
   if (process.platform !== 'linux') return null
-  const bwrap = firstBwrap()
+  const bwrap = firstOn('bwrap')
   return codexFix({
     restricted: restrictsMe(), bwrap, installed: !!bwrap && realpathSync(bwrap) === BWRAP, starts: !!bwrap && !(await quiet(bwrap, START)).failed,
     strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), off: switchedOff(), apt: existsSync('/usr/bin/apt-get'),
   })
 }
 
-async function linuxState() {
-  const [bubblewrap, socat] = await Promise.all([quiet('bwrap', ['--version']), quiet('socat', ['-V'])])
-  const missing = bubblewrap.failed || socat.failed
-  if (!missing && !(await quiet('bwrap', PROBE)).failed) return arrangedState()
+const isInside = file => SYSTEM.some(place => real(place) && holds(real(place), real(file)))
+
+async function linuxState(path) {
+  const [bwrap, socat] = path === undefined ? ['bwrap', 'socat'] : ['bwrap', 'socat'].map(name => firstOn(name, path))
+  const answers = (file, args) => file ? quiet(file, args).then(({ failed }) => !failed) : false
+  const there = await Promise.all([answers(bwrap, ['--version']), answers(socat, ['-V'])])
+  const missing = there.includes(false) || (path !== undefined && !isInside(socat))
+  if (!missing && await answers(bwrap, PROBE)) return arrangedState()
   const restricted = restrictsMe()
   const strict = existsSync(STRICT_PROFILE)
-  const problem = missing ? 'The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both.'
+  const problem = missing ? path === undefined ? 'The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both.' : 'The safety sandbox needs bubblewrap and socat in a system folder, such as /usr/bin, and this computer doesn’t have both there.'
     : restricted ? `Ubuntu${strict ? '’s own profile for bubblewrap' : ''} stops the safety sandbox from starting.`
       : 'This computer stops the safety sandbox from starting.'
-  return { problem, fix: linuxFix({ missing, restricted, strict, apt: existsSync('/usr/bin/apt-get') }) }
+  return { problem, fix: linuxFix({ missing, restricted, strict, apt: existsSync('/usr/bin/apt-get'), inSystem: path !== undefined }) }
 }
 
 export function arrangedState() {
@@ -89,8 +93,8 @@ export function arrangedState() {
   return problem ? { problem, fix: [] } : null
 }
 
-export async function sandboxState() {
-  if (process.platform === 'linux') return linuxState()
+export async function sandboxState({ path } = {}) {
+  if (process.platform === 'linux') return linuxState(path)
   if (process.platform !== 'darwin') return { problem: 'Legan runs commands only on Linux and macOS.', fix: [] }
   const { failed } = await quiet('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true'])
   return failed ? { problem: 'macOS stops the safety sandbox from starting.', fix: ['See https://code.claude.com/docs/en/sandbox-troubleshooting'] } : null
@@ -180,7 +184,11 @@ const ONLINE_SERVICES = ['com.apple.trustd', 'com.apple.trustd.agent', 'com.appl
 const above = path => path === '/' ? [] : [dirname(path), ...above(dirname(path))]
 const all = (kind, paths) => paths.map(path => `(${kind} ${quoted(path)})`).join(' ')
 
-export function macProfile({ folder, temp, ownHome, reads, writes, hidden, online }) {
+const onThisMac = ports => ports
+  ? ['(deny network*)', ...ports.map(port => `(allow network-outbound (remote ip "localhost:${port}"))`)]
+  : ['(deny network*)', '(allow network-bind (local ip "localhost:*"))', '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))']
+
+export function macProfile({ folder, temp, ownHome, reads, writes, hidden, online, ports = null }) {
   const ours = [folder, temp, ownHome, ...writes]
   const open = [...ours, ...reads.flatMap(path => [path, real(path)])]
   const devices = ['/dev/null', '/dev/zero', '/dev/tty', '/dev/stdout', '/dev/stderr', '/dev/dtracehelper']
@@ -191,23 +199,24 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
     '(deny file-write*)', `(allow file-write* ${all('subpath', ours)} ${all('literal', devices)} (subpath "/dev/fd"))`,
     ...(online
       ? ['(deny network-outbound (remote unix-socket))', '(allow network-outbound (literal "/private/var/run/mDNSResponder"))']
-      : ['(deny network*)', '(allow network-bind (local ip "localhost:*"))', '(allow network-inbound (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))']),
+      : onThisMac(ports)),
     `(allow network* ${all('subpath', ours)})`,
   ].join('\n')
 }
 
-export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, names = [], env: given = {} }) {
+export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, ports = null, words = [], names = [], env: given = {} }) {
   const refused = folderProblem()
   if (refused) throw new Error(refused.error)
-  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online }
+  const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online, ports }
   const mac = process.platform === 'darwin'
   const closed = closedWithin()
   place.hidden = mac ? [...place.hidden, ...closed.filter(path => !place.hidden.some(known => holds(known, path)))] : closed
   const scratch = mac ? place.temp : '/tmp'
   const env = { ...openEnv(names), ...(mac ? { ...toolHomes(), HOME: place.ownHome } : { HOME: realpathSync(homedir()) }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
+  const shell = ['/bin/sh', '-c', command, ...(words.length ? ['sh', ...words] : [])]
   return mac
-    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), '/bin/sh', '-c', command], cwd: place.folder, env, helped: true }
-    : { file: 'bwrap', args: [...linuxArgs(place), '/bin/sh', '-c', command], cwd: place.folder, env }
+    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), ...shell], cwd: place.folder, env, helped: true }
+    : { file: 'bwrap', args: [...linuxArgs(place), ...shell], cwd: place.folder, env }
 }
 
 export const uncontained = (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...ownEnv(), ...env } })
