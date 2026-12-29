@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import test from 'node:test'
 import { bootOf, startOf } from '../family.mjs'
@@ -10,14 +12,14 @@ import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
 import { eventually, sleep, types } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
-async function walled(t, { atWall = () => {}, ...options } = {}) {
+async function walled(t, { atWall = () => {}, door, ...options } = {}) {
   const ctx = await withGrok(t)
   const opened = []
   const wall = async ({ file, args, env, folder, onSignInEnded }) => {
     const one = { over: onSignInEnded, closed: 0 }
     opened.push(one)
     await atWall(ctx)
-    return { start: { file, args, cwd: folder, env }, trouble: () => null, close() { one.closed++ } }
+    return { start: { file, args, cwd: folder, env: { ...env, ...(door && { HTTPS_PROXY: door.address }) } }, trouble: () => null, close() { one.closed = 1; door?.close() } }
   }
   ctx.start({ wall, ...options })
   const begins = async (prompt, until = 'textDelta') => {
@@ -47,6 +49,21 @@ test('a run whose sign-in ran out in the middle goes on once in the same convers
   assert.deepEqual([flagged(two.args, '-r'), flagged(one.args, '-s')], [events[0].sessionId, events[0].sessionId])
   assert.deepEqual(opened.map(({ closed }) => closed), [1, 1])
   assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
+})
+
+test('nothing more is sent for a run from the moment its sign-in ran out, also while its program still ends', UNIX, async t => {
+  let sent = 0
+  const service = createServer((_, res) => { sent++; res.end('{}') }).listen(0, '127.0.0.1')
+  await once(service, 'listening')
+  const close = () => { service.closeAllConnections(); service.close() }
+  t.after(close)
+  const { opened, begins, over } = await walled(t, { door: { address: `http://127.0.0.1:${service.address().port}`, close } })
+  const run = await begins('[asks-on]')
+  await eventually(() => sent > 2, 'a program that goes on asking')
+  opened[0].over()
+  const until = sent
+  assert.equal((await over(run)).at(-1).text, 'Whole answer.')
+  assert.equal(sent, until)
 })
 
 test('the second time the sign-in runs out the work ends with what to do, and is not started again', UNIX, async t => {

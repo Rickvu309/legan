@@ -72,6 +72,24 @@ test('the program gets the environment made for it, not the one of the runner', 
   assert.deepEqual(['LEGAN_TEST_OWN', 'XAI_API_KEY', 'GROK_MODELS_BASE_URL', 'GROK_HOME'].map(name => env.includes(name)), [false, false, false, true])
 })
 
+test('each start names the chosen model in its arguments and in its own home, and leaves renewing the sign-in to Legan', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  const first = await run({ prompt: 'Write', folder: 'named', model: 'grok-one' })
+  await run({ prompt: 'Write', folder: 'named', model: 'grok-two', resumeSessionId: first.events[0].sessionId })
+  await run({ prompt: 'Say hello', chat: true, model: 'grok-one' })
+  assert.deepEqual(calls(dir, 'grok').map(({ args, models, early }) => [after(args, '--model'), models, early]), ['grok-one', 'grok-two', 'grok-one'].map(name => [name, [`[model."${name}"]`], '0']))
+})
+
+test('work at another AI address without a model starts nothing and asks for one', UNIX, async t => {
+  const { dir, home, start, run } = await withGrok(t)
+  home.writeSources({ away: { address: 'http://127.0.0.1:9/v1', key: 'made-up-key', agent: 'grok' } })
+  start()
+  const { events } = await run({ prompt: 'Write', folder: 'away', source: 'away', signIn: null })
+  assert.deepEqual(events, [{ seq: 1, type: 'failed', error: 'Grok Build needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.', reason: 'model' }])
+  assert.equal(existsSync(join(dir, 'grok.calls')), false)
+})
+
 test('the web is open only when the work has it', UNIX, async t => {
   const { dir, start, run } = await withGrok(t)
   start()

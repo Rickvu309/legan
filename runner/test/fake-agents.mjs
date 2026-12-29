@@ -371,7 +371,7 @@ if (args[0] === 'inspect') { console.log(JSON.stringify({ grokVersion: '1.0.121'
 const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const resume = given('-r')
 const session = resume ?? given('-s')
-fs.appendFileSync(${JSON.stringify(join(dir, 'grok.calls'))}, JSON.stringify({ args, cwd: process.cwd(), pid: process.pid, env: Object.keys(process.env).sort() }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'grok.calls'))}, JSON.stringify({ args, cwd: process.cwd(), pid: process.pid, env: Object.keys(process.env).sort(), models: (fs.existsSync(process.env.GROK_HOME + '/config.toml') ? fs.readFileSync(process.env.GROK_HOME + '/config.toml', 'utf8') : '').match(/^\\[model\\..*/gm) ?? [], early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS ?? null }) + '\\n')
 const out = event => console.log(JSON.stringify(event))
 const begin = () => out({ type: 'available_commands', tools: ['read_file', 'write'], commands: ['compact'] })
 let said = ''
@@ -414,6 +414,12 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     if (fs.existsSync(${JSON.stringify(join(dir, 'refused-again'))})) return refused()
     if (fs.existsSync(${JSON.stringify(join(dir, 'hangs-again'))})) { say('Whole '); return hangs() }
     say('Whole answer.'); return end('end_turn')
+  }
+  if (prompt.includes('[asks-on]')) {
+    if (resume) { say('Whole answer.'); return end('end_turn') }
+    cost(); say('Half an ')
+    process.on('SIGINT', () => setTimeout(() => process.exit(130), 1000))
+    return setInterval(() => fetch(process.env.HTTPS_PROXY).catch(() => {}), 50)
   }
   if (prompt.includes('[hangs]')) { write('c1', 'note.md', '# Note\\n'); cost(); say('Half an '); return hangs() }
   if (prompt.includes('[early-401]')) {
