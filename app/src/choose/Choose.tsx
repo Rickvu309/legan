@@ -68,12 +68,13 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
     const path = (slug: string) => '/' + slug + (fromMenu ? '?choose' : '')
     readPlaces()
     setFailed(false)
-    const access = env.factory().then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
+    const sessionAnswer = env.session()
+    const access = sessionAnswer.then(answer => answer.ok ? env.factory() : answer).then(answer => (answer.ok ? { ...OPEN, ...(answer.data as Partial<Access> | null) } : OPEN), () => OPEN)
     void access.then(now => { if (live) setFactory(now) })
     const accessSoon = () => Promise.race([access, new Promise<Access>(resolve => { patience = setTimeout(resolve, FACTORY_WAIT_MS, OPEN) })])
 
     async function open() {
-      const answer = await env.session()
+      const answer = await sessionAnswer
       if (!live) return
       const session = answer.ok ? answer.data as Session | null : null
       if (!session) {
@@ -85,7 +86,7 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
       if (!workspace) return env.leave('/login')
       const kept = readLastApp(account)
       const last = kept?.slug === workspace.slug ? kept.app : null
-      if (!fromMenu) {
+      if (!fromMenu && !api.notices.current().missed && !api.notices.current().words.length) {
         const direct = straightTo(apps, last, null) ?? straightTo(apps, last, (await accessSoon()).enabled)
         if (!live) return
         const target = direct?.href(workspace.slug)

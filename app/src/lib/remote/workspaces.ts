@@ -33,17 +33,26 @@ export function rememberPlace(storage: DeviceStorage | null, person: string, wor
 
 export const deviceKey = (person: string, workspace?: string) => !workspace || workspace === person ? person : person + '~' + workspace
 
-export type Page = { person: string; workspace?: string }
+export type Page = { person: string; workspace?: string; recheck?: () => void; reload?: () => void }
 const ACCOUNT = 'x-legan-account'
 const WORKSPACE = 'x-legan-workspace'
 const personal = (url: string, method: string | undefined) => url.includes('/auth/') && !url.endsWith('/auth/session') && !(method === 'PATCH' && url.endsWith('/auth/workspace'))
 
-export function naming<R>(page: Page, send: (url: string, init: RequestInit) => Promise<R>) {
+type Answer = { status: number; json(): Promise<unknown>; clone?(): Answer }
+
+export function naming<R extends Answer>(page: Page, send: (url: string, init: RequestInit) => Promise<R>) {
   return (url: string, init: RequestInit = {}): Promise<R> => {
     const headers = new Headers(init.headers)
     headers.set(ACCOUNT, page.person)
     if (page.workspace && !personal(url, init.method)) headers.set(WORKSPACE, page.workspace)
-    return send(url, { ...init, headers })
+    const reply = send(url, { ...init, headers })
+    if (!personal(url, init.method)) void reply.then(async res => {
+      if (res.status === 404) page.recheck?.()
+      if (res.status !== 409) return
+      const body = await (res.clone?.() ?? res).json() as { error?: { code?: string } } | null
+      if (body?.error?.code === 'workspace_needed') page.reload?.()
+    }).catch(() => {})
+    return reply
   }
 }
 
@@ -58,6 +67,14 @@ export function namingUpload(page: Page, Request: typeof XMLHttpRequest | undefi
   return Request && class extends Request {
     override open(...args: [method: string, url: string | URL]) {
       super.open(...args)
+      this.addEventListener?.('load', () => {
+        if (this.status === 404) page.recheck?.()
+        if (this.status !== 409) return
+        try {
+          const body = typeof this.response === 'string' ? JSON.parse(this.response) : this.response
+          if (body?.error?.code === 'workspace_needed') page.reload?.()
+        } catch {}
+      })
       this.setRequestHeader(ACCOUNT, page.person)
       if (page.workspace) this.setRequestHeader(WORKSPACE, page.workspace)
     }

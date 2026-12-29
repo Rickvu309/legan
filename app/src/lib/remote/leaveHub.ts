@@ -13,6 +13,7 @@ import { isData } from './records.ts'
 type HubLeaveOptions = {
   signIn?: string | undefined
   account: string
+  workspace?: string | undefined
   show(next: AppState['leaving']): void
   known(records: Record<string, Data[]>): void
   leave(path: string): void
@@ -29,9 +30,9 @@ const LOGGED_OUT = '/login?here'
 const nothing = () => {}
 const pause = (ms: number) => new Promise<null>(resolve => setTimeout(resolve, ms, null))
 
-export function leaveHub({ account, signIn, show, known, leave, again, behind, failed }: HubLeaveOptions) {
+export function leaveHub({ account, workspace, signIn, show, known, leave, again, behind, failed }: HubLeaveOptions) {
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
-  const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account, ...(signIn !== undefined && path === '/api/auth/sign-out' && { 'x-legan-page-session': signIn }) } })
+  const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account, ...(workspace && path !== '/api/auth/sign-out' && { 'x-legan-workspace': workspace }), ...(signIn !== undefined && path === '/api/auth/sign-out' && { 'x-legan-page-session': signIn }) } })
   const session = (): Promise<'over' | 'alive' | 'unknown'> => send('/api/auth/session', { signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
   const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: stored => namedDrafts(stored).map(item => ({ ...item, stuck: true })), took: async () => false })
   const doors = doorsFrom('', tagged()).map(doorTo)

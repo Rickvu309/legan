@@ -1,3 +1,7 @@
+import { safeNext } from '../address.ts'
+import { choosePlace, placesOf, rememberPlace } from './workspaces.ts'
+import { forgetChoicesAndWords, joinedKeys, notices, removeMissing, showNotices } from './removed.ts'
+
 interface AuthRequest {
   method: string
   headers: Record<string, string>
@@ -45,6 +49,7 @@ function wasBehind(): boolean {
 }
 
 interface AuthApiOptions {
+  slug?: () => string
   fetch?: AuthFetch
   base?: string
   silentMs?: number
@@ -63,7 +68,15 @@ const pageSecret = (): string => btoa(String.fromCharCode(...crypto.getRandomVal
 
 const isLost = (answer: AuthAnswer): boolean => answer.status === 0 || answer.status >= 500
 
-export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api', silentMs = 10_000, pauseMs = 1000 }: AuthApiOptions = {}) {
+function requestedSlug() {
+  const here = globalThis.location
+  if (!here) return ''
+  const next = safeNext(new URLSearchParams(here.search).get('next'), here.origin)
+  const first = (next ?? here.pathname).split(/[/?#]/)[1] ?? ''
+  return ['app', 'login', 'signup', 'unsent', 'logout'].includes(first) ? '' : first
+}
+
+export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api', silentMs = 10_000, pauseMs = 1000 }: AuthApiOptions = {}) {
   async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<AuthAnswer> {
     const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store', ...(signal && { signal }) }
     if (body !== undefined) {
@@ -82,11 +95,53 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     const error = (data as RefusalBody | null)?.error
     return { ok: false, status: response.status, code: error?.code || 'unknown', retryAfter, message: error?.message || '', suggestion: error?.suggestion || null }
   }
+  let selected: Record<string, string> = {}
+  const sessionHeaders = { 'x-legan-page-session': 'open' }
+  async function resolve(answer: AuthAnswer): Promise<AuthAnswer> {
+    const required = !answer.ok && answer.status === 409 && answer.code === 'workspace_needed'
+    if (!answer.ok && !required) return answer
+    const data = (answer.ok ? answer.data : null) as { account?: { id?: string }; workspace?: { slug?: string }; onward?: string } | null
+    const person = data?.account?.id
+    if (!required && !person) return answer
+    const target = slug()
+    let storage: Storage | null = null
+    try { storage = globalThis.localStorage ?? null } catch {}
+    selected = {}
+    const different = !!target && target !== data?.workspace?.slug
+    if (!required && person && data?.workspace && !different && !(storage && joinedKeys(storage, person).length)) {
+      showNotices(storage, person, false)
+      return answer
+    }
+    const result = await call('GET', '/auth/workspaces', undefined, person ? { 'x-legan-account': person } : {})
+    const places = result.ok && placesOf(result.data)
+    if (!places || (person && person !== places.person)) {
+      if (answer.ok && person && data?.workspace) {
+        showNotices(storage, person, different)
+        return different ? { ...answer, data: { ...data, missed: true } } : answer
+      }
+      return result.ok ? { ok: false, status: 0, code: 'network' } : result
+    }
+    const { place, missed } = choosePlace(places, target, storage)
+    await removeMissing(storage, globalThis.indexedDB, places)
+    if (!place) {
+      showNotices(storage, places.person, missed)
+      return { ok: true, status: 200, data: { ...data, account: data?.account ?? { id: places.person }, workspace: null } }
+    }
+    selected = { 'x-legan-account': places.person, 'x-legan-workspace': place.id }
+    const named = await call('GET', '/auth/session', undefined, { ...sessionHeaders, ...selected })
+    if (!named.ok) return named
+    const opened = named.data as { account?: { id?: string }; workspace?: { slug?: string } } | null
+    if (opened?.account?.id !== places.person || opened.workspace?.slug !== place.slug) return { ok: false, status: 0, code: 'network' }
+    showNotices(storage, places.person, missed)
+    rememberPlace(storage, places.person, place.id)
+    return { ...named, data: { ...opened, ...(data?.onward && { onward: data.onward }), ...(missed && { missed: true }) } }
+  }
   return {
+    notices,
     async session() {
       const answer = await call('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
       if (answer.status === 401) void finishLogout()
-      return answer
+      return resolve(answer)
     },
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
     openLink: (token: string) => call('POST', '/auth/link', { token }),
@@ -100,15 +155,21 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
       const timer = setTimeout(() => silence.abort(), silentMs)
       const first = await send(silence.signal)
       clearTimeout(timer)
-      if (!isLost(first)) return first
+      if (!isLost(first)) return resolve(first)
       await new Promise(resolve => setTimeout(resolve, pauseMs))
-      return send()
+      return resolve(await send())
     },
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
-    factory: () => call('GET', '/factory'),
-    signOut: (account: string, signIn?: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account, ...(signIn !== undefined && { 'x-legan-page-session': signIn }) }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
+    factory: () => call('GET', '/factory', undefined, selected),
+    signOut: async (account: string, signIn?: string) => {
+      const result = await call('POST', '/auth/sign-out', {}, { 'x-legan-account': account, ...(signIn !== undefined && { 'x-legan-page-session': signIn }) }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS))
+      if (result.ok || result.status === 401) {
+        try { forgetChoicesAndWords(localStorage, account) } catch {}
+      }
+      return result
+    },
     behind,
     wasBehind,
-    leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),
+    leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub({ ...options, workspace: selected['x-legan-workspace'] }),
   }
 }

@@ -1,5 +1,5 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
-import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { isLeft, ONE_WRITER, keysOf, whenAlone } from './device.ts'
 import { keptAt } from './doors.ts'
 import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
@@ -248,7 +248,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     return keep(key, { format: FORMAT, changes: [...changes, value] })
   }
 
-  const loggedOut = () => storage.getItem(LEFT_MARK + account) !== null
+  const loggedOut = () => isLeft(storage, account)
 
   async function confirm(): Promise<void> {
     const reply = await ask({ type: 'confirm', account, app, places: known, ...(look !== undefined && { look }) })

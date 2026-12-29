@@ -124,3 +124,60 @@ test('the fallback signs out the sign-in of the opening page', async () => {
   await createAuthApi({ fetch }).signOut('acct_1', 'first')
   assert.equal(calls[0]?.headers['x-legan-page-session'], 'first')
 })
+
+test('login and the app chooser follow the requested membership and name it for Factory', async () => {
+  const workspaces = [{ id: 'acct_1', name: 'Home', slug: 'home', own: true, oldSlugs: ['past'], role: 'Owner' }, { id: 'acct_2', name: 'Studio', slug: 'studio', role: 'Member' }]
+  const { fetch, calls } = recorder((url, init) => {
+    if (url.endsWith('/auth/workspaces')) return reply(200, { person: 'acct_1', workspaces })
+    if (url.endsWith('/auth/verify')) return reply(200, { account: { id: 'acct_1' }, workspace: workspaces[0] })
+    const workspace = workspaces.find(w => w.id === init.headers['x-legan-workspace'])
+    return workspace ? reply(200, { account: { id: 'acct_1' }, workspace }) : reply(409, { error: { code: 'workspace_needed' } })
+  })
+  const auth = createAuthApi({ fetch, slug: () => 'studio' })
+  for (const answer of [await auth.session(), await auth.verify({ token: 't' })]) {
+    assert.ok(answer.ok)
+    assert.deepEqual(answer.data, { account: { id: 'acct_1' }, workspace: workspaces[1] })
+  }
+  await auth.factory()
+  assert.equal(calls.at(-1)?.headers['x-legan-workspace'], 'acct_2')
+  assert.equal(calls.at(-1)?.headers['x-legan-account'], 'acct_1')
+  assert.ok(calls.filter(c => c.url.endsWith('/auth/workspaces')).every(c => !c.headers['x-legan-workspace']))
+})
+
+test('former colleague, departed and unknown links have the same status, title, buttons and message', async () => {
+  const workspaces = [{ id: 'acct_1', name: 'Home', slug: 'home', own: true, oldSlugs: ['past'], role: 'Owner' }]
+  const { fetch } = recorder(url => url.endsWith('/auth/workspaces') ? reply(200, { person: 'acct_1', workspaces }) : reply(200, { account: { id: 'acct_1' }, workspace: workspaces[0] }))
+  const visit = async (slug: string) => {
+    const auth = createAuthApi({ fetch, slug: () => slug })
+    const answer = await auth.session()
+    return { answer, notice: auth.notices.current(), en: auth.notices.link(false), vi: auth.notices.link(true) }
+  }
+  const unknown = await visit('unknown')
+  assert.equal(unknown.notice.missed, true)
+  assert.equal(unknown.answer.status, 200)
+  assert.equal(unknown.en?.title, 'Legan')
+  assert.ok(unknown.en?.onClose && unknown.vi?.onClose)
+  assert.match(unknown.en.message, /^This link doesn’t lead/)
+  assert.match(unknown.vi.message, /^Liên kết này/)
+  assert.deepEqual(await visit('former-colleague'), unknown)
+  assert.deepEqual(await visit('departed'), unknown)
+  assert.equal((await visit('past')).notice.missed, false)
+})
+
+test('fallback logout forgets the two last choices and recovered text for this account alone', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const keys = ['legan.choose.last.acct_1', 'legan.workspace.last.acct_1', 'legan.unsent.acct_1.text', 'legan.workspace.last.acct_10']
+  const saved = new Set(keys)
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    get length() { return saved.size },
+    key: (i: number) => [...saved][i] ?? null,
+    removeItem: (name: string) => saved.delete(name),
+  } })
+  try {
+    await createAuthApi({ fetch: async () => reply(204) }).signOut('acct_1')
+    assert.deepEqual([...saved], ['legan.workspace.last.acct_10'])
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'localStorage', before)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})

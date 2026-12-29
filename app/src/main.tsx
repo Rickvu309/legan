@@ -1,3 +1,5 @@
+import { WorkspaceNotices } from './WorkspaceNotices.tsx'
+import { getState } from './lib/store.ts'
 import './start.ts'
 import { ready } from './areas.ts'
 import { createRoot } from 'react-dom/client'
@@ -9,6 +11,6 @@ import { Unavailable } from './Unavailable.tsx'
 ready.then(({ state, status }) => {
   if (state === 'signed-out') return
   const root = createRoot(document.getElementById('root')!)
-  flushSync(() => root.render(state === 'unavailable' ? <Unavailable status={status} /> : <App />))
+  flushSync(() => root.render(state === 'unavailable' ? <Unavailable status={status} /> : <><App /><WorkspaceNotices vi={getState().settings?.preferences?.language === 'Tiếng Việt'} /></>))
   document.querySelector('.boot')?.remove()
 })

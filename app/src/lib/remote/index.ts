@@ -1,3 +1,4 @@
+import { joinedKeys, removeMissing, showNotices } from './removed.ts'
 import { choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, type Page } from './workspaces.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
@@ -16,7 +17,7 @@ import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
-import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
+import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, PREFIX, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
@@ -74,7 +75,6 @@ interface StartOptions {
   here?: () => Where
   replaceAddress?: (path: string) => void
   onSignOutFailed?: (status?: number) => void
-  onMissingWorkspace?: () => void
   onStorageFull?: () => void
   indexedDB?: IDBFactory | null | undefined
   storage?: PageStorage | null
@@ -164,6 +164,7 @@ const namingStream = (page: Page, Source: StreamSourceClass): StreamSourceClass 
   class extends Source {
     constructor(url: string, options: { withCredentials: boolean }) {
       super(namedLink(page, url, true), options)
+      this.addEventListener('error', () => page.recheck?.())
     }
   }
 
@@ -185,7 +186,6 @@ export async function startRemote({
   here = () => location,
   replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
-  onMissingWorkspace = () => {},
   onStorageFull = () => {},
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
@@ -221,14 +221,17 @@ export async function startRemote({
   }
   if (!res) return { state: 'unavailable', status: 0 }
   let selected: Page | null = null
+  let membership: ReturnType<typeof placesOf> = null
   let missed = false
   const slug = here().pathname.split('/')[1] ?? ''
   if (res.status === 409 && (await res.json().catch(() => null) as RefusalBody | null)?.error?.code === 'workspace_needed') {
     const list = await fetch(`${base}/auth/workspaces`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null)
     const places = list?.status === 200 && placesOf(await list.json().catch(() => null))
     if (!places) return { state: 'unavailable', status: list?.status ?? 0 }
+    membership = places
     const choice = choosePlace(places, slug, storage)
     if (!choice.place) {
+      await removeMissing(storage, indexedDB, places)
       leave(loginAddress(here()))
       return { state: 'signed-out' }
     }
@@ -240,7 +243,7 @@ export async function startRemote({
     if (!res) return { state: 'unavailable', status: 0 }
   }
   if (res.status === 401) {
-    await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
+    await leavePart().then(m => m.sweepDrafts(storage, null, locks as LockManager | null, indexedDB)).catch(() => {})
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }
@@ -248,19 +251,25 @@ export async function startRemote({
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
   if (selected && selected.person !== account.id) return { state: 'unavailable', status: 401 }
-  const page = selected ?? { person: account.id }
+  if (selected && membership?.workspaces.find(entry => entry.id === selected.workspace)?.slug !== answer.workspace?.slug) return { state: 'unavailable', status: 409 }
+  const page: Page = selected ?? { person: account.id }
   if (!selected) fetch = naming(page, fetch)
-  if (!selected && answer.workspace && slug && slug !== 'app' && slug !== answer.workspace.slug) {
+  const different = answer.workspace && slug && slug !== 'app' && slug !== answer.workspace.slug
+  if (!selected && (different || (storage && joinedKeys(storage, account.id).length))) {
     const list = await fetch(`${base}/auth/workspaces`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null)
     const places = list?.status === 200 && placesOf(await list.json().catch(() => null))
-    if (!places || places.person !== account.id) return { state: 'unavailable', status: list?.status ?? 0 }
-    missed = !places.workspaces.some(w => w.own && w.oldSlugs?.includes(slug))
+    if (places && places.person === account.id) membership = places
+    missed = !!different && !membership?.workspaces.some(w => w.own && w.oldSlugs?.includes(slug))
   }
+  if (membership) await removeMissing(storage, indexedDB, membership)
+  showNotices(storage, account.id, missed)
   const key = deviceKey(account.id, page.workspace)
   EventSource = namingStream(page, EventSource)
   shared = createSharedApi(page, EventSource)
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
-  for (const name of [`${PLACE}${account.id}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`]) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
+  const marks = [`${PLACE}${key}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${key}.${tab}`]
+  if (key !== account.id) marks.push(`${PREFIX}changes.${account.id}.${tab}`)
+  for (const name of marks) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
   const goingOn = !(await startUnmarked(storage, account.id, locks))
   const left = () => isLeft(storage, account.id)
   const kept = storage && unlessLeft(storage, account.id)
@@ -276,7 +285,6 @@ export async function startRemote({
   if (page.workspace) rememberPlace(storage, account.id, page.workspace)
   if (missed) {
     replaceAddress('/' + answer.workspace.slug)
-    onMissingWorkspace()
   } else moveTo(answer.workspace.slug)
   const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
@@ -402,8 +410,57 @@ export async function startRemote({
   const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
     if (status === 'signed-out') goToLogin()
-    if (status === 'stopped') { stopWorkspace(); stopDrafts(); tabs?.stop() }
+    if (status === 'stopped') {
+      stopWorkspace()
+      stopDrafts()
+      tabs?.stop()
+      globalThis.removeEventListener?.('pageshow', checkPage)
+      globalThis.document?.removeEventListener('visibilitychange', checkPage)
+    }
   })
+
+  let checking: Promise<void> | null = null
+  const reload = () => {
+    if (leaving || wiped || started.status === 'stopped') return
+    leaving = true
+    leaveField()
+    cover(true)
+    started.stop()
+    saver?.stop()
+    const where = here()
+    leave(where.pathname + where.search + where.hash)
+  }
+  const checkMembership = async () => {
+    const list = await fetch(`${base}/auth/workspaces`, { credentials: 'same-origin', cache: 'no-store' })
+    if (list.status !== 200) return
+    const places = placesOf(await list.json())
+    if (!places || places.person !== account.id || leaving || wiped || started.status === 'stopped') return
+    if (!page.workspace) {
+      if (places.workspaces.some(w => !w.own)) reload()
+      return
+    }
+    if (places.workspaces.some(w => w.id === page.workspace)) return
+    leaving = true
+    leaveField()
+    cover(true)
+    const { issueDrafts, composerDrafts } = getState()
+    started.stop()
+    saver?.stop()
+    const where = here()
+    try {
+      await removeMissing(storage, indexedDB, places, { workspace: page.workspace, drafts: { issueDrafts, composerDrafts } })
+    } finally {
+      leave(where.pathname + where.search + where.hash)
+    }
+  }
+  page.reload = reload
+  page.recheck = () => {
+    if (checking || leaving || wiped || started.status === 'stopped') return
+    checking = checkMembership().catch(() => {}).finally(() => { checking = null })
+  }
+  const checkPage = () => { if (page.workspace && !globalThis.document?.hidden) page.recheck?.() }
+  globalThis.addEventListener?.('pageshow', checkPage)
+  globalThis.document?.addEventListener('visibilitychange', checkPage)
 
   let counted: import('./onDevice.ts').Kept[] = []
   const out = async (late = false) => {
@@ -412,7 +469,7 @@ export async function startRemote({
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
+    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, key === account.id ? counted : [])), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
   }
@@ -512,8 +569,8 @@ export async function startRemote({
     },
     unsaved: () => {
       flushDrafts()
-      counted = m.unreadHere(storage, account.id, own.answered())
-      const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
+      counted = m.unreadHere(storage, key, own.answered())
+      const onDevice = [...m.otherDrafts(storage, account.id, key), ...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
       return m.together(mine(m, true), onDevice, tabs.left())
     },
     online: () => currentSaveState().online,

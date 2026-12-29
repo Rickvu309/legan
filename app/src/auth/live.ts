@@ -33,7 +33,7 @@ export type SignInEnv = {
   methodKey?: string
 }
 
-export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
+export type SessionData = { missed?: boolean; account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
 type Method = 'email' | 'google'
 
@@ -253,7 +253,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       const where = env.location()
       const ahead = onward.current ?? onwardFrom(where.search)
       const next = safeNext(new URLSearchParams(where.search).get('next'), where.origin)
-      env.leave(ahead ?? workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {}))
+      env.leave(ahead ?? (answer.missed && next ? next : workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {})))
       return
     }
     toWorkspace(answer?.account?.email || current.current.address)
