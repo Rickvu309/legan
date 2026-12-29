@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
-import { OLDEST_GROK, grokReason, grokStillLooks, grokUse, probeGrok, probeGrokSoon } from './grok-account.mjs'
+import { OLDEST_GROK, grokReason, grokStillLooks, grokThere, grokUse, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
@@ -365,7 +365,7 @@ export function agentFolderProblem(agent, command = agent) {
 export async function probeAgents(commands, scratch, { open = () => true, whole = false } = {}) {
   const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe, wholeProbe }]) => {
     if (!commands[id]) return null
-    if (!open(id)) return process.platform !== 'win32' && resolveCommand(commands[id]) ? { id, name, held: true } : null
+    if (!open(id)) return process.platform !== 'win32' && grokThere(commands[id]) ? { id, name, held: true } : null
     await mkdir(scratch, { recursive: true })
     if (probe) return ownProbe({ id, name, model: defaultModel }, await (whole ? wholeProbe : probe)({ command: commands[id], scratch: grokFolder(scratch) }))
     const [versionOut, sandbox, signedOut] = await Promise.all([

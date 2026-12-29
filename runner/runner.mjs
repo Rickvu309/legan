@@ -1234,7 +1234,7 @@ export function createRunner({
 
   async function learnAgent(id) {
     void accounts.checkOne(id)
-    const found = await probeAgents({ [id]: commands[id] }, home.tasks).catch(error => {
+    const found = await probeAgents({ [id]: commands[id] }, home.tasks, { whole: true }).catch(error => {
       log(`Couldn't check ${AGENTS[id].name} on this computer: ${error.message}`)
       return []
     })
