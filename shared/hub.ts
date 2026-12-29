@@ -63,7 +63,7 @@ export type HubTotal = HubCount & { caller: string; account: string }
 export type HubUsageWeek = {
   from: string
   first: string | null
-  callers: { id: string; machine: string | null; name: string | null }[]
+  callers: { id: string; machine: string | null; name: string | null; former?: true }[]
   accounts: { id: string; name: string | null }[]
   rows: (HubTotal & { day: string })[]
 }

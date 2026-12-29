@@ -142,7 +142,7 @@ async function setup(t: TestContext) {
   const well = (v: string) => path(v.toWellFormed().slice(0, 2_000).toWellFormed())
   const redeem = (over: object) => send('POST', '/runner/grants/redeem', by(desk), { grant: `lgg_${'a'.repeat(43)}`, session: randomUUID(), address: '100.64.0.7', signedIn: [], ...over })
   const steady = async () => {
-    const got = await send('POST', '/runner/poll', by(desk), { ...FINE, repos: [REPO], accounts: [ACCOUNT], sources: [SOURCE], hub: { rev: null, state: { address: HUB_AT, version: '0.2.40', accounts: [], callers: [] } }, network: { ...FINE.network, addresses: [{ id: 'src-one', rev: 1, on: 'device', open: null }] } })
+    const got = await send('POST', '/runner/poll', by(desk), { ...FINE, repos: [REPO], accounts: [ACCOUNT], sources: [SOURCE], hub: { rev: null, state: { address: HUB_AT, version: '0.2.40', accounts: [], callers: [], guests: [] } }, network: { ...FINE.network, addresses: [{ id: 'src-one', rev: 1, on: 'device', open: null }] } })
     assert.equal(got.status, 200, JSON.stringify(got.body))
     await send('POST', '/runner/poll', by(laptop), FINE)
   }

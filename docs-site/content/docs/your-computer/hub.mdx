@@ -174,7 +174,7 @@ Before you invite somebody:
 - They can use every API key and local model of the hub that is on, until you remove them. You can't choose accounts for one person, but you can [limit what they use](#limit-what-a-teammate-uses).
 - You can read what they send through the hub and what comes back. Tell them so.
 - You pay for what they use.
-- When a provider refuses a request, its error text reaches them as the provider wrote it. It can name your organization.
+- When a provider answers with an error, such as a reached limit, its text reaches them as the provider wrote it. It can name your organization. When a provider refuses the key itself, they read only that an account was refused.
 
 <Steps>
 <Step title="Make sure their computer can reach the hub">
@@ -196,7 +196,11 @@ Send it only to them. It works once, for 24 hours. Whoever uses it first joins t
 
 When they have joined, they show in **Router**, on your hub's page, under **Teammates**: their name, their computer and when they last used the hub. Under **Tokens** you see what each person used.
 
-To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub is offline, a removal in Router waits until it's back, and until then the teammate may still use the hub. Invite them again only once they're gone from the list, because a removal that waits also ends their new access. Two teammates who share one Tailscale login count as one person here, so removing one can end the other's access too. `hub forget` works at once.
+To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub hasn't heard from Legan since, a removal in Router waits, and until then the teammate may still use the hub, for up to 60 minutes. A hub with an older version of Legan has no such limit, until it has updated itself. Invite them again only once they're gone from the list, because a removal that waits also ends their new access. Two teammates who share one Tailscale login count as one person here, so removing one can end the other's access too. `hub forget` works at once.
+
+A hub that hasn't heard from Legan for 60 minutes answers no teammate until it has, and then goes on by itself. Your own computers aren't affected.
+
+When the access of a teammate who used the hub has ended, Legan's counts still have their name. To take it out, press **Remove the name** next to the name under **Teammates**. The counts stay, under **A former teammate**, or **Former teammates** if there are several, and this can't be undone. If they join again, the counts can show their name again. Earlier versions of the hub's entry in your account still hold the name, and the hub's own files on its computer can hold it too. For somebody you let in with a command, the button is there only while Legan still knows that you let them in that way. It may not know, for example if their access ended before the hub told Legan about them.
 
 `hub forget "Their name"` also cancels a code that nobody has used. So does `hub off`, for all of them.
 
@@ -229,7 +233,7 @@ People you let in with `hub allow --for` are in the same list and can have a lim
 
 ### Teammates who joined with a code
 
-If you remove the hub's computer in Legan, the hub keeps serving teammates who already joined with a code, and people you let in with a command. To end their access, run `~/.legan/bin/legan hub forget` with their name, or turn off the hub.
+If you remove the hub's computer in Legan, the hub keeps serving teammates who already joined with a code, and people you let in with a command, for up to 60 minutes. A hub with an older version of Legan has no such limit, and it doesn't update itself while its computer is removed. To end their access at once, run `~/.legan/bin/legan hub forget` with their name, or turn off the hub. If you connect that computer to the same Legan account again, the hub answers them again. Then look at the list under **Teammates**, and remove anyone who should no longer use the hub.
 
 ## Use a teammate's hub
 
@@ -249,7 +253,9 @@ The hub then shows in **Router**, under **Hub**, with its owner's name. Its page
 
 Legan never sends work through a teammate's hub by itself, also when your own sign-in has ended or its computer is off. It does so only for the work you choose that hub for. If the hub doesn't answer, or your limit there is reached, work that hasn't started waits. Work that is running stops when it next needs the hub, and you can try it again. If you leave the hub or its owner removes you, new work goes as if you had never chosen it. Work that waits for the hub and open conversations don't move to your own account. They wait and say why. To go on, press **Send to another account**. For a build, choose another account in the work order. If you join again with a new code, choose the hub again for that work.
 
-To choose it:
+If the hub hasn't heard from Legan for 60 minutes, for example because Legan itself is down, it stops answering you, and your own tools get a message that says so. Once it hears from Legan it answers you again by itself, and work that waits goes on. If that takes long, ask the hub's owner to check that its computer is online and Legan runs there.
+
+To choose the hub:
 
 - For a kind of work: under **What goes where** in Router.
 - For one job that waits or stopped: press **Send to another account**.
@@ -261,7 +267,7 @@ A computer uses one hub at a time. If it uses a hub of your own, press **Stop us
 
 | The page says | What to do |
 | --- | --- |
-| **Doesn't answer** | Ask the owner to check that its computer is awake and the hub is on |
+| **Doesn't answer** | Ask the owner to check that its computer is awake and online, that Legan runs on it, and that the hub is on |
 | **Limit reached** | You used the tokens that the owner allows you. The page says when your limit starts again. Wait until then, or ask the owner for a higher one |
 | **Refused** | The owner removed your computer. Ask for a new code and run `hub join` again, or run `hub leave` |
 
@@ -301,7 +307,7 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
-- For each teammate: whether they joined with a code or you let them in with a command, a random mark that the hub made for them, up to five earlier marks of theirs if they joined again, the name you wrote for them, their computer's name in Tailscale, and when they last used the hub, rounded down to 15 minutes. Also the limit you set for them, how many tokens of it they have used and when it starts again, whether it is reached, and the mark of the last change of it that you made in Legan. Their token counts are among those below.
+- For each teammate: whether they joined with a code or you let them in with a command, a random mark that the hub made for them, up to five earlier marks of theirs if they joined again, the name you wrote for them, their computer's name in Tailscale, and when they last used the hub, rounded down to 15 minutes. Also the limit you set for them, how many tokens of it they have used and when it starts again, whether it is reached, and the mark of the last change of it that you made in Legan. Their token counts are among those below. If you let somebody in with a command, Legan keeps their mark, and that there was no code, after their access has ended, at most until you remove the hub's computer from Legan. That way you can remove their name.
 - The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
 
 When this computer uses a teammate's hub, Legan receives the mark that the hub gave it, the name of the hub's owner, whether the hub answers, the forms and kinds of accounts it offers you, when your limit there starts again, if it is reached, and your own token counts of each day, by model and kind of work. They are in your Legan account only. The owner's account has what the owner's hub sends.

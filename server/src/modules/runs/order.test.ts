@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
+import { markRun } from './testing/chosen.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { account, AGENTS, bench, REPO } from './testing/router.ts'
 
@@ -99,7 +100,7 @@ test('a computer that is connected again takes its own row, then its joins and u
   assert.equal((await s.request('POST', '/api/runner/pair', { body: { code, name: 'Laptop', os: 'Ubuntu 24.04', previousToken: laptop.token } })).status, 200)
   const all = stop()
   for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
-  assert.ok(all.some(one => one.kinds.join(' ') === 'computers joins uses runs workspace session'), JSON.stringify(all))
+  assert.ok(all.some(one => one.kinds.join(' ') === 'pairing computers joins uses runs workspace session'), JSON.stringify(all))
   assert.equal((await s.run(run.id)).state, 'failed')
 })
 
@@ -112,7 +113,7 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const beat = async () => (await s.poll(laptop, [], [], AGENTS.map(agent => ({ ...agent, problem: 'signed_out' })), { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   const hub = 'claude/hub/guest_anna'
   const build = (n: number): StartInput => ({
-    sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
+    startedBy: s.person.accountId, sessionId: 'wo-1', requestId: `build-${n}`, message: 'Build it.', machineId: laptop.machineId, pick: { source: hub, machine: laptop.machineId },
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: n, title: 'Add it', repository: REPO, branch: `legan/wo-1-${n}`, from: null, account: hub, proxy: null } as WorkSpec,
   })
   await beat()
@@ -122,8 +123,8 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   await s.finish(laptop, older.id, spec!.leaseToken)
   const stop = s.platform.recordLocks(LOCK_ORDER)
   const next = await s.platform.db.tx(async tx => {
-    await s.runs.holdSessions(tx, s.person.accountId, ['wo-1'])
-    const { target } = await s.machines.target(tx, s.person.accountId, { machine: laptop.machineId, account: hub, repository: REPO, model: null })
+    await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick: { source: hub, machine: laptop.machineId } }])
+    const { target } = await s.machines.target(tx, s.person.accountId, s.person.accountId, { machine: laptop.machineId, account: hub, repository: REPO, model: null })
     assert.equal(target?.account, hub)
     return s.runs.start(s.person.accountId, build(2), { tx })
   })
@@ -134,3 +135,25 @@ test('work through a teammate’s hub takes the computers, the joins and the use
   const kinds = all.map(one => one.kinds.join(' '))
   assert.ok(kinds.includes('computers joins uses conversations runs workspace session'), kinds.join('; '))
 })
+
+for (const also of [false, true]) {
+  test(`a stop takes the jobs before the workspace, and work that has ended leaves no document to change${also ? ', also to a later job that it stops' : ''}`, async () => {
+    const s = await known()
+    const goes = await s.start({ sessionId: 'ses-goes' })
+    const ended = await s.start({ sessionId: 'ses-ended', requestId: 'ended' })
+    const lease = new Map((await s.claim(s.laptop)).map(run => [run.id, run.leaseToken]))
+    assert.equal((await s.report(s.laptop.token, ended.id, lease.get(ended.id)!, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])).status, 200)
+    const later = await s.start({ sessionId: 'ses-ended', requestId: 'later' })
+    assert.deepEqual((await s.claim(s.laptop)).map(run => run.id).filter(id => id !== goes.id), [later.id])
+    for (const { id } of [ended, later]) await markRun(s.platform.db, id, { chosen: ['doc-1'] })
+    const stop = s.platform.recordLocks(LOCK_ORDER)
+    const stopped = await s.platform.db.tx(tx => s.runs.stopTogether(tx, s.person.accountId, [goes.id, ended.id, ...(also ? [later.id] : [])], () => true))
+    const all = stop()
+    assert.deepEqual(stopped.map(({ asked }) => asked), also ? [goes.id, later.id] : [goes.id])
+    for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+    assert.ok(all.some(one => one.kinds.join(' ') === 'conversations runs workspace session'), JSON.stringify(all))
+    const { rows } = await s.platform.db.query<{ id: string; chosen: string[] }>('select id, chosen from runs_runs where id = any($1) order by n', [[ended.id, later.id]])
+    assert.deepEqual(rows, [{ id: ended.id, chosen: [] }, { id: later.id, chosen: [] }])
+    assert.deepEqual([await s.state(goes.id), await s.state(later.id)], ['stopping', also ? 'stopping' : 'running'])
+  })
+}

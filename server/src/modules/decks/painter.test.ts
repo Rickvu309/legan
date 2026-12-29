@@ -8,9 +8,10 @@ import { CHANNEL_FD, framed } from './wire.ts'
 function asked(perJob: number) {
   const told: FromPainter[] = []
   const run = { send: (message: FromPainter, done: () => void) => (told.push(message), done(), true) } as unknown as ChildProcess
-  const painters = createPainters(run, perJob, reason => assert.fail(reason))
+  const broke: string[] = []
+  const painters = createPainters(run, perJob, reason => assert.fail(reason), reason => broke.push(reason))
   painters.renew()
-  return { painters, told, gone: async () => {
+  return { painters, told, broke, gone: async () => {
     for (let i = 0; i < 100 && !told.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
     return told
   } }
@@ -39,10 +40,13 @@ test('a deck process whose limit is none gets no painter', () => {
   assert.deepEqual([painters.pid(), told], [undefined, [{ painter: 1, gone: null }]])
 })
 
-test('a painter is ended when more waits for it than its limit', async () => {
-  const { painters, gone } = asked(1)
+test('16000000 bytes may wait for a painter, and it is ended for more, once', async () => {
+  const { painters, told, broke, gone } = asked(1)
   painters.heard({ painter: 1, ask: 'start' })
-  for (let i = 0; i < 5; i++) painters.heard({ painter: 1, bytes: new Uint8Array(8_000_000) })
+  for (let i = 0; i < 2; i++) painters.heard({ painter: 1, bytes: new Uint8Array(7_999_000) })
+  assert.deepEqual([told, broke], [[], []])
+  for (let i = 0; i < 3; i++) painters.heard({ painter: 1, bytes: new Uint8Array(1) })
+  assert.deepEqual(broke, ['over_to_painter_16001001'])
   assert.deepEqual(await gone(), [{ painter: 1, gone: 'SIGKILL' }])
   assert.equal(painters.pid(), undefined)
 })
@@ -91,28 +95,28 @@ function waiting(t: TestContext, perJob: number) {
     return painter as unknown as ChildProcess
   })
   const ended: string[] = []
-  const painters = createPainters({ send: () => true } as unknown as ChildProcess, perJob, reason => void ended.push(reason))
+  const painters = createPainters({ send: () => true } as unknown as ChildProcess, perJob, reason => void ended.push(reason), reason => assert.fail(reason))
   painters.renew()
   return { painters, started, ended }
 }
 
-test('what waits for a run has one limit over all its painters', t => {
+test('16000000 bytes of all its painters may wait for a run, and it is ended for more', t => {
   const { painters, started, ended } = waiting(t, 12)
-  const picture = (id: number) => {
+  const picture = (id: number, size: number) => {
     painters.heard({ painter: id, ask: 'start' })
-    started.at(-1)?.emit('data', framed(new Uint8Array(10_000_000)))
+    started.at(-1)?.emit('data', framed(new Uint8Array(size)))
     painters.heard({ painter: id, ask: 'end' })
   }
-  for (const id of [1, 2, 3]) picture(id)
+  for (const id of [1, 2]) picture(id, 7_999_000)
   assert.deepEqual(ended, [])
-  picture(4)
-  assert.equal(ended[0], 'unread')
+  picture(3, 1)
+  assert.equal(ended[0], 'over_from_painter_16001001')
 })
 
 test('a run that asks for more painters than it may, and leaves the answers waiting, is ended', t => {
   const { painters, ended } = waiting(t, 0)
   for (let id = 1; id <= 100_000 && !ended.length; id++) painters.heard({ painter: id, ask: 'start' })
-  assert.deepEqual(ended, ['unread'])
+  assert.deepEqual(ended, ['over_from_painter_16001000'])
 })
 
 test('the name of a painter is a small whole number, and any other ends the run', t => {

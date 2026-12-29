@@ -53,3 +53,22 @@ test('in a project the exact key or title comes first, then titles that start wi
   assert.deepEqual(searchProject(found, 'remind clients', null, 2).map(one => one.record.key), ['REQ-7', 'REQ-6', 'WO-8', 'REQ-4'])
   assert.deepEqual(searchProject({ ...found, project: null }, 'remind clients').map(one => one.record.key), ['REQ-7', 'REQ-6', 'REQ-9', 'WO-8', 'REQ-4', 'REQ-5'])
 })
+
+test('the line around a match begins and ends with a whole character, and is no longer than before', () => {
+  for (const sign of ['👋', '👨‍👩‍👧', '🇻🇳']) for (let shift = 0; shift < sign.length; shift++) {
+    const line = `${'x'.repeat(shift)}${sign.repeat(40)} needle ${sign.repeat(40)}`
+    const [hit] = searchProject({ ...PLAIN, project: 'a', records: [{ ...record('REQ-1', 'Plan'), lines: () => [line] }] }, 'needle')
+    const shown = hit!.line!.replace(/^…|…$/g, '')
+    const letters = (text: string) => [...new Intl.Segmenter().segment(text)].map(({ segment }) => segment)
+    assert.ok(shown.includes(' needle ') && letters(shown).every(letter => letter === sign || /^[a-z ]$/.test(letter)), JSON.stringify(shown))
+    assert.ok(shown.length <= 28 + 6 + 56, `${shown.length}`)
+  }
+})
+
+test('the line around a match shows the match, also in a line that writes its marks as characters of their own', () => {
+  const lineOf = (form: 'NFC' | 'NFD') => {
+    const line = `${'Ễ ấ ộ '.repeat(20)}Nhắc hạn ${'ễ ấ ộ '.repeat(20)}`.normalize(form)
+    return searchProject({ ...PLAIN, project: 'a', records: [{ ...record('REQ-1', 'Plan'), lines: () => [line] }] }, 'nhac han')[0]!.line!.normalize('NFC')
+  }
+  for (const form of ['NFC', 'NFD'] as const) assert.match(lineOf(form), /^….*Nhắc hạn .*…$/)
+})

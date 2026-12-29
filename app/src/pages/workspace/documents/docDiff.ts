@@ -15,8 +15,9 @@ type Counted = { kind: string }
 const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout']
 
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
-  : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.text || ''
-const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '')
+  : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
+const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'picture' ? '\u0000' + b.file : '')
+const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
 function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
   const n = a.length, m = b.length
@@ -34,6 +35,55 @@ function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boole
     else j++
   }
   return pairs
+}
+
+function commonIds(left: readonly number[], right: readonly number[]): [number, number][] {
+  if (!left.length || !right.length) return []
+  if (left.length * right.length <= 4e6) return common(left, right, (p, q) => p === q)
+  const positions = new Map<number, number[]>()
+  for (let j = right.length - 1; j >= 0; j--) {
+    const id = right[j]!
+    const list = positions.get(id)
+    if (list) list.push(j)
+    else positions.set(id, [j])
+  }
+  let pairs = 0
+  for (const id of left) {
+    const list = positions.get(id)
+    if (list) pairs += list.length
+  }
+  const leftCounts = pairs > 4e6 ? new Map<number, number>() : null
+  if (leftCounts) for (const id of left) leftCounts.set(id, (leftCounts.get(id) ?? 0) + 1)
+  const tailY: number[] = []
+  const tailNode: number[] = []
+  const nodeX: number[] = []
+  const nodeY: number[] = []
+  const nodePrev: number[] = []
+  for (let i = 0; i < left.length; i++) {
+    const id = left[i]!
+    const list = positions.get(id)
+    if (!list) continue
+    if (leftCounts && (list.length !== 1 || leftCounts.get(id) !== 1)) continue
+    for (const j of list) {
+      let lo = 0, hi = tailY.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (tailY[mid]! < j) lo = mid + 1
+        else hi = mid
+      }
+      const node = nodeX.length
+      nodeX.push(i)
+      nodeY.push(j)
+      nodePrev.push(lo > 0 ? tailNode[lo - 1]! : -1)
+      tailY[lo] = j
+      tailNode[lo] = node
+    }
+  }
+  const out: [number, number][] = []
+  for (let cur = tailNode.length ? tailNode[tailNode.length - 1]! : -1; cur >= 0; cur = nodePrev[cur]!) {
+    out.push([nodeX[cur]!, nodeY[cur]!])
+  }
+  return out.reverse()
 }
 
 const merge = (parts: readonly WordPart[]): WordPart[] => {
@@ -84,6 +134,7 @@ function rewrites(removed: readonly Block[], added: readonly Block[]): [number, 
   if (removed.length * added.length > 40_000) return []
   const old = removed.map(block => ({ block, words: wordsOf(block) })), next = added.map(block => ({ block, words: wordsOf(block) }))
   return common(old, next, (p, q) => {
+    if (samePicture(p.block, q.block)) return true
     if (p.block.type !== q.block.type || !TEXTUAL.includes(q.block.type)) return false
     const shared = [...p.words].filter(word => q.words.has(word)).length
     return shared > 0 && 4 * shared >= p.words.size + q.words.size
@@ -116,7 +167,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
   const pair = (removed: readonly Block[], added: readonly Block[]) => {
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
       const old = removed[k], next = added[k]
-      if (old && next && old.type === next.type && TEXTUAL.includes(next.type)) {
+      if (old && next && (samePicture(old, next) || (old.type === next.type && TEXTUAL.includes(next.type)))) {
         out.push({ kind: 'changed', block: next, parts: diffWords(blockText(old), blockText(next)) })
         continue
       }
@@ -141,7 +192,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     return ids.get(text)!
   }
   const left = a.slice(start, a.length - end).map(signatureId), right = b.slice(start, b.length - end).map(signatureId)
-  for (const [x, y] of common(left, right, (p, q) => p === q)) {
+  for (const [x, y] of commonIds(left, right)) {
     gap(start + x, start + y)
     out.push({ kind: 'same', block: after[start + y]! })
     i = start + x + 1; j = start + y + 1

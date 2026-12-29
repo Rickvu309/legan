@@ -12,8 +12,44 @@ export type ChangeHandler = (tx: Tx, machine: MachineRef, change: MachineChange)
 export type Part = {
   reported?(tx: Tx, machine: MachineRef, report: Report): Promise<void>
   replaced?(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
+  returned?(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   changed?: ChangeHandler
+  settled?(tx: Tx, machine: MachineRef, turnOn: boolean): Promise<void>
   routes?(app: Hono<Env>): void
+}
+
+export type Joining = { accountId: AccountId; from: MachineId; to: MachineId; kept: ReadonlyMap<string, string> }
+export type JoiningHandler = (tx: Tx, joining: Joining) => Promise<{ busy: boolean }>
+
+const SOURCE_MOVED_TOPIC = 'machines.source.moved'
+
+type Named = { id: string; version: number }
+
+export async function sourceMoved(platform: Platform, tx: Tx, accountId: AccountId, before: Named, after: Named): Promise<void> {
+  const [from, to] = [`${before.id}/${before.version}`, `${after.id}/${after.version}`]
+  await platform.outbox.add(tx, SOURCE_MOVED_TOPIC, `${before.id}:${before.version}`, { accountId, from, to })
+}
+
+export const EARLIER_ENTRIES = `with recursive earlier as (
+  select same_as as id, 1 as step from machines_computers where id = $1 and same_as is not null
+  union all select c.same_as, earlier.step + 1 from machines_computers c join earlier on earlier.id = c.id where c.same_as is not null)`
+
+export async function holdLater(tx: Tx, machineId: MachineId): Promise<MachineId[]> {
+  const held = new Set<MachineId>()
+  for (;;) {
+    const { rows } = await tx.query<{ id: MachineId }>(
+      `with recursive later as (
+         select id from machines_computers where same_as = $1 and revoked_at is null
+         union select c.id from machines_computers c join later on c.same_as = later.id where c.revoked_at is null)
+       select id from later order by id`,
+      [machineId],
+    )
+    const ids = rows.map(({ id }) => id)
+    const more = ids.filter(id => !held.has(id))
+    if (!more.length) return ids
+    await tx.query('select id from machines_computers where id = any($1) order by id for no key update', [more])
+    for (const id of more) held.add(id)
+  }
 }
 
 export type WorkSwitch = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>

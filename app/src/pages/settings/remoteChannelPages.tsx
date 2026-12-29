@@ -103,8 +103,8 @@ function Body({ current, children }: { current: Cache; children?: ReactNode }) {
   return <Loading />
 }
 
-const landsIn = (team: AppState['teams'][number] | undefined) => team ? `${team.name}’s Triage` : 'Triage once you join a team'
-const useTriageTeam = () => useStore(s => s.teams.find(t => !t.archived && t.joined !== false))
+const landsIn = (team: AppState['teams'][number] | null) => team ? `${team.name}’s Triage` : 'Triage once you join a team'
+const useTriageTeam = () => useStore(s => triageTeam(null, s.teams))
 
 const status = (on: boolean, text: string) => <><span className={on ? 's-live' : 's-live off'} />{text}</>
 
@@ -305,7 +305,7 @@ function TokenField() {
 
 function disconnectBot(bot: RemoteBot) {
   confirmDialog({
-    title: `Disconnect @${bot.username}?`, danger: true, confirm: 'Disconnect',
+    title: `Disconnect @${bot.username}?`, tone: 'danger', confirm: 'Disconnect',
     body: 'Messages to this bot no longer reach Legan. Issues already in Triage stay where they are. You can connect it again with its token.',
     onConfirm: async () => {
       try {

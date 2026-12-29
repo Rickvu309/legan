@@ -48,3 +48,35 @@ test('unread follows the Work sidebar’s rule', () => {
   const rows = panelHistory(state, { now: NOW }).flatMap(g => g.rows)
   assert.deepEqual(Object.fromEntries(rows.map(r => [r.id, r.unread])), { marked: true, fresh: true, seen: false })
 })
+
+test('Find a chat matches older titles before limiting results and keeps the usual recent list when cleared', () => {
+  const recent = Array.from({ length: 12 }, (_, i) => chat('recent-' + i, '2026-12-12T10:00:00.000Z'))
+  const older = '2026-12-10T10:00:00.000Z'
+  const state = {
+    ...base,
+    runs: [...recent, chat('old', older, { title: 'Báo cáo tháng' })],
+    agentSessions: [session('work', '2026-12-11T10:00:00.000Z', { title: 'Báo cáo tuần' })],
+  }
+  const options = { now: NOW, query: 'BAO CAO' }
+  assert.deepEqual(ids(panelHistory(state, { now: NOW })), [recent.map(r => r.id)])
+  assert.deepEqual(ids(panelHistory(state, options)), [['work', 'old']])
+  assert.deepEqual(ids(panelHistory(state, { ...options, limit: 1 })), [['work']])
+  assert.deepEqual(ids(panelHistory(state, { ...options, query: '' })), [recent.map(r => r.id)])
+})
+
+test('Find a chat puts titles with the typed accents first before the limit and keeps each set newest first', () => {
+  const state = {
+    ...base,
+    runs: [
+      chat('plain', NOW, { title: 'Bao cao' }),
+      chat('accented', '2026-12-17T10:00:00.000Z', { title: 'Báo cáo' }),
+      chat('older-plain', '2026-12-11T10:00:00.000Z', { title: 'Bao cao tháng' }),
+      chat('older-accented', '2026-12-10T10:00:00.000Z', { title: 'Báo cáo tuần' }),
+    ],
+    agentSessions: [],
+  }
+  const matches = (query: string, limit = 12) => ids(panelHistory(state, { now: NOW, query, limit })).flat()
+  assert.deepEqual(matches('báo', 1), ['accented'])
+  assert.deepEqual(matches('BÁO'.normalize('NFD')), ['accented', 'older-accented', 'plain', 'older-plain'])
+  assert.deepEqual(matches('bao'), ['plain', 'older-plain', 'accented', 'older-accented'])
+})

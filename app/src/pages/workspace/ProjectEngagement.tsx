@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Doc, Project } from '../../../../shared/index.ts'
+import type { Doc, Project, Workspace } from '../../../../shared/index.ts'
 import { IssueRow, ResourceLink } from '../../design-system/index.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { openFilePreview } from '../../lib/files/FileView.tsx'
@@ -28,10 +28,10 @@ function dayOf(d: Doc): string {
   return at ? shortDate(new Date(at)) : ''
 }
 
-function madeBy({ doc: d, says }: Extract<Deliverable, { kind: 'doc' }>, people: People, me: string): string {
+function madeBy({ doc: d, says }: Extract<Deliverable, { kind: 'doc' }>, people: People, me: string, workspace: Workspace): string {
   const author = d.owner ?? d.createdBy
   const kind = d.kind === 'deck' ? 'Deck' : 'Document'
-  return [author ? `${kind} by ${personOf(author, people, me).name}` : kind, ...says, dayOf(d)].filter(Boolean).join(', ')
+  return [author ? `${kind} by ${personOf(author, people, me, workspace).name}` : kind, ...says, dayOf(d)].filter(Boolean).join(', ')
 }
 
 function FileLink({ file: { id, title, at } }: { file: Result }) {
@@ -44,6 +44,7 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
   const documents = useStore(s => s.documents)
   const issues = useStore(s => s.issues)
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const settings = useStore(s => s.settings)
   const session = useStore(s => s.session)
   const teams = useStore(s => s.teams)
@@ -71,7 +72,7 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
         {made.length
           ? <><div className="ws-pdeliv">
             {(allMade ? made : made.slice(0, LINK_ROWS)).map(d => d.kind === 'file' ? <FileLink key={d.file.id} file={d.file} />
-              : <ResourceLink key={d.doc.id} variant="plain" className="ws-res" icon={documentMark(d.doc)} title={d.doc.title} subtitle={madeBy(d, people, me)} to={'/document/' + d.doc.id} />)}
+              : <ResourceLink key={d.doc.id} variant="plain" className="ws-res" icon={documentMark(d.doc)} title={d.doc.title} subtitle={madeBy(d, people, me, workspace)} to={'/document/' + d.doc.id} />)}
           </div>
           <ShowAll total={made.length} limit={LINK_ROWS} all={allMade} onToggle={() => setAllMade(a => !a)} /></>
           : <p className="ws-psec-empty">Reports, decks and files made for this project show up here</p>}

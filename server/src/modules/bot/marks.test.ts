@@ -167,7 +167,7 @@ test('a page that is read while its turn ends gives no text and no step', async 
   const query = c.db.query.bind(c.db)
   let ended = 0
   t.mock.method(c.db, 'query', async (sql: string, params?: unknown[]) => {
-    if (sql.startsWith('select marks from bot_turns') && !ended++) assert.equal(await computer.report(run, [{ type: 'done', files: [], text: 'It waits.' }], 4), 200)
+    if (sql.startsWith('select marks, ') && !ended++) assert.equal(await computer.report(run, [{ type: 'done', files: [], text: 'It waits.' }], 4), 200)
     return query(sql, params)
   })
   const last = await read()

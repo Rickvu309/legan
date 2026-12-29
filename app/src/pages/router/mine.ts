@@ -1,8 +1,10 @@
-import type { Computer, Hub } from '../../../../shared/index.ts'
+import type { Computer, Hub, HubUse } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 
 const NO_COMPUTERS: Computer[] = []
 const NO_HUBS: Hub[] = []
+const NO_USES: HubUse[] = []
 
 export const useMyComputers = (): Computer[] => useStore(s => s.computers) ?? NO_COMPUTERS
 export const useMyHubs = (): Hub[] => useStore(s => s.hubs) ?? NO_HUBS
+export const useMyHubUses = (): HubUse[] => useStore(s => s.hubUses) ?? NO_USES

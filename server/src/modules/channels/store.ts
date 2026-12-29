@@ -89,6 +89,8 @@ export const sendBegan = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query('select 1 from channels_sends where key = $1', [key])).rowCount > 0
 
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
+export const lockRawFiles = (tx: Tx, keys: readonly string[]) =>
+  tx.query('select pg_advisory_xact_lock(hashtextextended(k, 0)) from (select unnest($1::text[]) as k order by k) locked', [keys])
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }
 
@@ -198,8 +200,9 @@ export type Asked = { channel: string; payload: unknown; runs: string[] }
 
 const ROWS_OF_ONE_MESSAGE = 2
 
-export const askedQuery = (accountId: AccountId, run: { id: string; issueId: string | null }): { sql: string; params: unknown[] } => ({
-  sql: `with own as materialized (select inbound_id as id, seq from channels_asked where account_id = $1 and run_id = $2 order by seq desc limit $6),
+type AskingRun = { id: string; issueId: string | null }
+
+const SEARCHED = `with own as materialized (select inbound_id as id, seq from channels_asked where account_id = $1 and run_id = $2 order by seq desc limit $6),
        earlier as materialized (
          select inbound_id as id, seq from channels_asked
          where account_id = $1 and work_item_id = $3 and run_id <> $2 and (select count(*) from own) < $6 order by seq desc limit $7),
@@ -209,15 +212,33 @@ export const askedQuery = (accountId: AccountId, run: { id: string; issueId: str
        sized as materialized (
          select n.id, n.seq, n.own, length(i.payload::text) as size
          from newest n join channels_inbound i on i.id = n.id where i.payload::text ilike '%pdf%'),
-       placed as (select id, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))
+       placed as (select id, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))`
+
+const searchedBy = (accountId: AccountId, run: AskingRun): unknown[] => [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched, ASK_LIMITS.searched * ROWS_OF_ONE_MESSAGE]
+
+export const askedQuery = (accountId: AccountId, run: AskingRun): { sql: string; params: unknown[] } => ({
+  sql: `${SEARCHED}
      select i.channel, i.payload, array(select a.run_id from channels_asked a where a.inbound_id = p.id and (a.run_id = $2 or a.work_item_id = $3)) as runs
      from placed p join channels_inbound i on i.id = p.id where p.place <= $4 and p.total <= $5 order by p.place`,
-  params: [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched, ASK_LIMITS.searched * ROWS_OF_ONE_MESSAGE],
+  params: searchedBy(accountId, run),
 })
 
-export async function askedFor(db: Queryable, accountId: AccountId, run: { id: string; issueId: string | null }): Promise<Asked[]> {
+export async function askedFor(db: Queryable, accountId: AccountId, run: AskingRun): Promise<Asked[]> {
   const { sql, params } = askedQuery(accountId, run)
   return (await db.query<Asked>(sql, params)).rows
+}
+
+export async function runsNotSearched(db: Queryable, accountId: AccountId, run: AskingRun): Promise<string[]> {
+  const { rows } = await db.query<{ run_id: string }>(
+    `${SEARCHED},
+       heard as (
+         select inbound_id as id, run_id from channels_asked where account_id = $1 and run_id = $2
+         union select inbound_id, run_id from channels_asked where account_id = $1 and work_item_id = $3)
+     select distinct run_id from heard h
+     where not exists (select 1 from newest n where n.id = h.id) or exists (select 1 from placed p where p.id = h.id and (p.place > $4 or p.total > $5))`,
+    searchedBy(accountId, run),
+  )
+  return rows.map(row => row.run_id)
 }
 
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {

@@ -11,8 +11,9 @@ import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
 import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf, withoutNames } from '../source.mjs'
 import { plainly } from './builder.mjs'
-import { HOURS, ownClock } from './clock.mjs'
+import { HOURS, ownClock, within as bounded } from './clock.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
+import { firstOutput } from './hub-provider.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
 import { literal, lookFor } from './recorded.mjs'
@@ -589,12 +590,13 @@ test('after a crash the next runner ends the agent that still holds a key, and o
   const agent = spawn(process.execPath, ['-e', `const fs = require('node:fs'); process.on('SIGTERM', () => {}); setInterval(() => { if (!fs.existsSync(process.argv[1] + '/key')) fs.writeFileSync(process.argv[2], '') }, 5); console.log('up')`, folders.held, missed], { stdio: ['ignore', 'pipe', 'inherit'] })
   const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
   t.after(() => { agent.kill('SIGKILL'); other.kill('SIGKILL') })
-  await once(agent.stdout, 'data')
+  await firstOutput(agent, 'the program holding the source key to start')
   writeFileSync(join(folders.held, 'agent'), String(agent.pid))
   writeFileSync(join(folders.reused, 'agent'), String(other.pid))
   c.start()
   await eventually(() => readdirSync(c.home.sources).length === 0, 'the folders to go')
-  assert.ok(agent.signalCode === 'SIGKILL' || await once(agent, 'exit').then(([, signal]) => signal === 'SIGKILL'))
+  if (agent.exitCode === null && agent.signalCode === null) await bounded(30_000, once(agent, 'exit'), 'the program holding the source key to exit')
+  assert.equal(agent.signalCode, 'SIGKILL')
   assert.equal(existsSync(missed), false)
   assert.equal(other.exitCode ?? other.signalCode, null)
 })
@@ -606,12 +608,12 @@ test('an agent left from before gets its time to end by itself, also when the cl
   writeFileSync(join(folder, 'key'), KEY)
   const agent = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => { console.log('asked'); setTimeout(() => process.exit(0), 1000) }); setInterval(() => {}, 1000); console.log('up')", folder], { stdio: ['ignore', 'pipe', 'inherit'] })
   t.after(() => agent.kill('SIGKILL'))
-  await once(agent.stdout, 'data')
+  await firstOutput(agent, 'the program holding the source key to start')
   writeFileSync(join(folder, 'agent'), String(agent.pid))
   const setClock = ownClock(t)
   agent.stdout.once('data', () => setClock(HOURS))
   const ended = once(agent, 'exit')
   c.start({ killGraceMs: 10_000 })
-  assert.deepEqual(await ended, [0, null])
+  assert.deepEqual(await bounded(30_000, ended, 'the previous program to exit after SIGTERM'), [0, null])
   await eventually(() => !existsSync(folder), 'the folder to go')
 })

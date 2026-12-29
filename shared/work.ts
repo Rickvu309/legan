@@ -53,6 +53,10 @@ export type Issue = {
   document?: string
 }
 
+export type CreatedIssue = Issue & { createdAt: string }
+
+export type NewIssueInput = Issue & Required<Pick<Issue, 'dueDate' | 'dueSort'>>
+
 export type ActivityFile = { fileId: string; name: string; path?: string }
 
 export type ActivityAttachment = string | ActivityFile | IssueFile
@@ -99,11 +103,17 @@ export type ActivityItem = {
   version?: number
 }
 
+export type NewActivityReply = ActivityReply & { at: string }
+
+export type NewActivityItem = ActivityItem & { at: string; replies?: NewActivityReply[] }
+
 export type RunOutcome = 'queued' | 'working' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'lost'
 
 export type InboxCard = { icon: string; title: string; meta: string[]; to: string }
 
 export type InboxBody = { time: string; text: string; card?: InboxCard; actions: string[]; reply: string }
+
+export type NewInboxItem = InboxItem & { at: string }
 
 export type InboxItem = {
   id: string
@@ -121,6 +131,7 @@ export type InboxItem = {
   run?: string
   outcome?: RunOutcome
   detail?: string | null
+  comment?: string
 }
 
 export type ListFilter = {

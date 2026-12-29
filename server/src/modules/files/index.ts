@@ -2,13 +2,15 @@ import type { Readable } from 'node:stream'
 import type { AccountId, FileId, Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
-import { fileRoutes } from './routes.ts'
-import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { fileRoutes, readingRoutes } from './routes.ts'
+import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, isGone, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { dailyCount } from './unrecorded.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
 
 export type FilesHandle = {
+  readingRoutes(app: Parameters<typeof readingRoutes>[0], path: string, allows: NonNullable<Parameters<typeof readingRoutes>[4]>): void
   limits: { answerMs: number }
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
@@ -17,6 +19,8 @@ export type FilesHandle = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
+  readLimitMs(): number
+  isGone(error: unknown): boolean
   text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
 }
@@ -27,9 +31,14 @@ export const files: Module<FilesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const store = fileStore(platform)
-    const sweep = () => sweepPartials(platform).catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+    let sweeping: Promise<unknown> | null = null
+    const sweep = () =>
+      (sweeping ??= sweepPartials(platform)
+        .catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+        .finally(() => (sweeping = null)))
     void sweep()
-    platform.every(PARTIAL_IDLE_MS, sweep)
+    const count = dailyCount(platform)
+    platform.every(PARTIAL_IDLE_MS, () => Promise.all([sweep(), count()]))
     platform.every(WAITING_EVERY_MS, store.readWaiting)
     return {
       limits: STORE_LIMITS,
@@ -40,8 +49,11 @@ export const files: Module<FilesHandle> = {
       present: store.present,
       origins: store.origins,
       open: store.open,
+      readLimitMs: () => STORE_LIMITS.ms,
+      isGone,
       text: store.text,
       remove: store.remove,
+      readingRoutes: (app, path, allows) => readingRoutes(app, store, c => accounts.requireAccount(c), path, allows),
       routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
     }
   },

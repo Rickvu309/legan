@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type Platform, type Tx } from '../../../platform/index.ts'
+import { HttpError, type AccountId, type ModuleHandle, type Platform, type Tx } from '../../../platform/index.ts'
 import { hookSecret, randomSecret, seal, sha256, startCode, TOKEN_KEY_VERSION, unseal } from '../crypto.ts'
 import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 
@@ -49,15 +49,19 @@ type BotRow = {
   new_armed_at: Date | null
   linked_at: Date | null
   connected_at: Date
+  look_at: Date | null
   updates: number
   old_secret_hash: string | null
 }
 
+export type Closing = NonNullable<Parameters<NonNullable<NonNullable<ModuleHandle['erase']>['close']>>[2]>
+
 export type Bots = {
   state(accountId: AccountId): Promise<TelegramState>
   points(accountId: AccountId): Promise<Points>
-  connect(accountId: AccountId, token: string): Promise<TelegramBot>
-  disconnect(accountId: AccountId): Promise<'told' | 'not_told' | null>
+  connect(accountId: AccountId, token: string, account?: (id: AccountId) => Promise<unknown>): Promise<TelegramBot>
+  disconnect(accountId: AccountId, expected?: string, closing?: Closing): Promise<'told' | 'not_told' | null>
+  silence(accountId: AccountId, closing: Closing): Promise<boolean>
   byHook(hookId: string): Promise<Hook | null>
   own(accountId: AccountId): Promise<OwnBot | null>
   renewNext(): Promise<boolean>
@@ -117,6 +121,9 @@ const lockAccount = (accountId: AccountId) => `channels.telegram.account.${accou
 
 const lockBot = (botId: number) => `channels.telegram.bot.${botId}`
 
+const currentBot = async (tx: Tx, accountId: AccountId) =>
+  (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
+
 export function createBots(platform: Platform): Bots {
   const { db, clock, log } = platform
   const c = platform.config.channels
@@ -137,14 +144,14 @@ export function createBots(platform: Platform): Bots {
     }
   }
 
-  async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
+  async function retire(k: Uint8Array, row: BotRow, why: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<boolean> {
     const token = tokenOf(k, row)
-    if (!token) {
-      log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why, reason: 'token_unreadable' })
+    if (!token || timeoutMs < 1) {
+      log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why, reason: token ? 'out_of_time' : 'token_unreadable' })
       return false
     }
     try {
-      await api(token, CONNECT_TIMEOUT_MS).deleteWebhook()
+      await api(token, Math.floor(timeoutMs)).deleteWebhook()
       return true
     } catch (error) {
       log.warn('channels.telegram_retire_failed', { botId: row.bot_id, why, status: error instanceof TelegramError ? error.status : null })
@@ -160,61 +167,115 @@ export function createBots(platform: Platform): Bots {
     }
   }
 
-  async function followRecord(k: Uint8Array, bot: TelegramApi, accountId: AccountId, botId: number, hookId: string): Promise<BotRow | null> {
+  function locked<T>(accountId: AccountId, botId: number | null, work: (tx: Tx) => Promise<T>, endsAt = Infinity) {
     return db.tx(async tx => {
       await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
-      await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(botId)])
-      const row = (await tx.query<BotRow>('select * from channels_telegram_bots where bot_id = $1', [botId])).rows[0]
-      if (row?.hook_id === hookId) return row
+      if (botId !== null) await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(botId)])
+      return work(tx)
+    }, { ...BOT_LIMITS, endsAt })
+  }
+
+  async function followRecord(k: Uint8Array, bot: TelegramApi, accountId: AccountId, botId: number, hookId: string): Promise<BotRow | null> {
+    const read = () => locked(accountId, botId, async tx => (await tx.query<BotRow>('select * from channels_telegram_bots where bot_id = $1', [botId])).rows[0])
+    let row = await read()
+    if (row?.hook_id === hookId) return row
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         if (row) await bot.setWebhook(hookUrl(row.hook_id), hookSecret(k, row.hook_id), 'keep')
         else await bot.deleteWebhook()
       } catch (error) {
         log.warn('channels.telegram_unpoint_failed', { botId, status: error instanceof TelegramError ? error.status : null })
       }
-      return null
-    }, BOT_LIMITS)
+      const current = await read()
+      if (current?.hook_id === row?.hook_id) break
+      row = current
+    }
+    return null
   }
 
-  async function renew(tx: Tx, k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
+  async function renew(k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
     const { account_id: accountId, bot_id: botId, hook_id: hookId } = row
-    const lookAgain = (ms: number) => tx.query('update channels_telegram_bots set look_at = $2 where account_id = $1', [accountId, new Date(clock.now().getTime() + ms)])
     const isAsked = row.updates >= UPDATES
-    const isFine = () => tx.query('update channels_telegram_bots set look_at = null where account_id = $1', [accountId])
-    if (isAsked) await tx.query('update channels_telegram_bots set old_secret_hash = null where account_id = $1', [accountId])
+    const finish = (ms: number | null, secret?: string) => locked(accountId, null, async tx => {
+      const saved = await tx.query(
+        `update channels_telegram_bots set look_at = $4,
+           old_secret_hash = case when $5::text is not null then secret_hash when updates < $6 then old_secret_hash end,
+           secret_hash = coalesce($5, secret_hash), updates = case when $5 is null then updates else $6 end
+         where account_id = $1 and hook_id = $2 and look_at = $3`,
+        [accountId, hookId, row.look_at, ms === null ? null : new Date(clock.now().getTime() + ms), secret ? sha256(secret) : null, UPDATES],
+      )
+      return saved.rowCount > 0
+    })
     const token = tokenOf(k, row)
     if (!token) {
       if (isAsked) {
-        await isFine()
+        await finish(null)
         return null
       }
       log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'token_unreadable' })
-      await lookAgain(DAY_MS)
+      await finish(DAY_MS)
       return null
     }
     const bot = api(token, CONNECT_TIMEOUT_MS)
     const secret = hookSecret(k, hookId)
+    let pointing = false
     try {
       const address = await bot.webhookUrl()
       const isHere = isAt(address, hookId)
-      const isOurs = isHere || isHook(address, platform.config.ownOrigins)
+      const recent = address === '' && clock.now().getTime() - row.connected_at.getTime() < 5 * LOOK_AFTER_MS
+      const isOurs = recent || isHere || isHook(address, platform.config.ownOrigins)
       if (!isOurs) log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'points_elsewhere' })
       if (isAsked ? isHere || !isOurs : !isOurs) {
-        await (isAsked ? isFine() : lookAgain(DAY_MS))
+        await finish(isAsked ? null : DAY_MS)
         return null
       }
+      pointing = true
       await bot.setWebhook(hookUrl(hookId), secret, 'keep')
       if (!isHere) log.info('channels.telegram_pointed_back', { accountId, botId })
     } catch (error) {
       if (!(error instanceof TelegramError)) throw error
       log.warn('channels.telegram_renew_failed', { accountId, botId, status: error.status })
-      await lookAgain(error.definite && error.status !== null && error.status !== 429 ? DAY_MS : HOUR_MS)
+      const saved = await finish(error.definite && error.status !== null && error.status !== 429 ? DAY_MS : HOUR_MS)
+      if (!saved && pointing) await followRecord(k, bot, accountId, Number(botId), hookId)
       return null
     }
-    await tx.query('update channels_telegram_bots set updates = $2, old_secret_hash = secret_hash, secret_hash = $3 where account_id = $1', [accountId, UPDATES, sha256(secret)])
-    await lookAgain(DAY_MS)
+    if (!await finish(DAY_MS, secret)) {
+      await followRecord(k, bot, accountId, Number(botId), hookId)
+      return null
+    }
     log.info('channels.telegram_renewed', { accountId, botId })
     return bot
+  }
+
+  async function disconnect(accountId: AccountId, expected?: string, closing?: Closing): Promise<'told' | 'not_told' | null> {
+    const k = key()
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const row = await locked(accountId, null, tx => currentBot(tx, accountId))
+      if (!row || (expected && row.hook_id !== expected)) return null
+      const started = performance.now()
+      const told = k !== null && (await retire(k, row, 'disconnected', closing?.leftMs))
+      if (closing) closing.leftMs -= performance.now() - started
+      if (!k) log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why: 'disconnected', reason: 'no_key' })
+      const removed = await locked(accountId, null, tx => tx.query('delete from channels_telegram_bots where account_id = $1 and hook_id = $2', [accountId, row.hook_id]))
+      if (!removed.rowCount) continue
+      log.info('channels.telegram_disconnected', { accountId, botId: row.bot_id })
+      if (!told) closing?.untold.add(row.bot_id)
+      return told ? 'told' : 'not_told'
+    }
+    throw new HttpError(503, 'database_busy', 'Legan is taking too long to answer. Try again in a minute.')
+  }
+
+  async function silence(accountId: AccountId, closing: Closing): Promise<boolean> {
+    const k = key()
+    const endsAt = performance.now() + closing.leftMs
+    const read = () => locked(accountId, null, tx => currentBot(tx, accountId), endsAt)
+    try {
+      const row = await read()
+      if (!row) return true
+      return k !== null && (await retire(k, row, 'erased', endsAt - performance.now())) && (await read())?.hook_id === row.hook_id
+    } finally {
+      closing.leftMs = endsAt - performance.now()
+    }
   }
 
   return {
@@ -240,40 +301,51 @@ export function createBots(platform: Platform): Bots {
       return points
     },
 
-    async connect(accountId, given) {
+    async connect(accountId, given, account) {
       const k = key()
       if (!k) throw unavailable()
       const token = given.trim()
       if (!TOKEN_SHAPE.test(token)) throw new HttpError(400, 'token_invalid', 'That does not look like a bot token. Copy the whole token BotFather sent you, like 123456789:AAH…')
       const bot = api(token, CONNECT_TIMEOUT_MS)
       const me = await asking(() => bot.getMe())
-      await db.tx(tx => tx.query('update channels_telegram_bots set look_at = $3 where account_id = $1 and bot_id = $2', [accountId, me.id, new Date(clock.now().getTime() + LOOK_AFTER_MS)]), BOT_LIMITS)
+      const available = async (tx: Tx) => {
+        const taken = await tx.query('select 1 from channels_telegram_bots where bot_id = $1 and account_id <> $2', [me.id, accountId])
+        if (taken.rowCount) throw new HttpError(409, 'bot_taken', 'This bot is connected to another Legan account. Disconnect it there, or create a new bot with BotFather.')
+        return currentBot(tx, accountId)
+      }
+      const mark = await locked(accountId, me.id, async tx => {
+        const row = await available(tx)
+        if (row && Number(row.bot_id) === me.id) {
+          const nextLook = clock.now().getTime() + LOOK_AFTER_MS
+          const noted = row.look_at?.getTime() ?? 0
+          const afterClaim = noted >= nextLook && noted < nextLook + LOOK_AFTER_MS ? noted + 1 : nextLook
+          await tx.query('update channels_telegram_bots set look_at = $2 where account_id = $1', [accountId, new Date(afterClaim)])
+        }
+        return row?.hook_id
+      })
       let pointed: string | null = null
       let previous: BotRow | undefined
       let saved: BotRow
       try {
-        saved = await db.tx(async tx => {
-          await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
-          await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(me.id)])
-          const taken = await tx.query('select 1 from channels_telegram_bots where bot_id = $1 and account_id <> $2', [me.id, accountId])
-          if (taken.rowCount) throw new HttpError(409, 'bot_taken', 'This bot is connected to another Legan account. Disconnect it there, or create a new bot with BotFather.')
-          previous = (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
+        const hookId = randomSecret(24)
+        const secret = hookSecret(k, hookId)
+        await asking(() => bot.setWebhook(hookUrl(hookId), secret, 'drop').catch((error: unknown) => {
+          if (!(error instanceof TelegramError) || !error.definite) pointed = hookId
+          throw error
+        }))
+        pointed = hookId
+        saved = await locked(accountId, me.id, async tx => {
+          previous = await available(tx)
+          if (previous?.hook_id !== mark) throw notConnected()
           const same = previous !== undefined && Number(previous.bot_id) === me.id
-          const hookId = randomSecret(24)
-          const secret = hookSecret(k, hookId)
-          await asking(() => bot.setWebhook(hookUrl(hookId), secret, 'drop').catch((error: unknown) => {
-            if (!(error instanceof TelegramError) || !error.definite) pointed = hookId
-            throw error
-          }))
-          pointed = hookId
           const { rows } = await tx.query<BotRow>(
-            `insert into channels_telegram_bots (account_id, bot_id, username, hook_id, secret_hash, token_sealed, token_key_version, chat_id, telegram_user_id, chat_username, linked_at, connected_at, updates)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+            `insert into channels_telegram_bots (account_id, bot_id, username, hook_id, secret_hash, token_sealed, token_key_version, chat_id, telegram_user_id, chat_username, linked_at, connected_at, updates, look_at)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
              on conflict (account_id) do update set
                bot_id = excluded.bot_id, username = excluded.username, hook_id = excluded.hook_id, secret_hash = excluded.secret_hash,
                token_sealed = excluded.token_sealed, token_key_version = excluded.token_key_version, chat_id = excluded.chat_id,
                telegram_user_id = excluded.telegram_user_id, chat_username = excluded.chat_username, linked_at = excluded.linked_at,
-               connected_at = excluded.connected_at, new_armed_at = null, updates = excluded.updates, old_secret_hash = null, look_at = null
+               connected_at = excluded.connected_at, new_armed_at = null, updates = excluded.updates, old_secret_hash = null, look_at = excluded.look_at
              returning *`,
             [
               accountId, me.id, me.username, hookId, sha256(secret), seal(k, token, context(accountId)), TOKEN_KEY_VERSION,
@@ -283,12 +355,13 @@ export function createBots(platform: Platform): Bots {
               same ? previous?.linked_at : null,
               clock.now(),
               UPDATES,
+              new Date(clock.now().getTime() + LOOK_AFTER_MS),
             ],
           )
           const row = rows[0]
           if (!row) throw new Error('The bot row was not written.')
           return row
-        }, BOT_LIMITS)
+        })
       } catch (error) {
         if (!pointed) throw error
         log.error('channels.telegram_connect_unanswered', { accountId, botId: me.id, error })
@@ -299,25 +372,21 @@ export function createBots(platform: Platform): Bots {
         if (!stored) throw error instanceof HttpError ? error : notConnected()
         saved = stored
       }
-      if (previous && Number(previous.bot_id) !== me.id) await retire(k, previous, 'replaced')
+      if (previous && Number(previous.bot_id) !== me.id) {
+        const old = tokenOf(k, previous)
+        if (old) await followRecord(k, api(old, CONNECT_TIMEOUT_MS), accountId, Number(previous.bot_id), previous.hook_id)
+      }
+      if (account && !await account(accountId)) {
+        await disconnect(accountId, saved.hook_id)
+        throw notConnected()
+      }
       await showCommands(bot, me.id)
       log.info('channels.telegram_connected', { accountId, botId: me.id, replaced: previous ? Number(previous.bot_id) !== me.id : false })
       return view(k, saved)
     },
 
-    async disconnect(accountId) {
-      const k = key()
-      return db.tx(async tx => {
-        await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
-        const row = (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
-        if (!row) return null
-        const told = k !== null && (await retire(k, row, 'disconnected'))
-        if (!k) log.warn('channels.telegram_retire_skipped', { botId: row.bot_id, why: 'disconnected', reason: 'no_key' })
-        await tx.query('delete from channels_telegram_bots where account_id = $1', [accountId])
-        log.info('channels.telegram_disconnected', { accountId, botId: row.bot_id })
-        return told ? 'told' : 'not_told'
-      }, BOT_LIMITS)
-    },
+    disconnect,
+    silence,
 
     async byHook(hookId) {
       const k = key()
@@ -356,13 +425,13 @@ export function createBots(platform: Platform): Bots {
       if (!k) return false
       const next = (await db.query<{ account_id: AccountId }>(`select account_id from channels_telegram_bots where ${DUE} order by look_at nulls first, account_id limit 1`, [clock.now(), c.telegramButtons])).rows[0]
       if (!next) return false
-      const renewed = await db.tx(async tx => {
-        await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(next.account_id)])
-        const row = (await tx.query<BotRow>(`select * from channels_telegram_bots where ${DUE} and account_id = $3`, [clock.now(), c.telegramButtons, next.account_id])).rows[0]
-        const bot = row && (await renew(tx, k, row))
-        return bot ? { bot, botId: Number(row.bot_id) } : null
-      }, BOT_LIMITS)
-      if (renewed) await showCommands(renewed.bot, renewed.botId)
+      const row = await locked(next.account_id, null, async tx => (await tx.query<BotRow>(
+        `update channels_telegram_bots set look_at = $4 where ${DUE} and account_id = $3 returning *`,
+        [clock.now(), c.telegramButtons, next.account_id, new Date(clock.now().getTime() + LOOK_AFTER_MS)],
+      )).rows[0])
+      if (!row) return true
+      const renewed = await renew(k, row)
+      if (renewed) await showCommands(renewed, Number(row.bot_id))
       return true
     },
   }

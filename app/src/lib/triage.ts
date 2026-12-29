@@ -1,4 +1,5 @@
-import type { ActivityItem, ChannelMessage, InboxItem, Issue, Person, Team } from '../../../shared/index.ts'
+import type { ChannelMessage, Issue, NewActivityItem, NewInboxItem, NewIssueInput, Person, Team } from '../../../shared/index.ts'
+import { nowIso } from './feed.ts'
 import { cutText } from './cutText.ts'
 import { dueFields, issueIdSource } from './issueFields.ts'
 import type { AppState } from './store.ts'
@@ -28,7 +29,7 @@ type ChannelSet = Record<string, Channel>
 
 type StatusTeam = Pick<Team, 'id'> & { defaultStatus?: string }
 
-type TriageTeam = Pick<Team, 'id'> & Partial<Pick<Team, 'archived' | 'joined'>>
+type TriageTeam = Pick<Team, 'id'> & Partial<Pick<Team, 'archived' | 'joined' | 'created'>>
 
 type IntakeTeam = TriageTeam & Pick<Team, 'name' | 'key'>
 
@@ -44,9 +45,9 @@ type IntakeState = {
 
 type Intake<M extends Message> = {
   message: M & Routed & { issue: string | null }
-  issue: (Issue & { description: string }) | null
-  notification: InboxItem | null
-  activity: ActivityItem | null
+  issue: (NewIssueInput & { description: string }) | null
+  notification: NewInboxItem | null
+  activity: NewActivityItem | null
 }
 
 export const TRIAGE = 'triage'
@@ -71,9 +72,25 @@ export function sourceOf(kind: string | null | undefined): Source {
 
 export const defaultStatus = (team: StatusTeam | null | undefined): string => team?.defaultStatus || 'backlog'
 
-const open = (t: TriageTeam | undefined): boolean | undefined => t && !t.archived && t.joined !== false
+function creationTime(value: unknown): number {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return -Infinity
+  const time = Date.parse(value)
+  return Number.isFinite(time) ? time : -Infinity
+}
+
 export function triageTeam<T extends TriageTeam>(channel: { team?: string | null } | null | undefined, teams: readonly T[]): T | null {
-  return teams.find(t => t.id === channel?.team && open(t)) || teams.find(open) || null
+  let team: T | null = null
+  let oldest = Infinity
+  for (const candidate of teams) {
+    if (candidate.archived || candidate.joined === false) continue
+    if (candidate.id === channel?.team) return candidate
+    const time = creationTime(candidate.created)
+    if (!team || time < oldest || (time === oldest && candidate.id < team.id)) {
+      team = candidate
+      oldest = time
+    }
+  }
+  return team
 }
 
 export const inTriage = <I extends Pick<Issue, 'status' | 'team'>>(issues: readonly I[], teamId: string): I[] => issues.filter(i => i.status === TRIAGE && i.team === teamId)
@@ -150,10 +167,10 @@ function senderOf(m: Message, state: Pick<IntakeState, 'session' | 'people'>): s
   return state.people.find(p => p.email?.toLowerCase() === from)?.id ?? null
 }
 
-export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): Issue & { description: string } {
+export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): NewIssueInput & { description: string } {
   return {
     id, team, title: messageTitle(m), description: messageBody(m), status: TRIAGE, priority: 'none',
-    assignee: null, creator, labels: [], project: null, ...dueFields(null), parent: null, subscribed: true,
+    assignee: null, creator, labels: [], project: null, ...dueFields(null), parent: null, subscribed: true, createdAt: m.receivedAt,
     source: { kind: m.channel, from: m.from, name: m.fromName || null, message: m.id, at: m.receivedAt },
   }
 }
@@ -167,10 +184,10 @@ export function intake<M extends Message>(state: IntakeState, message: M, { time
   const creator = senderOf(message, state) ?? state.session.me
   const issue = issueFromMessage(message, { id, team: team.id, creator })
   const source = sourceOf(message.channel)
-  const activity: ActivityItem = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time }
-  const notification: InboxItem = {
+  const activity: NewActivityItem = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time, at: message.receivedAt }
+  const notification: NewInboxItem = {
     id: 'n-' + message.id, issue: id, who: creator, kind: 'triage', line: `New request in ${team.name} Triage from ${source.label}`,
-    time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,
+    at: nowIso(), time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,
     body: {
       time, text: issue.description,
       card: { icon: source.icon, title: issue.title, meta: [message.from, 'In Triage'], to: '/issue/' + id },

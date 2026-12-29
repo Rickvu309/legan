@@ -40,9 +40,43 @@ jobs:
     timeout-minutes: 20
     environment: live-check
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
+      - &checkout-inputs-0
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &checkout-options
           persist-credentials: false
+      - &clean-checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - &retry-inputs-0
+        id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *checkout-options
+      - &fallback-inputs-0
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -68,9 +102,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
+      - *checkout-inputs-0
+      - *clean-checkout
+      - *retry-inputs-0
+      - *fallback-inputs-0
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'

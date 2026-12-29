@@ -2,7 +2,8 @@ const LONG = 200
 
 export const isLong = (value: unknown): value is string => typeof value === 'string' && value.length > LONG
 
-export function fingerprint(text: string): string {
+export function fingerprint(given: string): string {
+  const text = given.toWellFormed().replaceAll('\0', '')
   let [a, b] = [0xdeadbeef, 0x41c6ce57]
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i)

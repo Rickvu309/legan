@@ -11,6 +11,7 @@
 .fac-at-clock { margin-inline-end: var(--space-1); font-weight: var(--weight-medium); color: var(--heading); font-variant-numeric: tabular-nums; }
 .fac-at-caption { font: var(--type-caption); color: var(--caption); }
 .fac-at-quiet { display: grid; gap: var(--space-1); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.fac-at-quiet .btn { justify-self: start; }
 .fac-at-typed { font-size: var(--text-sm); line-height: 1.5; color: var(--body); white-space: pre-wrap; }
 .fac-at-problem { font-size: var(--text-sm); line-height: 1.5; color: var(--error-text); }
 .fac-at-problem .btn { margin-inline-start: var(--space-1); }

@@ -172,3 +172,8 @@ test('the setup says what a hub costs, before what Legan can’t see', () => {
   assert.match(note()!, /^The hub on Desktop uses an API key, so your provider charges per use\. /)
   assert.match(note('no_sign_in')!, /^None of your computers has a connected Claude Code account, so this runs through the hub on Desktop\. It uses an API key, so your provider charges per use\. /)
 })
+
+test('a removed computer offers Choose another in the readiness list', () => {
+  const { rows } = read({ choice: { ...CHOSEN, machine: 'gone' } })
+  assert.deepEqual(rows.find(one => one.id === 'computer')?.fix, { verb: 'Choose another', does: 'choose_computer' })
+})

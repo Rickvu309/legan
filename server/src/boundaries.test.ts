@@ -34,6 +34,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/hub-heard-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
@@ -177,7 +178,7 @@ test('module start() performs no I/O', () => {
   assert.doesNotThrow(() => startModules(modules, noIoPlatform))
 })
 
-const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'machines:requireMachine'])
+const CONTEXT_ALLOWED = new Set(['identity:connection', 'identity:requireAccount', 'identity:requireReader', 'machines:requireMachine'])
 
 function handleContextViolations(modName: string, fileLabel: string, text: string): string[] {
   const handleMatch = /export type \w+Handle\s*=\s*\{([\s\S]*?)^\}/m.exec(text)

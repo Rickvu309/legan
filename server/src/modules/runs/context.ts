@@ -71,6 +71,7 @@ export function blockLines(body: unknown): string[] {
     if (b['type'] === 'ol') return [`${numbers[i]}. ${text}`]
     if (b['type'] === 'quote') return ['> ' + text]
     if (b['type'] === 'code') return text.split('\n')
+    if (b['type'] === 'picture') return [str(b['alt']).trim() ? `[Picture: ${str(b['alt']).replace(/\s+/g, ' ').trim()}]` : '[Picture]']
     return text ? [text] : []
   })
 }

@@ -19,7 +19,7 @@ async function connectedEarlier(t: TestContext) {
   const { path } = webhookOf(s)
   const old = 'the-secret-this-bot-got-long-ago'
   s.webhooks.set(BOT_TOKEN, { path, secret: old })
-  await s.platform.db.query("update channels_telegram_bots set updates = 1, secret_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')", [old])
+  await s.platform.db.query("update channels_telegram_bots set updates = 1, look_at = null, connected_at = connected_at - interval '1 day', secret_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')", [old])
   s.telegramCalls.length = 0
   let id = 500
   const arrives = async (secret: string, text = 'Write a memo') => {
@@ -109,7 +109,7 @@ for (const answer of ['refuses the token', 'gives no answer'] as const) test(`a 
 test('a bot whose token no longer works is tried once a day, and does not hold up the next bot', async t => {
   const { s } = await connectedEarlier(t)
   await linkBot(s, account(), binh, OTHER_TOKEN)
-  await s.platform.db.query('update channels_telegram_bots set updates = 1')
+  await s.platform.db.query('update channels_telegram_bots set updates = 1, look_at = null')
   s.rejected.add(BOT_TOKEN)
   while (await s.renewNext()) {}
   assert.deepEqual((await rowsOf(s)).map(row => row.updates), [1, 2])
@@ -122,12 +122,16 @@ test('a bot whose token no longer works is tried once a day, and does not hold u
   assert.equal(tries(), 2)
 })
 
-test('a bot connected now gets presses at once, and connecting an earlier bot again leaves nothing to do', async t => {
+test('a bot connected now gets presses at once, and reconnecting schedules one check of its address', async t => {
   const { s, accountId, arrives, old } = await connectedEarlier(t)
   await s.handle.connectTelegram(accountId, BOT_TOKEN)
   assert.deepEqual(askedOf(s)[0]?.['allowed_updates'], ['message', 'callback_query'])
   assert.equal(await s.renewNext(), false)
   assert.equal(await arrives(old), 404)
+  assert.equal((await rowsOf(s))[0]?.look_at?.getTime(), s.platform.clock.now().getTime() + 60_000)
+  s.platform.clock.advance(60_000)
+  assert.equal(await s.renewNext(), true)
+  assert.equal(askedOf(s).length, 1)
   assert.deepEqual((await rowsOf(s)).map(row => [row.updates, row.old_secret_hash, row.look_at]), [[2, null, null]])
 })
 

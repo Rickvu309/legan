@@ -45,8 +45,11 @@ export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 
 async function freeJoined(platform: Pick<Platform, 'clock' | 'outbox'>, conversation: Pick<BotHandle, 'place'>, tx: Tx): Promise<void> {
   const { rows } = await tx.query<{ id: string; accountId: AccountId; item: string | null }>(
     `update channels_inbound i set joined_to = case when work.run_id is not null then i.joined_to end, work_item_id = work.work_item_id,
-       status = case when work.run_id is null then i.status else 'processed' end, processed_at = case when work.run_id is not null then $1::timestamptz end
+       status = case when work.run_id is null then i.status else 'processed' end, processed_at = case when work.run_id is not null then $1::timestamptz end,
+       continues_item_id = coalesce(i.continues_item_id, made.work_item_id),
+       outcome = case when made.work_item_id is null then i.outcome else coalesce(i.outcome, '{}') || jsonb_build_object('after', deleted.id) end
      from channels_inbound deleted left join channels_runs work on work.run_id = deleted.run_id
+       left join channels_threads made on work.run_id is null and made.account_id = deleted.account_id and made.work_item_id = deleted.planned_item_id
      where i.status = 'accepted' and i.joined_to = deleted.id and deleted.status = 'processed' and deleted.claimed_until <= $1
      returning i.id, i.account_id as "accountId", i.work_item_id as item`,
     [platform.clock.now()],
@@ -75,19 +78,31 @@ async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; 
       [row.id, row.account_id, row.album],
     )
   }
-  const { rows } = await tx.query<{ joined_to: string | null; payload: unknown; item: string | null }>(
-    'select joined_to, payload, coalesce(work_item_id, continues_item_id) as item from channels_inbound where account_id = $1 and album = $2 and id <> $3 order by seq',
+  const { rows } = await tx.query<{ joined_to: string | null; payload: unknown; item: string | null; isDeleted: boolean }>(
+    'select joined_to, payload, text_deleted_at is not null as "isDeleted", coalesce(work_item_id, continues_item_id) as item from channels_inbound where account_id = $1 and album = $2 and id <> $3 order by seq',
     [row.account_id, row.album, row.id],
   )
-  return { payloads: rows.filter(r => r.joined_to === row.id).map(r => r.payload), continuesItemId: rows.find(r => r.item)?.item ?? null }
+  return { payloads: rows.filter(r => r.joined_to === row.id && !r.isDeleted).map(r => r.payload), continuesItemId: rows.find(r => r.item)?.item ?? null }
 }
 
-export async function stillOurs(tx: Tx, claim: InboundClaim, besideItem: string | null = null): Promise<boolean> {
-  const { rows } = await tx.query<{ id: string; ours: boolean }>(
-    'select id, (claim_token = $3 or text_deleted_at is not null) is true as ours from channels_inbound where id = $1 or (account_id = $2 and waits_for = $4) order by seq for update',
+async function stillOurs(tx: Tx, claim: InboundClaim, besideItem: string | null = null): Promise<{ is: 'whole' | 'partly deleted' | 'lost'; begun: boolean }> {
+  const { rows } = await tx.query<{ id: string; isHeld: boolean; isDeleted: boolean; isJoined: boolean; begun: boolean }>(
+    `select id, run_id is not null as begun, (claim_token = $3) is true as "isHeld", text_deleted_at is not null as "isDeleted", (joined_to = $1) is true as "isJoined"
+     from channels_inbound where id = $1 or (account_id = $2 and (joined_to = $1 or waits_for = $4)) order by seq for update`,
     [claim.id, claim.accountId, claim.claimToken, besideItem],
   )
-  return rows.some(row => row.id === claim.id && row.ours)
+  const first = rows.find(row => row.id === claim.id)
+  if (!first?.isHeld && !first?.isDeleted) return { is: 'lost', begun: false }
+  const { begun, isDeleted } = first
+  return { is: !isDeleted && rows.filter(row => row.isJoined && !row.isDeleted).length === claim.album.length ? 'whole' : 'partly deleted', begun }
+}
+
+export async function isAllThere({ clock }: Pick<Platform, 'clock'>, tx: Tx, claim: InboundClaim, besideItem: string | null = null): Promise<{ begun: boolean } | null> {
+  const { is, begun } = await stillOurs(tx, claim, besideItem)
+  if (is === 'lost') throw new Error('The message is gone, or another server reads it now.')
+  if (is === 'whole') return { begun }
+  await tx.query('update channels_inbound set attempts = greatest(attempts - 1, 1), claim_token = null, claimed_until = $2 where id = $1', [claim.id, clock.now()])
+  return null
 }
 
 export function createQueue(platform: Platform, conversation: BotHandle): Queue {
@@ -150,7 +165,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
 
     async finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean> {
       const finished = await db.tx(async tx => {
-        if (!(await stillOurs(tx, claim))) return false
+        if ((await stillOurs(tx, claim)).is === 'lost') return false
         const { rowCount } = await tx.query(
           `update channels_inbound set status = 'processed', work_item_id = $3, processed_at = $4, claim_token = null, claimed_until = null
            where id = $1 and status = 'accepted' and claim_token = $2`,

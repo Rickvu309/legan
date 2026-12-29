@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { cut, newId, whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
-import { LIMITS } from './limits.ts'
+import { personCollections } from './policy.ts'
+import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
 import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
@@ -36,7 +37,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
 }
 
-type Row = { data: Record<string, unknown> | null; rev: string; deleted: boolean }
+type Row = { person: AccountId | null; data: Record<string, unknown> | null; rev: string; deleted: boolean }
 type Data = Record<string, unknown>
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -91,7 +92,7 @@ function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[]
   return kept
 }
 
-function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null): { outcome: Outcome } | { data: Data | null } {
+function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null, takingOut: boolean): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
   const current = live ? row.data : null
@@ -144,7 +145,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
-  if (Buffer.byteLength(JSON.stringify(next)) > LIMITS.recordBytes) return { outcome: refused('too_large') }
+  if (!takingOut && recordTooLarge(next, current)) return { outcome: refused('too_large') }
   return { data: next }
 }
 
@@ -170,6 +171,7 @@ type PendingMutationRow = {
 }
 
 type PendingChange = {
+  person: AccountId | null
   collection: string
   id: string
   op: Mutation['op']
@@ -207,6 +209,10 @@ async function rememberedIn(tx: Tx, accountId: AccountId, ids: readonly string[]
     [accountId, ids],
   )
   return new Map(rows.map(row => [row.mutation_id, row]))
+}
+
+function serverOwnedRepeat(rules: ReadonlyMap<string, Policy>, m: Mutation, stored: RememberedRow): boolean {
+  return !!(rules.get(stored.collection)?.serverOwned || rules.get(m.collection)?.serverOwned)
 }
 
 function firstOf(row: RememberedRow): Outcome | null {
@@ -318,6 +324,7 @@ export async function applyBatch(
   sent: readonly Mutation[],
   writer: string | null,
   gone: Deleted = { issues: new Map(), people: new Set() },
+  purpose?: 'takeOut',
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
   const mutations = sent.map(withWholeText)
@@ -330,7 +337,7 @@ export async function applyBatch(
   const recordKeys = new Map<string, { collection: string; id: string }>()
   for (const m of mutations) {
     const prev = existing.get(m.mutationId)
-    if (prev) {
+    if (prev && !personCollections.includes(m.collection)) {
       if (prev.status === 'conflict') recordKeys.set(recordKey(prev.collection, prev.id), { collection: prev.collection, id: prev.id })
       continue
     }
@@ -343,7 +350,7 @@ export async function applyBatch(
   if (recordKeys.size > 0) {
     const pairs = [...recordKeys.values()]
     const fetched = await tx.query<Row & { collection: string; id: string }>(
-      `select r.collection, r.id, r.data, r.rev, r.deleted
+      `select r.collection, r.id, r.data, r.rev, r.deleted, r.person
        from workspace_records r
        join unnest($2::text[], $3::text[]) as k(collection, id)
          on r.collection = k.collection and r.id = k.id
@@ -352,13 +359,13 @@ export async function applyBatch(
       [accountId, pairs.map(p => p.collection), pairs.map(p => p.id)],
     )
     for (const row of fetched.rows) {
-      recordMap.set(recordKey(row.collection, row.id), { data: row.data, rev: row.rev, deleted: row.deleted })
+      recordMap.set(recordKey(row.collection, row.id), row)
     }
   }
 
   const inBatch = new Map<string, BatchEntry>()
-  const storedPasts = new Map<string, Awaited<ReturnType<typeof readPast>>>()
-  const dirtyRecords = new Map<string, { collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
+  const storedPasts = new Map<string, ReturnType<typeof readPast>>()
+  const dirtyRecords = new Map<string, { person: AccountId | null; collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
   const pendingChanges: PendingChange[] = []
   const pendingMutations: PendingMutationRow[] = []
   const results: MutationResult[] = []
@@ -370,15 +377,31 @@ export async function applyBatch(
 
   for (const m of mutations) {
     const fromDb = existing.get(m.mutationId)
+    const fromBatch = inBatch.get(m.mutationId)
+    const prior = fromDb ?? (fromBatch?.kind === 'applied' ? fromBatch.pending : null)
+    const personal = personCollections.includes(m.collection)
+    const heldRecord = personal && recordMap.get(recordKey(m.collection, m.id))
+    const owner = heldRecord ? heldRecord.person ?? accountId : null
+    const person = personal ? (m.op === 'delete' ? owner : m.person ?? null) : null
+    const different = prior && (prior.collection !== m.collection || prior.id !== m.id)
+    if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person) || (owner && m.person && owner !== m.person))) {
+      results.push({ mutationId: m.mutationId, ...refused('server_owned') })
+      continue
+    }
     if (fromDb) {
+      if (origin === 'browser' && serverOwnedRepeat(rules, m, fromDb)) {
+        results.push({ mutationId: m.mutationId, ...refused('server_owned') })
+        continue
+      }
       const first = firstOf(fromDb) ?? currentConflict(fromDb.collection, fromDb.id)
       results.push({ mutationId: m.mutationId, status: 'duplicate', first })
       continue
     }
 
-    const fromBatch = inBatch.get(m.mutationId)
     if (fromBatch) {
-      if (fromBatch.kind === 'applied') {
+      if (origin === 'browser' && rules.get(m.collection)?.serverOwned) {
+        results.push({ mutationId: m.mutationId, ...refused('server_owned') })
+      } else if (fromBatch.kind === 'applied') {
         const dupFirst: Extract<Outcome, { status: 'applied' }> = { status: 'applied', seq: 0, record: fromBatch.pending.appliedResult.record }
         fromBatch.pending.duplicates.push(dupFirst)
         results.push({ mutationId: m.mutationId, status: 'duplicate', first: dupFirst })
@@ -404,18 +427,24 @@ export async function applyBatch(
     const policy = rules.get(m.collection)
     const closed = origin === 'browser' && policy?.openWhile && !policy.openWhile(recordMap.get(SETTINGS_KEY)?.data?.['value'])
     const earlier = () => pendingChanges.flatMap(({ collection, id, appliedResult: { record } }) => (collection === m.collection && id === m.id && record.data ? [record.data] : []))
+    const past = async (fields: readonly string[]) => {
+      const asked = `${key}\0${fields.join('\0')}`
+      const stored = storedPasts.get(asked) ?? readPast(tx, accountId, m.collection, m.id, fields)
+      storedPasts.set(asked, stored)
+      return [...await stored, ...earlier()]
+    }
     const lastData = async () => earlier().at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
     const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, m, policy) : { m, erased: null }
     const listed = origin === 'browser' && !closed && asksForMembers(again.m) ? await withMembers(again.m, {
       isLive: !!current && !current.deleted,
       stored: async () => (current?.deleted ? lastData() : current?.data ?? null),
-      past: async () => (current ? [...await readPast(tx, accountId, m.collection, m.id, ['members']), ...earlier()] : []),
+      past: async () => (current ? past(['members']) : []),
       left: async people => {
         const left = await readLeft(tx, accountId, people)
         return people.filter(id => recordMap.get(recordKey(PEOPLE_COLLECTION, id))?.deleted ?? left.has(id))
       },
     }) : { m: again.m, staysOut: false }
-    const decided = closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased)
+    const decided = closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut')
     const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if ('outcome' in decision) {
       const outcome = decision.outcome
@@ -437,18 +466,13 @@ export async function applyBatch(
         const row = recordMap.get(recordKey(collection, id)) ?? await readOne(tx, accountId, collection, id)
         return row && !row.deleted ? row.data : null
       },
-      past: async fields => {
-        const asked = `${key}\0${fields.join('\0')}`
-        const stored = storedPasts.get(asked) ?? await readPast(tx, accountId, m.collection, m.id, fields)
-        storedPasts.set(asked, stored)
-        return [...stored, ...earlier()]
-      },
+      past,
     }) : decision.data
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)
-    recordMap.set(key, { data, rev: String(rev), deleted })
-    dirtyRecords.set(key, { collection: m.collection, id: m.id, data: serialized, rev, deleted })
+    recordMap.set(key, { person, data, rev: String(rev), deleted })
+    dirtyRecords.set(key, { person, collection: m.collection, id: m.id, data: serialized, rev, deleted })
     const appliedResult: Extract<MutationResult, { status: 'applied' }> = {
       mutationId: m.mutationId,
       status: 'applied',
@@ -464,6 +488,7 @@ export async function applyBatch(
       seq: null,
     }
     const pending: PendingChange = {
+      person,
       collection: m.collection,
       id: m.id,
       op: m.op,
@@ -484,19 +509,19 @@ export async function applyBatch(
   if (dirtyRecords.size > 0) {
     const list = [...dirtyRecords.values()]
     await tx.query(
-      `insert into workspace_records (account_id, collection, id, data, rev, deleted)
-       select $1, u.collection, u.id, u.data, u.rev, u.deleted
-       from unnest($2::text[], $3::text[], $4::jsonb[], $5::bigint[], $6::boolean[]) as u(collection, id, data, rev, deleted)
+      `insert into workspace_records (account_id, collection, id, data, rev, deleted, person)
+       select $1, u.collection, u.id, u.data, u.rev, u.deleted, u.person
+       from unnest($2::text[], $3::text[], $4::jsonb[], $5::bigint[], $6::boolean[], $7::text[]) as u(collection, id, data, rev, deleted, person)
        on conflict (account_id, collection, id) do update
-         set data = excluded.data, rev = excluded.rev, deleted = excluded.deleted`,
-      [accountId, list.map(r => r.collection), list.map(r => r.id), list.map(r => r.data), list.map(r => r.rev), list.map(r => r.deleted)],
+         set data = excluded.data, rev = excluded.rev, deleted = excluded.deleted, person = excluded.person`,
+      [accountId, list.map(r => r.collection), list.map(r => r.id), list.map(r => r.data), list.map(r => r.rev), list.map(r => r.deleted), list.map(r => r.person)],
     )
   }
   if (pendingChanges.length > 0) {
     const insertedChanges = await tx.query<{ seq: string }>(
-      `insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at)
-       select $1, u.collection, u.id, u.op, u.data, u.rev, $8, u.mutation_id, $9
-       from unnest($2::text[], $3::text[], $4::text[], $5::jsonb[], $6::bigint[], $7::text[]) with ordinality as u(collection, id, op, data, rev, mutation_id, ord)
+      `insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at, person)
+       select $1, u.collection, u.id, u.op, u.data, u.rev, $8, u.mutation_id, $9, u.person
+       from unnest($2::text[], $3::text[], $4::text[], $5::jsonb[], $6::bigint[], $7::text[], $10::text[]) with ordinality as u(collection, id, op, data, rev, mutation_id, person, ord)
        order by u.ord
        returning seq`,
       [
@@ -509,6 +534,7 @@ export async function applyBatch(
         pendingChanges.map(c => c.mutationId),
         origin,
         now,
+        pendingChanges.map(c => c.person),
       ],
     )
     for (let i = 0; i < pendingChanges.length; i++) {
@@ -525,10 +551,12 @@ export async function applyBatch(
   return results
 }
 
-async function takeOne(tx: Tx, clock: Clock, policy: Policy, accountId: AccountId, m: Mutation): Promise<MutationResult> {
+async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, m: Mutation): Promise<MutationResult> {
   await lockAccount(tx, accountId)
   const known = (await rememberedIn(tx, accountId, [m.mutationId])).get(m.mutationId)
+  if (known && serverOwnedRepeat(rules, m, known)) return { mutationId: m.mutationId, ...refused('server_owned') }
   if (known) return { mutationId: m.mutationId, status: 'duplicate', first: firstOf(known) ?? { status: 'conflict', record: await readOne(tx, accountId, known.collection, known.id) } }
+  const policy = rules.get(m.collection)!
   const decided = async (): Promise<Outcome> => {
     const invalid = validate(m)
     if (invalid) return refused(invalid)
@@ -550,9 +578,9 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
 }
 
 async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, people: readonly string[]): Promise<void> {
-  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, members }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data: { members } }))
+  const changes = (await readWithout(tx, accountId, people)).map(({ collection, id, data }): Mutation => ({ mutationId: `workspace:left:${newId('mut', clock.now().getTime())}`, op: 'patch', collection, id, data }))
   for (let at = 0; at < changes.length; at += LIMITS.mutationsPerBatch) {
-    const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace')
+    const results = await applyBatch(tx, clock, rules, accountId, 'server:workspace', changes.slice(at, at + LIMITS.mutationsPerBatch), 'workspace', undefined, 'takeOut')
     if (results.some(({ status }) => status !== 'applied')) throw new Error('Someone who left the workspace could not be taken out of a team or a project.')
   }
 }
@@ -573,7 +601,7 @@ async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Pol
       continue
     }
     await applyOrdinary()
-    results.push(await takeOne(tx, clock, rules.get(m.collection)!, accountId, withWholeText(m)))
+    results.push(await takeOne(tx, clock, rules, accountId, withWholeText(m)))
   }
   await applyOrdinary()
   return results

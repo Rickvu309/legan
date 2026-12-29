@@ -40,10 +40,20 @@ test('a Work row says only whom it waits for, so the row reads whole', () => {
 })
 
 test('the line about the step going on names it in plain words, without JSON beside it', () => {
-  const now = (label: string, detail: string) => runLine({ state: 'running' }, { tool: 'Write', label, detail, state: 'active' }, null, null)
+  const now = (label: string, detail: string) => runLine({ state: 'running' }, { tool: 'Write', label, detail, state: 'active' }, null)
   assert.deepEqual(now('Writing checks.json', '12 lines'), { text: 'Writing the points to check', detail: null, moving: true })
   assert.deepEqual(now('Ran a command', 'echo \'{ "checks": [] }\' > checks.json'), { text: 'Ran a command', detail: null, moving: true })
   assert.deepEqual(now('Writing brief.md', '12 lines'), { text: 'Writing brief.md', detail: '12 lines', moving: true })
+})
+
+test('a run that was sent says only that it was sent, whether or not its computer has confirmed it', () => {
+  assert.deepEqual(runLine({ state: 'queued', requestId: 'req' }, undefined, null), { text: 'Sent' })
+  assert.deepEqual(runLine({ state: 'running', requestId: 'req', unconfirmed: true }, undefined, null), { text: 'Sent' })
+  assert.deepEqual(runLine({ state: 'running', requestId: 'req' }, undefined, 'Máy quầy'), { text: 'Waiting for Máy quầy to come back…' })
+})
+
+test('a queued run without a request says that it is starting', () => {
+  assert.deepEqual(runLine({ state: 'queued' }, undefined, null), { text: 'Starting…', state: true })
 })
 
 test('retry labels use the assigned computer or the requested one before assignment', () => {

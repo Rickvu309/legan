@@ -1521,7 +1521,7 @@ export const DeckSlidesScaleAsOneLayer: Story = {
     await expect(small.closest('.dk-slide')!.clientWidth).toBeLessThan(large.clientWidth / 3)
   },
 }
-const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Sông Hồng' }, 'small-text')
+const SMALL_TEXT = slideFrom({ layout: 'title', title: 'Stand-in deck', body: 'Công ty Cổ phần Thương mại Dịch vụ Mây Đồng' }, 'small-text')
 const SMALL_SIZES = [138, 190, 286]
 const smallSlideText = (root: ParentNode) => [...root.querySelectorAll('.dk-slide')]
   .filter(frame => frame.firstElementChild!.getBoundingClientRect().width / (frame.firstElementChild as HTMLElement).offsetWidth < 0.9)
@@ -1790,7 +1790,7 @@ export const DeckChartFit: Story = {
       await apart(`${s.chart!.label}: axis labels`, axis.filter(labelShown).map(ink))
       for (const [i, label] of axis.entries()) {
         await expect(label).toHaveAttribute('title', s.chart!.series[i]!.label)
-        await expect(label.getBoundingClientRect().height, `${s.chart!.label}: an axis label stops at two lines`).toBeLessThanOrEqual(parseFloat(getComputedStyle(label).lineHeight) * 2 * (label.getBoundingClientRect().height / label.offsetHeight || 1) + 1)
+        await expect(label.getBoundingClientRect().height - parseFloat(getComputedStyle(label).paddingTop) * (label.getBoundingClientRect().height / label.offsetHeight || 1), `${s.chart!.label}: an axis label stops at two lines`).toBeLessThanOrEqual(parseFloat(getComputedStyle(label).lineHeight) * 2 * (label.getBoundingClientRect().height / label.offsetHeight || 1) + 1)
       }
     }
     const many = c.getByRole('img', { name: 'Orders a month, two years' })

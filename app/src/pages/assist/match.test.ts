@@ -75,3 +75,42 @@ test('project search reads issue links a bounded number of times as the project 
   assert.equal(searchAll({ ...state, issues, projects }, 'report', { type: 'projects' }).length, projects.length)
   assert.ok(reads <= 5 * issues.length)
 })
+
+test('a document is found by the words under its picture', () => {
+  const picture = { id: 'pic', type: 'picture', file: 'file_1', alt: 'The harbour at night', width: 4, height: 3 }
+  const pictured = { ...state, documents: [{ id: 'd', title: 'Plan', body: [picture, { ...picture, id: 'bare', alt: '' }] }] } as unknown as AppState
+  assert.deepEqual(searchAll(pictured, 'harbour').map(hit => hit.id), ['d'])
+  assert.deepEqual(searchAll(pictured, 'file_1'), [])
+})
+
+test('Search ages a new issue from creation and leaves an edited undated issue undated', async t => {
+  const { getState, insert, patch, update } = await import('../../lib/store.ts')
+  const at = '2026-12-18T10:00:00.000Z'
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(at) })
+  const old = { id: 'A-1', title: 'Old report', team: 'a', status: 'todo', priority: 'none', creator: 'me', assignee: null, labels: [] }
+  update({ ...state, issues: [old] })
+  insert('issues', { ...old, id: 'A-2', title: 'New report' }, true)
+  const ages = () => searchAll(getState(), 'report', { type: 'issues', order: 'created' }).map(hit => [hit.id, hit.created, hit.updated])
+  assert.deepEqual(ages(), [['A-2', 0, 0], ['A-1', null, null]])
+  t.mock.timers.tick(180_000)
+  patch('issues', 'A-1', { title: 'Edited report' })
+  patch('issues', 'A-2', { title: 'Updated report' })
+  assert.deepEqual(getState().issues.map(i => i.createdAt), [at, undefined])
+  assert.deepEqual(ages(), [['A-2', 3, 3], ['A-1', null, null]])
+})
+
+test('Undo restores the original issue age in Search and leaves a missing date unknown', async t => {
+  const { getState, update } = await import('../../lib/store.ts')
+  const at = '2026-12-18T10:00:00.000Z'
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(at) + 600_000 })
+  const old = state.issues[3]!
+  update({ ...state, issues: [old, { ...old, id: 'A-6', createdAt: at }], retiredIssues: [] })
+  for (const issue of getState().issues) {
+    update(s => ({ issues: s.issues.filter(i => i.id !== issue.id), retiredIssues: [issue.id] }))
+    assert.equal(searchAll(getState(), 'report', { type: 'issues' }).some(hit => hit.id === issue.id), false)
+    t.mock.timers.tick(60_000)
+    update(s => ({ issues: [issue, ...s.issues], retiredIssues: [] }))
+  }
+  assert.deepEqual(getState().issues.map(i => i.createdAt), [at, undefined])
+  assert.deepEqual(searchAll(getState(), 'report', { type: 'issues', order: 'created' }).map(hit => [hit.id, hit.updated]), [['A-6', 12], ['A-3', null]])
+})

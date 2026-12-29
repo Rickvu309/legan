@@ -26,8 +26,10 @@ const textWith = ({ text, onlyWith }: Outgoing, fit: Outgoing['files']) => (only
 
 type Kept<P> = P & { refused?: true; unsure?: true }
 
-async function sendOf<P>(tx: Tx, key: string): Promise<{ status: 'sending' | 'sent' | 'deleted'; payload: P }> {
-  const { rows } = await tx.query<{ status: 'sending' | 'sent' | 'deleted'; payload: P }>("select case when status = 'sending' and text_deleted_at is not null then 'deleted' else status end as status, payload from channels_sends where key = $1 for update", [key])
+type Saved<P> = { status: 'sending' | 'sent' | 'deleted'; payload: P; createdAt: Date }
+
+async function sendOf<P>(tx: Tx, key: string): Promise<Saved<P>> {
+  const { rows } = await tx.query<Saved<P>>(`select case when status = 'sending' and text_deleted_at is not null then 'deleted' else status end as status, payload, created_at as "createdAt" from channels_sends where key = $1 for update`, [key])
   if (!rows[0]) throw new Error('A send intent vanished.')
   return rows[0]
 }
@@ -46,16 +48,18 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
         return sendOf<P>(tx, part)
       })
     },
-    async again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P) {
+    async again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P, revise?: (before: P, createdAt: Date, refused: boolean) => P | null) {
       return db.tx(async tx => {
         if (!(await conversation.hold(tx, accountId, key))) return { status: 'deleted' as const, payload: now }
-        const { status, payload } = await sendOf<Kept<P>>(tx, key)
+        const { status, payload, createdAt } = await sendOf<Kept<P>>(tx, key)
         if (status !== 'sending') return { status, payload }
         const { refused, ...before } = payload
         const follows = !now.closed || !!before.closed
         if (!follows && !refused) return { status: 'unknown' as const, payload: now }
         if (!follows) await conversation.withoutFiles(tx, accountId, key)
-        const next = follows ? (before as Kept<P>) : now
+        const previous = before as Kept<P>
+        const next = !follows ? now : revise && !previous.closed ? revise(previous, createdAt, !!refused) : previous
+        if (!next) return { status: 'unknown' as const, payload: now }
         await tx.query('update channels_sends set payload = $2 where key = $1', [key, JSON.stringify(refused ? next : { ...next, unsure: true })])
         return { status, payload: next }
       })
@@ -69,8 +73,15 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
       const { rows } = await db.query<{ id: string }>(`select payload->>'fileId' as id from channels_sends where account_id = $1 and ${partOf('$2')} and payload ? 'fileId'`, [accountId, key])
       await conversation.withoutFiles(db, accountId, key, rows.map(row => row.id))
     },
-    async sent(key) {
-      await db.query(`update channels_sends set status = 'sent', sent_at = $2 where key = $1`, [key, clock.now()])
+    async sent(key, mail) {
+      if (mail) {
+        await db.query(
+          `update channels_sends set status = 'sent', sent_at = $2,
+             payload = case when text_deleted_at is null then payload || jsonb_build_object('text', $3::text, 'subject', $4::text) else payload end
+           where key = $1`,
+          [key, clock.now(), mail.text, mail.subject],
+        )
+      } else await db.query(`update channels_sends set status = 'sent', sent_at = $2 where key = $1`, [key, clock.now()])
     },
     async fitFiles(accountId, files, budget, single) {
       const fit: Outgoing['files'] = []
@@ -114,7 +125,7 @@ export function createSender({ db, clock }: Platform, conversation: BotHandle, c
       const { accountId, workItemId: itemId, channel } = thread
       const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() }, about)
       if (!recorded) return 'deleted'
-      return sendRecorded(key, thread, { ...outgoing, text: await conversation.shown(accountId, outgoing.text) })
+      return sendRecorded(key, thread, { ...outgoing, ...(await conversation.shown(accountId, outgoing.text)) })
     },
   }
 }

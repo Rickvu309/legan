@@ -459,6 +459,22 @@ export const LogOutAsks: Story = {
   },
 }
 
+export const LogOutAfterAnotherLogin: Story = {
+  args: { env: env({
+    session: async () => answer({ account, workspace, signIn: 'opening' }),
+    leaving: async ({ failed, signIn }) => leaver({ press: async () => { failed(signIn === 'opening' ? 412 : 500); return false } }),
+  }) },
+  play: async ({ canvasElement, args }) => {
+    const { c } = await ready(canvasElement)
+    await logOut(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('You logged in again after this page opened')
+    await expect(args.env!.again).not.toHaveBeenCalled()
+    await userEvent.click(c.getByRole('button', { name: 'Reload' }))
+    await expect(args.env!.again).toHaveBeenCalledOnce()
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+  },
+}
+
 export const LogOutFails: Story = {
   args: { env: env({ leaving: async ({ failed }) => leaver({ press: async () => { failed(); return false } }) }) },
   play: async ({ canvasElement }) => {
@@ -535,6 +551,23 @@ export const LogOutNamesTheRecords: Story = {
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog')
     await waitFor(() => expect(within(dialog).getByText('“Lease” in Office')).toBeVisible())
     await expect(within(dialog).getByText('An unfinished comment on REQ-1 in the Factory')).toBeVisible()
+  },
+}
+
+export const LogOutNamesStartedRecords: Story = {
+  args: { env: env({ leaving: async ({ show }) => leaver({ press: async () => {
+    show({ state: 'asking', reachable: true, left: [
+      ...['https://office.example.com', 'https://old.example.com'].map(at => ({ collection: 'started', id: 'eng', stuck: true, app: 'task', where: 'Office', at })),
+      { collection: 'started', id: 'factory:new:requirement:p', stuck: true, title: 'Export every row', app: 'factory', where: 'the Factory', at: 'https://factory.example.com' },
+    ] })
+    return false
+  } }) }) },
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement)
+    await logOut(canvasElement)
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog', { name: '3 new items aren’t created yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['A new issue in Office at office.example.com', 'A new issue in Office at old.example.com', 'New requirement “Export every row” in the Factory'])
   },
 }
 

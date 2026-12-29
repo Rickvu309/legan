@@ -323,6 +323,56 @@ const serverSends = (state: RunEndState, startedAt: string) => {
   ] }))
 }
 
+export const IssueCommentBesideChat: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    serverSends('running', '2026-12-15T09:01:00.000Z')
+    update(s => ({ activity: { ...s.activity, 'ADV-1': [{
+      id: 'alert', kind: 'comment', who: 'ln', text: 'Draft the alert email.', session: 'ses-story-haiku', at: '2026-12-15T09:00:00.000Z',
+      replies: [{ id: 'approval', who: s.session.me, text: 'Looks good', time: '9:00 AM' }], reactions: { '👍': [s.session.me] },
+    }] } }))
+  } }),
+  name: 'A comment with a reply and a reaction beside its chat',
+  play: async () => {
+    const activity = within(await screen.findByRole('region', { name: 'Activity' }))
+    await expect(await activity.findByRole('article', { name: 'Comment by Legan' })).toBeVisible()
+    const comment = await activity.findByRole('article', { name: /^Comment by Lan\b/ })
+    await expect(comment).toBeVisible()
+    await expect(within(comment).getByText('Looks good')).toBeVisible()
+    await expect(within(comment).getByRole('button', { name: '👍 1, remove your reaction' })).toBeVisible()
+  },
+}
+
+const TALK = Array.from({ length: 14 }, (_, i): ActivityItem => ({
+  id: 'talk-' + i, kind: 'comment', who: i % 2 ? 'mv' : 'ln', text: `Client group ${i + 1} is checked against the list.`, at: new Date(Date.UTC(2026, 11, 1, 8, i)).toISOString(),
+  ...(i === 8 && { replies: [{ id: 'talk-reply', who: 'mv', text: 'Two of them asked to be left out.', at: '2026-12-01T09:00:00.000Z', time: '4:00 PM' }] }),
+}))
+const withTalk = () => update(s => ({ activity: { ...s.activity, 'ADV-1': [...(s.activity['ADV-1'] ?? []), ...TALK] } }))
+const opensAt = (comment: string, role: 'article' | 'group', text: string): Partial<Story> => ({
+  ...page('/issue/ADV-1?comment=' + comment, { setup: withTalk }),
+  play: async ({ canvasElement }) => {
+    const place = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('[data-pointed]')
+      expect(found, 'a comment is marked').toBeTruthy()
+      return found!
+    }, { timeout: 5000 })
+    await expect(place).toHaveTextContent(text)
+    await expect(place).toBe(within(place.parentElement!).getAllByRole(role).find(one => one === place))
+    await expect(document.activeElement).toBe(place)
+    await expect(overlaps(box(place), box(place.closest('.iss-body')!))).toBe(true)
+  },
+})
+export const IssueAtComment: Story = { ...opensAt('talk-6', 'article', 'Client group 7 '), name: 'Issue opened at a comment' }
+export const IssueAtReply: Story = { ...opensAt('talk-reply', 'group', 'Two of them asked to be left out.'), name: 'Issue opened at a reply' }
+export const IssueAtCommentGone: Story = {
+  ...page('/issue/ADV-1?comment=gone', { setup: withTalk }),
+  name: 'Issue opened at a comment that is gone',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.iss-activity article').length).toBeGreaterThan(TALK.length - 1), { timeout: 5000 })
+    await expect(canvasElement.querySelector('[data-pointed]')).toBeNull()
+    await expect(canvasElement.querySelector('.iss-body')!.scrollTop).toBe(0)
+  },
+}
+
 export const BuildModelKeepsPick: Story = {
   ...page('/issue/ADV-1'),
   name: 'Build model keeps the pick once the run asks, stops, fails or loses contact',
@@ -657,6 +707,56 @@ const markedRequest = () => {
   return path
 }
 
+export const IssueWebBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    update(s => ({
+      issues: [...s.issues, { id: ID, title: 'Review the brief', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], document: DOC }],
+      documents: [...s.documents, { id: DOC, title: 'Brief', owner: null }],
+    }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows the attached document before the first run',
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Title' })
+    expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull()
+    update(s => ({ documents: s.documents.map(d => d.id === DOC ? { ...d, outside: true } : d) }))
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('its document: Brief')
+  },
+}
+
+export const IssueWebFileBeforeWork: Story = {
+  ...page('/issue', { setup: () => {
+    const files = [{ fileId: 'file_story_notes', name: 'brief.txt', size: 128, text: 'ok', lineCount: 1, truncated: false }]
+    update(s => ({ issues: [...s.issues, { id: ID, title: 'Review the file', team: s.teams[0]!.id, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], files }] }))
+    return '/issue/' + ID
+  } }),
+  name: 'Web access follows an attached file before the first run',
+  play: async () => {
+    await screen.findByRole('group', { name: 'Web access' })
+    const files = getState().issues.find(i => i.id === ID)!.files!
+    const project = getState().projects[0]!.id
+    const file = files[0]!
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: [{ ...file, id: file.fileId, kind: null, addedAt: at(9, 0), addedBy: 'me', usedByLegan: true }] } : p) }))
+    patchRequest({ project })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    update(s => ({ projects: s.projects.map(p => p.id === project ? { ...p, files: p.files!.map(f => ({ ...f, outside: true })) } : p) }))
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [{ ...file, fileId: '' }] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ project: null, files })
+    await screen.findByRole('group', { name: 'Web access' })
+    patchRequest({ files: [] })
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
+    patchRequest({ files })
+    const row = await screen.findByRole('group', { name: 'Web access' })
+    await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
+    expect(await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })).toHaveTextContent('brief.txt')
+  },
+}
+
 export const IssueWebAccess: Story = {
   ...page('/issue', { setup: markedRequest }),
   name: 'Allow the web for one issue, after reading what the run will read',
@@ -670,7 +770,7 @@ export const IssueWebAccess: Story = {
     }
     try {
       const row = await screen.findByRole('group', { name: 'Web access' })
-      expect(row).toHaveTextContent('Includes text or a file from someone else, so Legan works without the web')
+      expect(row).toHaveTextContent('Legan treats text or files here as from someone else, so it works without the web')
       await userEvent.click(within(row).getByRole('button', { name: 'Allow the web' }))
       const dialog = await screen.findByRole('dialog', { name: `Allow the web for ${ID}?` })
       expect(dialog).toHaveTextContent('launch-notes.pdf')

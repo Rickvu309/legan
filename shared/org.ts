@@ -60,7 +60,7 @@ export type Team = {
   icon: string
   color?: string
   description: string
-  lead: string
+  lead: string | null
   members: string[]
   joined: boolean
   pinned: boolean
@@ -168,6 +168,7 @@ export type Project = {
   unsubscribed?: boolean
   reminder?: ProjectReminder | null
   reviewLimit?: number
+  factoryModules?: { order: string[]; hidden: string[] } | null
 }
 
 export type InitiativeStatus = 'planned' | 'active' | 'completed' | 'canceled'

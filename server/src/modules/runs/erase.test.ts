@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { test } from 'node:test'
 import { startModules, type ModuleHandle, type Platform } from '../../platform/index.ts'
-import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, testPlatform, waitFor } from '../../platform/testing/index.ts'
 import { claimedRun, MODULES, setup } from './testing/setup.ts'
 
 const field = (name: string, value: string) => `--b\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
@@ -16,7 +16,7 @@ test('the erase locks the runs of the account first, then deletes events, artifa
     () => Promise.resolve(`${field('leaseToken', spec.leaseToken)}${field('path', 'letter.txt')}--b\r\nContent-Disposition: form-data; name="file"; filename="letter.txt"\r\nContent-Type: text/plain\r\n\r\nhalf `),
     () => {
       halfway()
-      return rest
+      return waitFor('the erase to release the second half of the artifact', rest)
     },
   ]
   const body = new ReadableStream<Uint8Array>({
@@ -27,7 +27,8 @@ test('the erase locks the runs of the account first, then deletes events, artifa
     },
   }, { highWaterMark: 0 })
   const uploading = s.app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'multipart/form-data; boundary=b' }, body, duplex: 'half' } as RequestInit)
-  await half
+  t.after(() => send(''))
+  await waitFor('the artifact upload to ask for its second half', half, { during: Promise.resolve(uploading), seen: () => `${parts.length} parts left` })
   await sleep(200)
 
   const own = await testPlatform({ database: s.platform.database, start: s.platform.clock.now() })
@@ -56,7 +57,7 @@ test('the erase locks the runs of the account first, then deletes events, artifa
   assert.equal(sent, true)
   assert.equal(order[0], 'lock runs_runs')
   assert.equal(order.filter(step => step.startsWith('delete')).at(-1), 'delete runs_runs')
-  assert.equal((await uploading).status, 404)
+  assert.equal((await waitFor('the artifact upload to finish after the erase', Promise.resolve(uploading))).status, 404)
   assert.deepEqual((await s.platform.db.query('select path from runs_artifacts')).rows, [])
   assert.deepEqual(await countAccount(platform, handles, accountId), { rows: {}, rawMails: 0 }, 'the uploaded file went too')
 })

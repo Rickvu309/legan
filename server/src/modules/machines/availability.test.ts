@@ -5,7 +5,7 @@ import { newId, type AccountId, type MachineId, type Module } from '../../platfo
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { checksBlock, tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
+import { checksBlock, tooOldFor, workAvailability, workTargets, type WorkAsk } from './availability.ts'
 import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
 import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
@@ -32,6 +32,7 @@ const reason = (ask: WorkAsk) => workAvailability(ask).block?.reason ?? null
 
 test('work can run only where the computer, the repository, the account and the agent are all ready, and each refusal has its own reason', () => {
   assert.deepEqual(workAvailability(here()), { block: null, warning: null })
+  assert.equal(workAvailability({ ...here(), computer: null }).block?.text, 'The computer chosen for this work was removed from Legan. Choose another one.')
   const refusals: Array<[string, WorkAsk]> = [
     ['machine_revoked', { ...here(), computer: null }],
     ['machine_paused', here({ pausedAt: '2026-01-01T00:00:00.000Z', status: 'offline' })],
@@ -149,7 +150,37 @@ test('an account on another computer needs that computer to be ready and to take
   assert.equal(reason(across({ proxy: PROXY, status: 'offline' })), 'machine_offline')
   assert.equal(reason(across({ proxy: PROXY, pausedAt: '2026-01-01T00:00:00.000Z' })), 'machine_paused')
   assert.match(workAvailability(across({ proxy: PROXY, status: 'offline' })).block?.text ?? '', /^Desk is offline/)
-  assert.match(workAvailability(across({ proxy: PROXY, commands: false })).warning ?? '', /^Desk can’t run commands, so the agent there only edits files/)
+})
+
+const checked = { ...REPO, checks: [{ name: 'Links', command: 'npm run links' }] }
+const desk = computer({ name: 'Desk', proxy: PROXY, runnerVersion: LENDS_CODEX_FROM })
+const lent = (changes: Partial<Computer> = {}, lender = desk) => workAvailability({
+  computer: computer({ repos: [checked], ...changes }), repository: REPO.key, account: account(lender.id), accountComputer: lender,
+})
+const edits = 'With the account on Desk, Claude Code can edit files but can’t run commands.'
+
+test('a build with Claude Code on another computer names where checks run', () => {
+  assert.deepEqual(lent(), { block: null, warning: `${edits} Legan still runs your checks on Studio.` })
+})
+
+test('a build with no checks describes only what Claude Code can do', () => {
+  assert.equal(lent({ repos: [{ ...checked, key: 'other' }, REPO] }, { ...desk, commands: false }).warning, edits)
+  assert.equal(lent({ repos: [REPO] }).warning, edits)
+})
+
+test('the build computer reports whether it can run checks', () => {
+  assert.equal(lent({ commands: false }).warning, 'Studio can’t run commands, so your checks will show as not run.')
+  assert.equal(lent({ commands: null }).warning, `${edits} Legan doesn’t know yet whether Studio can run your checks.`)
+})
+
+test('local accounts, hubs and Codex keep the usual build status', () => {
+  const studio = computer({ repos: [checked], runnerVersion: '9.0.0' })
+  const local = account(studio.id)
+  const codex = account(desk.id, { id: 'other', agent: 'codex' })
+  const targets = workTargets([studio, desk], [local, codex], REPO.key, [{
+    source: 'hub', own: 'key', agent: 'claude', label: 'Hub', machine: studio.id, machineName: studio.name, owner: studio.owner, state: 'ready', on: true, shares: true, hub: desk.name,
+  }])
+  for (const id of [local.id, codex.id, 'hub']) assert.deepEqual(targets.computers[0]?.accounts[id], { block: null, warning: null })
 })
 
 test('a target is read live under a lock: it follows pause, disconnect and removal, and nobody can aim at another person’s computer or account', async () => {
@@ -182,13 +213,13 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
   let writes = 0
   const save = async (accountId: AccountId, machine: string, state: AgentAccount['state']) => {
     const { id, ...data } = account(machine, { state })
-    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, collection: 'agentAccounts', id, op: 'put', data }])
+    await workspaceRecords.mutate(accountId, 'server:machines', [{ mutationId: `machines:probe-${writes++}`, person: accountId, collection: 'agentAccounts', id, op: 'put', data }])
   }
   const machine = await connect(owner.accountId, 'Studio')
   await connect(stranger.accountId, 'Theirs')
   await save(owner.accountId, machine, 'ready')
   const aim = (accountId: AccountId): Promise<TargetAnswer> =>
-    platform.db.tx(tx => computers.target(tx, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
+    platform.db.tx(tx => computers.target(tx, accountId, accountId, { machine, account: 'account-1', repository: REPO.key, model: 'haiku' }))
   const why = async (accountId: AccountId) => {
     const answer = await aim(accountId)
     return answer.target ? null : answer.block.reason
@@ -224,7 +255,7 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
 
   const other = await connect(owner.accountId, 'Desk')
   await platform.db.tx(async tx => {
-    await computers.target(tx, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
+    await computers.target(tx, owner.accountId, owner.accountId, { machine: other, account: 'none', repository: REPO.key, model: null })
     const paused = computers.setPaused(owner.accountId, other, true)
     assert.equal(await Promise.race([paused.then(() => 'paused'), new Promise(resolve => setTimeout(() => resolve('waiting'), 100))]), 'waiting')
   })

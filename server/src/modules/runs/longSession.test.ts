@@ -27,9 +27,14 @@ async function long() {
     await send(spec!, [{ type: 'started', ...(agentSession && { sessionId: agentSession }), model: 'sonnet' }])
     return spec!
   }
+  const fill = () => {
+    const old = Array.from({ length: 4000 }, (_, i) => ({ id: `run_old${i}`, state: 'failed', startedAt: '2026-12-01T00:00:00.000Z', agent: 'claude', error: 'x'.repeat(250) }))
+    return s.platform.db.query('update runs_sessions set runs = $2::jsonb || runs where session_id = $1', [SESSION, JSON.stringify(old)])
+  }
   const session = async () => (await s.record(accountId, 'agentSessions', SESSION)) as Stored<AgentSession> | null
   const kept = async () => (await s.platform.db.query<{ activities: AgentSession['activities'] }>('select activities from runs_sessions where session_id = $1', [SESSION])).rows[0]?.activities ?? []
-  return { ...s, accountId, token, send, begin, session, kept }
+  const refusals = () => s.platform.logs.filter(l => l['event'] === 'runs.session_record_refused').map(l => l['reason'])
+  return { ...s, accountId, token, send, begin, fill, session, kept, refusals }
 }
 
 const steps = (n: number) => Array.from({ length: n }, (_, i) => [
@@ -60,7 +65,7 @@ test('a run with 10,000 step events shows as done with its answer, a second run 
   const both = await s.session()
   assert.deepEqual(both?.runs.map(r => r.state), ['done', 'done'])
   assert.deepEqual(both?.activities.filter(a => !a.action).map(a => a.body), ['Đọc tất cả hợp đồng', 'Tổng là 42.', 'Còn câu thứ hai?', 'Đây là câu trả lời thứ hai.'])
-  assert.equal(s.platform.logs.filter(l => l['event'] === 'runs.session_record_refused').length, 0)
+  assert.deepEqual(s.refusals(), [])
 })
 
 test('with long replies the page gets the old ones shortened, while channels read them whole and the server keeps them', { timeout: 120_000 }, async () => {
@@ -105,10 +110,21 @@ test('a session that was stuck shows how its run ended after the server starts a
 test('a session record that is refused all the same is written again in short, so the page still learns how the run ended', async () => {
   const s = await long()
   const run = await s.begin('Đọc hợp đồng')
-  const old = Array.from({ length: 4000 }, (_, i) => ({ id: `run_old${i}`, state: 'failed', startedAt: '2026-12-01T00:00:00.000Z', agent: 'claude', error: 'x'.repeat(250) }))
-  await s.platform.db.query('update runs_sessions set runs = $2::jsonb || runs where session_id = $1', [SESSION, JSON.stringify(old)])
+  await s.fill()
   await s.send(run, [done('Tổng là 42.')])
   const session = await s.session()
   assert.deepEqual([lastRun(session)?.id, lastRun(session)?.state, session?.activities.at(-1)?.body], [run.id, 'done', 'Tổng là 42.'])
-  assert.deepEqual(s.platform.logs.filter(l => l['event'] === 'runs.session_record_refused').map(l => l['reason']), ['too_large'])
+  assert.deepEqual(s.refusals(), ['too_large'])
+})
+
+test('a new request in a conversation that is too large for its record shows there at once in short, with its question', async () => {
+  const s = await long()
+  await s.send(await s.begin('Đọc hợp đồng'), [done('Tổng là 42.')])
+  await s.fill()
+  const run = await s.start(s.accountId, { sessionId: SESSION, message: 'Còn câu thứ hai?' })
+  const session = await s.session()
+  assert.deepEqual([lastRun(session)?.id, lastRun(session)?.state], [run.id, 'queued'])
+  const asked = session?.activities.at(-1)
+  assert.deepEqual([asked?.type, asked?.body, asked?.runId], ['prompt', 'Còn câu thứ hai?', run.id])
+  assert.deepEqual(s.refusals(), ['too_large'])
 })

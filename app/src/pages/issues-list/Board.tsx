@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type Ref } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
 import type { Issue, Label } from '../../../../shared/index.ts'
 import {
-  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
+  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel, VirtualList,
 } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { byIdIndex, childrenIndex, NeedsInput, useNeedsInput } from './Parts.tsx'
-import type { groupIssues } from './model.ts'
+import { boardCreated, type groupIssues } from './model.ts'
 
 type Group = ReturnType<typeof groupIssues>[number]
 type Glyph = { person?: string | null | undefined; dot?: string | null | undefined; icon?: string | null | undefined }
@@ -33,6 +33,8 @@ type CardArgs = {
   dragging: boolean
   onHover?: ((id: string) => void) | undefined
   cardRef: Ref<HTMLDivElement>
+  setSize: number
+  posInSet: number
 }
 
 type BoardProps = {
@@ -47,6 +49,7 @@ type BoardProps = {
   onAdd: (g: Group) => void
   onMove: (id: string, g: Group) => void
   focusId: string | null
+  keep?: readonly string[] | undefined
   sel?: ReadonlySet<string> | undefined
   onHover?: ((id: string) => void) | undefined
   cardRef?: ((id: string, el: HTMLDivElement | null) => void) | undefined
@@ -61,7 +64,7 @@ function GroupGlyph({ g }: { g: Glyph }) {
 
 const grab = { x: 0, y: 0 }
 
-function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef }: CardArgs) {
+function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef, setSize, posInSet }: CardArgs) {
   const done = kids.filter(k => k.status === 'done').length
   const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.get(id)).filter((l): l is Label => !!l) : []
@@ -89,20 +92,25 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
           : null}
         title={issue.title}
         chips={chips.length ? chips : null}
-        footer={props.created && issue.created ? 'Created ' + issue.created : null}
+        footer={props.created ? boardCreated(issue) : null}
         selected={selected}
         dragging={dragging}
+        setSize={setSize}
+        posInSet={posInSet}
         className={focused ? 'il-focused' : ''}
         onClick={e => onOpen(issue.id, e)} />
     </div>
   )
 }
 
+const CARD_HEIGHT = 97
+const WINDOW_OVER = 1000
+const cardKey = (issue: Issue) => issue.id
 const columnId = (grouping: string, g: { key: string }) => grouping + ':' + g.key
 export const columnShown = (grouping: string, g: { key: string; count: number }, cols: Columns): boolean => !cols.hide.includes(columnId(grouping, g)) && (g.count > 0 || cols.show.includes(columnId(grouping, g)))
 export const inHiddenColumns = (groups: readonly { key: string; count: number }[], grouping: string, cols: Columns): number => groups.reduce((n, g) => columnShown(grouping, g, cols) ? n : n + g.count, 0)
 
-export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }: BoardProps) {
+export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, keep, sel, onHover, cardRef }: BoardProps) {
   const issues = useStore(s => s.issues)
   const projects = byIdIndex(useStore(s => s.projects))
   const labels = byIdIndex(useStore(s => s.labels))
@@ -110,6 +118,8 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
   const [menu, setMenu] = useState<ColumnMenu | null>(null)
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
+  const [moved, setMoved] = useState<string | null>(null)
+  const drawn = useMemo(() => [...(keep ?? []), drag, moved].filter((k): k is string => !!k), [keep, drag, moved])
   const droppable = ['status', 'priority', 'assignee', 'project'].includes(grouping)
   const boardRef = useRef<HTMLDivElement>(null)
   const before = useRef<Map<string | undefined, Spot> | null>(null)
@@ -131,10 +141,17 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
       el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: DURATION.slow, easing: EASE.inOut })
     })
   })
+  const revealed = useRef(focusId)
+  useLayoutEffect(() => {
+    if (revealed.current === focusId) return
+    revealed.current = focusId
+    if (focusId) boardRef.current!.querySelector('.il-focused')?.scrollIntoView({ block: 'nearest' })
+  }, [focusId])
   const id = (g: Group) => columnId(grouping, g)
   const visible = (g: Group) => columnShown(grouping, g, cols)
   const shownGroups = groups.filter(visible)
   const hiddenGroups = groups.filter(g => !visible(g))
+  const windowed = shownGroups.reduce((n, g) => n + g.items.length, 0) > WINDOW_OVER
   const hide = (g: Group) => onCols({ show: cols.show.filter(k => k !== id(g)), hide: [...cols.hide, id(g)] })
   const show = (g: Group) => onCols({ show: [...cols.show, id(g)], hide: cols.hide.filter(k => k !== id(g)) })
   return (
@@ -144,18 +161,18 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
           <div key={g.key} className={'il-drop' + (over === g.key ? ' over' : '')}
             onDragOver={e => { if (droppable && drag) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(g.key) } }}
             onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(o => o === g.key ? null : o) }}
-            onDrop={e => { e.preventDefault(); setOver(null); const did = e.dataTransfer.getData('text/plain') || drag; setDrag(null); if (did) { record(did, e); onMove(did, g) } }}>
+            onDrop={e => { e.preventDefault(); setOver(null); const did = e.dataTransfer.getData('text/plain') || drag; setDrag(null); if (did) { record(did, e); setMoved(did); onMove(did, g) } }}>
             <BoardColumn title={g.label!} count={g.count} glyph={<GroupGlyph g={g} />} addLabel="Add issue…"
               onMore={e => { const el = e.currentTarget; setMenu(m => m?.key === g.key ? null : { key: g.key, g, anchor: el }) }}
               menuOpen={menu?.key === g.key} onAdd={() => onAdd(g)}
               empty="No issues">
-              {g.items.map(i => (
-                <Card key={i.id} issue={i} parent={i.parent ? byIdIndex(issues).get(i.parent) : null} kids={children.get(i.id) || []}
+              {g.items.length > 0 && <VirtualList items={g.items} itemKey={cardKey} uneven itemHeight={CARD_HEIGHT} windowed={windowed} activeKey={focusId} keep={drawn} renderItem={(i, _, position) => (
+                <Card key={i.id} issue={i} setSize={position['aria-setsize']} posInSet={position['aria-posinset']} parent={i.parent ? byIdIndex(issues).get(i.parent) : null} kids={children.get(i.id) || []}
                   project={i.project ? projects.get(i.project) : null} labels={labels}
                   props={props} dragging={drag === i.id} focused={focusId === i.id} selected={!!sel?.has(i.id)}
                   onDragStart={setDrag} onOpen={onOpen} onContext={onContext} onProp={onProp} onHover={onHover}
                   cardRef={el => cardRef?.(i.id, el)} />
-              ))}
+              )} />}
             </BoardColumn>
           </div>
         ))}

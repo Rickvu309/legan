@@ -5,7 +5,7 @@ import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
 import JSZip from 'jszip'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type RunnerCommand, type RunSpec } from '../machines/index.ts'
@@ -190,7 +190,7 @@ test('a held poll wakes when a run is queued, through pg_notify', async () => {
   assert.ok(Date.now() - began < 5000)
 })
 
-test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async () => {
+test('held polls that look while the reasons sweep works on their account get every queued run, the one it left alone at once and the one it changed when it ends, each once', async t => {
   const s = await setup()
   const accountId = newAccount()
   const desk = await s.pair(accountId, 'Desk')
@@ -207,9 +207,10 @@ test('held polls that look while the reasons sweep works on their account get ev
   const holder = s.platform.db.tx(async tx => {
     await s.records.mutate(accountId, 'server:runs', [], { tx })
     accountLocked.resolve()
-    await gate.promise
+    await waitFor('the polls to release the account lock', gate.promise)
   })
-  await accountLocked.promise
+  t.after(() => gate.resolve())
+  await waitFor('the sweep test to lock the account', accountLocked.promise, { during: holder })
   const sweeping = s.runs.sweep()
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -223,7 +224,7 @@ test('held polls that look while the reasons sweep works on their account get ev
   const polls = [s.claim(desk.token), s.claim(laptop.token)]
   await new Promise(resolve => setTimeout(resolve, 500))
   gate.resolve()
-  await holder
+  await waitFor('the account lock transaction to finish', holder)
   assert.equal((await sweeping).reasons, 1)
 
   const claimed = (await Promise.all(polls)).flat().map(r => r.id)
@@ -1731,7 +1732,7 @@ test('a run that starts while a file still waits to be read gets the file, and t
 const partlyRead = () => new JSZip().file('word/document.xml', '<w:document><w:body><w:p><w:t>first</w:t></w:p><w:p><w:t>words').generateAsync({ type: 'uint8array' })
 const PARTLY = /could not read a part of these files, so their text copies are not complete: inputs\/one\.docx\. Open/
 
-async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [] }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[] } = {}) {
+async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { name = 'report.docx', body = fixture('report.docx'), beside = [], requestId = 'in-line' }: { name?: string; body?: Uint8Array; beside?: { fileId: FileId; path: string }[]; requestId?: string } = {}) {
   const { promise: free, resolve: release } = Promise.withResolvers<void>()
   t.after(() => release())
   const { open } = s.platform.files
@@ -1742,7 +1743,7 @@ async function startInLine(t: TestContext, s: Setup, accountId: AccountId, { nam
   const docx = await s.files.put(accountId, { name, body, source: 'upload' })
   assert.equal(docx.text.status, 'waiting')
   let isStarted = false
-  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
+  const start = s.start(accountId, { sessionId: 'ses-in-line', requestId, inputs: [...beside, { fileId: docx.id, path: `inputs/${name}` }] }).finally(() => { isStarted = true })
   await new Promise(resolve => setTimeout(resolve, 300))
   assert.equal(isStarted, false)
   return { docx, start, release }
@@ -1757,6 +1758,28 @@ test('a run waits for the text of a file that is stored and still in line, and g
   assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
   const [spec] = await s.claim(token)
   assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a start that begins again leaves one run in one conversation, and answers its request once', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId, { requestId: 'once' })
+  const between = await s.start(accountId, { sessionId: 'ses-in-line', requestId: 'between' })
+  const [spec] = await s.claim(token)
+  assert.equal(spec?.id, between.id)
+  assert.equal((await s.report(token, between.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Xong.', files: [] }])).status, 200)
+  release()
+  const run = await start
+  assert.deepEqual(run.inputs.map(input => input.path), ['inputs/report.docx', 'inputs/report.docx.txt'])
+  const again = await s.start(accountId, { sessionId: 'ses-in-line', requestId: 'once' })
+  assert.equal(again.id, run.id)
+  const { rows } = await s.platform.db.query<{ id: string; session_id: string }>('select id, session_id from runs_runs where account_id = $1 order by n', [accountId])
+  assert.deepEqual(rows, [between, run].map(({ id }) => ({ id, session_id: 'ses-in-line' })))
+  const conversations = (await s.records.snapshot(accountId)).records.filter(record => record.collection === 'agentSessions')
+  assert.deepEqual(conversations.map(({ id }) => id), ['ses-in-line'])
+  const given = await s.claim(token)
+  assert.deepEqual(given.map(({ id }) => id), [run.id])
 })
 
 test('a file marked as someone else’s while a run waits for the text of another has a text copy with that mark', async t => {
@@ -2009,7 +2032,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
     return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1', message: 'Write it' })
-  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], given: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
+  assert.deepEqual(seen, [{ runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], given: [], chosen: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''

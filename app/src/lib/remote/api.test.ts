@@ -113,6 +113,12 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.ok(calls.filter(c => c.method !== 'GET').every(c => c.headers['content-type'] === 'application/json' && c.body !== undefined), 'the server refuses a POST or DELETE without a JSON body')
 })
 
+test('the answer about an earlier computer names it and goes to the new one', async () => {
+  const { calls, fetch } = recorder(() => json(204))
+  assert.equal(await createApi({ fetch }).machines.answerSame('mach_2', 'mach_1', true), undefined)
+  assert.deepEqual(calls.map(({ method, url, body }) => [method, url, body]), [['POST', '/api/machines/mach_2/same', { earlier: 'mach_1', same: true }]])
+})
+
 test('a mutating call refuses to run without a requestId, so a retry can never make a second run', async () => {
   const api = createApi({ fetch: async () => assert.fail('nothing is sent') })
   await assert.rejects(api.runs.start(withoutId({ sessionId: 's1', agent: 'claude' })), TypeError)
@@ -425,4 +431,12 @@ test('a stream reads its events, opens again after a refused connection, and sta
   leave()
   t.mock.timers.tick(60_000)
   assert.deepEqual([opened.length, opened[1]!.closed], [2, true])
+})
+
+test('a conversation preview reads and downloads through its own entry even while the issue reads the same file', async () => {
+  const { fetch, calls } = recorder(() => json(200, { status: 'ok', lines: [] }))
+  const { files } = createApi({ fetch })
+  await Promise.all([files.text('file_1'), files.text('file_1', { entry: 'ent_2' })])
+  assert.deepEqual(calls.map(call => call.url), ['/api/files/file_1/text', '/api/bot/entries/ent_2/files/file_1/text'])
+  assert.equal(files.downloadUrl('file_1', 'ent_2'), '/api/bot/entries/ent_2/files/file_1')
 })

@@ -403,6 +403,15 @@ const failedText = (n: number) => step(n, 'suggest_text', 'Writing a suggestion'
 
 export const Unsaved: Story = unsaved('A suggestion that wasn’t saved is told outside the closed part', [failedText(9)])
 
+export const UnsavedNamed: Story = unsaved('A different suggestion was saved', [
+  step(9, 'suggest_record', 'Suggested “Quiet hours”', 'failed'),
+  step(12, 'suggest_record', 'Suggested “Reminder times”'),
+], 'The suggestion “Quiet hours” wasn’t saved.')
+
+export const UnsavedChanges: Story = unsaved('Changes to one record weren’t saved', [
+  step(9, 'suggest_text', 'Suggested changes to REQ-1', 'failed'),
+], 'The suggested changes to REQ-1 weren’t saved.')
+
 export const UnsavedThenSaved: Story = story('A suggestion that was saved on the second try shows nothing extra', { activities: [...READ, failedText(9), step(12, 'suggest_text', 'Suggested changes to REQ-1'), ended({ body: ANSWER })], suggestions: () => [toRequirement()] }, async () => {
   const root = await panel()
   await expect(await root.findByRole('button', { name: /^Worked for/ })).toBeVisible()
@@ -413,12 +422,23 @@ export const UnsavedTwiceThenSaved: Story = unsaved('A suggestion failed twice a
 
 export const UnsavedTwo: Story = unsaved('Two suggestions that weren’t saved are one line', [failedText(9), step(12, 'suggest_record', 'Writing a suggestion', 'failed')], 'At least one suggestion wasn’t saved.')
 
+export const UnsavedTwoNamed: Story = unsaved('Two different suggestions weren’t saved', [
+  step(9, 'suggest_text', 'Suggested changes to REQ-1', 'failed'),
+  step(12, 'suggest_record', 'Suggested “Quiet hours”', 'failed'),
+], '2 suggestions weren’t saved.')
+
+const longSuggestion = 'Reminder'.repeat(7)
+export const UnsavedLong: Story = unsaved('A long suggestion name wraps', [
+  step(9, 'suggest_record', `Suggested “${longSuggestion}”`, 'failed'),
+], `The suggestion “${longSuggestion}” wasn’t saved.`)
+
 export const UnsavedAt320: Story = {
-  ...inFrame('pages-factory-agent--unsaved-two', 320, 'A suggestion that wasn’t saved at 320 px'),
+  ...inFrame('pages-factory-agent--unsaved-long', 320, 'A suggestion that wasn’t saved at 320 px'),
   name: 'A suggestion that wasn’t saved at 320 px',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-agent--unsaved-two', found => found.querySelector('.as-fold-note'))
+    const { doc } = await frameReady(canvasElement, 'pages-factory-agent--unsaved-long', found => found.querySelector('.as-fold-note'))
     const line = doc.querySelector('.as-fold-note')!
+    await expect(line).toHaveTextContent(`The suggestion “${longSuggestion}” wasn’t saved.`)
     const [box, words] = [line.getBoundingClientRect(), wordsOf(line.querySelector('span')!)]
     await expect(words.left).toBeGreaterThanOrEqual(box.left)
     await expect(words.right).toBeLessThanOrEqual(box.right)

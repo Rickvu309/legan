@@ -14,9 +14,9 @@ export function placeByTime<T extends FeedEntry>(list: readonly T[], entry: T): 
 }
 
 export function feedTime(entry: FeedEntry, now: Date = new Date()): string {
-  if (entry.time || !entry.at) return entry.time ?? ''
+  if (!entry.at || !/^\d{4}-\d{2}-\d{2}T/.test(entry.at)) return entry.time ?? ''
   const when = new Date(entry.at)
-  if (Number.isNaN(when.getTime())) return ''
+  if (Number.isNaN(when.getTime())) return entry.time ?? ''
   const sameDay = when.toDateString() === now.toDateString()
   return sameDay ? timeFmt.format(when) : `${dayFmt.format(when)}, ${timeFmt.format(when)}`
 }

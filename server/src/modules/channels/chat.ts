@@ -4,13 +4,14 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
-import { withLink } from './text.ts'
+import { retryLine, withLink } from './text.ts'
 import type { Channels, Outgoing } from './channel.ts'
 import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { ENDED_BY, isStep, startedBy, type Steps } from './steps.ts'
+import { dropRest } from './firstCut.ts'
 import { howItWent, INBOUND_NOTIFY, partOf, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
@@ -129,15 +130,15 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return rows[0]?.channel ?? null
   })
 
-  const sent = createSent(platform, channels)
+  const sent = createSent(platform, channels, records)
 
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
     (await db.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, key])).rowCount > 0
 
-  async function outgoingOf({ accountId, channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
+  async function outgoingOf({ accountId, channel, text, titled, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
     const { adapter } = channels.of(channel)
     const read = answer && await docs.blocks(accountId, keepingLines(answer.markdown), [], docs.messageDeadline())
-    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
+    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? retryLine(await again()) : ''), files: [], ...(titled && { titled }), ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
   }
 
   conversation.connect({
@@ -172,6 +173,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     async partly({ accountId, key, channel }) {
       return channels.of(channel).adapter.chats && (await howItWent(db, accountId, key)).how === 'part'
     },
+    dropRest: (accountId, key) => dropRest(db, accountId, key),
     async speak(spoken) {
       const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken
       const { adapter } = channels.of(channel)
@@ -186,12 +188,11 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         await conversation.holdBack(db, accountId, key, 'lost_contact')
         return 'may_have_arrived'
       }
-      const { isClosed } = spoken
-      let held = false
-      const outgoing = await outgoingOf({ ...spoken, ...(isClosed && { isClosed: async () => (held = await isClosed()) }) })
+      const outgoing = await outgoingOf(spoken)
       const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, outgoing)
       log.info('channels.said', { key, result, accountId })
-      if (result === 'cut' || (held && result === 'unknown')) return 'cut'
+      if (result === 'cut' && !spoken.isClosed) await conversation.holdBack(db, accountId, key, 'not_readable')
+      if (result === 'cut' || (result === 'unknown' && (await howItWent(db, accountId, key)).how === 'part')) return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })

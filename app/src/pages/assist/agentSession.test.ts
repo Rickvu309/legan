@@ -305,12 +305,12 @@ test('the run folder is the issue id; a session without an issue uses its own fo
 })
 
 test('an issue in a project brings the project and the text of the documents Legan may use', async () => {
-  const project = { id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sao Việt', description: 'Mua 65% cổ phần.', files: [
+  const project = { id: 'abc', name: 'Thẩm định ABC', client: 'Quỹ Sếu Đồng', description: 'Mua 65% cổ phần.', files: [
     { name: 'BCTC 2025.pdf', usedByLegan: true, excerpt: ['Doanh thu 1.284 tỷ.'] },
     { name: 'Nháp.docx', usedByLegan: false, excerpt: ['Không dùng'] },
   ] as Project['files'] }
   const brief = projectBrief(project)
-  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sao Việt\)\nMua 65% cổ phần\./)
+  assert.match(brief, /^Project: Thẩm định ABC \(client: Quỹ Sếu Đồng\)\nMua 65% cổ phần\./)
   assert.match(brief, /\n- BCTC 2025\.pdf\n  Doanh thu 1\.284 tỷ\.$/)
   assert.doesNotMatch(brief, /Nháp|Không dùng/)
   assert.equal(projectBrief(undefined), '')
@@ -482,4 +482,13 @@ test('a kept start another tab is sending reads as sending until that tab is don
 
 test('a kept start that cannot be read is left out', () => {
   for (const saved of ['', 'not json', '{}', JSON.stringify({ input: { message: 'x' }, at: NOW })]) assert.equal(pendingOf({ composerDrafts: { [startKey('ses-1')]: saved } }, 'ses-1'), null)
+})
+
+test('the live status names a suggestion that failed without saying it was saved', () => {
+  const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 's', tool: 'mcp__legan__suggest_record', label: 'Writing a suggestion' },
+    { type: 'stepDone', id: 's', ok: false, label: 'Suggested “Quiet hours”' },
+  ])
+  assert.equal(statusLine(session), 'The suggestion “Quiet hours” wasn’t saved.')
 })

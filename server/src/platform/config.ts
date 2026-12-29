@@ -38,14 +38,14 @@ const workspaceIds = z
   .transform(value => new Set(value.split(',').map(id => id.trim()).filter(Boolean)))
   .refine(ids => [...ids].every(id => parseId('acct', id)), 'must be workspace ids with commas between them')
 
-type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
+type ProductList = { site: string; products: readonly { key: string; address: string; nextAddress?: string | undefined; open: boolean; ready?: boolean | undefined; pages: string | readonly string[]; oldAddresses: readonly string[] }[] }
 
 const nameOf = (address: string) => new URL(address).hostname.split('.')[0] ?? ''
 const settingOf = (name: string) => `${name.toUpperCase().replaceAll('-', '_')}_ORIGIN`
 
 function readAddresses(env: Record<string, string | undefined>, site: string, { site: published, products }: ProductList) {
   const open = products.filter(product => product.open)
-  const listed = open.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
+  const listed = products.filter(product => product.open || product.ready).flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses]).map(address => ({ app: nameOf(address), name: settingOf(nameOf(address)), address }))
   const settings = listed.map(one => ({ ...one, set: optionalText.pipe(origin.optional()).safeParse(env[one.name]) }))
   const problems = settings.flatMap(({ name, set }) => (set.success ? [] : set.error.issues.map(issue => `${name}: ${issue.message}`)))
   const named = settings.flatMap(({ app, name, set }) => (set.data ? [{ app, name, address: set.data }] : []))
@@ -60,6 +60,7 @@ const schema = z.object({
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
   FACTORY_BUILDERS: workspaceIds,
+  FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
   BOT_THREAD_ACCOUNTS: workspaceIds,
@@ -197,6 +198,7 @@ export type Config = {
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
   factoryBuilders: ReadonlySet<string>
+  factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -247,6 +249,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     apps: addresses.apps,
     ownOrigins: addresses.own,
     factoryBuilders: e.FACTORY_BUILDERS,
+    factoryLimitHold: e.FACTORY_LIMIT_HOLD,
     windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,

@@ -7,10 +7,10 @@ import { blockText } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
 import { linkedName } from './documentState.ts'
 import { numericColumns } from './docxText.ts'
+import { StillPicture } from './PictureBlock.tsx'
 import { safeHref, toHtml } from './richText.ts'
 import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
-import { useScrollCue } from './tableScroll.ts'
 import './DocHistory.css'
 
 export function RunText({ runs }: { runs: Run[] }) {
@@ -39,10 +39,9 @@ const ROLES: { [kind in BlockEntry['kind']]?: string } = { added: 'insertion', r
 const isAmount = (text: string) => numericColumns([['', ''], ['', text]])[1]
 
 function TableText({ block }: { block: Extract<DocBlock, { type: 'table' }> }) {
-  const [cue, more] = useScrollCue()
   const numeric = numericColumns(block.rows), runs = cellRuns(block)
   return (
-    <div className={'ws-vh-table-scroll' + (more ? ' scrolls' : '')} ref={cue} role="group" aria-label="Table" tabIndex={0}>
+    <div className="ws-vh-table-scroll table-fade" role="group" aria-label="Table" tabIndex={0}>
       <table className="ws-vh-table"><tbody>{block.rows.map((row, r) => (
         <tr key={r}>{row.map((text, c) => {
           const Cell = r ? 'td' : 'th'
@@ -66,6 +65,9 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change, role: highlight ? ROLES[entry.kind] : undefined }
   if (b.type === 'table') return <div {...props}><TableText block={b} /></div>
   if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
+  if (b.type === 'picture') {
+    return <div {...props}><figure className="ed-picture"><StillPicture picture={b} />{(b.alt || entry.kind === 'changed') && <figcaption><Text entry={entry} highlight={highlight} /></figcaption>}</figure></div>
+  }
   const text = <Text entry={entry} highlight={highlight} />
   if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
   const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number === undefined ? '' : number + '.'}</span>

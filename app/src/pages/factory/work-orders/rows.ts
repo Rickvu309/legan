@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import type { AgentRun, Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
+import { HELD, heldWords, holdOf, saidOf } from '../attempts/held.ts'
 import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
@@ -10,7 +12,7 @@ import { conflictWords, openIn } from '../review/pairsNow.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import type { OrderRef, OrderRow } from './row.ts'
 
-type Facts = { attempts: readonly WorkAttempt[]; deliveries: readonly WorkDelivery[]; blueprints: readonly Blueprint[]; runs?: readonly AgentRun[]; every?: readonly WorkOrder[] }
+type Facts = { attempts: readonly WorkAttempt[]; deliveries: readonly WorkDelivery[]; blueprints: readonly Blueprint[]; runs?: readonly AgentRun[]; every?: readonly WorkOrder[]; time?: (text: string) => string }
 
 const refOf = ({ id, key, title }: Pick<WorkOrder, 'id' | 'key' | 'title'>): OrderRef => ({ id, key, name: title })
 
@@ -18,7 +20,7 @@ export const settled = (order: Pick<WorkOrder, 'stage'>): boolean => stageIs(ord
 
 const IN_LINE = { words: 'In line', short: 'In line', tone: 'progress' } as const
 
-export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints, runs = [], every = orders }: Facts): OrderRow[] {
+export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints, runs = [], every = orders, time = text => text }: Facts): OrderRow[] {
   const byId = new Map(orders.map(one => [one.id, one]))
   const attemptBy = new Map(attempts.map(one => [one.id, one]))
   const runBy = new Map(runs.map(one => [one.id, one]))
@@ -39,8 +41,11 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const { parent, blockedBy, ...planning } = planningOf(order)
     const latest = order.latestAttempt ? attemptBy.get(order.latestAttempt) : undefined
     const state = latest?.state ?? null
-    const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : stageOf(order.stage, state)
-    const why = order.line ? lineWords(order.line.why, known) : (order.stage === 'queued' && latest && runBy.get(latest.run)?.queuedReason) || null
+    const queued = !order.line && order.stage === 'queued' ? latest : undefined
+    const run = queued && runBy.get(queued.run)
+    const hold = queued && holdOf(queued, run)
+    const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }) }
+    const why = order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold)) : saidOf(run) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []
@@ -69,5 +74,6 @@ export function useOrderRows(project: string): OrderRow[] {
   const blueprints = useStore(s => s.blueprints) ?? NONE
   const runs = useStore(s => s.agentRuns) ?? NONE
   const every = useStore(s => s.workOrders) ?? NONE
-  return useMemo(() => rowsOf(orders, { attempts, deliveries, blueprints, runs, every }), [orders, attempts, deliveries, blueprints, runs, every])
+  const time = useTime()
+  return useMemo(() => rowsOf(orders, { attempts, deliveries, blueprints, runs, every, time }), [orders, attempts, deliveries, blueprints, runs, every, time])
 }

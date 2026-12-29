@@ -34,6 +34,7 @@ interface TipPosition {
 interface Shown {
   root: HTMLElement
   hide: () => void
+  close: () => void
 }
 
 interface Watch {
@@ -92,9 +93,10 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     if (!own) return
     if (shown && shown.root !== own) {
       if (own.contains(shown.root)) return
-      shown.hide()
+      if (shown.root.contains(own)) shown.close()
+      else shown.hide()
     }
-    shown = { root: own, hide }
+    shown = { root: own, hide, close }
     setTip(next)
   }
   function watch(target: Element, reopen?: () => void) {
@@ -158,7 +160,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     if (held.shown) hide()
   }
   function show(target: Element | null, keyboard: boolean) {
-    if (!target || tip) return
+    if (!target || isShown()) return
     const later = () => {
       stopTimer()
       const instant = keyboard || Date.now() - tipClosedAt < 400
@@ -202,7 +204,11 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
       e.preventDefault()
       e.stopPropagation()
     }
-    const scroll = (e: Event) => { if ((!tap && tip.touch) || (e.target as Node).contains?.(tip.target)) hide() }
+    const scroll = (e: Event) => {
+      const now = tip.target.getBoundingClientRect()
+      const moved = tip.touch || now.left !== rect.left || now.top !== rect.top
+      if ((!tap && tip.touch) || (moved && (e.target as Node).contains?.(tip.target))) hide()
+    }
     const touch = (e: PointerEvent) => { if (e.pointerType === 'touch') hide() }
     window.addEventListener('keydown', key, true)
     window.addEventListener('scroll', scroll, true)
@@ -224,6 +230,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
   return (
     <span ref={root} style={{ display: 'contents' }}
       onMouseEnter={e => { if (!afterTouch()) show(e.currentTarget.firstElementChild, false) }}
+      onMouseOver={() => { if (!afterTouch()) watched.current?.check() }}
       onFocus={e => { if (focusMovedByKey()) show(e.target, true) }}
       onMouseLeave={() => { if (!afterTouch()) hide() }} onMouseDown={() => { if (!afterTouch()) hide() }}
       onBlur={() => { if (!tip?.touch) hide() }}

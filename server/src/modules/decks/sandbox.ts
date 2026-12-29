@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs'
 import type { Socket } from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CHANNEL_FD, createReader, framed } from './wire.ts'
+import { CHANNEL_FD, createReader, framed, overLimit, sizesOf } from './wire.ts'
 
 const HERE = import.meta.dirname
 const PACKAGE = realpathSync(resolve(dirname(fileURLToPath(import.meta.resolve('legan-deck-engine'))), '../..'))
@@ -15,13 +15,14 @@ export const PAINTER = join(PACKAGE, 'dist/server/picture-child.js')
 const CONFINED = new URL('./confined.ts', import.meta.url).href
 const V8_THREADS = 2
 const IO_THREADS = 2
-const MOST_WAITING = 64_000_000
+const MOST_WAITING = 24_000_000
 const MOST_IN_A_SECOND = 1_000
 const MOST_TEXT_IN_A_SECOND = 16_000_000
 const SECOND_MS = 1_000
 const CLOSED_MS = 1_000
 
-export type Allowed = { heapMb: number; threads: boolean; first?: string }
+export type Allowed = { heapMb: number; threads: boolean; first?: string; mostText?: () => number }
+export type IsKnown = (message: unknown, text: number) => boolean
 
 const sandboxFlags = ({ heapMb, threads, first }: Allowed): string[] => [
   `--max-old-space-size=${heapMb}`,
@@ -44,10 +45,11 @@ export class Helper extends EventEmitter<Heard> {
   readonly #process
   readonly #input: Socket | null
   readonly #output: Socket | null
+  readonly #reads: ReturnType<typeof createReader>
   #isOver = false
   #resting: NodeJS.Timeout | null = null
 
-  constructor(file: string, args: readonly string[], allowed: Allowed, isKnown: (message: unknown) => boolean) {
+  constructor(file: string, args: readonly string[], allowed: Allowed, isKnown: IsKnown) {
     super()
     this.#process = spawn(process.execPath, [...sandboxFlags(allowed), file, ...args], { cwd: HERE, detached: true, env: { UV_THREADPOOL_SIZE: String(IO_THREADS) }, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
     this.#input = (this.#process.stdin as Socket | null | undefined) ?? null
@@ -61,11 +63,11 @@ export class Helper extends EventEmitter<Heard> {
     this.#input?.on('error', () => {})
     this.#output?.on('error', () => {})
     this.#output?.on('close', () => setTimeout(() => this.#fail('broken_message'), CLOSED_MS).unref())
-    const read = this.#reader(isKnown)
+    this.#reads = this.#reader(isKnown, allowed.mostText)
     this.#output?.on('data', chunk => {
       if (this.#isOver) return
       try {
-        read(chunk)
+        this.#reads.take(chunk)
       } catch {
         this.#fail('unexpected')
       }
@@ -76,13 +78,20 @@ export class Helper extends EventEmitter<Heard> {
     return this.#process.pid
   }
 
+  held(): number {
+    return this.#isOver ? 0 : (this.#input?.writableLength ?? 0) + this.#reads.held()
+  }
+
   send(message: unknown, sent: Sent): void {
     const input = this.#input
     if (!input?.writable) return process.nextTick(sent, new Error('gone'))
     const frame = framed(message)
-    if (input.writableLength + frame.length > MOST_WAITING) {
-      this.#fail('unread')
-      return process.nextTick(sent, new Error('unread'))
+    const tooLarge = overLimit(sizesOf(frame))
+    if (tooLarge) return process.nextTick(sent, new Error(tooLarge))
+    const waiting = input.writableLength + frame.length
+    if (waiting > MOST_WAITING) {
+      this.#fail(`over_waiting_${waiting}`)
+      return process.nextTick(sent, new Error('gone'))
     }
     input.write(frame, sent)
   }
@@ -114,21 +123,21 @@ export class Helper extends EventEmitter<Heard> {
     for (const each of [this.#process, this.#input, this.#output]) each?.unref()
   }
 
-  #reader(isKnown: (message: unknown) => boolean) {
+  #reader(isKnown: IsKnown, mostText: Allowed['mostText']) {
     let since = performance.now()
     let count = 0
     let texts = 0
     let after = { count: 0, texts: 0 }
-    return createReader(message => {
+    return createReader((message, size) => {
       if (this.#isOver) return
-      if (!isKnown(message)) return this.#fail('broken_message')
+      if (!isKnown(message, size)) return this.#fail('broken_message')
       this.emit('message', message)
-    }, () => this.#fail('broken_message'), text => {
+    }, reason => this.#fail(reason), text => {
       const now = performance.now()
       if (!this.#resting && now - since > SECOND_MS) [since, count, texts] = [now, 0, 0]
-      if (++count > MOST_IN_A_SECOND) return false
+      if (++count > MOST_IN_A_SECOND) return 'too_fast'
       texts += text
-      if (texts <= MOST_TEXT_IN_A_SECOND) return true
+      if (texts <= MOST_TEXT_IN_A_SECOND) return null
       if (!this.#resting) {
         after = { count: 0, texts: 0 }
         this.#rest(since + SECOND_MS - now, () => {
@@ -139,8 +148,8 @@ export class Helper extends EventEmitter<Heard> {
       }
       after.count++
       after.texts += text
-      return true
-    })
+      return null
+    }, mostText)
   }
 
   #rest(ms: number, rested: () => void) {
@@ -165,7 +174,7 @@ export class Helper extends EventEmitter<Heard> {
   }
 }
 
-export const startConfined = (file: string, args: readonly string[], allowed: Allowed, isKnown: (message: unknown) => boolean): Helper => new Helper(file, args, allowed, isKnown)
+export const startConfined = (file: string, args: readonly string[], allowed: Allowed, isKnown: IsKnown): Helper => new Helper(file, args, allowed, isKnown)
 
 async function memoryOf(pid: number): Promise<number> {
   const status = await readFile(`/proc/${pid}/status`, 'utf8').catch(() => '')
