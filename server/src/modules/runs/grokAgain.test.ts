@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { SourceAnswer } from '../../../../shared/index.ts'
 import type { RunView } from './index.ts'
-import { GROK, GROK_BUILD, grokAccount, grokBench } from './testing/grok.ts'
+import { CLICKED, GROK, GROK_BUILD, grokAccount, grokBench } from './testing/grok.ts'
 
 async function onlyGrokBuild(router: boolean) {
   const s = await grokBench({ router })
@@ -60,4 +61,18 @@ test('ROUTER=off: work sent again keeps its agent, and a new message goes to Gro
   const next = await s.start({ ...talk, message: 'Do it now' })
   assert.equal(next.agent, GROK)
   assert.deepEqual((await beat()).map(({ id, agent }) => [id, agent]), [[next.id, GROK]])
+})
+
+test('before anything is sent, a person with only Grok Build hears to choose it for this work, and that choice starts it', async () => {
+  const { s, desk } = await onlyGrokBuild(true)
+  const ask = async (kind: 'chat' | 'document', pick: object | null) => {
+    const res = await s.request('POST', '/api/runs/resolve', { headers: { ...s.person.headers, 'x-legan-agents': 'claude,codex,grok' }, body: { kind, pick } })
+    assert.equal(res.status, 200)
+    return (await res.json()) as SourceAnswer
+  }
+  for (const kind of ['chat', 'document'] as const) {
+    assert.equal((await ask(kind, null)).waiting?.text, 'Grok Build is ready on “Desk”. Choose it for this work, then send.', kind)
+    const { chosen, waiting, refused } = await ask(kind, { agent: GROK, ...CLICKED })
+    assert.deepEqual([chosen?.agent, chosen?.machine, waiting, refused], [GROK, desk.machineId, null, null], kind)
+  }
 })

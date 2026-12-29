@@ -15,15 +15,30 @@ const byChoice = (list: readonly Account[]): string => {
   return hub ? ` Work can also go through ${hub.label} once you choose it in What goes where.` : ''
 }
 
+const problemOf = (computer: Computer | undefined, id: string): string | undefined => computer?.agents?.find(agent => agent.id === id)?.problem
+
 const and = (names: readonly string[]): string => new Intl.ListFormat('en').format(names.length > NAMED + 1 ? [...names.slice(0, NAMED), `${names.length - NAMED} more`] : names)
+
+function uncheckedOn(open: readonly Computer[]): Headline | null {
+  for (const computer of open) {
+    for (const id of AGENT_IDS) {
+      const { byItself } = accountView(computer, id, null)
+      if (byItself) return { title: `${AGENTS[id].label} isn’t checked yet`, text: byItself }
+    }
+  }
+  return null
+}
 
 function needOf(open: readonly Computer[], usable: readonly AgentAccount[], accounts: readonly AgentAccount[]): Headline {
   const on = (state: AgentAccount['state']) => accounts.filter(account => account.state === state && open.some(computer => computer.id === account.machine))
   const [off] = on('disconnected')
   if (off) return { title: `${AGENTS[off.agent].label} is disconnected`, text: `Connect ${AGENTS[off.agent].label} to let it take new work.` }
-  if (usable.length) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent()} there.` }
+  if (usable.some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')) return { title: 'Your AI needs a fix', text: `Open a computer’s page to see what stops ${anyAgent()} there.` }
   const key = on('expired').find(account => !PEOPLE.has(account.method))
   if (key) return { title: `Replace a key for ${AGENTS[key.agent].label}`, text: `The key or token on ${open.find(computer => computer.id === key.machine)!.name} has expired. Replace it there.` }
+  const ended = [...on('signed_out'), ...on('expired')].some(({ agent, machine }) => problemOf(open.find(({ id }) => id === machine), agent) !== 'unchecked')
+  const unchecked = ended ? null : uncheckedOn(open)
+  if (unchecked) return unchecked
   const signs = open.filter(computer => !computer.updateAvailable || accounts.some(account => account.machine === computer.id))
   if (!signs.length) return {
     title: open.length === 1 ? `Legan on ${open[0]!.name} is out of date` : 'Legan is out of date on your computers',
@@ -57,7 +72,7 @@ export function headlineOf(computers: readonly Computer[], every: readonly Agent
   }
   const open = able.filter(computer => !computer.pausedAt)
   const usable = on('ready', open)
-  const programs = AGENT_IDS.filter(id => usable.some(account => account.agent === id && !open.find(computer => computer.id === account.machine)!.agents?.find(agent => agent.id === id)?.problem)).map(id => AGENTS[id].label)
+  const programs = AGENT_IDS.filter(id => usable.some(account => account.agent === id && !problemOf(open.find(computer => computer.id === account.machine), id))).map(id => AGENTS[id].label)
   const works = readyWithoutSignIn(list)
   const own = list.filter(one => works.includes(one))
   const ready = [...new Set([...programs, ...own.map(one => one.own!.name)])]

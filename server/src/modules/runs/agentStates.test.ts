@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { choosing, CLICKED, GROK, GROK_BUILD, grokAccount, grokBench } from './testing/grok.ts'
 import { account, AGENTS, bench, MARK, RUNNER } from './testing/router.ts'
 
 const [CLAUDE_CODE] = AGENTS
@@ -29,4 +30,62 @@ test('a report without a version is taken for an agent that is missing or still 
     (await s.request('POST', '/api/runner/poll', { token: desk.token, body: { ...RUNNER, agents: [CLAUDE_CODE, agent], running: [], accounts: [account('claude', MARK)] } })).status
   for (const problem of ['missing', 'unchecked']) assert.equal(await status({ ...CODEX, problem }), 200, problem)
   for (const agent of [CODEX, { ...CODEX, problem: 'signed_out' }, { ...CODEX, problem: 'outdated' }]) assert.equal(await status(agent), 400, JSON.stringify(agent))
+})
+
+const CHECKING = { ...GROK_BUILD, version: null, problem: 'unchecked' }
+const STILL_CHECKING = 'Grok Build on “Desk” isn’t ready yet. Legan is still checking it there, and then the work begins.'
+
+async function whileChecked(before: object[] | null) {
+  const s = await grokBench()
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  const beat = async (accounts: object[], program: object) => (await s.poll(desk, accounts, [], [program])).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
+  const known = async () => (await s.records.snapshot(s.person.accountId)).records.filter(({ collection }) => collection === 'agentAccounts').map(({ data }) => data?.['method'])
+  if (before) await beat(before, GROK_BUILD)
+  assert.deepEqual(await beat([], CHECKING), [])
+  const { id } = await s.start(choosing(true))
+  assert.deepEqual(await beat([], CHECKING), [])
+  await s.settled()
+  const { state, agent, queuedCause, queuedReason } = await s.run(id)
+  return { id, known: await known(), waits: [state, agent, queuedCause, queuedReason], begins: await beat([grokAccount()], GROK_BUILD) }
+}
+
+test('work waits for the check of an agent whose account was known before, and begins once the check has its answer', async () => {
+  const { id, known, waits, begins } = await whileChecked([grokAccount()])
+  assert.deepEqual([known, waits, begins], [['grok.com'], ['queued', GROK, 'chosen_not_ready', STILL_CHECKING], [id]])
+})
+
+test('work waits for the check of an agent while no account is known, and begins once the check has its answer', async () => {
+  const { id, known, waits, begins } = await whileChecked(null)
+  assert.deepEqual([known, waits, begins], [[], ['queued', GROK, 'chosen_not_ready', STILL_CHECKING], [id]])
+})
+
+test('work waits for the check of an agent whose account an older report couldn’t read, and begins once the check has its answer', async () => {
+  const { id, known, waits, begins } = await whileChecked([])
+  assert.deepEqual([known, waits, begins], [['unread'], ['queued', GROK, 'chosen_not_ready', STILL_CHECKING], [id]])
+})
+
+for (const open of [false, true]) test(`where Grok Build is ${open ? 'open, its check changes only the words of work for it' : 'closed, a report of its check changes no answer'}`, async () => {
+  const s = open ? await grokBench() : await bench()
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  const signedOut = { ...CLAUDE_CODE, problem: 'signed_out' }
+  const report = (...more: object[]) => s.poll(desk, [], [], [signedOut, ...more], { version: RUNNER.version })
+  await report()
+  const { id } = await s.start()
+  const answers = async () => {
+    await s.settled()
+    const { state, queuedCause, queuedReason } = await s.run(id)
+    const said = [JSON.stringify([state, queuedCause, queuedReason])]
+    for (const kind of ['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']) for (const pick of [null, { agent: 'claude' }, { agent: GROK, ...CLICKED }]) {
+      const response = await s.request('POST', '/api/runs/resolve', { headers: { ...s.person.headers, 'x-legan-agents': 'claude,codex,grok' }, body: { kind, pick } })
+      said.push(`${kind} ${pick?.agent ?? 'no pick'} ${response.status} ${await response.text()}`)
+    }
+    return said
+  }
+  const before = await answers()
+  await report(CHECKING)
+  const changed = (await answers()).filter((said, at) => said !== before[at])
+  if (open) {
+    assert.ok(changed.length > 0)
+    for (const said of changed) assert.match(said, new RegExp(`^(?!build|test)\\w+ ${GROK} 200 .*${STILL_CHECKING}`))
+  } else assert.deepEqual(changed, [])
 })

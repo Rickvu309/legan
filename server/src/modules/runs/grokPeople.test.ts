@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asGrok, beatWithGrok, choosing, CLICKED, GROK, grokBench, outcomeOf, saysPlainly } from './testing/grok.ts'
+import { asGrok, beatWithGrok, choosing, CLICKED, GROK, GROK_BUILD, grokBench, outcomeOf, saysPlainly } from './testing/grok.ts'
 import { newAccount } from './testing/setup.ts'
 
 const THEIRS = 'Mira’s Studio'
@@ -49,4 +49,20 @@ test('a pick of somebody else’s Grok Build account or computer is refused, and
     saysPlainly(sentence)
     namesNobody(sentence)
   }
+})
+
+test('waiting work names only the person’s own computers', async () => {
+  const s = await grokBench()
+  const [mine, theirs] = [await s.computer('Mine'), await s.computer(THEIRS, undefined, undefined, newAccount())]
+  const checks = () => s.poll(theirs, [], [], [{ ...GROK_BUILD, version: null, problem: 'unchecked' }])
+  await checks()
+  const run = await s.start(choosing(true))
+  assert.deepEqual((await checks()).filter(command => command.type === 'run'), [])
+  await s.poll(mine)
+  await s.settled()
+  const { state, agent, queuedReason } = await s.run(run.id)
+  assert.deepEqual([state, agent], ['queued', GROK])
+  saysPlainly(queuedReason)
+  assert.match(queuedReason, /Grok Build/)
+  namesNobody(queuedReason)
 })
