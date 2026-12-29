@@ -275,6 +275,15 @@ test('work that runs with an account is told once when the sign-in stops saying 
   assert.deepEqual(await s.ended(), ['grok changed'])
 })
 
+test('an earlier Legan that doesn’t report Grok Build at all ends no work with it, and starts none', async t => {
+  const s = await connected(t)
+  await s.poll([ONE])
+  await s.poll([], { id: 'claude', name: 'Claude Code', version: '99.0.0' })
+  assert.deepEqual(await s.ended(), [])
+  assert.equal((await s.signIn())?.refusal, 'account_unnamed')
+  assert.equal((await s.place())?.state, 'agent_missing')
+})
+
 test('work with Codex goes on when its sign-in no longer says which account it is', async t => {
   const s = await connected(t)
   const program = { id: 'codex', name: 'Codex', version: '99.0.0' }
