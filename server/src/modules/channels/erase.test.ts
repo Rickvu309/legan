@@ -234,6 +234,32 @@ test('the file of a mail that is cleared between the stop and the delete of the 
   assert.equal(onDisk(s, own?.raw_file_key), false)
 })
 
+for (const change of ['confirmed', 'taken away']) test(`mail held for an address of the person goes with its file (${change === 'confirmed' ? 1 : 2})`, async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  await s.handle.addSender(an.accountId, 'la@khachhang.vn')
+  await sendEmail(s, mailFrom('la@khachhang.vn'), { to: 'nobody@in.legan.app' })
+  const confirm = (at: string) => s.platform.db.query(`update channels_email_senders set verified_at = ${at} where address = 'la@khachhang.vn'`)
+  if (change === 'taken away') await confirm('created_at')
+  const [held] = await inbound(s, 'account_id is null')
+  assert.ok(onDisk(s, held?.raw_file_key))
+  let changed = 0
+  const { count, erase } = await eraser(t, s)
+  await erase(an.accountId, {}, {
+    ...s.platform.files,
+    async remove(key) {
+      await s.platform.files.remove(key)
+      if (!changed) changed = (await confirm(change === 'confirmed' ? 'created_at' : 'null')).rowCount
+    },
+  })
+  assert.equal(changed, 1)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.deepEqual(await inbound(s, 'account_id is null'), [])
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, held?.raw_file_key), false)
+})
+
 test('an address the person never proved, or another account owns, erases nothing', async t => {
   const s = await setup(t)
   const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]

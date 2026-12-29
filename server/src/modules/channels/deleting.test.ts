@@ -412,8 +412,7 @@ for (const [first, second] of [['What is a lease?', '/new'], ['/new', 'What is a
       await c.telegram({ text })
       return 'heard'
     }
-    const bot = 'select 1 from channels_telegram_bots where account_id = $1 for update'
-    assert.deepEqual(await inThisOrder(c.s.platform, tx => tx.query(bot, [c.accountId]), [write(first), write(second)]), ['heard', 'heard'])
+    assert.deepEqual(await inThisOrder(c.s.platform, tx => c.s.conversation.lock(tx, c.accountId), [write(first), write(second)]), ['heard', 'heard'])
   })
 }
 

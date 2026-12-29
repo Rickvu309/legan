@@ -139,6 +139,33 @@ export const Deleted: Story = {
   },
 }
 
+export const TitleWithoutAccents: Story = {
+  ...page('/documents', { setup: () => {
+    add('lease', { title: 'Hợp đồng thuê Đường Láng', touched: Date.now() })
+    add('fees', { title: 'Bảng phí', touched: Date.now() })
+    update({ homeDocumentViews: { 'documents:recent': { filters: [{ id: 'title', values: ['duong lang'] }] } } })
+  } }),
+  name: 'Documents, a title filter finds a name typed without its accents',
+  play: async ({ canvasElement }) => {
+    await rowIn(canvasElement, 'lease')
+    await expect(canvasElement.querySelectorAll('.ws-row'), 'only the document that was asked for').toHaveLength(1)
+  },
+}
+
+const addOneLetter = () => {
+  addDeleted()
+  update(s => ({ deletedDocuments: s.deletedDocuments.map(entry => ({ ...entry, doc: { ...entry.doc, title: 'M' } })) }))
+}
+
+export const DeletedOneLetter: Story = {
+  ...page('/documents/recently-deleted', { setup: addOneLetter }), name: 'Recently deleted, a name of one letter shows whole beside a long place',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.ws-deleted-name')).toHaveLength(2))
+    await document.fonts.ready
+    for (const name of canvasElement.querySelectorAll<HTMLElement>('.ws-deleted-name')) await expect(wide(name), 'the letter is whole').toBeLessThanOrEqual(0)
+  },
+}
+
 export const DeletedOnPhone: Story = { ...page('/documents/recently-deleted', { setup: addDeleted }), name: 'Recently deleted, long names' }
 
 export const DeletedAt320: Story = {

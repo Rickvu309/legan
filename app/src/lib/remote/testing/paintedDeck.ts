@@ -37,17 +37,6 @@ export function addPaintedDeck(id: string, versions = [paintedVersion(id, 1)]) {
   update(s => ({ documents: [paintedDoc(id), ...s.documents], documentVersions: [...versions, ...(s.documentVersions ?? [])] }))
 }
 
-export const loadDemoDeck = async () => (await import('./mekongDeck.json', { with: { type: 'json' } })).default as PaintedDeck
-
-export function serveDemoDeck() {
-  const real = globalThis.fetch
-  globalThis.fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
-    if (!String(url instanceof Request ? url.url : url).endsWith('/api/documents/mekong-dd-view/slides')) return real(url, init)
-    return Response.json(await loadDemoDeck())
-  }
-  return () => { globalThis.fetch = real }
-}
-
 const layersOf = (page: Document) => [...page.querySelectorAll<HTMLElement>('[data-node]')]
 const linesOf = (layer: HTMLElement) => [...layer.querySelectorAll<HTMLElement>(':scope > [data-line]')]
 

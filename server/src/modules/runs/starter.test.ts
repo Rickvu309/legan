@@ -389,7 +389,7 @@ test('an answer and “Try again” run on the computers and hubs of the person 
     }
     try {
       const run = await send()
-      assert.deepEqual([...new Set(people)], run.work ? [] : [who.input.startedBy])
+      assert.deepEqual([...new Set(people)], [who.input.startedBy])
       assert.ok(computers.length)
       for (const ids of computers) assert.deepEqual(ids, [who.on.machineId])
       assert.equal(run.choice?.source, who.input.pick.source)

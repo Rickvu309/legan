@@ -31,8 +31,28 @@ export type PaintedDeck = {
 
 export type DeckSession = { fetch(request: Request): Promise<Response> }
 
+export type SourceSlide = {
+  readonly id: string
+  readonly layout: 'title' | 'action' | 'section' | 'chart' | 'table' | 'twoColumn'
+  readonly title: string
+  readonly body: string
+  readonly source: string
+  readonly notes: string
+  readonly columns?: readonly { readonly heading: string; readonly text: string }[] | undefined
+  readonly chart?: {
+    readonly label: string
+    readonly unit: string
+    readonly series: readonly { readonly label: string; readonly value: number }[]
+  } | undefined
+  readonly table?: {
+    readonly columns: readonly string[]
+    readonly rows: readonly (readonly string[])[]
+  } | undefined
+}
+
 export type DeckEngine = {
   start(name?: string): DeckFile
+  fromSlides(input: { readonly name: string; readonly slides: readonly SourceSlide[] }): Promise<DeckFile | null>
   check(value: unknown): DeckFile | null
   outline(deck: DeckFile): DeckOutline
   drawnCharts(deck: DeckFile): Promise<readonly { readonly slide: number; readonly kind: 'column' | 'bar' | 'line' }[]>

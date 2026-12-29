@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
@@ -288,7 +288,7 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
 
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
-  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'fail-artifacts.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -594,8 +594,8 @@ test('adversary: a second worktree of the same repo replays every entry the firs
   t.after(() => rmSync(other, { recursive: true, force: true }))
   git('worktree', 'add', '-q', other)
   linkNx(other)
-  mkdirSync(join(root, '.nx'), { recursive: true })
-  const home = mkdtempSync(join(root, '.nx', 'adversary-home-'))
+  mkdirSync(join(homedir(), '.nx'), { recursive: true })
+  const home = mkdtempSync(join(homedir(), '.nx', 'adversary-home-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const ids = ['demo:check', 'demo:dated']
   const first = await runNxBatch(dir, ids, { env: env({ HOME: home }) })
@@ -689,6 +689,7 @@ test('CI hands the remote cache token only to the ci/run.mjs step of the jobs th
     if (body.includes('nx.mjs') || body.includes('ci/run.mjs')) assert.match(body, /^ {4}timeout-minutes: \d+$/m, name)
   }
   assert.match(workflowJobs('nx-fresh.yml')['fresh-compare'], /^ {4}timeout-minutes: \d+$/m)
+  assert.match(workflowJobs('nx-fresh.yml')['read-audit'], /^ {4}timeout-minutes: \d+$/m)
   assert.ok(!readFileSync(join(root, '.github/workflows/nx-fresh.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the nightly fresh compare runs live, never from the remote cache')
   assert.ok(!readFileSync(join(root, '.github/workflows/remote.yml'), 'utf8').includes('NX_SELF_HOSTED'), 'the remote workflow holds no secret, so remote runs use the local cache only')
 })

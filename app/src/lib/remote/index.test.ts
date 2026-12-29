@@ -199,6 +199,22 @@ test('a backend that answers 503 or cannot be reached is unavailable, with no re
   }
 })
 
+test('the only person in a workspace is known once the server has answered', async () => {
+  fresh()
+  const known = backend()
+  const pending = startRemote({ fetch: known.fetch, EventSource: known.EventSource, leave: () => {} })
+  assert.equal(getState().session.alone, false)
+  const result = await pending
+  assert.equal(getState().session.alone, true)
+  clientOf(result).stop()
+  for (const session of [401, 503, new TypeError('Failed to fetch')]) {
+    fresh()
+    const server = backend({ session })
+    await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, pause: async () => {} })
+    assert.equal(getState().session.alone, false)
+  }
+})
+
 test('a server error at start is retried quietly twice before Legan says it is unavailable', async () => {
   for (const [session, snapshot] of [[[503, 502, 200], 200], [200, [500, 500, 200]], [[new TypeError('Failed to fetch'), 200], 200]]) {
     fresh()

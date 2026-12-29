@@ -197,7 +197,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
   const unsaved = new Map<string, { collection: string; id: string }>()
-  const refusedListeners = new Set<(m: Mutation, reason?: string) => void>()
+  const refusedListeners = new Set<(m: Mutation, reason?: string, quiet?: boolean) => void>()
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const undone = new Map<string, UndoneEntry>()
@@ -224,6 +224,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let heardAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
+  let reconnectNow: (() => void) | null = null
   let unreachable = false
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
@@ -252,7 +253,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
     return { promise, cancel: () => cancel?.() }
   }
-  const waitForRetry = (ms: number) => retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
+  const waitForRetry = (ms: number, sooner?: Promise<void>) => {
+    const timer = sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms)
+    return retry.until(sooner ? { ...timer, promise: Promise.race([timer.promise, sooner]) } : timer)
+  }
   let atOnce = BATCH
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
@@ -1100,7 +1104,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const benign = entry.m.op === 'delete' && GONE.includes(outcome.reason ?? '')
     if (benign) return
     log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
-    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason)
+    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason, entry.quiet && !entry.back)
   }
 
   function readByRuns({ m, rebuild }: PendingEntry): boolean {
@@ -1226,7 +1230,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (e.again || isTold(e)) heard(made => made.turnedDown(e))
         dropPending(e)
         markDirty(e.key)
-        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
+        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m, undefined, e.quiet && !e.back)
       }
     } else {
       atOnce = Math.min(BATCH, atOnce * 2)
@@ -1535,6 +1539,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (stopped || signedOut) return
     setStatus('connecting')
     const delay = backoff(streamFailures++)
+    const shown = new Promise<void>(resolve => { reconnectNow = resolve })
     if (streamFailures % 4 === 0) {
       try {
         const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
@@ -1542,7 +1547,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       } catch {}
     }
     if (stopped || signedOut) return
-    await waitForRetry(delay)
+    await waitForRetry(delay, shown)
+    reconnectNow = null
     connect()
   }
 
@@ -1565,7 +1571,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
     const stopEvery = every(watch, WATCH_MS)
-    const stopVisible = visible(watch)
+    const stopVisible = visible(() => {
+      watch()
+      reconnectNow?.()
+    })
     unwatch = () => {
       stopEvery()
       stopVisible()
@@ -1745,7 +1754,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       heldListeners.add(fn)
       return () => heldListeners.delete(fn)
     },
-    onRefused(fn: (m: Mutation, reason?: string) => void) {
+    onRefused(fn: (m: Mutation, reason?: string, quiet?: boolean) => void) {
       refusedListeners.add(fn)
       return () => void refusedListeners.delete(fn)
     },

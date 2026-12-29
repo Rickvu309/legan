@@ -52,6 +52,19 @@ test('a restarted process keeps saved rows and applies nothing again', async t =
   assert.deepEqual((await second.db.query('select id, body from notes')).rows, [{ id: 'n1', body: 'kept' }])
 })
 
+test('an older server starts on a database that a newer one has migrated further', async t => {
+  const older = migrationsFolder({ '001_notes.sql': 'create table notes (id text primary key);' })
+  const newer = migrationsFolder({ '001_notes.sql': 'create table notes (id text primary key);', '002_more.sql': 'alter table notes add column more text;' })
+  t.after(() => { for (const folder of [older, newer]) rmSync(folder, { recursive: true, force: true }) })
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+
+  assert.deepEqual((await migrate(platform.db, [{ name: 'notes', migrations: newer }])).slice(-2), ['notes/001_notes.sql', 'notes/002_more.sql'])
+  assert.deepEqual(await migrate(platform.db, [{ name: 'notes', migrations: older }]), [])
+  const { rows } = await platform.db.query("select file from platform_migrations where module = 'notes' order by file")
+  assert.deepEqual(rows, [{ file: '001_notes.sql' }, { file: '002_more.sql' }], 'the newer migration stays on the list')
+})
+
 test('an applied migration that was edited stops the migration', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())

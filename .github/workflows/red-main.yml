@@ -22,6 +22,9 @@ jobs:
     permissions:
       contents: read
       actions: write
+    concurrency:
+      group: red-main-settle-${{ inputs.branch || 'main' }}
+      cancel-in-progress: false
     outputs:
       state: ${{ steps.settle.outputs.state }}
     steps:

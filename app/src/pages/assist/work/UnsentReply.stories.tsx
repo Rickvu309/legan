@@ -488,6 +488,14 @@ export const ReplyOnOldPageStill = askedStory('Reply from a page that is out of 
   await refusedWith(canvasElement, NOT_WAITING)
 })
 
+export const ReplyNeedsReloadStill = askedStory('Reply refused because this page is out of date keeps its words, still', async ({ canvasElement }) => {
+  server.refusal = { status: 409, code: 'page_outdated', message: 'Reload this page to go on with this work.' }
+  await answerRefused(canvasElement)
+  const kept = within(await bubble(canvasElement))
+  await waitFor(() => expect(kept.getByText(/^Not sent\./)).toBeVisible())
+  await expect(kept.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
 export const ReplyMeetsNewQuestionStill = askedStory('Reply to an old question while Legan asks something new, still', async ({ canvasElement }) => {
   await answerRefused(canvasElement)
   setRuns('stopped', [{ id: ID + '-r2', state: 'waiting_input' }])

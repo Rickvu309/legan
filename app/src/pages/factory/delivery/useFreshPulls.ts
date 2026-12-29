@@ -4,17 +4,17 @@ import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
-import { duePulls, mayHaveChanged } from './duePulls.ts'
+import { canRefresh, duePulls, mayHaveChanged } from './duePulls.ts'
 
 const asked = new Map<string, number>()
 
 function refreshDue(orders: ReadonlySet<string>): void {
   const { workOrders = [], workDeliveries = [], workAttempts = [] } = getState()
-  const online = new Set(fleet().computers.flatMap(one => one.status === 'online' && !one.pausedAt ? [one.id] : []))
+  const computers = new Map(fleet().computers.map(one => [one.id, one]))
   const open = workOrders.flatMap(order => {
     const delivery = orders.has(order.id) ? workDeliveries.find(one => one.id === order.latestDelivery) : undefined
     const machine = workAttempts.find(one => one.id === delivery?.attempt)?.target.machine
-    return delivery?.pullRequest && mayHaveChanged(order, delivery) && machine && online.has(machine) ? [{ id: delivery.id, seenAt: delivery.pullRequest.seenAt }] : []
+    return delivery?.pullRequest && mayHaveChanged(order, delivery) && machine && canRefresh(computers.get(machine)) ? [{ id: delivery.id, seenAt: delivery.pullRequest.seenAt }] : []
   })
   const now = nowMs()
   for (const id of duePulls(open, asked, now)) {

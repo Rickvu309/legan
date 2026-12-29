@@ -11,6 +11,7 @@ import { PickButton } from './kit/pick.tsx'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { documentRole } from './documents/index.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -102,7 +103,8 @@ function Line({ l, reg, onInput, onKey, ph }: { l: BulletLine; reg: (el: HTMLDiv
 function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void }) {
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
-  const doc = link.type === 'doc' ? documents.find(d => d.id === link.id) : undefined
+  const session = useStore(s => s.session)
+  const doc = link.type === 'doc' ? documents.find(d => d.id === link.id && documentRole(d, session)) : undefined
   const issue = link.type === 'issue' ? issues.find(i => i.id === link.id) : undefined
   const gone = link.type === 'doc' && !doc
   const removeAndFocus = (e: MouseEvent<HTMLButtonElement>): void => {
@@ -113,7 +115,7 @@ function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void 
     target?.focus()
     onRemove?.()
   }
-  const label = link.type === 'issue' ? link.id : gone ? 'Document not found' : doc?.title
+  const label = link.type === 'issue' ? link.id : gone ? 'A document you can’t open' : doc?.title
   const [labelRef, cut] = useCut<HTMLSpanElement>()
   return (
     <span className={'ws-lchip' + (gone ? ' wx-gone' : '')}>
@@ -122,7 +124,7 @@ function LinkChip({ link, onRemove }: { link: UpdateLink; onRemove?: () => void 
         : <Tooltip label={cut && label ? label : ''}><a className="ws-lchip-body" href={hrefTo((link.type === 'issue' ? '/issue/' : '/document/') + link.id)} title={issue?.title}>
           <Icon name={link.type === 'issue' ? 'issueChip' : documentMark(doc)} /><span ref={labelRef} className="ws-pill-text">{label}</span>
         </a></Tooltip>}
-      {onRemove && <IconButton size="xs" icon="close" aria-label={'Remove ' + label} onClick={removeAndFocus} />}
+      {onRemove && <IconButton size="xs" icon="close" aria-label={gone ? 'Remove the link to a document you can’t open' : 'Remove ' + label} onClick={removeAndFocus} />}
     </span>
   )
 }
@@ -131,6 +133,7 @@ function AddLink({ target, kind, links, onAdd }: { target: string; kind: string;
   const p = usePopover<HTMLButtonElement>()
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
+  const session = useStore(s => s.session)
   const projects = useStore(s => s.projects)
   const proj = kind === 'project' ? projects.find(x => x.id === target) : null
   const has = (t: UpdateLink['type'], id: string): boolean => links.some(l => l.type === t && l.id === id)
@@ -138,7 +141,7 @@ function AddLink({ target, kind, links, onAdd }: { target: string; kind: string;
     { header: 'Issues' },
     ...issues.filter(i => (!proj || i.project === proj.id) && !has('issue', i.id)).map(i => ({ id: i.id, label: `${i.id}  ${i.title}`, icon: 'issueChip', onSelect: () => onAdd({ type: 'issue', id: i.id }) })),
     { header: 'Documents' },
-    ...documents.filter(d => (!proj || d.project === proj.id || proj.resources?.includes(d.id)) && !has('doc', d.id)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), onSelect: () => onAdd({ type: 'doc', id: d.id }) })),
+    ...documents.filter(d => documentRole(d, session) && (!proj || d.project === proj.id || proj.resources?.includes(d.id)) && !has('doc', d.id)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), onSelect: () => onAdd({ type: 'doc', id: d.id }) })),
   ].filter((it: MenuItem, i: number, a: MenuItem[]) => !(it.header && (!a[i + 1] || a[i + 1]!.header)))
   return (
     <>
