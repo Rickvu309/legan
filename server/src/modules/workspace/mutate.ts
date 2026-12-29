@@ -69,6 +69,12 @@ function withKeptStarts(m: Mutation, stored: Data | null): Mutation {
   return { ...m, data } as Mutation
 }
 
+function isLeftUnchanged(sent: unknown, settled: unknown, stored: Data | null, next: Data | null): boolean {
+  if (!isData(sent) || !isData(settled) || !isDeepStrictEqual(stored, next)) return false
+  const fields = Object.keys(sent)
+  return !fields.length || fields.some(field => !isDeepStrictEqual(sent[field], settled[field]))
+}
+
 function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[], marks: NonNullable<Policy['marks']>): readonly unknown[] | null {
   let kept = items
   for (const [mark, isSet] of Object.entries(marks)) {
@@ -177,6 +183,7 @@ type PendingChange = {
 type BatchEntry =
   | { kind: 'applied'; pending: PendingChange }
   | { kind: 'conflict'; collection: string; id: string }
+  | { kind: 'unchanged'; collection: string; id: string }
   | { kind: 'refused'; outcome: Outcome }
 
 const recordKey = (collection: string, id: string) => `${collection}\0${id}`
@@ -212,7 +219,7 @@ function serverOwnedRepeat(rules: ReadonlyMap<string, Policy>, m: Mutation, stor
 
 function firstOf(row: RememberedRow): Outcome | null {
   if (row.status === 'refused') return refused(row.reason as RefusalReason)
-  if (row.status === 'conflict') return null
+  if (row.status === 'conflict' || row.seq === null) return null
   return { status: 'applied', seq: Number(row.seq), record: { collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: row.op === 'delete' } }
 }
 
@@ -309,7 +316,7 @@ export async function applyBatch(
   for (const m of mutations) {
     const prev = existing.get(m.mutationId)
     if (prev && !personCollections.includes(m.collection)) {
-      if (prev.status === 'conflict') recordKeys.set(recordKey(prev.collection, prev.id), { collection: prev.collection, id: prev.id })
+      if (firstOf(prev) === null) recordKeys.set(recordKey(prev.collection, prev.id), { collection: prev.collection, id: prev.id })
       continue
     }
     if (validate(m) === null) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
@@ -348,6 +355,11 @@ export async function applyBatch(
     return { status: 'conflict', record: row ? toRecord(collection, id, row) : null }
   }
 
+  const currentUnchanged = (collection: string, id: string): Outcome => {
+    const row = recordMap.get(recordKey(collection, id))
+    return row ? { status: 'applied', seq: 0, record: toRecord(collection, id, row) } : refused('not_found')
+  }
+
   for (const m of mutations) {
     const fromDb = existing.get(m.mutationId)
     const fromBatch = inBatch.get(m.mutationId)
@@ -374,7 +386,8 @@ export async function applyBatch(
         results.push({ mutationId: m.mutationId, ...refused('server_owned') })
         continue
       }
-      const first = firstOf(fromDb) ?? currentConflict(fromDb.collection, fromDb.id)
+      const current = fromDb.status === 'applied' ? currentUnchanged : currentConflict
+      const first = firstOf(fromDb) ?? current(fromDb.collection, fromDb.id)
       results.push({ mutationId: m.mutationId, status: 'duplicate', first })
       continue
     }
@@ -388,6 +401,8 @@ export async function applyBatch(
         results.push({ mutationId: m.mutationId, status: 'duplicate', first: dupFirst })
       } else if (fromBatch.kind === 'conflict') {
         results.push({ mutationId: m.mutationId, status: 'duplicate', first: currentConflict(fromBatch.collection, fromBatch.id) })
+      } else if (fromBatch.kind === 'unchanged') {
+        results.push({ mutationId: m.mutationId, status: 'duplicate', first: currentUnchanged(fromBatch.collection, fromBatch.id) })
       } else {
         results.push({ mutationId: m.mutationId, status: 'duplicate', first: fromBatch.outcome })
       }
@@ -459,6 +474,13 @@ export async function applyBatch(
       },
       past,
     }) : decision.data
+    if (by && current && !current.deleted && isLeftUnchanged(m.data, 'm' in settled && settled.m.data, current.data, data)) {
+      const outcome = currentUnchanged(m.collection, m.id)
+      inBatch.set(m.mutationId, { kind: 'unchanged', collection: m.collection, id: m.id })
+      pendingMutations.push({ ...toRemember(m, outcome), seq: null })
+      results.push({ mutationId: m.mutationId, ...outcome })
+      continue
+    }
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)

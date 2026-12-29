@@ -49,10 +49,11 @@ export function inParts(mutations: readonly Mutation[], { known, conflicts, reco
 async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutation[], growing: readonly MutationResult['status'][]): Promise<Sizes> {
   const wellFormed = mutations.filter(m => [m.collection, m.id].every(text => typeof text === 'string' && text.isWellFormed() && !text.includes('\0')))
   const [known, records] = await Promise.all([
-    db.query<{ mutation: string; status: MutationResult['status']; collection: string; id: string; bytes: number }>(
-      `select m.mutation_id as mutation, m.status, m.collection, m.id, coalesce(octet_length(c.data::text), octet_length(r.data::text), 0) as bytes
+    db.query<{ mutation: string; isCurrent: boolean; collection: string; id: string; bytes: number }>(
+      `select m.mutation_id as mutation, told.now as "isCurrent", m.collection, m.id, coalesce(octet_length(c.data::text), octet_length(r.data::text), 0) as bytes
        from workspace_mutations m left join workspace_changes c on c.seq = m.seq
-       left join workspace_records r on m.status = any($3::text[]) and r.account_id = m.account_id and r.collection = m.collection and r.id = m.id
+       cross join lateral (select m.status = any($3::text[]) or (m.status = 'applied' and m.seq is null) as now) as told
+       left join workspace_records r on told.now and r.account_id = m.account_id and r.collection = m.collection and r.id = m.id
        where m.account_id = $1 and m.mutation_id = any($2::text[])`,
       [accountId, mutations.map(m => m.mutationId), growing],
     ),
@@ -65,7 +66,7 @@ async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutat
   ])
   return {
     known: new Map(known.rows.map(row => [row.mutation, row.bytes])),
-    conflicts: new Map(known.rows.filter(row => growing.includes(row.status)).map(row => [row.mutation, keyOf(row.collection, row.id)])),
+    conflicts: new Map(known.rows.filter(row => row.isCurrent).map(row => [row.mutation, keyOf(row.collection, row.id)])),
     records: new Map(records.rows.map(row => [keyOf(row.collection, row.id), row.bytes])),
   }
 }
