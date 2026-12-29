@@ -27,3 +27,15 @@ test('delivery reads the closed pull request number from the runner’s sentence
   const error = template.replace('${plan.pullRequest.number}', '128')
   assert.equal(failureWords({ reason: 'pull_request_closed', error }, place).title, 'Pull request #128 was closed on GitHub')
 })
+
+const refusals = Array.from(source.matchAll(/new Failed\('pull_request_refused', (["`])(.+?)\1\)/g), match => match[2]!)
+for (const opening of [
+  "GitHub's answer about the pull request on ${name}",
+  "The account signed in to gh on this computer can't see ${name}",
+  '${name} has no branch on GitHub yet,',
+  'GitHub took the pull request',
+]) {
+  test(`the runner reports a pull request failure starting with “${opening}”`, () => {
+    assert.ok(refusals.some(message => message.startsWith(opening)))
+  })
+}
