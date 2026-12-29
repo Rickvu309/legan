@@ -17,9 +17,9 @@ const CARDS = 20
 const MOST_VERSIONS = 300
 const PAUSE_MS = 6 * 60 * 60_000
 
-type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: string | null; items: string[] | null; behind: string[] | null; text: string | null; at: Date; own_only: boolean | null; notice: Kind | null }
+type Row = { id: string; author: 'person' | 'legan'; origin: Origin; item_id: string | null; items: string[] | null; behind: string[] | null; text: string | null; at: Date; own_only: boolean | null; used_web: boolean | null; notice: Kind | null }
 
-const COLUMNS = `id, author, origin, item_id, content->'items' as items, content->'behind' as behind, ${SAID_NOW} as text, at, own_only, case when kind = 'notice' and held_back is distinct from 'no_longer_true' then subkind end as notice`
+const COLUMNS = `id, author, origin, item_id, content->'items' as items, content->'behind' as behind, content->'usedWeb' as used_web, ${SAID_NOW} as text, at, own_only, case when kind = 'notice' and held_back is distinct from 'no_longer_true' then subkind end as notice`
 
 async function begunHere(tx: Tx, accountId: AccountId): Promise<(id: string) => boolean> {
   const { rows } = await tx.query<{ id: string }>("select distinct item_id as id from bot_entries where account_id = $1 and author = 'person' and origin = 'own' and item_id is not null", [accountId])
@@ -103,7 +103,7 @@ async function ownChats({ work, ...judges }: Judges & { records: Pick<WorkspaceH
   return new Set(all.every(id => theirs.has(id)) ? own : [])
 }
 
-export async function writePrompt(tx: Tx, { records, documents, work }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; documents: Pick<DocumentsHandle, 'unjudged'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; answered?: { message: string; question: string } | null; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; ownOnly: boolean; behind: string[] }> {
+export async function writePrompt(tx: Tx, { records, documents, work }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'withOrigins' | 'unknownOrigin' | 'madeAgainAt' | 'past' | 'trueSince' | 'everyId' | 'versions'>; documents: Pick<DocumentsHandle, 'unjudged'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo' | 'latest' | 'cleanSessions'> }, accountId: AccountId, turn: { at: Date; zone: string | null; answering: Own[]; carried: string[]; answered?: { message: string; question: string } | null; mayRead: boolean; now: { at: Date; needs: Need[] } | null; questionPrefix: string }): Promise<{ prompt: string; usedWeb: boolean; ownOnly: boolean; behind: string[] }> {
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>(`select 'own' as is, id, at, ${SAID_NOW} as text from bot_entries e where account_id = $1 and id = any($2) order by at, seq`, [accountId, turn.carried])
   const { rows: latest } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and ${stillRecalled('e')} order by at desc, seq desc limit ${RECENT}`, [accountId])
@@ -219,6 +219,7 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
   return {
     behind: await records.withOrigins(accountId, [...behind], { tx }),
     prompt,
+    usedWeb: seen.some(past => past.is === 'legan' && rowOf.get(past)?.used_web === true),
     ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || need.unnamed || namedChats.has(need) || (typeof need.issue === 'string' && theirs.has(need.issue))) && !strangeFacts,
   }
 }

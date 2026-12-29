@@ -77,11 +77,13 @@ const NOT_LAST_WORD = `(exists (select 1 from bot_turn_entries w join bot_entrie
       and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)
       and not exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.belongs_to = q.id)))`
 
+const OWN_PROPOSAL = `q.own_only and q.origin = 'legan' and not (q.content @> '{"usedWeb":true}')`
+
 async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Answered | null> {
   const { rows } = await tx.query<Answered & Asked>(
     `select q.id, split_part(q.key, ':', 2) as turn, q.answer, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
-       when not q.own_only or q.origin <> 'legan' then 'touched'
+       when not (${OWN_PROPOSAL}) then 'touched'
        when not ${stillRecalled('q')} then 'not_recalled'
        when ${NOT_LAST_WORD} then 'not_last_word'
      end as why, not ${NOT_LAST_WORD} as "isLast", coalesce(t.opened, '{}') as opened
@@ -127,7 +129,7 @@ const ANSWER_STANDS = `(q.answer is null or q.answer not like 'ent\\_%' or exist
 export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
   const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
     `select s.had_proposal as had, q.id, s.unhanded or not ${ANSWER_STANDS} as unhanded from bot_steps s
-     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
+     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and ${OWN_PROPOSAL} and q.text <> ''
      where s.account_id = $1 and s.state = 'taken' and exists (
        select 1 from bot_step_entries b join bot_entries m on m.id = b.entry_id where b.step_id = s.id and m.account_id = $1 and m.key = any($2))`,
     [accountId, keys],
@@ -150,7 +152,7 @@ export async function standing(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   const { rows } = await tx.query<{ key: string; had: boolean; id: string | null }>(
     `select m.key, s.had_proposal as had, q.id
      from bot_entries m join bot_step_entries b on b.entry_id = m.id join bot_steps s on s.id = b.step_id and s.account_id = $1
-     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
+     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and ${OWN_PROPOSAL} and q.text <> ''
        and ${ANSWER_STANDS}
      where m.account_id = $1 and m.key = any($2) and s.state = 'taken'`,
     [accountId, works.flatMap(work => work.keys)],
@@ -182,7 +184,7 @@ type Agreed = Asked & { text: string; opened: readonly string[] }
 async function agreedProposals(q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<Agreed[]> {
   return (await q.query<Agreed>(
     `select q.text, q.at, ${notedIn('q')}, t.opened from bot_entries q join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id
-     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and ${ANSWER_STANDS} and q.id in (
+     where q.account_id = $1 and ${OWN_PROPOSAL} and q.text <> '' and ${ANSWER_STANDS} and q.id in (
        select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
        where s.account_id = $1 and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
      order by q.at, q.seq`,

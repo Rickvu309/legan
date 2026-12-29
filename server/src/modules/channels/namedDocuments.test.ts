@@ -878,3 +878,87 @@ for (const [has, isOwn] of [['its own result', true], ['a file of the person', f
   await c.settle()
   assert.equal((await c.work()).length, isOwn ? 1 : 0)
 })
+
+async function writtenRules(t: TestContext, usedWeb: boolean | null, issue = false) {
+  const c = await shop(t)
+  const body = { requestId: 'chairs', sessionId: 'ses-chairs', message: 'Add a rule for chairs.', agent: 'claude', ...(issue && { issueId: 'SHOP-1' }) }
+  const res = await c.app.request(issue ? '/api/runs' : `/api/documents/${SHOP}/ask`, { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  assert.ok(res.ok)
+  const { run } = await c.started()
+  const files = issue ? [] : [await c.computer.upload(run, 'report.md', [...RULES, 'Rule 5. Count the chairs.'].join('\n\n'))]
+  const result = { type: 'done', text: 'I added a rule for chairs.', files, ...(usedWeb !== null && { usedWeb }) }
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, ...result }])).status, 200)
+  await c.settle()
+  return c
+}
+
+for (const source of ['document', 'result', 'title', 'recalled document', 'recalled result'] as const) {
+  for (const [n, usedWeb] of [true, false, null].entries()) {
+    const ask = usedWeb === true && source !== 'title'
+    test(`a yes after the ${source} ${ask ? 'marked as from the web waits for the full request' : `carries the proposal, case ${n + 1}`}`, async t => {
+      const c = await writtenRules(t, usedWeb, source.endsWith('result'))
+      let turn = await c.request('What would you change?')
+      if (source === 'title') assert.match(await turn.use('find_work', { words: 'Shop rules' }), /Shop rules/)
+      else if (source.endsWith('result')) assert.match(await turn.use('read_work', { id: 'SHOP-1' }), /rule for chairs/)
+      else assert.match(await turn.use('read_work', { id: SHOP }), /Count the chairs/)
+      if (source.startsWith('recalled')) {
+        await turn.done('I would combine the two rules about cups.')
+        await c.settle()
+        turn = await c.request('And shorter?')
+        assert.match(turn.run.prompt, /combine the two rules/)
+      }
+      await turn.done('LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?')
+      await c.settle()
+      c.platform.clock.advance(2000)
+      const yes = await c.request('Yes, do exactly that.')
+      if (ask) {
+        assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
+        await yes.done('LEGAN_ASKS: Please write the whole request in one sentence?')
+        assert.match((await c.settle()).join(' '), /whole request/)
+        assert.equal((await c.work()).length, 0)
+        c.platform.clock.advance(2000)
+        const full = await c.request()
+        assert.match(await full.useStep(SHOP), /^Noted/)
+        await full.done()
+      } else {
+        assert.match(await yes.useStep(SHOP), /goes with it/)
+        await yes.done()
+      }
+      await c.settle()
+      assert.deepEqual((await c.started()).view.chosen, ask || source === 'document' ? [SHOP] : [])
+    })
+  }
+}
+
+for (const earlier of [false, true]) test(`an edit that the person asks for in full starts, also on a document made with the web, ${earlier ? 'in an earlier turn' : 'in this turn'}`, async t => {
+  const c = await writtenRules(t, true)
+  let turn = await c.request(earlier ? 'What would you change?' : EDIT)
+  assert.match(await turn.use('read_work', { id: SHOP }), /Count the chairs/)
+  if (earlier) {
+    await turn.done('I would combine the two rules about cups.')
+    await c.settle()
+    turn = await c.request()
+    assert.match(turn.run.prompt, /combine the two rules/)
+  }
+  assert.match(await turn.useStep(SHOP), /^Noted/)
+  await turn.done()
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen], [[SHOP], [SHOP]])
+  assert.match(run.prompt, /take out Rule 3/)
+})
+
+test('a list that shows only a document’s id doesn’t count as reading it', async t => {
+  const c = await writtenRules(t, true)
+  await c.put('issues', 'SHOP-2', { title: 'Ordering', project: null, document: SHOP })
+  const turn = await c.request('What would you change about ordering?')
+  assert.match(await turn.use('read_work', { id: 'SHOP-2' }), /Document: doc-shop/)
+  await turn.done('LEGAN_ASKS: Shall I write a checklist?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  const yes = await c.request('Yes')
+  assert.match(await yes.useStep(), /goes with it/)
+  await yes.done()
+  await c.settle()
+  assert.deepEqual((await c.started()).view.chosen, [])
+})
