@@ -131,7 +131,7 @@ test('a press while the answer about access is on its way builds nothing when it
   assert.deepEqual([page.built(), page.said], [0, [NOT_OPEN]])
 })
 
-test('a press while the answer about access is on its way builds nothing when the lookup fails, also not after Try again', async t => {
+test('a press while the answer about access is on its way builds nothing when the lookup fails, and after Try again only a new press builds', async t => {
   const page = await open(t)
   await page.press()
   await page.lose()

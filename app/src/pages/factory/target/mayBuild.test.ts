@@ -132,7 +132,7 @@ test('A failed access lookup leaves permission unknown and offers a retry', asyn
   assert.deepEqual(seen, [false, true, false, true, false])
 })
 
-test('Build is closed without an answer and after a no, and only a yes opens it', () => {
+test('without an answer and after a no there is a sentence why Build is closed, and after a yes there is none', () => {
   assert.equal(accessReason(null), 'Legan doesn’t know yet whether building is open for your account.')
   assert.equal(accessReason(false), 'Building isn’t open for your account yet.')
   assert.equal(accessReason(true), null)
