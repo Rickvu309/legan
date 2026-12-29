@@ -99,8 +99,7 @@ for (const agent of ['codex', 'grok'] as const) for (const router of [true, fals
   assert.equal(reported.status, 200)
   await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }))
   const run = await onlyRun(s, accountId)
-  const next = router ? 'run it again' : 'send a new message'
-  const offer = `${name} is ready on “CI laptop”. Choose it as your default agent, then stop this work and ${next}.`
+  const offer = `${name} is ready on “CI laptop”. Choose it as your default agent, then stop this work and send a new message.`
   assert.equal(run.queuedReason, offer)
   assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Soạn thư mời họp). ${offer}`])
 })

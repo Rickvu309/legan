@@ -98,6 +98,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   const offer = toChoose?.()
+  if (offer && kind === 'message') return saysChoose(offer)
   if (offer) return saysChoose(offer, builds ? 'build again' : 'stop this work and run it again')
   if (NEEDS[kind]) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
   return { cause: 'agent_not_ready', text: `None of your computers has ${nameOf(agent)} ready. Install it on one and sign in, and the work begins.` }

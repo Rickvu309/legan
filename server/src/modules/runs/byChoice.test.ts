@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AgentId, SourceComputer, SourcePlace, WorkKind } from '../../../../shared/index.ts'
+import type { AgentId, SourceAnswer, SourceComputer, SourcePlace, WorkKind } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import type { Computer } from '../machines/index.ts'
 import { readElsewhere } from './read.ts'
@@ -46,6 +46,18 @@ test('reading: a repository is not read through an agent that a person has to ch
   assert.deepEqual([read('claude'), read('codex')], ['elsewhere', 'computer_not_ready'])
   claudeByChoice(t)
   assert.deepEqual([read('claude'), read('codex')], ['computer_not_ready', 'elsewhere'])
+})
+
+test('the page offers a new message for mail and Telegram and another run for ordinary chat', async t => {
+  onlyByChoice(t, 'codex')
+  const s = await bench({ router: true })
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  await s.poll(desk, [CODEX], [], ONLY_CODEX)
+  for (const [kind, next] of [['message', 'send a new message.'], ['chat', 'run it again.']] as const) {
+    const res = await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind } })
+    assert.equal(res.status, 200)
+    assert.deepEqual(((await res.json()) as SourceAnswer).waiting, { cause: 'agent_not_ready', text: SAYS + next })
+  }
 })
 
 for (const router of [true, false]) {
