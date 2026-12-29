@@ -87,7 +87,7 @@ find-no button ~change role for
 click cell ~@verify-legan.test
 url /person/
 drawn
-find heading ~Owner-
+find heading ~Owner
 find-no button Admin
 go /issues
 press ?
