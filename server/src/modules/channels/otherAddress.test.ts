@@ -76,10 +76,39 @@ test('a reply address of nobody is told to nobody, and a new request from an unk
   assert.deepEqual([texts(c.s), c.mails.map(mail => mail.to)], [[], [OTHER]])
 })
 
+test('an unknown address that answered a result is still answered at the task address the same day', async t => {
+  const c = await mailing(t)
+  await c.started()
+  await c.post('m2', 'Thêm mục tiền cọc.', { from: OTHER, to: await c.s.handle.replyAddress(c.accountId, 'ISS-1') })
+  c.mails.length = 0
+  await c.post('m3', 'Soạn thư mời.', { from: OTHER, subject: 'Thư mời' })
+  assert.deepEqual(c.mails.map(mail => mail.to), [OTHER])
+})
+
+test('a reply from an unknown address to two people is told to both', async t => {
+  const c = await mailing(t)
+  await c.started()
+  const { accountId } = await signIn(c.s, 'binh@example.org')
+  await (await runner(c.s, accountId)).claim()
+  await c.post('b1', 'Soạn thư mời.', { from: 'binh@example.org', subject: 'Thư mời' })
+  await c.post('m2', 'Thêm mục tiền cọc.', { from: OTHER, to: await c.s.handle.replyAddress(c.accountId, 'ISS-1') })
+  c.mails.length = 0
+  await c.post('m3', 'Thêm ngày.', { from: OTHER, to: await c.s.handle.replyAddress(accountId, 'ISS-1') })
+  assert.deepEqual(c.mails.map(mail => mail.to), ['binh@example.org'])
+})
+
 test('a server from before does not take what is told about an unknown address', async t => {
   const c = await mailing(t)
   await c.started()
   await arrives(c.s, 'm2', 'Thêm mục tiền cọc.', { from: OTHER, to: await c.s.handle.replyAddress(c.accountId, 'ISS-1') })
   assert.deepEqual(await c.s.platform.outbox.waiting([TELL_TOPIC]), [])
   assert.deepEqual((await c.s.platform.outbox.waiting<NotTaken>([NOT_TAKEN_TOPIC])).map(one => one.accountId), [c.accountId])
+})
+
+test('an automatic reply first does not keep a later reply from being told', async t => {
+  const c = await afterResult(t)
+  const raw = ['Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com', `From: An <${OTHER}>`, `To: ${c.result.replyTo}`, 'Subject: Re: Hợp đồng thuê', 'Message-ID: <a1@example.com>', 'Auto-Submitted: auto-replied', 'Content-Type: text/plain; charset=utf-8', '', 'Vắng mặt.', ''].join('\r\n')
+  await sendEmail(c.s, Buffer.from(raw), { to: c.result.replyTo ?? '', from: OTHER })
+  await c.reply(OTHER)
+  assert.deepEqual(texts(c.s), [told(OTHER)])
 })

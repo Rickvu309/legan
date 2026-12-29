@@ -54,13 +54,13 @@ async function isFirstToday(tx: Tx, address: string, now: Date): Promise<boolean
 function tellOwner(platform: Platform, accountId: AccountId, address: string, now: Date): Effect {
   return async (tx, inboundId) => {
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:strangers:${accountId}`])
-    const { rowCount } = await tx.query(
-      `select 1 from channels_stranger_replies r where r.replied_at > $2 and r.address <> $3 and exists (
-         select 1 from channels_inbound i where i.account_id = $1 and i.channel = 'email' and i.status = 'held' and i.reason = 'unknown_sender' and i.received_at > $2
-           and i.payload#>>'{parsed,from,address}' = r.address) order by r.address limit $4`,
-      [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), address, STRANGERS_A_DAY],
+    const { rows } = await tx.query<{ address: string }>(
+      `select distinct payload#>>'{parsed,from,address}' as address from channels_inbound
+       where account_id = $1 and channel = 'email' and status = 'held' and reason = 'unknown_sender' and received_at > $2 and id <> $3
+         and payload#>>'{parsed,from,address}' is not null and jsonb_array_length(coalesce(payload#>'{parsed,automatic}', '[]')) = 0`,
+      [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), inboundId],
     )
-    if (rowCount < STRANGERS_A_DAY && (await isFirstToday(tx, address, now))) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies NotTaken)
+    if (rows.length < STRANGERS_A_DAY && !rows.some(row => row.address === address)) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies NotTaken)
   }
 }
 
