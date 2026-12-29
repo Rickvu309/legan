@@ -90,13 +90,13 @@ export function createRunner({
   const lifetime = new AbortController()
   let woke = new AbortController()
   const journals = home.journals
-  let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
+  let agents = Array.isArray(state.agents) ? state.agents.map(agent => KNOWN_EVERYWHERE.includes(agent.id) ? agent : { ...agent, held: true }) : null
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
   const signedIn = async signal => {
-    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home, signal }) })))
+    const found = await Promise.all(Object.keys(AGENTS).filter(agent => isKnown({ agent })).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home, signal }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
@@ -441,6 +441,7 @@ export function createRunner({
 
   function prepare(run) {
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    if (needsAgentHere(run) && agents.some(a => a.id === run.agent && !a.version)) return void openAgent(run.agent).then(() => prepare(run))
     const wide = needsAgentHere(run) ? agentFolderProblem(run.agent, commands[run.agent]) : folderProblem()
     if (wide) return dispatch(run, { type: 'fail', error: wide.error, ...(run.job && { reason: wide.problem === 'own_folder' ? 'account_folder' : 'computer_folder' }) })
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
@@ -1092,7 +1093,7 @@ export function createRunner({
     gathering.asked = asked.catch(() => {})
     let fresh
     try {
-      fresh = await probeAgents(commands, home.tasks)
+      fresh = await probeAgents(commands, home.tasks, { open: agent => isKnown({ agent }) })
     } catch (error) {
       release()
       throw error
@@ -1100,8 +1101,8 @@ export function createRunner({
     const known = new Map((agents ?? []).map(a => [a.id, a.models]))
     learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
     void Promise.race([asked, pause(GATHER_MS)]).then(release)
-    log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
-    for (const said of new Set([folderProblem(), ...agents.map(a => agentFolderProblem(a.id, commands[a.id]))].filter(Boolean).map(({ error }) => error))) log(said)
+    const open = sayAgents()
+    for (const said of new Set([folderProblem(), ...open.map(a => agentFolderProblem(a.id, commands[a.id]))].filter(Boolean).map(({ error }) => error))) log(said)
     learnModels(fresh, turn).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
   }
 
@@ -1110,8 +1111,41 @@ export function createRunner({
     if (turn === gathering.turn) learned(found)
   }
 
+  function sayAgents() {
+    const open = agents.filter(a => !a.held)
+    log(`Agents on this computer: ${open.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
+    return open
+  }
+
+  const opening = new Map()
+  function openAgent(id) {
+    if (!opening.has(id)) opening.set(id, learnAgent(id).finally(() => opening.delete(id)))
+    return opening.get(id)
+  }
+
+  async function learnAgent(id) {
+    void accounts.checkOne(id)
+    const found = await probeAgents({ [id]: commands[id] }, home.tasks).catch(error => {
+      log(`Couldn't check ${AGENTS[id].name} on this computer: ${error.message}`)
+      return []
+    })
+    learned(agents.flatMap(a => a.id === id ? found : [a]))
+    if (!lifetime.signal.aborted) sayAgents()
+  }
+
+  function openKnown() {
+    if (lifetime.signal.aborted) return
+    for (const { id } of (agents ?? []).filter(a => a.held && isKnown(a))) void openAgent(id)
+  }
+
   function learned(list) {
-    agents = list
+    const before = new Map((agents ?? []).map(a => [a.id, a]))
+    agents = list.map(a => {
+      const was = before.get(a.id)
+      if (!a.held || !was) return a
+      return !was.held && isKnown(a) ? was : { ...was, ...a }
+    })
+    openKnown()
     if (lifetime.signal.aborted) return
     snapshot()
     refreshPoll()
@@ -1185,7 +1219,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(isKnown).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, ...agent }) => agent)
     const agentsHeld = agents?.filter(agent => !isKnown(agent)).map(({ id }) => id)
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
@@ -1313,7 +1347,10 @@ export function createRunner({
       }
       hub.heard(answer?.hub, asked)
       sourcesOpen = answer?.sources === true
-      if (Array.isArray(answer?.agents)) knownThere = new Set([...KNOWN_EVERYWHERE, ...answer.agents])
+      if (Array.isArray(answer?.agents)) {
+        knownThere = new Set([...KNOWN_EVERYWHERE, ...answer.agents])
+        openKnown()
+      }
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
   }

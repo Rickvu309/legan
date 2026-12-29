@@ -347,7 +347,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now, ticks = () => performance.now() }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, clock = Date.now, ticks = () => performance.now() }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -409,31 +409,38 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     onKey()
   }
 
-  async function checkAll() {
+  async function checkAll(only) {
     await learnKey()
-    marked = markedAt(home)
-    doubted = false
-    const stamp = settingsStamp()
-    if (stamp !== settings) settingsAt = ticks()
-    settings = stamp
+    if (!only) {
+      marked = markedAt(home)
+      doubted = false
+      const stamp = settingsStamp()
+      if (stamp !== settings) settingsAt = ticks()
+      settings = stamp
+    }
     const began = kept
-    const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
+    const found = await Promise.all(Object.keys(SIGN_IN).filter(agent => only ? agent === only : open(agent)).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
     for (const [agent, seen] of found) heed(agent, seen)
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
 
+  const saysProblem = error => log(`Couldn't check the accounts on this computer: ${error.message}`)
+
   function check() {
-    checking ??= checkAll()
-      .catch(error => log(`Couldn't check the accounts on this computer: ${error.message}`))
-      .finally(() => {
-        checking = null
-        const first = !settled
-        settled = true
-        if (first) onChange()
-      })
+    checking ??= checkAll().catch(saysProblem).finally(() => {
+      checking = null
+      const first = !settled
+      settled = true
+      if (first) onChange()
+    })
     return checking
+  }
+
+  async function checkOne(agent) {
+    await checking
+    await checkAll(agent).catch(saysProblem)
   }
 
   return {
@@ -442,6 +449,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     left: () => Object.entries(left).flatMap(([agent, { fingerprint, windows }]) =>
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
+    checkOne,
     async problem(agent, sent, signal) {
       if (!sent) return null
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal })
