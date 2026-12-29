@@ -397,8 +397,10 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   prompt = prompt.slice(prompt.indexOf('\\n\\n') + 2)
   ${SAY}
   if (prompt.includes('[copy]')) { begin(); write('c1', 'copy.md', prompt); say([prompt, ...opened].join('|')); return end('end_turn') }
-  if (resume && prompt.includes('[gone]')) {
-    const message = 'No session found with ID: ' + resume + ". Sessions saved to the session registry weren't searched."
+  const talk = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+  if (!resume) fs.mkdirSync(talk, { recursive: true })
+  if (!fs.existsSync(talk)) {
+    const message = process.env.GROK_SESSION_REGISTRY === '0' ? 'Session does not exist locally (session registry is disabled by GROK_SESSION_REGISTRY)' : 'No session found with ID: ' + resume + ". Sessions saved to the session registry weren't searched."
     out({ type: 'error', message }); console.error('Error: ' + message); process.exitCode = 1; return
   }
   if (prompt.includes('[mute]') && !fs.existsSync(${JSON.stringify(join(dir, 'spoke'))})) { fs.writeFileSync(${JSON.stringify(join(dir, 'spoke'))}, ''); setInterval(() => {}, 1000); return }

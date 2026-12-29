@@ -7,7 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
-import { grokHome } from '../grok-home.mjs'
+import { UNUSED_DAYS, grokHome, removeUnused } from '../grok-home.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { fakeGrok as account } from './fake-grok.mjs'
@@ -220,6 +220,33 @@ test('a run whose runner is killed ends with it and leaves only its conversation
   assert.equal(next.status, 'done')
 })
 
+test('what the program noted of the account is gone after an end, after the program was killed, and after its runner was killed and started again', UNIX, async t => {
+  const ctx = await withGrok(t)
+  const { dir, home, backend } = ctx
+  const at = join(home.home, 'grok')
+  const holding = () => ['conversations', 'runs'].filter(name => existsSync(join(at, name))).flatMap(name => readdirSync(join(at, name), { recursive: true, withFileTypes: true })).filter(one => one.isFile() && readFileSync(join(one.parentPath, one.name), 'utf8').includes('made-up-user')).map(({ name }) => name).sort()
+  const NOTED = ['experiments_remote.json', 'unified.jsonl']
+  const cli = programs(t, ctx)
+  const first = cli()
+  const begin = (prompt, folder) => backend.queueRun({ agent: 'grok', mode: 'work', prompt, folder })
+  for (const [prompt, status] of [['Write', 'done'], ['the first [killed]', 'failed']]) {
+    const run = begin(prompt, status)
+    await backend.settled(run.id)
+    assert.deepEqual([run.status, holding()], [status, []], prompt)
+  }
+  const run = begin('[wait]', 'cut')
+  await eventually(() => calls(dir, 'grok').length === 3, 'the call')
+  const { pid } = calls(dir, 'grok')[2]
+  await eventually(() => holding().length === 2, 'the notes of the program')
+  assert.deepEqual(holding(), NOTED)
+  first.kill('SIGKILL')
+  await once(first, 'exit')
+  await eventually(() => !alive(pid), 'the program to end with its runner')
+  cli()
+  await backend.settled(run.id)
+  await eventually(() => !holding().length, 'the notes to be gone')
+})
+
 test('a chat whose runner was killed is gone from the computer once a runner has started again', UNIX, async t => {
   const ctx = await withGrok(t)
   const { dir, home, backend } = ctx
@@ -323,11 +350,21 @@ test('after a program that died in the middle of an answer, the next message sta
   assert.deepEqual(readFileSync(join(records, file), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ type }) => type === 'user').map(({ content }) => content[0].text.trim()), ['the first [killed]', 'the second'])
 })
 
-test('a conversation that is gone is reported as its own reason', UNIX, async t => {
+test('a conversation that is gone, also one removed after a month, is reported as its own reason and as nothing else', UNIX, async t => {
   const { start, run } = await withGrok(t)
   start()
-  const { events } = await run({ prompt: '[gone]', folder: 'gone', resumeSessionId: OLD })
+  const { events } = await run({ prompt: 'and on', folder: 'gone', resumeSessionId: OLD })
   assert.deepEqual([types(events), events.at(-1).reason], [['failed'], 'conversation_gone'])
+  const first = await run({ prompt: 'Write', folder: 'old' })
+  const resumeSessionId = first.events[0].sessionId
+  assert.equal((await run({ prompt: 'and on', folder: 'old', resumeSessionId })).events.at(-1).type, 'done')
+  for (const words of ['Session does not exist locally (a setting)', `No session found with ID: ${resumeSessionId}`]) {
+    const said = await run({ prompt: `[say]${JSON.stringify({ lines: [{ type: 'text', data: words }, { type: 'error', message: 'It broke.' }], stderr: 'Error: It broke.\n', code: 1 })}`, folder: 'old', resumeSessionId })
+    assert.deepEqual([said.events.at(-1).type, said.events.at(-1).reason === 'conversation_gone'], ['failed', false], words)
+  }
+  for (const day of [UNUSED_DAYS + 1, UNUSED_DAYS + 2.1]) await removeUnused({ now: Date.now() + day * 24 * 60 * 60 * 1000 })
+  const late = await run({ prompt: 'and on', folder: 'old', resumeSessionId })
+  assert.deepEqual([types(late.events), late.events[0].reason], [['failed'], 'conversation_gone'])
 })
 
 test('work that Grok Build can’t do yet starts nothing and names what to choose', UNIX, async t => {
