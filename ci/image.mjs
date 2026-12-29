@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -24,6 +24,26 @@ function docker(args, { input, allowFail = false } = {}) {
   const r = spawnSync('docker', args, { encoding: 'utf8', input, maxBuffer: 2 ** 26 })
   if (r.status !== 0 && !allowFail) throw new Error(`docker ${args.join(' ')} exited ${r.status}\n${(r.stderr || r.stdout).trim()}`)
   return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() }
+}
+
+function dockerBuild() {
+  const args = ['build', '--quiet', '--build-arg', `LEGAN_VERSION=${version}`, '--tag', tag, join(root, 'server')]
+  const start = performance.now()
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    let err = ''
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', chunk => { out += chunk })
+    child.stderr.on('data', chunk => { err += chunk })
+    child.on('error', reject)
+    child.on('close', code => {
+      const seconds = (performance.now() - start) / 1000
+      if (code !== 0) reject(new Error(`docker ${args.join(' ')} exited ${code}\n${(err || out).trim()}`))
+      else resolve(seconds)
+    })
+  })
 }
 
 const jsonLines = text => text.split('\n').flatMap(line => {
@@ -63,10 +83,22 @@ const pgScript = (file, args = [], env = []) =>
 const sql = query => docker(['exec', ...pgEnv.flatMap(e => ['-e', e]), pg, 'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c', query]).out
 
 async function main() {
-  await step('build', () => {
-    docker(['build', '--quiet', '--build-arg', `LEGAN_VERSION=${version}`, '--tag', tag, join(root, 'server')])
-    return `version ${version}`
-  })
+  const building = dockerBuild()
+  try {
+    await step('postgres', async () => {
+      docker(['network', 'create', run])
+      docker(['run', '--detach', '--name', pg, '--network', run, '-e', 'POSTGRES_USER=postgres', '-e', 'POSTGRES_PASSWORD=image-check', '-e', 'POSTGRES_DB=railway', '-e', 'PGDATA=/var/lib/postgresql/data/pgdata', POSTGRES_IMAGE])
+      await until('postgres ready', 90, () => sql('select 1') === '1')
+      return sql('show server_version').split(' ')[0]
+    })
+  } catch (error) {
+    await building.catch(() => {})
+    throw error
+  }
+  const buildSeconds = await building
+  const buildLine = `pass  ${'build'.padEnd(22)}  ${buildSeconds.toFixed(1)}s  version ${version}`
+  steps.push(buildLine)
+  console.log(buildLine)
 
   await step('image contents', () => {
     const [config] = JSON.parse(docker(['image', 'inspect', tag]).out)
@@ -81,13 +113,6 @@ async function main() {
     ].join('; ')]).out.split('\n')
     assert.deepEqual(probe, ['v24.24.0', '1000', 'no-embedded-postgres', '0', 'has-setpriv', `/data/files ${version}`])
     return 'node v24.24.0, uid 1000, no dev dependencies, no tests'
-  })
-
-  await step('postgres', async () => {
-    docker(['network', 'create', run])
-    docker(['run', '--detach', '--name', pg, '--network', run, '-e', 'POSTGRES_USER=postgres', '-e', 'POSTGRES_PASSWORD=image-check', '-e', 'POSTGRES_DB=railway', '-e', 'PGDATA=/var/lib/postgresql/data/pgdata', POSTGRES_IMAGE])
-    await until('postgres ready', 90, () => sql('select 1') === '1')
-    return sql('show server_version').split(' ')[0]
   })
 
   await step('pre-deploy migrate', () => {
