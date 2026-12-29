@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { parseCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
+import { ImportEncodingError, parseCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -125,4 +125,36 @@ test('a creation date Legan can’t read leaves the issue without one and is cou
   assert.equal(skipped.length, 0)
   assert.equal(undated, 4)
   assert.deepEqual(importedIssues(state, ready, 'me').map(i => 'createdAt' in i), Array(4).fill(false))
+})
+
+test('UTF-8 with or without a mark keeps Vietnamese letters', () => {
+  for (const mark of ['', '\uFEFF']) {
+    assert.deepEqual(parseCsv(new TextEncoder().encode(mark + 'Title,Owner\nĐề,Nguyên')), [['Title', 'Owner'], ['Đề', 'Nguyên']])
+  }
+})
+
+test('Excel Unicode Text uses the mark to read both byte orders and tabs', () => {
+  const text = '\uFEFFTitle\tOwner\r\nĐề\tNguyên'
+  for (const little of [true, false]) {
+    const data = new DataView(new ArrayBuffer(text.length * 2))
+    for (let i = 0; i < text.length; i++) data.setUint16(i * 2, text.charCodeAt(i), little)
+    assert.deepEqual(parseCsv(new Uint8Array(data.buffer)), [['Title', 'Owner'], ['Đề', 'Nguyên']])
+  }
+})
+
+test('an invalid Windows byte or broken UTF-16 stops import before any row is used', () => {
+  const windows = [...new TextEncoder().encode('Title\nValid\nNguy'), 0xea, 0x6e]
+  for (const bytes of [windows, [0xff, 0xfe, 0x41], [0xfe, 0xff, 0x41], [0xff, 0xfe, 0, 0xd8], [0xfe, 0xff, 0xd8, 0]]) {
+    assert.throws(() => parseCsv(new Uint8Array(bytes)), ImportEncodingError)
+  }
+})
+
+test('empty and mark-only files still have no rows', () => {
+  for (const bytes of [[], [0xef, 0xbb, 0xbf], [0xff, 0xfe], [0xfe, 0xff]]) {
+    assert.deepEqual(parseCsv(new Uint8Array(bytes)), [])
+  }
+})
+
+test('a literal question mark is valid UTF-8 and stays in the imported name', () => {
+  assert.deepEqual(parseCsv(new TextEncoder().encode('Title\nNguy?n')), [['Title'], ['Nguy?n']])
 })

@@ -4,7 +4,7 @@ import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { stamped, whenText } from '../../lib/when.ts'
-import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
+import { ImportEncodingError, parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
@@ -79,14 +79,25 @@ export function ImportPage() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
   const fileRef = useRef<HTMLInputElement>(null)
+  const dismissError = useRef<ReturnType<typeof toast>>(undefined)
+  useEffect(() => () => dismissError.current?.(), [])
   const teamName = teamLabel(teams, job?.team)
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
+    dismissError.current?.()
     let rows
-    try { rows = parseCsv(await f.text()) } catch (err) { toast(errorText(err)); return }
+    try {
+      rows = parseCsv(new Uint8Array(await f.arrayBuffer()))
+    } catch (err) {
+      if (!fileRef.current?.isConnected) return
+      if (err instanceof ImportEncodingError) {
+        dismissError.current = toast(err.message, { tone: 'error', duration: Infinity, replaceKey: fileRef })
+      } else toast(errorText(err))
+      return
+    }
     if (!fileRef.current?.isConnected) return
     if (rows.length < 2) { toast('That file has no rows to import'); return }
     update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1) } })
@@ -125,7 +136,7 @@ export function ImportPage() {
           {available('integrations') && <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>}
           {available('localWorkspace') && <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>}
         </SettingsCard>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
+        <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
       </SettingsSection>
     </Page>
   )
@@ -234,8 +245,9 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
       issues: [...issues, ...state.issues],
       importJob: { ...job, created: job.created + issues.length, total: job.total + issues.length, skipped: job.skipped.filter(row => !needsOwner(row)) },
     })
-    logAudit(me().id, `Imported ${count} corrected rows from ${job.file}`)
-    toast(`${count} corrected row${count === 1 ? '' : 's'} imported`)
+    const corrected = `${count} corrected row${count === 1 ? '' : 's'}`
+    logAudit(me().id, `Imported ${corrected} from ${job.file}`)
+    toast(`${corrected} imported`)
     close()
   }
   return (
