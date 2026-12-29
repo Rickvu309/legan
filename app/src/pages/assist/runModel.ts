@@ -94,7 +94,12 @@ function keptModel(target: Target, agent: AgentId, model: string | null | undefi
 export const chosenModel = (target: Target, agent: AgentId, model: string | null | undefined): Runs =>
   modelsOf(target, agent).find(m => m.value === model) ?? keptModel(target, agent, model) ?? modelOf(!knowsAgent(agent) && model ? { ...target, models: { ...target.models, [agent]: model } } : target, agent)
 
-export const modelRows = (target: Target, id: AgentId, agent: AgentId, runs: Runs): Runs[] => (knowsAgent(id) ? modelsOf(target, id) : [id === agent ? runs : modelOf(target, id)])
+export function modelRows(target: Target, id: AgentId, agent: AgentId, runs: Runs): Runs[] {
+  if (!knowsAgent(id)) return [id === agent ? runs : modelOf(target, id)]
+  const offered = modelsOf(target, id)
+  const kept = id === agent && !offered.some(m => m.value === runs.value) ? keptModel(target, id, runs.value) : null
+  return kept ? [...offered, kept] : offered
+}
 
 export function sentModel({ target, agentIds }: { target: Target; agentIds: readonly AgentId[] }, agent: AgentId, runs: Runs): string | null {
   if (!knowsAgent(agent)) return runs.value === 'default' ? null : runs.value

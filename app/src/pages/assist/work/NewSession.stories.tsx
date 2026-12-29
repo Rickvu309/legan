@@ -2085,6 +2085,7 @@ export const ChosenAgentReplacedByHand: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Choose another agent' }))
     const menu = within(await screen.findByRole('menu', { name: 'Model' }))
     await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
+    await expect(menu.getAllByRole('menuitemradio', { checked: true }).map(row => row.textContent)).toEqual(['GPT-6 Luna'])
     await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Opus' }))
     await expect(await canvas.findByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
     await waitFor(() => expect(canvas.queryByRole('button', { name: 'Choose another agent' })).toBeNull())

@@ -23,8 +23,8 @@ import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { norm } from './snippet.ts'
 import { historyPage, panelHistory } from './panelHistory.ts'
-import { pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
-import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
+import { chosenModel, modelRows, pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
+import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkPick, useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
@@ -408,7 +408,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
-    options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
+    options: modelRows(target, choice.agent, choice.agent, chosenModel(target, choice.agent, choice.model)).map(m => ({ value: m.value, label: m.short ?? m.label, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
   return { ...choice, touched: touched(choice, own), ready, pill, uses, unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
