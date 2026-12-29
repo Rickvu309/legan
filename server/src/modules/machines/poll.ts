@@ -3,6 +3,7 @@ import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../..
 import { cut } from '../../platform/index.ts'
 import { readableAccounts } from './accounts.ts'
 import { readableLeft } from './left.ts'
+import type { ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { readableNetwork } from './network.ts'
@@ -76,7 +77,7 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
 export const pollBody = (loopback: boolean) => z.object({
-  agents: z.array(agentSchema).max(10).transform(agents => agents.filter(({ version, problem }) => version !== null || problem !== 'missing')),
+  agents: z.array(agentSchema).max(10),
   agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
@@ -98,4 +99,4 @@ export const pollBody = (loopback: boolean) => z.object({
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 
-export type Report = z.output<ReturnType<typeof pollBody>>
+export type Report = z.output<ReturnType<typeof pollBody>> & { missing?: ComputerAgent[]; open: (agent: string) => boolean }

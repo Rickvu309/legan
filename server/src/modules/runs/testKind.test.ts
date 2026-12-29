@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, SourcePick } from '../../../../shared/index.ts'
+import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO } from './testing/router.ts'
 
@@ -97,6 +98,18 @@ for (const [name, { given, ask, gives }] of Object.entries(CASES)) {
     assert.deepEqual({ asked, started }, { asked: gives(s), started: gives(s) })
   })
 }
+
+test('another agent that can test, set for builds with a hub, is told to test with its own account', async t => {
+  const { can } = LIST.codex
+  t.after(() => void Object.assign(LIST.codex, { can }))
+  Object.assign(LIST.codex, { can: { ...can, agentTests: true } })
+  const s = await world()
+  const source = (await s.joinHub()).replace('claude', 'codex')
+  await s.set({ routes: { build: { agent: 'codex', source, model: null } } })
+  const { asked, started } = await s.both(null, source)
+  const told = ITS_OWN.map(text => text.replace('Claude Code', 'Codex'))
+  assert.deepEqual({ asked, started }, { asked: told, started: told })
+})
 
 test('a second test of the same run looks at what is set now, not at what the first one ran on, asked or started', async () => {
   const s = await world()

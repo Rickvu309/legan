@@ -4,6 +4,7 @@ import { identity, type IdentityHandle } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
+import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
@@ -39,7 +40,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'agent_not_open'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -67,14 +68,16 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Recor
 
 type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>
 
-export type Policy = { owner: string; reads: Reads; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
+type Refuses = (tx: Tx, accountId: AccountId, id: string, before: Readonly<Record<string, unknown>> | null, next: Readonly<Record<string, unknown>>) => Promise<{ reason: RefusalReason; text: string } | null>
+
+export type Policy = { owner: string; reads: Reads; refuses?: Refuses; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
 
 type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
-  mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
-  mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
+  mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx; page?: PageAgents }): Promise<MutationResult[]>
+  mutateInParts(accountId: AccountId, mutations: readonly Mutation[], page?: PageAgents): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
@@ -149,9 +152,9 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
           for (const handler of deletedHandlers) await handler(tx, accountId, issues)
-        }))
+        }, options.page))
       },
-      mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
+      mutateInParts: (accountId, mutations, page) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part, page && { page })),
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
       everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
@@ -170,7 +173,7 @@ export const workspace: Module<WorkspaceHandle> = {
       },
       policy(collection, policy) {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
-        rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
+        rules.set(collection, { owner: policy.owner, reads: registeredReads(collection, policy.reads), ...(policy.refuses && { refuses: policy.refuses }), ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
       },
       onIssuesDeleted: handler => void deletedHandlers.push(handler),
       async issue(accountId, id, options = {}) {

@@ -30,8 +30,8 @@ test('a computer may report the accounts, addresses and plans of a listed agent 
   assert.deepEqual(answers(agent => readableLeft([{ agent, window: 'five_hour', used: 10, resetsAt: null, agoMs: 0 }]).length), [1, 1, 0, 0])
 })
 
-test('only Claude Code without a fingerprint is told apart by its address, so a report without one takes nothing away', () => {
-  assert.deepEqual(answers(agent => 'address' in (followSignIn({ choice: 'on', connected: account(agent, null) }, account(agent)).connected ?? {})), [true, false, false, false])
+test('without a fingerprint, only Claude Code is told apart by its address, and a sign-in of an agent that is not listed changes nothing', () => {
+  assert.deepEqual(answers(agent => 'address' in (followSignIn({ choice: 'on', connected: account(agent, null) }, account(agent)).connected ?? {})), [true, false, true, true])
 })
 
 test('an agent that is not listed never passes as new enough', () => {

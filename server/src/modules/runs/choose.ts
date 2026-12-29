@@ -5,8 +5,9 @@ import { isHubKey, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
+import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_UNKNOWN, isAddress, saysWaiting, waitsForUnknown, type ToChoose } from './waits.ts'
+import { AGENT_UNKNOWN, isAddress, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -19,13 +20,13 @@ const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'messag
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off', 'hub_limit'])
 
 const program = z.enum(AGENT_IDS)
-const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish() }
+const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish(), chosen: z.literal(true).optional() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
 
 const blockedAt = ({ blocked, knowModes }: Known, modes: boolean, { machine, agent }: SourcePlace) =>
-  blocked.get(`${machine}/${agent}`) ?? (modes && !knowModes.has(machine) ? 'runner_outdated' : undefined)
+  blocked.get(`${machine}/${agent}`) ?? (modes && !knowModes.has(`${machine}/${agent}`) ? 'runner_outdated' : undefined)
 
 const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false): RuleFacts => ({
   starter,
@@ -37,13 +38,11 @@ const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false):
 export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
 const accountAt = (place: SourcePlace | undefined): string | null => (place?.hub === undefined ? place?.own.split('/')[0] ?? null : place.own)
 
-const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
+const REFUSED: Record<Exclude<Refusal, 'cannot_start' | 'only_its_own_account' | 'needs_claude' | 'agent_not_for_builds' | 'account_not_lent'>, string> = {
   agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
   machine_unknown: 'That computer can’t use this account. Choose another computer, then send it again.',
-  needs_claude: 'This works with Claude Code only. Choose Claude Code, then send it again.',
-  only_its_own_account: 'An agent tests only with the Claude Code account of the computer that built the attempt. Sign in to it there, then try again.',
 }
 
 type Visible = Known & { ownComputers: Known['computers'] }
@@ -76,8 +75,8 @@ const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
 const unpicked = ({ agent, prefer, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, before: Bound, starter: string, given: Known, { modes = false, outside = false, label = null }: { modes?: boolean; outside?: boolean; label?: string | null } = {}): Look {
-  const unknown = waitsForUnknown(before.agent)
-  if (unknown) return { source: before.source, label, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null }, bound: before, hubEnded: false, waiting: unknown }
+  const barred = waitsForAgent(before.agent, kind)
+  if (barred) return { source: before.source, label, machine: null, lender: null, because: null, waits: { state: 'no_place', computer: null }, bound: before, hubEnded: false, waiting: barred }
   const known = visibleTo(kind, starter, given)
   const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const bound = ended ? unpicked(before) : before
@@ -86,10 +85,20 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
   return { ...placed, bound, hubEnded: known.ended(placed.source), ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known, outside) }
 }
 
-function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
+function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Known) {
+  if (refused === 'agent_not_for_builds') return { reason: refused, text: notForBuilds(named ?? ''), machine: null, account: null }
+  const hub = hubRefusal(asked.pick?.source)
+  if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const pickedAgent = picked[0]?.agent ?? asked.pick?.agent
-  if (refused !== 'cannot_start') return { reason: refused, text: refused === 'needs_claude' && asked.kind === 'test' ? `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}` : REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
+  if (refused === 'account_not_lent') return { reason: refused, text: `Legan can’t lend a ${nameOf(named ?? '')} account yet, ${picked[0] ? `so only builds on ${picked[0].machineName} can use this account. Build there, or choose another account.` : 'so choose another account.'}`, machine: null, account: null }
+  const textOf = (why: keyof typeof REFUSED | 'only_its_own_account' | 'needs_claude'): string => {
+    if (why === 'only_its_own_account') return `An agent tests only with the ${nameOf(pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent)} account of the computer that built the attempt. Sign in to it there, then try again.`
+    if (why !== 'needs_claude') return REFUSED[why]
+    if (asked.kind === 'test') return `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}`
+    return onlyWith(namesOf(USES[asked.kind] ?? 'documents'))
+  }
+  if (refused !== 'cannot_start') return { reason: refused, text: textOf(refused), machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
   const agent = pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent

@@ -207,7 +207,7 @@ async function person(t: TestContext, thread?: 'on') {
     return turnId && prompt ? { id: turnId, prompt } : null
   }
   const answer = async (turnId: string, text: string) => {
-    await s.platform.db.tx(tx => s.conversation.ended(tx, accountId, turnId, { state: 'done', text }))
+    await s.platform.db.tx(tx => s.conversation.ended(tx, accountId, turnId, { state: 'done', text }, 'claude'))
     await settleAll(s)
   }
   return { s, accountId, headers, computer, write, issues, turn: start, answer, history: () => history(s, headers) }

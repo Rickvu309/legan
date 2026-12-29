@@ -8,12 +8,11 @@ const GROK_BUILD = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: 
 const signIn = account('grok', null, { method: 'grok.com', fingerprint: 'b'.repeat(64) })
 
 for (const router of [true, false]) test(`${router ? 'with the rule on' : 'with ROUTER=off'} Grok Build gets a person’s own work, and never work with text from someone else`, async () => {
-  const s = await bench({ router })
-  await s.platform.db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
+  const s = await bench({ router, grokBuild: 'open' })
   const desk = await s.computer('Desk')
   const beat = async (running: string[] = []) => (await s.poll(desk, [signIn], running, [...AGENTS, GROK_BUILD], { version: LIST.grok.runsFrom })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   await beat()
-  const withGrok = router ? { pick: { agent: 'grok' as const } } : { agent: 'grok' as const }
+  const withGrok = router ? { pick: { agent: 'grok' as const, chosen: true as const } } : { agent: 'grok' as const }
   const collection: string = 'issues'
   await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'mail', op: 'put', collection, id: 'MAIL', data: { title: 'From a client', outside: true } }])
 

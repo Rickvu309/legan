@@ -127,6 +127,9 @@ const schema = z.object({
   S3_REGION: z.string().min(1).default('auto'),
   DECK_ENGINE: z.enum(['on', 'off']).default('on'),
   ROUTER: z.enum(['on', 'off']).default('on'),
+  GROK_BUILD: z.enum(['off', 'list', 'on']).default('off'),
+  GROK_BUILD_ACCOUNTS: workspaceIds,
+  GROK_BUILD_OPENS: optionalText.pipe(z.iso.datetime({ offset: true }).refine(value => Number.isFinite(Date.parse(value)) && !/\.\d{4}/.test(value), 'must be a time with a zone and at most milliseconds').optional()),
   OWN_SOURCES: z.enum(['off', 'list', 'on']).default('off'),
   OWN_SOURCES_ACCOUNTS: workspaceIds,
   DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(2),
@@ -142,6 +145,7 @@ const schema = z.object({
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
 })
+  .refine(e => e.GROK_BUILD !== 'on' || Boolean(e.GROK_BUILD_OPENS), { path: ['GROK_BUILD_OPENS'], message: 'required when GROK_BUILD is on' })
   .refine(e => Boolean(e.RESEND_API_KEY) === Boolean(e.MAIL_FROM), { path: ['MAIL_FROM'], message: 'set RESEND_API_KEY and MAIL_FROM together, or neither' })
   .refine(e => !e.TASK_EMAIL_FROM || Boolean(e.RESEND_API_KEY), { path: ['TASK_EMAIL_FROM'], message: 'needs RESEND_API_KEY and MAIL_FROM' })
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
@@ -212,6 +216,7 @@ export type Config = {
   router: boolean
   runnerHost: { name: string; told: boolean } | null
   hub: HubConfig
+  openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
   ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
@@ -272,6 +277,11 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     router: e.ROUTER === 'on',
     runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
+    async openAgents(workspace, createdSince) {
+      const listed = e.GROK_BUILD !== 'off' && e.GROK_BUILD_ACCOUNTS.has(workspace)
+      const open = listed || (e.GROK_BUILD === 'on' && !!e.GROK_BUILD_OPENS && await createdSince(new Date(e.GROK_BUILD_OPENS)))
+      return agent => agent !== 'grok' || open
+    },
     ownSourcesFor: { mode: e.OWN_SOURCES, accounts: e.OWN_SOURCES_ACCOUNTS },
     s3:
       e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_ID && e.S3_SECRET_ACCESS_KEY

@@ -2,12 +2,14 @@ import { createHmac } from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
+import { pageAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
+import { changeFor, recordFor, resultFor } from './forPage.ts'
 import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
-import { readLatestSeq } from './read.ts'
+import { readAgentsNamed, readLatestSeq } from './read.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -37,8 +39,8 @@ function cursor(value: string | undefined): number {
   return Number(value)
 }
 
-function etagOf(key: string, workspace: string, person: string, seq: number) {
-  const input = JSON.stringify(['legan.workspace.snapshot', 1, workspace, person, seq])
+function etagOf(key: string, workspace: string, person: string, seq: number, agents: string | null) {
+  const input = JSON.stringify(['legan.workspace.snapshot', 2, workspace, person, seq, agents])
   const tag = createHmac('sha256', key).update(input).digest().subarray(0, 16).toString('base64url')
   return `W/"${seq}-${tag}"`
 }
@@ -50,25 +52,35 @@ function matchesEtag(header: string, target: string, legacy: number | null): boo
   })
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection'>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection, openAgents }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection' | 'openAgents'>) {
+  async function openTo(page: PageAgents, reader: Parameters<IdentityHandle['openAgents']>[0]) {
+    const isOpen = page.key === null ? () => true : await openAgents(reader)
+    return { open: page.open(isOpen), closed: page.closed(isOpen) }
+  }
+
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
-    const owner = person === accountId
+    const page = pageAgents(c)
+    const { open, closed } = await openTo(page, { workspace: accountId, person })
+    const sameCopy = page.sameCopy && (c.req.header('x-legan-copy-closed') ?? '') === closed.join()
+    const copyKey = closed.length ? `${page.key}/${closed.join()}` : page.key
+    const byNumber = person === accountId && (page.key === null || sameCopy)
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
-    const after = owner && afterParam ? cursor(afterParam) : null
+    const after = byNumber && afterParam ? cursor(afterParam) : null
     c.header('cache-control', 'no-store')
-    if (key && (owner || !afterParam) && (ifNoneMatch || after !== null)) {
+    if (key && (byNumber || !afterParam) && (ifNoneMatch || after !== null)) {
       const seq = await readLatestSeq(platform.db, accountId, person)
-      const etag = etagOf(key, accountId, person, seq)
-      if (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, owner ? seq : null))) {
+      const etag = etagOf(key, accountId, person, seq, copyKey)
+      const sameByNumber = byNumber && (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)))
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (sameCopy || (await readAgentsNamed(platform.db, accountId, person)).every(page.shows)))) {
         return c.body(null, 304, { etag })
       }
     }
     const snapshot = await ws.snapshot(accountId, person)
-    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq))
-    return c.json(snapshot)
+    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq, copyKey))
+    return c.json({ ...snapshot, records: snapshot.records.flatMap(record => recordFor(record, page, open) ?? []), ...(closed.length > 0 && { closed }) })
   })
 
   app.get('/sync/project-history', async c => {
@@ -90,9 +102,10 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
       const body = MutationBody.parse(raw)
       try {
-        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[])
+        const page = pageAgents(c)
+        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[], page)
         if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
-        return c.json({ results })
+        return c.json({ results: results.map(result => resultFor(result, page)) })
       } catch (error) {
         if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
         throw error
@@ -102,15 +115,18 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
 
   app.post('/issues/:id/web', async c => {
     const accountId = await requireAccount(c)
-    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+    return c.json({ issue: recordFor(await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())), pageAgents(c)) })
   })
 
   app.get('/sync/stream', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
+    const page = pageAgents(c)
+    const { open, closed } = await openTo(page, { workspace: accountId, person })
+    if ((c.req.query('closed') ?? closed.join()) !== closed.join()) return new Response('event: resync\ndata: {}\n\n', { status: 200, headers: STREAM_HEADERS })
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person)
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person, change => changeFor(change, page, open))
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }
