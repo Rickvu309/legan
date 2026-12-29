@@ -118,6 +118,29 @@ export const OnADeck: Story = {
   },
 }
 
+export const InLayout: Story = {
+  ...page('/document', { setup: () => brief()() + '?view=layout' }),
+  name: 'A marked document in Layout view has the row above its first page',
+  play: async ({ canvasElement }) => {
+    const shown = await row()
+    await waitFor(() => expect(canvasElement.querySelector('.dl-sheet')!.getBoundingClientRect().top).toBeGreaterThanOrEqual(shown.getBoundingClientRect().bottom))
+  },
+}
+
+export const Writing: Story = {
+  ...page('/document', { setup: brief() }),
+  name: 'The row stays while a person writes in a marked document',
+  play: async () => {
+    const shown = await row()
+    const { top } = shown.getBoundingClientRect()
+    const block = await screen.findByText('The supplier can deliver on Monday and asks for a named contact.', { selector: '[data-block]' })
+    await userEvent.click(block)
+    await userEvent.keyboard('Our note. ')
+    await waitFor(() => expect(block).toHaveTextContent('Our note.'))
+    expect((await row()).getBoundingClientRect().top).toBe(top)
+  },
+}
+
 const issue = () => getState().issues[0]!
 
 export const WithAnIssue: Story = {
