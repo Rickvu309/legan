@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asGrok, beatWithGrok, GROK, GROK_BUILD, grokAccount, grokBench, saysPlainly, WITH_GROK } from './testing/grok.ts'
+import { asGrok, beatWithGrok, choosing, GROK, GROK_BUILD, grokAccount, grokBench, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, AGENTS, MARK } from './testing/router.ts'
 
 for (const router of [true, false]) {
@@ -88,7 +88,7 @@ for (const router of [true, false]) for (const { id: usual, other, name } of PRO
       assert.equal((await s.run(id)).agent, usual)
     }
     const goesOnceChosen = async () => {
-      const { id } = await s.start({ agent: GROK })
+      const { id } = await s.start(choosing(router))
       assert.equal((await beat()).find(run => run.id === id)?.agent, GROK, 'the same computer gets work for which Grok Build is chosen')
     }
     return { s, desk, running, beat, staysWithUsual, goesOnceChosen }

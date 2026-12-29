@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import type { AgentId, WorkSpec } from '../../../../../shared/index.ts'
+import { AGENTS as LIST } from '../../../platform/agents/agentList.ts'
 import { HttpError, type Db } from '../../../platform/index.ts'
 import type { RunView, StartInput } from '../index.ts'
 import { AGENTS, account, bench, REPO, type Paired } from './router.ts'
@@ -10,6 +11,9 @@ export const GROK_BUILD = { id: GROK, name: 'Grok Build', version: '1.0.121', mo
 export const WITH_GROK = [...AGENTS, GROK_BUILD]
 export const grokAccount = () => account(GROK, null, { method: 'grok.com', fingerprint: 'b'.repeat(64) })
 
+export const CLICKED = { chosen: true } as const
+export const choosing = (router: boolean) => (router ? { pick: { agent: GROK, ...CLICKED } } : { agent: GROK })
+
 type Bench = Awaited<ReturnType<typeof bench>>
 
 const untilTheMigration = (db: Db) => db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
@@ -17,7 +21,9 @@ const untilTheMigration = (db: Db) => db.query('alter table runs_runs drop const
 export async function grokBench(options: Parameters<typeof bench>[0] = {}) {
   const s = await bench(options)
   await untilTheMigration(s.platform.db)
-  return s
+  const poll: typeof s.poll = (on, accounts, running, agents, more = {}) =>
+    s.poll(on, accounts, running, agents, { ...(agents?.some(agent => (agent as { id?: unknown }).id === GROK) && { version: LIST.grok.runsFrom }), ...more })
+  return { ...s, poll }
 }
 
 export async function asGrok(db: Db, runId: string, source: string | null = null): Promise<void> {

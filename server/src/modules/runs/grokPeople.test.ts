@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asGrok, beatWithGrok, GROK, grokBench, outcomeOf, saysPlainly } from './testing/grok.ts'
+import { asGrok, beatWithGrok, choosing, CLICKED, GROK, grokBench, outcomeOf, saysPlainly } from './testing/grok.ts'
 import { newAccount } from './testing/setup.ts'
 
 const THEIRS = 'Mira’s Studio'
@@ -31,7 +31,7 @@ test('each of two people’s work for Grok Build goes to their own computer and 
   const colleague = newAccount()
   const [mine, theirs] = [await s.computer('Mine'), await s.computer(THEIRS, undefined, undefined, colleague)]
   for (const on of [mine, theirs]) await beatWithGrok(s, on)
-  const [own, other] = [await s.start({ pick: { agent: GROK } }), await s.start({ pick: { agent: GROK }, startedBy: colleague })]
+  const [own, other] = [await s.start(choosing(true)), await s.start({ ...choosing(true), startedBy: colleague })]
   for (const [on, run] of [[theirs, other], [mine, own]] as const) {
     assert.deepEqual((await beatWithGrok(s, on)).map(({ id, agent }) => [id, agent]), [[run.id, GROK]])
     assert.equal((await s.run(run.id)).choice?.source, (await s.keyOf(on, GROK)).source)
@@ -43,7 +43,7 @@ test('a pick of somebody else’s Grok Build account or computer is refused, and
   const [mine, theirs] = [await s.computer('Mine'), await s.computer(THEIRS, undefined, undefined, newAccount())]
   for (const on of [mine, theirs]) await beatWithGrok(s, on)
   const { source } = await s.keyOf(theirs, GROK)
-  for (const pick of [{ source }, { source, machine: theirs.machineId }, { agent: GROK, machine: theirs.machineId }]) {
+  for (const pick of [{ source, ...CLICKED }, { source, machine: theirs.machineId, ...CLICKED }, { agent: GROK, machine: theirs.machineId, ...CLICKED }]) {
     await assert.rejects(s.start({ pick }), { status: 403, code: 'not_your_source' })
     const { sentence } = await outcomeOf(s, s.start({ pick }))
     saysPlainly(sentence)

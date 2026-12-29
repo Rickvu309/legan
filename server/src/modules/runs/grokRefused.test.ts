@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, HubReport } from '../../../../shared/index.ts'
-import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
-import { agentsStored, asGrok, beatWithGrok, buildWith, GROK, grokAccount, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
+import { agentsStored, asGrok, beatWithGrok, buildWith, choosing, CLICKED, GROK, grokAccount, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, MARK, SHARED, type Paired } from './testing/router.ts'
 
 const HUB_REPORT: HubReport = { address: '100.64.0.9:47820', version: '0.2.40', accounts: ['anthropic', 'responses'].map(form => ({ id: `acc-${form}`, label: 'Work key', kind: 'key', form, on: true })), callers: [] } as HubReport
@@ -13,7 +12,7 @@ async function joinedBench(router: boolean) {
   open.add(s.person.accountId)
   const desk = await s.pair(s.person.accountId, 'Desktop')
   const laptop = await s.pair(s.person.accountId, 'Laptop')
-  const beat = async (on: Paired) => (await s.poll(on, [], [], WITH_GROK, { version: HUB_JOBS_FROM, hub: { rev: null, state: on === desk ? HUB_REPORT : null } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  const beat = async (on: Paired) => (await s.poll(on, [], [], WITH_GROK, { hub: { rev: null, state: on === desk ? HUB_REPORT : null } })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   for (const on of [desk, laptop]) await beat(on)
   const ok = async (method: string, path: string, init: object) => {
     const res = await s.request(method, path, init)
@@ -35,7 +34,7 @@ for (const router of [true, false]) {
     const desk = await s.computer('Desk')
     await beatWithGrok(s, desk)
     await putIssue(s, 'MKT-1', { outside: true })
-    const answer = await s.post('/api/runs', { sessionId: 'ses-new', issueId: 'MKT-1', message: 'Go on', ...(router ? { pick: { agent: GROK } } : { agent: GROK }) })
+    const answer = await s.post('/api/runs', { sessionId: 'ses-new', issueId: 'MKT-1', message: 'Go on', ...choosing(router) })
     const ended = answer.body.run && await s.run(answer.body.run.id)
     if (ended) assert.equal(ended.state, 'failed')
     const code = answer.body.error?.code ?? ended?.reason
@@ -61,7 +60,7 @@ for (const router of [true, false]) {
     const s = await grokBench({ router })
     const desk = await s.computer('Desk')
     await beatWithGrok(s, desk)
-    const { state, sentence } = await outcomeOf(s, s.start({ mode: 'chat', ...(router ? { pick: { agent: GROK } } : { agent: GROK }) }))
+    const { state, sentence } = await outcomeOf(s, s.start({ mode: 'chat', ...choosing(router) }))
     assert.ok(['refused', 'failed'].includes(state), `the turn is ${state}`)
     saysPlainly(sentence)
     assert.match(sentence, /Grok Build/)
@@ -83,7 +82,7 @@ for (const router of [true, false]) {
 
   test(`${name}: a hub is refused for Grok Build when work is sent there, and the hub’s Claude Code doesn’t get it`, async () => {
     const { s, laptop, beat, hub } = await joinedBench(router)
-    const { state, sentence } = await outcomeOf(s, s.start({ pick: { source: hub, machine: laptop.machineId } }))
+    const { state, sentence } = await outcomeOf(s, s.start({ pick: { source: hub, machine: laptop.machineId, ...CLICKED } }))
     assert.ok(['refused', 'failed'].includes(state), `the work is ${state}`)
     saysPlainly(sentence)
     assert.match(sentence, /Grok Build/)
@@ -136,7 +135,7 @@ test('a build is refused for Grok Build when it is to use the account of another
   const [studio, laptop] = [await s.computer('Studio'), await s.computer('Laptop')]
   await beatWithGrok(s, studio, [], { proxy: { address: '100.64.0.9:47810', name: null } })
   const { id, source } = await s.keyOf(studio, GROK)
-  const { state, sentence } = await outcomeOf(s, s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId } }))
+  const { state, sentence } = await outcomeOf(s, s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId, ...CLICKED } }))
   assert.ok(['refused', 'failed'].includes(state), `the build is ${state}`)
   saysPlainly(sentence)
   assert.match(sentence, /Grok Build/)
