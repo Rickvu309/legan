@@ -938,7 +938,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
       return { code, said: said.join('\n'), took: performance.now() - from }
     }
     const on = await cmd('on', 5000, () => proxy.live({ pid: process.pid, address: '100.64.1.2:47810' }))
-    assert.deepEqual([on.code, /The proxy is on at 100\.64\.1\.2:47810/.test(on.said)], [0, true], on.said)
+    assert.deepEqual([on.code, /The proxy is on at 100\.64\.1\.2:47810\. .*Your sign-ins aren’t copied to them\.$/.test(on.said)], [0, true], on.said)
     const held = await cmd('off', 600)
     assert.deepEqual([held.code, held.took >= 600], [1, true], held.said)
     const off = await cmd('off', 5000, () => proxy.live(null))
