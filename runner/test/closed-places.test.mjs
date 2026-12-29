@@ -13,7 +13,7 @@ import { fakeAgent, lentCodex as lentCheck } from './fake-agents.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' }
-const OWN = { LEGAN_HOME: 'runner.json', CLAUDE_CONFIG_DIR: '.credentials.json', CODEX_HOME: 'auth.json' }
+const OWN = { LEGAN_HOME: 'runner.json', CLAUDE_CONFIG_DIR: '.credentials.json', CODEX_HOME: 'auth.json', GROK_HOME: 'auth.json' }
 const BLOCKED_FOR_CLAUDE = ['/home', '/Users', '/root', '/mnt', '/media', '/srv', '/Volumes']
 
 function computer(t, platform = 'linux') {
@@ -33,8 +33,8 @@ function computer(t, platform = 'linux') {
     rmSync(dir, { recursive: true, force: true })
   })
   const put = path => { mkdirSync(join(dir, path, '..'), { recursive: true }); writeFileSync(join(dir, path), 'made up'); return join(dir, path) }
-  for (const path of ['people/me/.claude/.credentials.json', 'people/me/.claude.json', 'people/me/.codex/auth.json', 'people/me/.legan/runner.json', 'disk/bin/tool', 'system/bin/tool', 'system/always/tool', 'more/tool', 'work/code/a', 'work/tmp/a', 'work/home/a']) put(path)
-  withEnv(t, { HOME: join(dir, 'people/me'), LEGAN_HOME: join(dir, 'people/me/.legan'), CLAUDE_CONFIG_DIR: join(dir, 'people/me/.claude'), CODEX_HOME: join(dir, 'people/me/.codex') })
+  for (const path of ['people/me/.claude/.credentials.json', 'people/me/.claude.json', 'people/me/.codex/auth.json', 'people/me/.grok/auth.json', 'people/me/.legan/runner.json', 'people/me/.legan/grok/config.toml', 'disk/bin/tool', 'system/bin/tool', 'system/always/tool', 'more/tool', 'work/code/a', 'work/tmp/a', 'work/home/a']) put(path)
+  withEnv(t, { HOME: join(dir, 'people/me'), LEGAN_HOME: join(dir, 'people/me/.legan'), CLAUDE_CONFIG_DIR: join(dir, 'people/me/.claude'), CODEX_HOME: join(dir, 'people/me/.codex'), GROK_HOME: join(dir, 'people/me/.grok') })
   return { dir, put, at: path => join(dir, path) }
 }
 
@@ -107,7 +107,7 @@ for (const [platform, system] of PLATFORMS) for (const [kind, opens] of Object.e
     const kept = here.put(`${place}/${file}`)
     withEnv(t, { [name]: here.at(place) })
     const open = opens(toolFolders([here.at('disk'), here.at('more')]), here)
-    for (const path of [kept, ...['.claude/.credentials.json', '.codex/auth.json', '.legan/runner.json'].map(own => here.at(`people/me/${own}`))]) assert.equal(open(path), false, 'open')
+    for (const path of [kept, ...['.claude/.credentials.json', '.codex/auth.json', '.grok/auth.json', '.legan/runner.json', '.legan/grok/config.toml'].map(own => here.at(`people/me/${own}`))]) assert.equal(open(path), false, 'open')
     for (const path of ['more/tool', 'system/bin/tool']) assert.equal(open(here.at(path)), true, 'a neighbour is closed')
   })
 }
@@ -118,7 +118,7 @@ for (const [platform, system] of PLATFORMS) for (const [kind, lent] of Object.en
   withEnv(t, { [name]: here.at(place) })
   for (const kept of [() => here.at(`${place}/${file}`), () => here.put(`${place}/${file}`)]) for (const folder of [here.at('work/code'), here.at('people/me/.legan/lent/one')]) {
     const { opens, writes } = lent(here, folder, program)
-    for (const path of [kept(), ...['.claude/.credentials.json', '.codex/auth.json', '.legan/runner.json'].map(own => here.at(`people/me/${own}`))]) assert.equal(opens(path), false, path)
+    for (const path of [kept(), ...['.claude/.credentials.json', '.codex/auth.json', '.grok/auth.json', '.legan/runner.json', '.legan/grok/config.toml'].map(own => here.at(`people/me/${own}`))]) assert.equal(opens(path), false, path)
     assert.equal(writes(join(folder, 'a')), true, 'its own folder')
     if (kind === 'Codex') assert.deepEqual(['system/always/tool', 'system/bin/tool'].map(path => opens(here.at(path))), [true, platform === 'darwin'], 'its neighbours')
     if (kind === 'Codex' && name === 'CODEX_HOME' && place.startsWith('system/')) assert.equal(opens(program), true, 'its own program')
@@ -307,6 +307,7 @@ const GIVEN = { 'the home folder': 'people/me', 'the folder above the home folde
 for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries(GIVEN)) for (const [name, kinds, files] of [
   ['CLAUDE_CONFIG_DIR', ['Codex', 'checks', 'install'], ['.credentials.json', 'settings.json', '.claude.json', 'projects/one']],
   ['CODEX_HOME', ['Claude', 'checks', 'install'], ['auth.json', 'config.toml', 'sessions/one']],
+  ['GROK_HOME', ['Claude', 'Codex', 'checks', 'install'], ['auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml', 'sessions/one']],
 ]) test(`what goes on while ${name} is ${where} on ${system} can't read that sign-in, and still reads its own work`, UNIX, t => {
   const here = computer(t, platform)
   const program = here.put('people/me/.codex/packages/release/codex')
@@ -579,8 +580,18 @@ test('a linked home folder works the same for commands on Linux', UNIX, t => {
 for (const [platform, system] of PLATFORMS) test(`a sign-in that isn't there yet is closed by its name in the home folder and above it on ${system}`, UNIX, t => {
   const here = computer(t, platform)
   here.put('people/me/.legan/work/one/a')
-  for (const [name, place, files] of [['CODEX_HOME', 'people', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people', ['.credentials.json', 'settings.json', '.claude.json']], ['CODEX_HOME', 'people/me', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people/me', ['.credentials.json', 'settings.json', '.claude.json']]]) {
-    withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), [name]: here.at(place) })
+  for (const [name, place, files] of [['CODEX_HOME', 'people', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people', ['.credentials.json', 'settings.json', '.claude.json']], ['CODEX_HOME', 'people/me', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people/me', ['.credentials.json', 'settings.json', '.claude.json']], ...['people', 'people/me'].map(place => ['GROK_HOME', place, ['auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml']])]) {
+    withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), GROK_HOME: here.at('people/me/.grok'), [name]: here.at(place) })
     for (const file of files) for (const [kind, opens] of Object.entries(KINDS)) assert.equal(opens([], here)(here.at(`${place}/${file}`)), false, `${kind}: ${place}/${file}`)
   }
+})
+
+const SIGNED_IN = { 'where it usually is': ['people/me/.grok/auth.json', {}], 'in a moved folder': ['system/always/grok/auth.json', { GROK_HOME: 'system/always/grok' }], 'named by itself': ['system/always/kept.json', { GROK_AUTH_PATH: 'system/always/kept.json' }] }
+for (const [platform, system] of PLATFORMS) for (const [kind, opens] of Object.entries({ ...KINDS, 'a lent Codex': (_, here) => lentCodex(here, here.at('work/code')).opens, 'a lent Claude Code': (_, here) => lentClaude(here, here.at('work/code')).opens })) for (const [where, [file, names]] of Object.entries(SIGNED_IN)) test(`${kind} on ${system} can't read the sign-in of Grok Build ${where}, its locks or the home that Legan makes for it`, UNIX, t => {
+  const here = computer(t, platform)
+  const kept = [file, `${file}.lock`, `${file}.commit.lock`, 'people/me/.legan/grok/config.toml', 'people/me/.legan/grok/hooks/legan.json'].map(here.put)
+  withEnv(t, Object.fromEntries(Object.entries(names).map(([name, path]) => [name, here.at(path)])))
+  const open = opens(toolFolders([here.at('more')]), here)
+  assert.deepEqual(kept.filter(open), [])
+  if (KINDS[kind]) assert.equal(open(here.at('system/always/tool')), true, 'its neighbour')
 })

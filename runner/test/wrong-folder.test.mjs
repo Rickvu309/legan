@@ -48,6 +48,18 @@ for (const [name, agent] of Object.entries(NAMES)) test(`${name} is refused as t
   assert.deepEqual(words(), [null, null, null], 'not set')
 })
 
+test('GROK_HOME is refused in the same places, and only for Grok Build', UNIX, t => {
+  const { at } = person(t)
+  for (const [place, wanted] of [['people/me', 'own_folder'], ['link', 'own_folder'], ['people', 'own_folder'], ['srv/grok', undefined]]) {
+    withEnv(t, { GROK_HOME: at(place) })
+    assert.deepEqual([folderProblem('grok')?.problem, ...words()], [wanted, null, null, null], place)
+  }
+  assert.match((withEnv(t, { GROK_HOME: at('people/me') }), folderProblem('grok').error), /^GROK_HOME on this computer is set to your home folder\. .* it starts none with Grok Build here\./)
+  withEnv(t, { GROK_HOME: at('system') })
+  assert.deepEqual(words(), Array(3).fill('system_folder'))
+  withEnv(t, { GROK_HOME: at('people/me/.grok') })
+})
+
 test('on a Mac the home folder is the home folder in any case of its letters', UNIX, t => {
   const { at } = person(t)
   const { platform } = process

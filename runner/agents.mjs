@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { devNull, homedir, hostname, version as osVersion } from 'node:os'
@@ -7,13 +8,20 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
+import { OLDEST_GROK, grokDefaultModel, grokReason, grokStillLooks, grokThere, grokUse, grokVersion, probeGrok, probeGrokSoon } from './grok-account.mjs'
+import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
+import { openGrokHome } from './grok-home.mjs'
+import { NOT_CHECKED, forgetConversation, keptAnswer, keptLastAsked, keptRequest, keptTrouble } from './grok-session.mjs'
+import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
+import { grokPrompt, isSigned } from './grok-prompt.mjs'
+import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
-import { hiding, redact } from './redact.mjs'
+import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -90,9 +98,72 @@ const claudeEnv = () => ({
   CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING: process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING ?? '1',
 })
 
+const GROK_READS = ['read_file', 'list_dir', 'grep', 'todo_write']
+const GROK_WRITES = ['search_replace', 'write']
+
+export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [] }) {
+  const searches = web && !closed
+  return [
+    '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
+    '--tools', [...GROK_READS, ...(closed ? [] : GROK_WRITES), ...(searches ? ['web_search'] : [])].join(','),
+    ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []), ...fence,
+  ]
+}
+
+async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, signal }) {
+  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, signed: isSigned(prompt), model, web: web && !closed, closed, signal })
+  return { newSession, env, fence, close, clears, place }
+}
+
+const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
+
+const GROK_UNHELD = {
+  words: /^(?:warning: Deny rule .* matches no path|Error: --deny )/m,
+  failure: { error: 'Legan can’t keep Grok Build inside the folder of this work on this computer, so Legan stopped the work. Choose another agent.', reason: 'sandbox_unavailable' },
+}
+
+const GROK_SHUT_OUT = 'Grok Build couldn’t write files in the folder of this work. Start the work again. If it happens again, choose another agent.'
+
+const GROK_GOES_ON = {
+  prompt: 'Your last answer in this conversation was cut off, and you have been started again. The request above, your finished steps and the files in this folder all stand. Only the sentence you were writing is lost. Look at what is done, do not do any of it a second time, and finish the request. If a step may have changed something outside this folder, read how it is now before you do it again. Do not mention the break, unless you can’t tell whether a step was done. Then say which one.',
+  failure: { error: 'The Grok Build sign-in on this computer ran out while Legan worked, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_signed_out' },
+  refusal: { error: 'Grok Build’s service refused the sign-in on this computer, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_expired' },
+  unclear: { error: 'The Grok Build sign-in on this computer expired or was refused, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Send your request again.' },
+  lastAsked: (home, sessionId) => sessionId ? keptLastAsked(home, sessionId) : -1,
+  requestIs: grokRequestIs,
+}
+
+function grokRequestIs({ home, sessionId, last, said, answering, resumed }) {
+  const found = keptRequest(home, sessionId, last, said)
+  if (found !== 'missing') return found
+  if (answering) return 'unclear'
+  try {
+    if (!resumed) forgetConversation(home, sessionId)
+    return found
+  } catch {
+    return 'unclear'
+  }
+}
+
+function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
+  const home = reach.env?.GROK_HOME
+  if (outcome?.type === 'done') {
+    const whole = parse.whole(keptAnswer(home, sessionId))
+    const text = whole ?? `${outcome.text}\n\n${NOT_CHECKED}`
+    Object.assign(outcome, { text: withoutNoQuestion(text) })
+    return text
+  }
+  if (outcome?.type === 'failed' && (!outcome.reason || outcome.reason === 'source_unreachable')) {
+    const cause = keptTrouble(home, sessionId, since)
+    Object.assign(outcome, grokReason(cause, { source }) ?? (grokServiceFailed(cause) && { error: grokTrouble(cause, source) }))
+  }
+  return null
+}
+
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -105,7 +176,7 @@ export function toolsOf(run, server) {
 }
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
-const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0' }
+const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0', grok: OLDEST_GROK }
 const OLDEST_CODEX_ON_MAC = '0.156.0'
 const oldestOf = agent => agent === 'codex' && process.platform === 'darwin' ? OLDEST_CODEX_ON_MAC : OLDEST_IN_FOLDER[agent]
 const OLDEST_BUILDER = '2.1.341'
@@ -151,7 +222,8 @@ const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 
 export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
-  if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
+  if (chat && agent === 'codex') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
+  if (agent === 'grok' && process.platform === 'win32') return `Legan doesn’t work with ${name} on Windows. Choose another agent on this computer.`
   if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${oldestOf(agent)} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()
@@ -267,7 +339,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     const { code, signal: killedBy, error, left } = await drained(kept)
     signal.removeEventListener('abort', kept.stop)
     if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
-    if (error) throw new Error(`Couldn't start ${name}: ${error}`)
+    if (error) throw new Error(`Couldn't start ${name}: ${shownError(error, { secrets })}`)
     return { code, signal: killedBy, stderr, left }
   }
 }
@@ -280,7 +352,7 @@ const MAX_MODELS = 50
 const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
 export function invalidRun(run, secrets) {
-  if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code or Codex.'
+  if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code, Codex or Grok Build.'
   if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${firstPart(redact(String(run.model), secrets), 40)}" is not a model name.`
   if (run.resumeSessionId != null && !(typeof run.resumeSessionId === 'string' && SESSION_ID.test(run.resumeSessionId))) return 'The session to resume has an id that is not valid.'
   if (typeof run.prompt !== 'string' || !run.prompt.trim()) return 'The run has no request.'
@@ -298,6 +370,7 @@ export function agentFolderProblem(agent, command = agent) {
   if (process.platform === 'win32') return null
   const found = folderProblem(agent)
   if (found) return found
+  if (AGENTS[agent].probe) return null
   const place = agent === 'codex' && leganInCodexPlace()
   if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or ${givesFolder(place)}` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
@@ -307,10 +380,17 @@ export function agentFolderProblem(agent, command = agent) {
   return { problem: own ? 'own_folder' : 'system_folder', error: folderSaid(name, own ? agent : null, AGENTS[agent].name, 'a folder that holds too many other files') }
 }
 
-export async function probeAgents(commands, scratch) {
-  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck }]) => {
+export async function probeAgents(commands, scratch, { open = () => true, whole = false, wallProblem } = {}) {
+  const agents = await Promise.all(Object.entries(AGENTS).map(async ([id, { name, defaultModel, signInCheck, probe, wholeProbe, wall, versionOf }]) => {
     if (!commands[id]) return null
+    if (!open(id)) return process.platform !== 'win32' && grokThere(commands[id]) ? { id, name, held: true } : null
     await mkdir(scratch, { recursive: true })
+    const shut = wall && await (wallProblem ?? wall)()
+    if (shut) {
+      const version = await versionOf(commands[id], grokFolder(scratch))
+      return version ? { id, name, version, model: defaultModel, problem: shut.problem } : null
+    }
+    if (probe) return ownProbe({ id, name, model: defaultModel }, await (whole ? wholeProbe : probe)({ command: commands[id], scratch: grokFolder(scratch) }))
     const [versionOut, sandbox, signedOut] = await Promise.all([
       quiet(commands[id], ['--version']),
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
@@ -325,8 +405,22 @@ export async function probeAgents(commands, scratch) {
   return agents.filter(Boolean)
 }
 
+const grokFolder = scratch => join(scratch, '..', 'grok')
+
+function ownProbe(agent, found) {
+  if (!found) return null
+  const { models = [], problem, ...seen } = found
+  const known = models.filter(name => MODEL.test(name)).slice(0, MAX_MODELS)
+  const wrong = agentFolderProblem(agent.id)?.problem ?? problem
+  return { ...agent, ...seen, ...(wrong && { problem: wrong }), ...(known.length && { models: known }) }
+}
+
 export async function withModels(commands, agents, scratch, { timeout = MODEL_LIST_MS, signal } = {}) {
-  return Promise.all(agents.map(async ({ models: _old, ...agent }) => {
+  const late = Object.keys(AGENTS).filter(id => commands[id] && AGENTS[id].probing?.(commands[id]))
+  const found = await Promise.all(late.map(async id => ownProbe({ id, name: AGENTS[id].name, model: AGENTS[id].defaultModel }, await AGENTS[id].wholeProbe({ command: commands[id], scratch: grokFolder(scratch) }))))
+  const seen = [...agents.filter(({ id }) => !late.includes(id)), ...found.filter(Boolean)]
+  return Promise.all(seen.map(async ({ models: old, ...agent }) => {
+    if (AGENTS[agent.id].probe) return { ...agent, ...(old && { models: old }) }
     const models = agent.ownProvider ? [] : await modelsOf(commands[agent.id], AGENTS[agent.id], scratch, timeout, signal)
     return { ...agent, ...(models.length && { models }) }
   }))

@@ -119,6 +119,25 @@ test('a repository in a folder with an odd name, and a worktree of it, are copie
   assert.equal(run(folder, 'rev-parse', done.evidence.branch), done.evidence.head)
 })
 
+test('the last words of a build are shown without a path, an address or a key, and its reason is found in the whole of them', UNIX, async t => {
+  const b = await builder(t)
+  const said = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
+  const shown = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
+  const inside = words => `out({ type: 'result', subtype: 'success', is_error: true, result: ${JSON.stringify(words)} })`
+  const beside = words => `console.error(${JSON.stringify(words)}); process.exitCode = 1`
+  for (const [i, [prompt, error, reason]] of [
+    [beside(said), shown, undefined],
+    [inside(said), shown, undefined],
+    [beside(`${said} sandbox required but unavailable`), /did not run\. could not read \[path\] for \[address\] at \[address\] x-api-key: \[redacted\] sandbox required/, 'sandbox_unavailable'],
+    [inside("'/srv/lan Failed to authenticate. API Error: 401 made up'"), /was refused/, 'account_expired'],
+  ].entries()) {
+    const last = await b.last(b.order(prompt, { attempt: i + 1 }))
+    assert.deepEqual([last.type, last.reason], ['failed', reason], last.error)
+    if (typeof error === 'string') assert.equal(last.error, error)
+    else assert.match(last.error, error)
+  }
+})
+
 test('the same attempt given out twice never moves the first one’s branch or folder', UNIX, async t => {
   const b = await builder(t)
   const first = (await b.last(b.order(FIX))).evidence
