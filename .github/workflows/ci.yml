@@ -952,6 +952,10 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: node ci/halt.mjs report
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: halt-failures
 
   ci:
     if: always()
