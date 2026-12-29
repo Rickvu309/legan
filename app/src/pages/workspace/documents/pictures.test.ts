@@ -6,7 +6,7 @@ import { blockLines, sameBlocks } from './documentBlocks.ts'
 import { documentContent } from './documentPages.ts'
 import { createEditHistory } from './editHistory.ts'
 import { kindOf, turnedJpeg } from './pictureFile.ts'
-import { boxOf, filled, sentOf, withWaiting } from './pictures.ts'
+import { boxOf, filled, isUnkept, sentOf, withWaiting } from './pictures.ts'
 import { htmlToBlocks, pictureHtml } from './richText.ts'
 
 const p = (id: string, text = id): Block => ({ id, type: 'p', text })
@@ -49,6 +49,14 @@ test('a copied picture comes back from the clipboard with its file, words and si
   assert.deepEqual(htmlToBlocks(`<p>Before</p><figure>${pictureHtml(shown)}</figure><p>After</p>`).map(b => b.type), ['p', 'picture', 'p'])
   assert.deepEqual(htmlToBlocks(`<table><tr><td>Cell${pictureHtml(shown)}</td></tr></table>`).map(b => b.type), ['table', 'picture'])
   assert.deepEqual(htmlToBlocks('<p>Text</p><img src="https://example.com/a.png" alt="x">').map(b => b.type), ['p'])
+})
+
+test('a picture is unkept while it is on its way or can be tried again, not once it is stored, refused or removed', () => {
+  const upload = (state: 'uploading' | 'failed' | 'done', again = false) => ({ one: { state, again } })
+  const waiting = [p('a'), picture('one', '')]
+  assert.deepEqual([upload('uploading'), upload('uploading', true), upload('failed', true), upload('failed'), {}].map(uploads => isUnkept(waiting, uploads)), [true, true, true, false, false])
+  assert.equal(isUnkept([p('a'), picture('one', 'file_1')], upload('done')), false)
+  assert.equal(isUnkept([p('a')], upload('uploading')), false)
 })
 
 test('two revisions show a new picture, a gone one, another file, and new words under the same one', () => {

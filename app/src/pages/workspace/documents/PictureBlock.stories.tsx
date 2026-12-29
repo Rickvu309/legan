@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, spyOn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, PictureBlock } from '../../../../../shared/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
@@ -318,5 +318,30 @@ export const NotesHoldTogether: Story = {
     for (const button of buttons) await expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(bottom)
     await check()
     narrow.style.width = '390px'
+  },
+}
+
+export const LeavingBeforeItIsKept: Story = {
+  name: 'Document picture, closing the page asks first while one is not kept yet',
+  args: { initial: [p('a', 'Sơ đồ phòng họp')] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const asks = () => {
+      const close = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(close)
+      return close.defaultPrevented
+    }
+    await expect(asks(), 'nothing waits yet').toBe(false)
+    const upload = spyOn(URL, 'createObjectURL').mockImplementationOnce(() => { throw new Error('No connection') })
+    try {
+      await userEvent.upload(canvas.getByLabelText('Pictures'), fileOf('room.png'))
+      await expect(await canvas.findByRole('alert')).toHaveTextContent('Check your connection, then try again.')
+      await expect(asks(), 'the browser asks before the picture is lost').toBe(true)
+    } finally {
+      upload.mockRestore()
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(canvas.queryByRole('alert')).toBeNull())
+    await waitFor(() => expect(asks(), 'the picture is kept').toBe(false))
   },
 }

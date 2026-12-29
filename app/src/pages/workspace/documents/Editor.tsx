@@ -1,8 +1,9 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
 import { Checkbox, ContextMenu, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
+import { askBeforeClosing } from '../../../lib/closing/askBeforeClosing.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
@@ -27,7 +28,7 @@ import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
 import { ReportChart } from './ReportChart.tsx'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
-import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { filled, isLocal, isUnkept, pictureWords, sentOf, withWaiting } from './pictures.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
@@ -376,6 +377,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const fileInput = useRef<HTMLInputElement>(null)
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
+  const unkept = isUnkept(blocks, pictures.uploads)
+  useEffect(() => (unkept ? askBeforeClosing(() => true) : undefined), [unkept])
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
   const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
     history.note(from, next, separate, composition)
