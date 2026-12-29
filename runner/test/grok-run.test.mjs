@@ -77,8 +77,23 @@ test('each start names the chosen model in its arguments and in its own home, an
   start()
   const first = await run({ prompt: 'Write', folder: 'named', model: 'grok-one' })
   await run({ prompt: 'Write', folder: 'named', model: 'grok-two', resumeSessionId: first.events[0].sessionId })
-  await run({ prompt: 'Say hello', chat: true, model: 'grok-one' })
+  await run({ prompt: 'Say hello', folder: 'c0', mode: 'chat', model: 'grok-one' })
   assert.deepEqual(calls(dir, 'grok').map(({ args, models, early }) => [after(args, '--model'), models, early]), ['grok-one', 'grok-two', 'grok-one'].map(name => [name, [`[model."${name}"]`], '0']))
+})
+
+test('where no wall can stand Grok Build doesn’t start, for a document, a conversation that goes on or a chat', UNIX, async t => {
+  const { dir, startWithItsOwnWall, run } = await withGrok(t)
+  const bin = join(dir, 'no-wall')
+  mkdirSync(bin)
+  for (const name of ['bwrap', 'sandbox-exec']) fakeAgent(bin, name, 'process.exit(1)')
+  withEnv(t, { PATH: `${bin}:${process.env.PATH}` })
+  startWithItsOwnWall()
+  for (const spec of [{ folder: 'w1' }, { folder: 'w2', resumeSessionId: OLD }, { mode: 'chat', folder: 'w3' }]) {
+    const { events: [first, ...more] } = await run({ prompt: 'Write', ...spec })
+    assert.deepEqual([first.type, first.reason, more], ['failed', 'sandbox_unavailable', []], spec.folder)
+    assert.match(first.error, /safety sandbox|on a Mac yet/)
+  }
+  assert.equal(existsSync(join(dir, 'grok.calls')), false)
 })
 
 test('work at another AI address without a model starts nothing and asks for one', UNIX, async t => {
