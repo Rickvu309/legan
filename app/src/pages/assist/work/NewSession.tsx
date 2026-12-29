@@ -312,7 +312,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (!t && !startsBare) return
     if (busy) {
       const typed = !!t || sources.length > 0 || uploads.files.length > 0
-      if (typed && !moveToReply(existing!.id, 'work', uploads.moveTo)) toast('This chat already has a draft, so your follow-up stays in New chat')
+      if (typed && !moveToReply(existing!.id, 'work', uploads.moveTo)) toast('This chat already has a draft, so your follow-up stays in New chat.')
       return navigate('/workbench/' + existing!.id)
     }
     if (reason?.action) return settle()

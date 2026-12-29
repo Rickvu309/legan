@@ -445,7 +445,7 @@ export const WorkHomeIssueBusyDraftKept: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Use the March list too')
     await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
     await waitFor(() => expect(within(canvasElement).getByDisplayValue('Ask Lan first')).toBeVisible())
-    await expect(await screen.findByText('This chat already has a draft, so your follow-up stays in New chat')).toBeVisible()
+    await expect(await screen.findByText('This chat already has a draft, so your follow-up stays in New chat.')).toBeVisible()
     await expect(getState().composerDrafts?.['work']).toBe('Use the March list too')
   },
 }
