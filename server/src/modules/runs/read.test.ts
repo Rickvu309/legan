@@ -351,21 +351,21 @@ test('a project without a repository, and a chat outside the Factory, are as bef
 })
 
 test('why a chat has no repository names the computer that has it and what that one needs', () => {
-  const why = (laptop: SourcePlace['state']) => readElsewhere(REPO, known('ready', laptop), 'me')
+  const why = (laptop: SourcePlace['state']) => readElsewhere(REPO, known('ready', laptop), 'me', 'claude')
   for (const state of ['signed_out', 'expired', 'changed', 'disconnected'] as const) assert.deepEqual(why(state), { repository: REPO, reason: 'signed_out', computer: 'Laptop' })
   assert.deepEqual(why('agent_outdated'), { repository: REPO, reason: 'computer_not_ready', computer: 'Laptop' })
   assert.deepEqual(why('ready'), { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
-  assert.deepEqual(readElsewhere('github.com/acme/other', known('ready', 'ready'), 'me'), { repository: 'github.com/acme/other', reason: 'no_computer' })
-  assert.deepEqual(readElsewhere(REPO, null, 'me'), { repository: REPO, reason: 'no_computer' })
+  assert.deepEqual(readElsewhere('github.com/acme/other', known('ready', 'ready'), 'me', 'claude'), { repository: 'github.com/acme/other', reason: 'no_computer' })
+  assert.deepEqual(readElsewhere(REPO, null, 'me', 'claude'), { repository: REPO, reason: 'no_computer' })
 })
 
 test('a chat never goes to or names a computer of somebody else, and a computer that is ready in one way is ready', () => {
   const facts = known('ready', 'signed_out')
   const others = { ...facts, computers: facts.computers.map(one => (one.id === 'Laptop' ? { ...one, owner: 'binh' } : one)), places: facts.places.map(one => (one.machine === 'Laptop' ? { ...one, owner: 'binh' } : one)) }
-  assert.deepEqual(readElsewhere(REPO, others, 'me'), { repository: REPO, reason: 'no_computer' })
+  assert.deepEqual(readElsewhere(REPO, others, 'me', 'claude'), { repository: REPO, reason: 'no_computer' })
   assert.equal(choose({ kind: 'factory_chat', starter: 'me', repository: REPO }, others).machine, 'Desk')
-  assert.equal(readElsewhere(REPO, others, 'binh').computer, 'Laptop')
-  assert.equal(readElsewhere(REPO, { ...facts, places: [...facts.places, { ...place('Laptop', 'ready'), source: 'claude/hub/h1', hub: 'Office' }] }, 'me').reason, 'elsewhere')
+  assert.equal(readElsewhere(REPO, others, 'binh', 'claude').computer, 'Laptop')
+  assert.equal(readElsewhere(REPO, { ...facts, places: [...facts.places, { ...place('Laptop', 'ready'), source: 'claude/hub/h1', hub: 'Office' }] }, 'me', 'claude').reason, 'elsewhere')
 })
 
 test('what a runner says it read counts only when it is well formed', () => {

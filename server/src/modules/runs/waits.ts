@@ -1,5 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
-import { AGENT_IDS, can, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, listed, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
@@ -111,6 +111,8 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   const offer = toChoose?.()
   if (offer && kind === 'message') return saysChoose(offer)
   if (offer) return saysChoose(offer, builds ? 'build again' : 'stop this work and run it again')
-  if (NEEDS[kind]) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
+  const needs = NEEDS[kind]
+  if (needs && isOneAgent(namesOf(needs))) return { cause: 'agent_not_ready', text: `This works with ${namesOf(needs)} only, and none of your computers has it ready. Install it on one and sign in, and the work begins.` }
+  if (needs) return { cause: 'agent_not_ready', text: `This was sent to ${nameOf(agent)}, and none of your computers has it ready. Install it on one and sign in, and the work begins.` }
   return { cause: 'agent_not_ready', text: `None of your computers has ${nameOf(agent)} ready. Install it on one and sign in, and the work begins.` }
 }

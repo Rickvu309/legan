@@ -46,8 +46,9 @@ test('a computer answers the Bot’s conversation when Claude Code is ready ther
   assert.deepEqual(answers(id => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer, 'claude')), [true, false, false, false])
 })
 
-test('a repository for a Factory chat is read where Claude Code is ready', () => {
-  assert.deepEqual(answers(agent => readElsewhere(REPO, { computers, places: [place(agent)] }, ME).reason), ['elsewhere', 'computer_not_ready', 'computer_not_ready', 'computer_not_ready'])
+test('a repository for a Factory chat is read where the agent of the chat is ready', () => {
+  assert.deepEqual(answers(agent => readElsewhere(REPO, { computers, places: [place(agent)] }, ME, 'claude').reason), ['elsewhere', 'computer_not_ready', 'computer_not_ready', 'computer_not_ready'])
+  assert.deepEqual(answers(agent => readElsewhere(REPO, { computers, places: [place(agent)] }, ME, 'codex').reason), ['computer_not_ready', 'elsewhere', 'computer_not_ready', 'computer_not_ready'])
 })
 
 test('the tokens of a conversation that goes on are counted the way its agent tells them, and not at all for an agent that is not listed', () => {

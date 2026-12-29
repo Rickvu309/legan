@@ -66,9 +66,7 @@ const PICKS: Record<string, number> = {
   'bot/computers.ts': 2,
   'channels/steps.ts': 1,
   'factory/agentTests.ts': 1,
-  'runs/read.ts': 1,
   'runs/setting.ts': 2,
-  'runs/store.ts': 1,
 }
 
 const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1 }

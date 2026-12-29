@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { AGENT_IDS, can, firstAble, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
@@ -29,13 +29,13 @@ import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
+import { agentFor, defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { afterSearch, buildsSlides, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -1493,8 +1493,8 @@ async function wasPlacedFor(tx: Tx, accountId: AccountId, sessionId: string, rep
   return rows.length > 0
 }
 
-function readHere(repository: string, version: string | null, computer: Pick<Builder, 'repos'> | null, known: Known | null, starter: string): RunRead {
-  if (!computer?.repos?.some(repo => repo.key === repository && !repo.problem)) return readElsewhere(repository, known, starter)
+function readHere(repository: string, version: string | null, computer: Pick<Builder, 'repos'> | null, known: Known | null, starter: string, agent: Agent): RunRead {
+  if (!computer?.repos?.some(repo => repo.key === repository && !repo.problem)) return readElsewhere(repository, known, starter, agent)
   return isAtLeast(version, READS_FROM) ? { repository } : { repository, reason: 'old_runner' }
 }
 
@@ -2396,7 +2396,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const groundless = await groundlessOf(accountId, earlier)
     if (input.tool && (chat || factory)) throw new HttpError(422, 'chat_takes_no_tool', 'A tool can’t start in this chat. Open an issue and choose the tool there.')
-    if (factory && !platform.config.router && input.agent && !can(input.agent, 'factoryChat')) throw new HttpError(422, 'factory_needs_claude', `A Factory chat works with ${FACTORY_NAME} only. Choose ${FACTORY_NAME}, then send it again.`)
+    if (factory && !platform.config.router && input.agent && !can(input.agent, 'factoryChat')) throw new HttpError(422, 'factory_needs_claude', onlyWith(FACTORY_NAME, 'A Factory chat'))
     const kind: WorkKind = factory ? 'factory_chat' : input.kind
     if (chat) {
       const named = platform.config.router || (input.pick && namesItsOwn({ ...input, kind }, settings.settings)) ? input.pick?.machine ?? null : targetOf(computers, input.machineId).machineId
@@ -2459,7 +2459,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, pick: picked, earlier: known && latest && earlierOf(latest) }, settings.settings, known?.places))
       const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent })) throw notHeld()
-      const own = factory ? { agent: firstAble('factoryChat'), model: null } : defaultAgent(settings.settings)
+      const own = factory ? { ...defaultAgent(settings.settings, agentFor(kind, settings.settings)), model: null } : defaultAgent(settings.settings)
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
@@ -3302,7 +3302,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           }
           if (row.factory && row.project_id) {
             const repository = repositoryOf((await records.get(row.account_id, 'projects', row.project_id, { tx }))?.data)
-            row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by) : null
+            row.read = repository ? readHere(repository, poll.version, builder?.data ?? null, known, row.started_by, row.agent) : null
           }
           const next = lease()
           Object.assign(row, { state: 'running', sign_in: own?.used ?? signInUsed(row, signInOf(row)), claimed_by: poll.machineId, claimed_at: now, offered_at: at, confirmed_at: null, agent_model: droppedModel(row, poll.agents), held_since: null, lease_hash: next.hash, lease_expires_at: next.expires, queued_reason: null, queued_cause: null })

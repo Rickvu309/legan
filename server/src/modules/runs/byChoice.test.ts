@@ -20,6 +20,12 @@ function onlyByChoice(t: TestContext, agent: AgentId) {
   Object.assign(LIST[agent], { byChoice: true })
 }
 
+function mayAnswer(t: TestContext, agent: AgentId) {
+  const { factoryChat } = LIST[agent].can
+  t.after(() => Object.assign(LIST[agent].can, { factoryChat }))
+  Object.assign(LIST[agent].can, { factoryChat: true })
+}
+
 function claudeByChoice(t: TestContext) {
   onlyByChoice(t, 'claude')
   const abilities = { ...LIST.codex.can }
@@ -27,10 +33,13 @@ function claudeByChoice(t: TestContext) {
   Object.assign(LIST.codex.can, LIST.claude.can)
 }
 
-test('settings: a Factory chat, a test, and text from someone else never go to an agent that a person has to choose', t => {
+test('settings: a test, and text from someone else, never go to an agent that a person has to choose, but the Bot’s conversation and a Factory chat go to the one they made their default', t => {
   claudeByChoice(t)
-  for (const kind of ['factory_chat', 'test'] as const satisfies readonly WorkKind[]) assert.equal(settingFor(kind, { agent: 'claude' }).agent, 'codex', kind)
-  assert.deepEqual([settingFor('thread', {}).agent, settingFor('thread', { agent: 'claude' }).agent], ['codex', 'claude'])
+  assert.equal(settingFor('test', { agent: 'claude' }).agent, 'codex')
+  for (const kind of ['thread', 'factory_chat'] as const satisfies readonly WorkKind[]) {
+    for (const settings of [null, {}, { models: { claude: 'opus' } }]) assert.equal(settingFor(kind, settings).agent, 'codex', kind)
+    assert.deepEqual(settingFor(kind, { agent: 'claude', models: { claude: 'opus' } }), { agent: 'claude', source: null, model: 'opus' }, kind)
+  }
   Object.assign(LIST.claude.can, { outsideText: false })
   t.after(() => Object.assign(LIST.claude.can, { outsideText: true }))
   assert.equal(settingFor('message', { agent: 'claude' }, true).agent, 'codex')
@@ -40,12 +49,25 @@ test('a turn: a computer is ready for the Bot’s conversation when it has the a
   assert.deepEqual([ready('claude', 'claude'), ready('codex', 'claude'), ready('claude', 'codex'), ready('codex', 'codex')], [true, false, false, true])
 })
 
-test('reading: a repository is not read through an agent that a person has to choose', t => {
+test('reading: a repository is looked for with the agent of the chat, also when a person has to choose that agent', t => {
   const computers: SourceComputer[] = [{ id: 'desk', name: 'Desk', owner: 'acct_me', state: 'ready', repositories: [REPO] }]
-  const read = (agent: AgentId) => readElsewhere(REPO, { computers, places: [place(agent)] }, 'acct_me').reason
-  assert.deepEqual([read('claude'), read('codex')], ['elsewhere', 'computer_not_ready'])
+  const read = (agent: AgentId, chat: AgentId) => readElsewhere(REPO, { computers, places: [place(agent)] }, 'acct_me', chat).reason
   claudeByChoice(t)
-  assert.deepEqual([read('claude'), read('codex')], ['computer_not_ready', 'elsewhere'])
+  assert.deepEqual([read('claude', 'claude'), read('claude', 'codex'), read('codex', 'claude')], ['elsewhere', 'computer_not_ready', 'computer_not_ready'])
+})
+
+test('reading: a chat without the repository says that its own agent is ready on the computer that has it', async t => {
+  mayAnswer(t, 'codex')
+  const s = await bench()
+  const [desk, laptop] = [await s.pair(s.person.accountId, 'Desk'), await s.pair(s.person.accountId, 'Laptop')]
+  await s.poll(laptop, [CODEX], [], ONLY_CODEX)
+  const atDesk = () => s.poll(desk, [CODEX], [], ONLY_CODEX, { repos: [] })
+  await atDesk()
+  await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'project', op: 'put', collection: 'projects', id: 'portal', data: { name: 'Portal', repository: REPO } as never }])
+  await s.start({ factory: { record: null }, projectId: 'portal', pick: { agent: 'codex', machine: desk.machineId } })
+  const [taken] = await atDesk()
+  assert.ok(taken?.type === 'run')
+  assert.deepEqual((await s.run(taken.run.id)).read, { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
 })
 
 test('the page offers a new message for mail and Telegram and another run for ordinary chat', async t => {
@@ -72,6 +94,20 @@ for (const router of [true, false]) {
     const [turn] = await s.claim(desk)
     assert.deepEqual([turn?.sessionId, turn?.agent], ['turn_1', 'codex'])
     assert.equal((await s.start({ factory: { record: null } })).agent, 'codex')
+  })
+
+  test(`a Factory chat, ${how}: it goes to the default agent of the person when that agent can answer it, and to Claude Code while nobody chose another`, async t => {
+    onlyByChoice(t, 'codex')
+    const s = await bench({ router })
+    await s.computer('Desk')
+    const goesTo = async () => (await s.start({ factory: { record: null } })).agent
+    assert.equal(await goesTo(), 'claude')
+    await s.set({ agent: 'codex' })
+    assert.equal(await goesTo(), 'claude')
+    mayAnswer(t, 'codex')
+    assert.equal(await goesTo(), 'codex')
+    await s.set({ agent: 'claude' })
+    assert.equal(await goesTo(), 'claude')
   })
 
   test(`waiting work, ${how}: a person whose only agent has to be chosen reads that it is ready, and gets it only by choosing it`, async t => {

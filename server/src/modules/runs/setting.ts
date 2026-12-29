@@ -20,7 +20,7 @@ export const savedFor = (kind: WorkKind, settings: unknown) => route.safeParse(p
 
 export const namedIn = (kind: WorkKind, settings: unknown): AgentId => (savedFor(kind, settings) ?? defaultAgent(settings)).agent
 
-const FOLLOWS_DEFAULT: ReadonlySet<WorkKind> = new Set(['thread'])
+const FOLLOWS_DEFAULT: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
 
 export function agentFor(kind: WorkKind, settings: unknown): AgentId | undefined {
   const needs = NEEDS[kind]
