@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { modules } from './modules.ts'
+import { identity, testSignIn } from './modules/identity/index.ts'
+import { membersFor } from './modules/identity/testing/members.ts'
+import { workspace } from './modules/workspace/index.ts'
+import { testApp } from './platform/testing/index.ts'
+import { assertSameAddresses, LINES } from './testing/addresses.ts'
+
+test('an older page can read, write and stream until its person joins another workspace', async t => {
+  const { app, platform } = await testApp([identity, workspace])
+  t.after(() => platform.close())
+  const { accountId, headers } = await testSignIn(app, platform)
+  const other = await testSignIn(app, platform)
+  for (const [name, who] of [['Orchard', headers], ['Studio', other.headers]] as const) {
+    const made = await app.request('/api/auth/workspace', { method: 'POST', headers: who, body: JSON.stringify({ name }) })
+    assert.equal(made.status, 201)
+  }
+  const ask = async (id: string) => {
+    const mutation = { mutationId: id, collection: 'projects', id, op: 'put', data: { name: id } }
+    const write = await app.request('/api/sync/mutations', { method: 'POST', headers, body: JSON.stringify({ mutations: [mutation] }) })
+    const read = await app.request('/api/sync/snapshot', { headers })
+    const stream = await app.request('/api/sync/stream?after=0', { headers })
+    if (stream.ok) await stream.body?.cancel()
+    return Promise.all([write, read, stream].map(async response => {
+      if (!response.ok) return [response.status, (await response.json() as { error: { code: string } }).error.code]
+      if (response === write) assert.equal((await response.json() as { results: { status: string }[] }).results[0]?.status, 'applied')
+      if (response === read) assert.ok((await response.text()).includes(id))
+      return response.status
+    }))
+  }
+  assert.deepEqual(await ask('first-project'), [200, 200, 200])
+  const members = membersFor(platform.db, other.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  assert.deepEqual(await ask('second-project'), Array.from({ length: 3 }, () => [409, 'workspace_needed']))
+})
+
+const requireAccount = [
+  'GET /api/auth/workspaces',
+  'GET /api/auth/sessions',
+  'DELETE /api/auth/sessions',
+  'DELETE /api/auth/sessions/:id',
+  'POST /api/auth/workspace',
+  'POST /api/machines/pairing',
+  'GET /api/machines',
+  'GET /api/machines/targets',
+  'GET /api/machines/left',
+  'DELETE /api/machines/:id',
+  'PUT /api/machines/:id/paused',
+  'POST /api/machines/:id/same',
+  'POST /api/machines/:id/look',
+  'PUT /api/machines/:id/at-once',
+  'POST /api/machines/:id/accounts',
+  'DELETE /api/machines/:id/accounts/:accountId',
+  'GET /api/machines/:id/addresses',
+  'POST /api/machines/:id/sources/:sourceId/check',
+  'PUT /api/machines/:id/sources/:sourceId',
+  'POST /api/machines/:id/connections/:holderId/check',
+  'GET /api/machines/:id/others',
+  'PUT /api/machines/:id/hub',
+  'DELETE /api/machines/:id/hub',
+  'DELETE /api/machines/:id/hub/guests/:guest',
+  'PUT /api/machines/:id/hub/guests/:guest/limit',
+  'GET /api/machines/:id/hub/usage',
+  'GET /api/machines/:id/hub/used',
+  'GET /api/machines/:id/hub/former',
+  'DELETE /api/machines/:id/hub/former/:guest/name',
+  'GET /api/runs/tokens',
+  'GET /api/runs/:id',
+  'GET /api/runs/:id/events',
+  'POST /api/runs/:id/stop',
+  'GET /api/decks/runs/:id',
+  'GET /api/documents/:id/export',
+  'POST /api/factory/requirements',
+  'POST /api/factory/blueprints',
+  'POST /api/factory/blueprints/:id/approve',
+  'GET /api/factory/revisions/:id/:n',
+  'POST /api/factory/work-orders',
+  'POST /api/factory/work-orders/:id/links',
+  'POST /api/factory/work-orders/:id/pins',
+  'POST /api/factory/work-orders/:id/ready',
+  'POST /api/factory/work-orders/:id/draft',
+  'POST /api/factory/work-orders/:id/cancel',
+  'POST /api/factory/work-orders/:id/reopen',
+  'POST /api/factory/work-orders/:id/attempts',
+  'POST /api/factory/work-orders/:id/leave-line',
+  'POST /api/factory/test-cases',
+  'POST /api/factory/test-runs',
+  'POST /api/factory/test-runs/:id/agent',
+  'POST /api/factory/test-results',
+  'POST /api/factory/test-results/:id/fix',
+  'POST /api/factory/feedback',
+  'POST /api/factory/feedback/many',
+  'POST /api/factory/themes',
+  'POST /api/factory/feedback/work',
+  'GET /api/factory/attempts/:id',
+  'POST /api/factory/attempts/:id/checks',
+  'POST /api/factory/attempts/:id/review',
+  'GET /api/factory/attempts/:id/pull-request',
+  'POST /api/factory/attempts/:id/deliver',
+  'POST /api/factory/deliveries/:id/refresh',
+  'POST /api/factory/proposals/:id/accept',
+  'POST /api/factory/proposals/:id/dismiss',
+  'POST /api/factory/guidance/:id/keep',
+  'POST /api/factory/guidance/:id/dismiss',
+  'POST /api/factory/checks',
+  'POST /api/factory/presses',
+  'POST /api/factory/projects/:id/stop-all',
+  'POST /api/factory/holds/:id/go-on',
+  'POST /api/factory/suggestions/decide',
+  'POST /api/factory/suggestions/undo',
+  'GET /api/needs',
+  'GET /api/bot/stream',
+  'GET /api/bot/state',
+  'GET /api/bot/history',
+  'GET /api/bot/entries/:entry/files/:id',
+  'GET /api/bot/entries/:entry/files/:id/text',
+  'GET /api/bot/days/:day',
+  'DELETE /api/bot/days/:day',
+  'DELETE /api/bot/entries/:id',
+  'DELETE /api/bot/entries',
+  'POST /api/bot/entries/:id/undo',
+  'POST /api/bot/turns/:id/stop',
+  'POST /api/bot/search',
+  'GET /api/bot/export',
+  'GET /api/bot/facts',
+  'PUT /api/bot/facts/pause',
+  'POST /api/bot/facts/:id/correct',
+  'DELETE /api/bot/facts/:id',
+  'GET /api/bot/notices',
+  'PATCH /api/bot/notices',
+  'POST /api/bot/notices/:entryId/again',
+  'POST /api/bot/notices/:entryId/less',
+  'GET /api/channels',
+  'POST /api/channels/app/messages',
+  'POST /api/channels/email/senders',
+  'DELETE /api/channels/email/senders/:address',
+  'GET /api/channels/email/held',
+  'POST /api/channels/email/held/:id/allow',
+  'POST /api/channels/telegram/bot',
+  'DELETE /api/channels/telegram/bot',
+  'GET /api/channels/telegram/bot/points',
+]
+
+const requireReader = [
+  'GET /api/auth/session',
+  'PATCH /api/auth/workspace',
+  'GET /api/sync/snapshot',
+  'GET /api/sync/project-history',
+  'GET /api/sync/stream',
+  'POST /api/sync/mutations',
+  'POST /api/issues/:id/web',
+  'POST /api/files',
+  'GET /api/files/:id',
+  'GET /api/files/:id/text',
+  'POST /api/runs',
+  'POST /api/runs/resolve',
+  'POST /api/runs/:id/answer',
+  'POST /api/runs/:id/rerun',
+  'POST /api/documents/:id/save',
+  'GET /api/documents/:id/versions',
+  'GET /api/documents/:id/versions/:n',
+  'GET /api/documents/:id/versions/:n/files/:file',
+  'GET /api/documents/:id/versions/:n/slides',
+  'POST /api/documents/:id/versions/:n/restore',
+  'POST /api/documents/:id/versions/:n/proposals/:proposal',
+  'GET /api/documents/:id/slides',
+  'POST /api/documents/:id/slides/edit',
+  'POST /api/documents/:id/ask',
+  'GET /api/factory',
+]
+
+test('every signed-in address names the person or the workspace reader', async t => {
+  const { app, platform } = await testApp(modules)
+  t.after(() => platform.close())
+  const signedIn = LINES.filter(line => line.who === 'signed-in').map(line => line.route)
+  assert.deepEqual([...requireAccount, ...requireReader].toSorted(), signedIn.toSorted())
+  assertSameAddresses(app)
+})
