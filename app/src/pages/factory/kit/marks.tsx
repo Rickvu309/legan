@@ -39,7 +39,7 @@ const ENDED: Partial<Record<RunState, Pick<Stage, 'words' | 'mark'>>> = {
 
 type AttemptState = RunState | null | undefined
 
-export const stageOf = (stage: WorkOrderStage, latestAttempt?: AttemptState): Stage => ({ ...factsOf(stage), mark: MARKS[stage], ...(stage === 'failed' && latestAttempt && ENDED[latestAttempt]) })
+export const stageOf = (stage: WorkOrderStage, latestAttempt?: AttemptState): Stage => ({ ...factsOf(stage), mark: MARKS[stage] ?? MARKS.draft, ...(stage === 'failed' && latestAttempt && ENDED[latestAttempt]) })
 
 export const StageMark = ({ stage, latestAttempt }: { stage: WorkOrderStage; latestAttempt?: AttemptState }) => <Mark>{stageOf(stage, latestAttempt).mark}</Mark>
 
