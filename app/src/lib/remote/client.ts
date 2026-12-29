@@ -4,7 +4,7 @@ import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { accessOf } from '../access/access.ts'
 import { overtaken } from './access.ts'
-import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED, VALUES } from './keys.ts'
+import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED, TOGETHER, VALUES } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -566,6 +566,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return { from: Object.fromEntries(fields.filter(f => !(f in long)).map(f => [f, before[f] ?? null])), ...(Object.keys(long).length && { fromLong: long }) }
   }
 
+  function together(change: Change): Pick<Mutation, 'data'> {
+    const fields = TOGETHER[change.collection]?.fields ?? []
+    if (change.op !== 'patch' || !fields.some(f => f in change.data)) return {}
+    const before = pendingView(rk(change.collection, change.id))
+    return { data: { ...Object.fromEntries(fields.map(f => [f, before?.[f] ?? null])), ...change.data } }
+  }
+
   function parts(whole: Change): Change[] {
     const known = whole.op === 'put' && whole.collection === VALUES && JOINED[whole.id] && pendingView(rk(VALUES, whole.id))
     const change: Change = known ? { ...whole, op: 'patch' } : whole
@@ -627,7 +634,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (undo.baseRev !== undefined) m.baseRev = undo.baseRev
     else if (!rebuild && change.op === 'put' && change.collection === key && SYNCED[key] === 'records' && expectedRev(k) === 0) m.baseRev = 0
     else if (!rebuild && guarded) m.baseRev = expectedRev(k)
-    else if (!quiet && !rebuild && !list) Object.assign(m, madeOver(change))
+    else if (!quiet && !rebuild && !list) Object.assign(m, madeOver(change), together(change))
     remember(m.mutationId)
     addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(undo.instead && { instead: true }), ...(list && { list }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
