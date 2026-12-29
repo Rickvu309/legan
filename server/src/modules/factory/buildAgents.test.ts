@@ -6,6 +6,7 @@ import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { RunId } from '../../platform/index.ts'
 import { sessionOfOrder } from './attempts.ts'
 import { evidence, REPO } from './testing/builds.ts'
+import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }
@@ -303,4 +304,45 @@ test('a page that doesn’t know the agent of a build gets the attempt without i
   assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: { ...at, checks: at.checks.map(check => ({ ...check, online: true })) } }]), 200)
   await everyPage('GET', `/factory/attempts/${id}:1`)
   await everyPage('POST', `/factory/attempts/${id}:1/checks`, { requestId: 'checks' })
+})
+
+test('an agent that isn’t open to the person, or that nobody chose, is refused at once and joins no line', async t => {
+  const s = await setupAgents()
+  const signedOut = { agents: [CLAUDE, { ...CODEX, problem: 'signed_out' }] }
+  let isOpen = false
+  changesCodex(t, {}, { byChoice: true })
+  s.platform.config.openAgents = async () => agent => agent !== 'codex' || isOpen
+  const refuses = async (expected: { code: string; message: string }, pick: Record<string, unknown>) => {
+    for (const state of [{}, signedOut]) {
+      await s.beat(state)
+      for (const blockedBy of [[], [await s.add()]]) {
+        const id = await s.add(blockedBy)
+        const { body: { press } } = await s.pressAll([id], { pick })
+        assert.deepEqual([press.started, press.waiting, press.refused], [[], [], [{ order: id, reason: expected.code, text: expected.message }]])
+        if (!blockedBy.length) assert.deepEqual((await s.build(pick, id)).body.error, expected)
+        assert.equal(await s.attemptOf(id), undefined)
+      }
+    }
+  }
+  await refuses({ code: 'agent_not_open', message: 'Codex isn’t open to you yet. Choose another agent.' }, { ...s.chosen('codex'), chosen: true })
+  isOpen = true
+  await s.beat()
+  const id = await s.add([await s.add()])
+  const { body: { press } } = await s.pressAll([id], { pick: s.chosen('codex') })
+  assert.deepEqual([press.waiting, press.refused.map(({ reason }) => reason)], [[], ['agent_not_chosen']])
+  assert.equal((await s.build(s.chosen('codex'))).body.error?.code, 'agent_not_chosen')
+})
+
+test('a work order in line keeps that the person chose its agent, and is built with it at its turn', async t => {
+  const s = await setupAgents()
+  changesCodex(t, {}, { byChoice: true })
+  s.platform.config.openAgents = async () => () => true
+  const id = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([id], { pick: { ...s.chosen('codex'), chosen: true } })).body.press.waiting, [id])
+  assert.equal((await s.post(`/factory/deliveries/${await s.open()}/refresh`)).status, 200)
+  const [seen] = await s.beat()
+  assert.ok(seen)
+  s.platform.clock.advance(1000)
+  assert.equal(await s.desk.report(seen, [{ seq: 1, type: 'done', text: 'Seen.', pullRequest: pullRequest({ state: 'merged', seenAt: s.platform.clock.now().toISOString() }) }]), 200)
+  assert.deepEqual([await s.why(id), (await s.attemptOf(id))?.target.agent], [null, 'codex'])
 })

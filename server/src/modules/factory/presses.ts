@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import { TRY_AGAIN, oneBuild, type BuildSession, type HeldBuilds, type Prepared, type Read } from './attempts.ts'
+import { refuseAtOnce } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
@@ -62,12 +63,10 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
-const NEVER_IN_LINE: ReadonlySet<string> = new Set(['agent_not_for_builds', 'account_not_lent'])
-
 const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
   const { chosen, refused } = await builds.resolve({ repository, pick: asked, ...session })
-  if (refused && NEVER_IN_LINE.has(refused.reason)) throw new HttpError(409, refused.reason, refused.text)
-  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
+  refuseAtOnce(refused)
+  if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model, ...(asked?.chosen && { chosen: true }) }
   if (asked) return asked
   throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
 }

@@ -8,7 +8,7 @@ import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
-import { errorOf, forPage } from './attemptWords.ts'
+import { errorOf, forPage, refuseAtOnce } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -174,6 +174,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const pick = runs.readPick(asked.pick)
     const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
     const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick })
+    refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
     const machine = at.machine ?? pick?.machine
