@@ -8,7 +8,7 @@ type AgentModel = { value: string; short: string; label: string; description: st
 type Report = { os?: string | null | undefined; agents?: Computer['agents'] | undefined }
 
 function supportFor(id: string, label: string) {
-  const sandboxTitle = `${label} can’t ${id === 'grok' ? 'start' : 'write files'} on this computer`
+  const sandboxTitle = `${label} can’t ${id === 'grok' ? 'start' : 'write files'}`
   const on = (computer: Report, problem?: string) => {
     const agent = computer.agents?.find(one => one.id === id)
     const unsupported = isWindows(computer) && !can(id, 'windows') ? 'not_on_windows'

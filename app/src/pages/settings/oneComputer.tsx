@@ -168,7 +168,7 @@ function Commands({ computer }: { computer: Computer }) {
   if (computer.commands === false) return (
     <>
       <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands"
-        description="This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.">
+        description={`${computer.name} can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build there.`}>
         <State tone={online ? 'pending' : 'neutral'}>Can’t run commands</State>
       </SettingsRow>
       <SandboxFix computer={computer} />

@@ -797,7 +797,7 @@ const sandboxFailure = (agent: 'grok' | 'codex'): Story => {
     name: `${label} can’t start its sandbox`,
     play: async ({ canvasElement }) => {
       const t = await waitFor(() => within(thread(canvasElement)))
-      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start on this computer' : 'Codex can’t write files on this computer')).toBeVisible()
+      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start' : 'Codex can’t write files')).toBeVisible()
       const repair = t.queryByRole('button', { name: 'Fix in Router' })
       if (agent === 'codex') await expect(repair).toBeVisible()
       else {

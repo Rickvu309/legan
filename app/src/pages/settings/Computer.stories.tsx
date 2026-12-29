@@ -283,7 +283,7 @@ export const ComputerNoCommands: Story = {
   name: 'One computer, it can’t run commands',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
-    await expect(run.getByText('This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.')).toBeVisible()
+    await expect(run.getByText('Build box can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build there.')).toBeVisible()
     await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
     await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
     await expect(run.queryByText('Check again')).toBeNull()
