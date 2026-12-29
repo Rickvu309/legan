@@ -364,6 +364,17 @@ export const CannotCheck: Story = {
   },
 }
 
+export const CannotCheckLimit: Story = {
+  ...at({ stage: 'delivered', delivery: { state: 'delivered', pullRequest: pullRequest({ seenAt: ago(300) }), endedAt: ago(400), unseen: { at: ago(180), reason: 'pull_request_refused', error: 'GitHub’s hourly limit was used up at the last check.' } } }),
+  name: 'Delivered, and the last check met GitHub’s hourly limit: the page names no waiting time',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan can’t check this pull request now')).toBeVisible()
+    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeEnabled()
+    await expect(canvas.getByText('GitHub’s hourly limit was used up at the last check. Choose Check GitHub to try again.')).toBeVisible()
+  },
+}
+
 export const Merged: Story = {
   ...at(delivered({ state: 'merged', head: 'd'.repeat(40) })),
   name: 'Delivered, then merged on GitHub with commits added by a person',
