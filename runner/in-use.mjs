@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bootOf, marked, startOf, startOfLiving } from './family.mjs'
@@ -40,8 +40,9 @@ async function lives(mark, { pid, started, boot, damaged, at }, knows) {
   if (damaged) return Math.abs(Date.now() - at) < DAMAGED_MS
   const here = knows.boot()
   if (boot && here && boot !== here) return false
-  const now = knows.startNow(pid)
-  return started !== null && now === started || (now === undefined || started === null) && isThere(pid) || await marked(mark)
+  if (!boot || !started) return isThere(pid)
+  const now = here ? knows.startNow(pid) : undefined
+  return now === started || now === undefined && isThere(pid) || await marked(mark)
 }
 
 const isThere = pid => { try { return process.kill(pid, 0) } catch (error) { return error.code !== 'ESRCH' } }
@@ -60,6 +61,19 @@ async function others(folder, kind, own, knows) {
 export const isBusy = why => ['check', 'ask', 'run'].includes(why)
 
 export const dropUse = ({ folder }, mark) => { try { rmSync(join(folder, mark), { force: true }) } catch {} }
+
+export function layIn({ folder, tells = [] }) {
+  try { return readdirSync(folder).filter(name => tells.includes(name)) } catch { return [] }
+}
+
+export function clearAllBut({ folder, keeps }) {
+  try {
+    if (!lstatSync(folder).isDirectory()) return
+    for (const name of readdirSync(folder)) if (!keeps.includes(name)) remove(join(folder, name))
+  } catch {}
+}
+
+const remove = path => { try { rmSync(path, { recursive: true, force: true, maxRetries: 3 }) } catch {} }
 
 function write(folder, path, note) {
   for (let tries = 0; ; tries++) try {

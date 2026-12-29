@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { grokSignInProblem, readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents, withModels } from '../agents.mjs'
-import { grokAgain, grokReason, grokRefused, grokSaid, grokState, grokUse } from '../grok-account.mjs'
+import { grokAgain, grokDefaultModel, grokReason, grokRefused, grokSaid, grokState, grokUse } from '../grok-account.mjs'
 import { legan } from '../home.mjs'
 import { grokSignIn } from '../reach.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
@@ -18,6 +18,7 @@ import { IN, OUT, fakeGrok, listed } from './fake-grok.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const KEY = 'made-up-key-of-a-person'
+const KEYED = 'You are using XAI_API_KEY.'
 
 function place(t, planned) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-grok-'))
@@ -67,6 +68,30 @@ test('the list of models stays with the probe', UNIX, async t => {
   const g = place(t, { models: [listed(IN, ['grok-4.6', '../odd', 'own/model'])] })
   const found = await probeAgents({ grok: g.command }, g.tasks)
   assert.deepEqual((await withModels({ grok: g.command }, found, g.tasks))[0].models, ['grok-4.6', 'own/model'])
+})
+
+test('the default model of the account is known from its last list, wherever it stands, and gone after a sign-out', UNIX, async t => {
+  const g = place(t, { models: [`${IN}\n\nAvailable models:\n  - grok-4.5\n  * grok-4.6 (default)`] })
+  assert.equal(grokDefaultModel(g.command), null)
+  assert.deepEqual((await g.state()).models, ['grok-4.5', 'grok-4.6'])
+  assert.equal(grokDefaultModel(g.command), 'grok-4.6')
+  g.plant({ models: ['Something new.'] })
+  await g.state()
+  assert.equal(grokDefaultModel(g.command), 'grok-4.6', 'an answer that says nothing changes nothing')
+  for (const [said, name] of [
+    [`${IN}\n\nDefault model: grok-4.7\n\nAvailable models:\n  - grok-4.5`, 'grok-4.7'], [`${IN}\n\nAvailable models:\n  - grok-4.5`, null],
+    [`${KEYED}\n\nDefault model: grok-4.7`, null],
+  ]) {
+    g.plant({ models: [said] })
+    await g.state()
+    assert.equal(grokDefaultModel(g.command), name, said)
+  }
+  g.plant({})
+  await g.state()
+  assert.equal(grokDefaultModel(g.command), 'grok-4.6')
+  g.plant({ models: [listed(OUT)], greeting: ['grok.com'] })
+  assert.equal((await g.state()).state, 'signed_out')
+  assert.equal(grokDefaultModel(g.command), null)
 })
 
 test('one “not authenticated” is asked again, and twice is signed out only when the program holds no sign-in', UNIX, async t => {
