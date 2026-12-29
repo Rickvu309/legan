@@ -10,6 +10,7 @@ type File = Data & { id: string }
 
 const file = (id: string, more: Data = {}): File => ({ id, fileId: id, name: `${id}.docx`, kind: 'docx', size: 100, addedAt: '2026-12-01', addedBy: 'me', usedByLegan: true, text: 'ok', lineCount: 12, truncated: false, excerpt: [`First line of ${id}`, 'Second line'], ...more })
 const FILES = [file('brief'), file('budget'), file('notes', { text: 'none', lineCount: 0 })]
+const withoutIds = (text: string, people: readonly string[]) => people.reduce((next, id, at) => next.replaceAll(id, `person ${at}`), text)
 const switchedOff = (files: File[]) => files.map(one => (one.id === 'brief' ? { ...one, usedByLegan: false } : one))
 const withoutText = ({ text: _text, excerpt: _excerpt, ...rest }: File) => rest
 
@@ -186,7 +187,7 @@ test('a file put back is answered alike with a text in the history and without o
     const s = await takenOff(t)
     await s.changeHistory(set)
     const { mutationId: _id, ...answer } = await s.back()
-    answers.push(JSON.stringify(answer))
+    answers.push(withoutIds(JSON.stringify(answer), [s.owner, s.admin, s.member]))
   }
   assert.equal(answers[0], answers[1])
 })
@@ -220,7 +221,7 @@ test('the history of the files is read only for a file that comes back without i
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { name: 'Second launch' }), ['applied', 0])
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: switchedOff(s.less) }, { from: { files: s.less } }), ['applied', 0])
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [added, ...s.less] }, { from: { files: switchedOff(s.less) } }), ['applied', 0])
-  for (const who of [s.admin, s.member, s.guest, s.stranger]) assert.deepEqual(await send(who, 'patch', 'projects', 'p', { files: s.listed }), ['refused', 0])
+  for (const who of [s.colleague, s.guest, s.stranger]) assert.deepEqual(await send(who, 'patch', 'projects', 'p', { files: s.listed }), ['refused', 0])
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: s.listed }), ['applied', 1])
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: switchedOff(s.listed) }), ['applied', 0])
   const plain = withoutText(file('plain'))
@@ -245,37 +246,38 @@ for (const by of ['admin', 'member'] as const) {
 }
 
 const GUESSES = [FILES, FILES.map(one => ({ ...one, text: 'waiting', excerpt: ['Another line'] }))] as const
-const withoutIds = (text: string, people: readonly string[]) => people.reduce((next, id, at) => next.replaceAll(id, `person ${at}`), text)
-
 for (const by of ['owner', 'admin', 'member'] as const) {
   test(`a text the ${by} did not get is answered alike whether what they send holds it or another one`, async t => {
     type Save = Parameters<Awaited<ReturnType<typeof setup>>['save']>
-    const ways: Record<string, (guess: readonly File[], listed: readonly File[]) => Save> = {
-      'as the start': (guess, listed) => ['patch', 'projects', 'p', { files: switchedOff([...listed]) }, { from: { files: guess } }],
-      'as the start of the same list': (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess } }],
-      'as the start of an older list': (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess.toReversed() } }],
-      'as the start of a change of the name': (guess, _listed) => ['patch', 'projects', 'p', { name: 'Renamed' }, { from: { name: 'Launch', files: guess } }],
-      'as the list': (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed } }],
-      'as the list over an older one': (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed.toReversed() } }],
-      'as both': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess } }],
-      'as both over an older list': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess.toReversed() } }],
-      'in a whole project': (guess, _listed) => ['put', 'projects', 'p', { name: 'Launch', team: null, members: [], files: guess }],
-      'in a whole project with a start': (guess, listed) => ['put', 'projects', 'p', { name: 'Launch', files: listed }, { from: { name: 'Launch', files: guess } }],
-      'with an old number': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { baseRev: 9, from: { files: guess } }],
+    type Way = (guess: readonly File[], listed: readonly File[], project: Data) => Save
+    const ways: Record<string, readonly [status: string, change: Way]> = {
+      'as the start': ['applied', (guess, listed) => ['patch', 'projects', 'p', { files: switchedOff([...listed]) }, { from: { files: guess } }]],
+      'as the start of the same list': ['applied', (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess } }]],
+      'as an older start of the same list': ['applied', (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess.toReversed() } }]],
+      'as an older start of another list': ['conflict', (guess, listed) => ['patch', 'projects', 'p', { files: switchedOff([...listed]) }, { from: { files: guess.toReversed() } }]],
+      'as a long start': ['conflict', (guess, listed) => ['patch', 'projects', 'p', { files: switchedOff([...listed]) }, { from: {}, fromLong: { files: JSON.stringify(guess) } }]],
+      'as the start of a change of the name': ['applied', guess => ['patch', 'projects', 'p', { name: 'Renamed' }, { from: { name: 'Launch', files: guess } }]],
+      'as the list': ['applied', (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed } }]],
+      'as the list over an older one': ['conflict', (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed.toReversed() } }]],
+      'as both': ['applied', guess => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess } }]],
+      'as both over an older list': ['conflict', guess => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess.toReversed() } }]],
+      'in a whole project': ['applied', (guess, _listed, project) => ['put', 'projects', 'p', { ...project, files: guess }]],
+      'as the start of a whole project': ['applied', (guess, _listed, project) => ['put', 'projects', 'p', project, { from: { files: guess } }]],
+      'with an old number': ['conflict', guess => ['patch', 'projects', 'p', { files: guess }, { baseRev: 9, from: { files: guess } }]],
     }
     const answers = await Promise.all(GUESSES.map(async guess => {
       const s = await setup(t, by)
       const told: [string, string][] = []
-      for (const [way, change] of Object.entries(ways)) {
+      for (const [way, [status, change]] of Object.entries(ways)) {
         await s.put('projects', 'p', { id: 'p', name: 'Launch', team: null, members: [s.owner, s.admin, s.member], files: FILES })
-        const { mutationId: _id, ...answer } = await s.save(...change(guess, s.listed))
+        const { mutationId: _id, ...answer } = await s.save(...change(guess, s.listed, s.project))
+        assert.deepEqual([way, answer.status], [way, status])
         assert.doesNotMatch(JSON.stringify(answer), /"text"|"excerpt"|First line|Another line/)
         told.push([way, withoutIds(JSON.stringify(answer), [s.owner, s.admin, s.member])])
       }
       return told
     }))
     assert.deepEqual(answers[0], answers[1])
-    assert.deepEqual(new Set(answers[0]?.map(([, told]) => JSON.parse(told).status)), new Set(['applied', 'conflict']))
   })
 }
 
