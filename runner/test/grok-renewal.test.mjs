@@ -40,7 +40,7 @@ async function signInService(t) {
         await has.held
         has.renewals++
       }
-      const [now, life] = [Math.floor(Date.now() / 1000), renews ? 3600 : has.life]
+      const [now, life] = [Math.floor(Date.now() / 1000), renews ? has.renewed ?? 3600 : has.life]
       const token = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: me, ...has.who, aud: 'made-up', email: 'a@b.example', iat: now, exp: now + life })}.c2ln`
       say({ access_token: token, id_token: token, refresh_token: `made-up-${has.renewals}`, token_type: 'Bearer', expires_in: life })
     })
@@ -147,6 +147,19 @@ test('a real Grok Build names its account', NEEDS, async t => {
     assert.deepEqual([first.mark, g.service.renewals], [JSON.stringify(['grok', 'made-up', 'made-up-team']), 1])
     assert.equal((await g.mark()).mark, first.mark)
     assert.deepEqual([g.service.renewals, (await g.mark()).look], [1, first.look])
+  })
+  await t.test('and a check before work leaves ten minutes at least, and renews no longer one', async t => {
+    for (const [life, renewals] of [[300, 1], [1800, 0]]) {
+      const g = await ended(t, { life })
+      assert.equal((await g.mark()).state, 'in')
+      assert.equal(g.service.renewals, renewals, `${life} s left`)
+      const beside = await ended(t, { life })
+      const { state } = await beside.mark({ working: true })
+      t.diagnostic(`beside other work, ${life} s left: ${state}, ${beside.service.renewals} renewals`)
+    }
+    const short = await ended(t, { life: 300 })
+    short.service.renewed = 300
+    t.diagnostic(`a sign-in that never lasts ten minutes: ${JSON.stringify(await short.mark())}, ${short.service.renewals} renewals; beside other work ${(await short.mark({ working: true })).state}`)
   })
   await t.test('and beside other work the question alone renews a sign-in that has ended', async t => {
     const g = await ended(t)

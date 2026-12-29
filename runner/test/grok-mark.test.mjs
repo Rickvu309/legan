@@ -29,7 +29,7 @@ function place(t, planned) {
   const home = legan(join(dir, 'home'))
   home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const logged = []
-  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, lookMs: 50 } })
+  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, lookMs: 50, laterMs: 200 } })
   const seal = value => `sealed ${value}`
   return { ...grok, dir, home, accounts, logged, signIn, replace, calls, marks: (more = {}) => grokNamed({ command: grok.command, scratch: join(dir, 'scratch'), seal, limitMs: 2500, againMs: 100, ...more }) }
 }
@@ -163,24 +163,62 @@ test('a renewal during the work ends nothing', UNIX, async t => {
   assert.deepEqual(g.ended, [])
 })
 
-test('a sign-in that is gone, or can’t be named after one more question, ends the work', UNIX, async t => {
+test('a sign-in that is gone, or that twice has no clear mark, ends the work', UNIX, async t => {
   const gone = await working(t)
   gone.plant({ models: [listed(OUT)], greeting: ['grok.com'] })
   rmSync(gone.signIn)
   await eventually(() => gone.ended.length, 'the end')
   assert.deepEqual([gone.ended[0].reason, /no longer says which account/.test(gone.ended[0].error)], ['account_unnamed', true])
-  const silent = await working(t)
-  const before = silent.questions()
-  silent.plant({ account: { ...named(), logs: [] } })
-  silent.replace()
-  await eventually(() => silent.ended.length, 'the end')
-  assert.equal(silent.questions() - before, 2)
+  const unclear = await working(t)
+  const before = unclear.questions()
+  unclear.plant({ account: { ...named(), team: 'another-team' } })
+  unclear.replace()
+  await eventually(() => unclear.ended.length, 'the end')
+  assert.deepEqual([unclear.ended[0].reason, unclear.questions() - before], ['account_unnamed', 2])
+  await unclear.accounts.check()
+  assert.deepEqual(unclear.accounts.report().map(({ method, fingerprint }) => [method, fingerprint]), [['grok.com', null]], 'reported, without a mark')
   const stopped = await working(t)
   stopped.stop()
   stopped.plant({ account: named('other-user') })
   stopped.replace()
   await new Promise(ok => setTimeout(ok, 600))
   assert.deepEqual(stopped.ended, [])
+})
+
+test('no answer in time ends no work, reports no sign-in and starts nothing new, until a good answer comes', UNIX, async t => {
+  const g = await working(t)
+  const [known] = g.accounts.report()
+  const before = g.questions()
+  g.plant({ account: { ...named(), logs: [] } })
+  g.replace()
+  await eventually(() => g.questions() >= before + 3, 'the question to be asked again')
+  assert.deepEqual(g.ended, [])
+  await g.accounts.check()
+  assert.deepEqual(g.accounts.report(), [])
+  assert.equal((await g.accounts.problem('grok', sentOf(known))).reason, 'account_unnamed')
+  g.plant({})
+  await g.accounts.check()
+  assert.deepEqual(g.accounts.report(), [known])
+  await new Promise(ok => setTimeout(ok, 1500))
+  assert.deepEqual(g.ended, [])
+  g.plant({ account: named('other-user') })
+  g.replace('{"another":1}')
+  await eventually(() => g.ended.length, 'it to be watched on')
+  assert.equal(g.ended[0].reason, 'account_changed')
+})
+
+test('one answer that fails, then a good one with the same mark, ends nothing', UNIX, async t => {
+  for (const once of [{ greeting: null }, { account: { ...named(), team: 'another-team' } }]) {
+    const g = await working(t)
+    const before = g.questions()
+    g.plant(once)
+    g.replace()
+    await eventually(() => g.questions() > before, 'the first question')
+    if (once.account) await eventually(() => g.calls().filter(({ authenticate }) => authenticate).length > 1, 'its answer')
+    g.plant({})
+    await new Promise(ok => setTimeout(ok, 1500))
+    assert.deepEqual(g.ended, [])
+  }
 })
 
 test('the question for the account is gone when its runner is killed', UNIX, async t => {

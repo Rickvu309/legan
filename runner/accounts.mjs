@@ -9,8 +9,8 @@ import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
-import { grokAgain, grokLook, grokModelUnknown, grokRefused, grokStamp, grokVersion } from './grok-account.mjs'
-import { grokNamed, watchGrok } from './grok-mark.mjs'
+import { grokAgain, grokLook, grokModelUnknown, grokRefused, grokStamp, grokThere, grokVersion } from './grok-account.mjs'
+import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
@@ -160,9 +160,10 @@ async function readClaude(command, home, key, { build, times }) {
 const namedGrok = (command, home, { signal, ...times }) => grokNamed({ command, scratch: home.grok, seal: value => hmac(keyOf(home), value), signal, ...times })
 
 async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
+  if (!grokThere(command)) return OUT
   const { state, mark, look } = await namedGrok(command, home, { signal, ...grokMs }).catch(() => ({ state: 'unclear' }))
   if (state === 'out') return OUT
-  if (state === 'unclear' || state === 'busy') return { ...UNCLEAR, why: state }
+  if (!grokAnswered(state)) return { ...UNCLEAR, why: state }
   return { ...signedIn(home, 'grok', { method: state === 'key' ? 'api_key' : 'grok.com' }, { fingerprint: mark }), look, why: state }
 }
 
@@ -214,9 +215,10 @@ const names = ({ state, account }) => state === 'out' || (state === 'in' && (!ME
 
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  if (names(first) || first === UNASKED || where.signal?.aborted) return first
+  const unmarked = agent === 'grok' && first.why === 'unnamed'
+  if ((names(first) && !unmarked) || first === UNASKED || where.signal?.aborted) return first
   const second = await readAccount(agent, { ...where, turnMs: READ_MS })
-  return second.state === 'unclear' ? first : second
+  return second.state === 'unclear' && !unmarked ? first : second
 }
 
 export async function readLimits(agent, { command, home, signal }) {
@@ -394,12 +396,11 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
 
   const report = (told = () => true) => {
-    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
+    const list = Object.keys(SIGN_IN).filter(agent => agent !== 'grok' || !unsure.has(agent)).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
     return settled || list.length ? list : null
   }
 
-  function keep(changes) {
-    const before = JSON.stringify(report())
+  function keep(changes, before = JSON.stringify(report())) {
     const was = JSON.stringify(kept)
     kept = { ...kept, ...changes }
     if (JSON.stringify(kept) !== was) writePrivate(home, stateFile(home), kept)
@@ -449,7 +450,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       settings = stamp
     }
     const began = kept
-    const read = agents => Promise.all(agents.map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true, grokMs })]))
+    const read = agents => Promise.all(agents.map(async agent => [agent, await (agent === 'grok' || began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true, grokMs })]))
     const take = found => takeFound(found, began)
     const asked = Object.keys(SIGN_IN).filter(agent => only ? agent === only : open(agent))
     await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(take)])
@@ -466,9 +467,10 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   }
 
   function takeFound(found, began) {
+    const before = JSON.stringify(report())
     for (const [agent, seen] of found) heed(agent, seen)
     if (found.some(([, seen]) => seen.addressUnasked)) [settings, settingsAt] = [null, ticks()]
-    keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
+    keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])), before)
     for (const [agent, { account, limits }] of found) if (limits && account.fingerprint === kept[agent]?.account?.fingerprint) used(agent, limits)
   }
 
@@ -502,7 +504,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       return problem ? { problem } : { kept }
     },
     during: (agent, held, onChanged) => agent === 'grok' && held
-      ? watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs: grokMs.lookMs })
+      ? watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs: grokMs.lookMs, laterMs: grokMs.laterMs })
       : () => {},
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null

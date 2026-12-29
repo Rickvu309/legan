@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { GROK_GREETING, grokCheckEnv, grokEmptyFolder, grokLeaves, grokLook, grokState, grokUse } from './grok-account.mjs'
+import { GROK_GREETING, RENEWS_EARLY, grokCheckEnv, grokEmptyFolder, grokLeaves, grokLook, grokState, grokUse } from './grok-account.mjs'
 import { startKept } from './launch.mjs'
 
 const LIMIT_MS = 30_000
@@ -12,6 +12,8 @@ const LOOK_MS = 1000
 const CLOSES_MS = 3000
 const LATE_MS = 30_000
 const LOOKS = 3
+const LATER_MS = 15_000
+const UNANSWERED = ['unclear', 'busy', 'silent']
 const MOST_BYTES = 1_000_000
 const SECRET = 'x-legan-check'
 const HERE = '127.0.0.1'
@@ -92,7 +94,7 @@ function streamEnv({ address, secret }, scratch) {
   const own = grokCheckEnv(scratch)
   const past = [own.no_proxy || own.NO_PROXY, HERE].filter(Boolean).join(',')
   return {
-    ...own, ...GATES, NO_PROXY: past, no_proxy: past,
+    ...own, ...RENEWS_EARLY, ...GATES, NO_PROXY: past, no_proxy: past,
     GROK_EXTERNAL_OTEL: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_EXPORTER_OTLP_ENDPOINT: address, OTEL_EXPORTER_OTLP_HEADERS: `${SECRET}=${secret}`, OTEL_BLRP_SCHEDULE_DELAY: '100',
   }
@@ -164,27 +166,33 @@ export async function grokNamed({ command, scratch, seal, signal, answerMs, wait
   if (!busy && state !== 'signed_in') return { state: state === 'signed_out' ? 'out' : state === 'key' ? 'key' : 'unclear' }
   for (let looks = 0; looks < LOOKS && !signal?.aborted && !grokLeaves(); looks++) {
     const look = grokLook()
-    if (!look) return { state: 'elsewhere' }
+    if (!look && !working) return { state: 'elsewhere' }
     const said = await ask({ command, scratch, seal, signal, limitMs, againMs, lateMs }).catch(() => ({ state: 'unclear' }))
-    if (grokLook() === look) return said.mark ? { ...said, look } : said
+    if (grokLook() === look) return !said.mark ? said : look ? { ...said, look } : { state: 'elsewhere' }
   }
   return { state: 'unclear' }
 }
 
-export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS }) {
+export const grokAnswered = state => !UNANSWERED.includes(state)
+
+export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = LATER_MS }) {
   const stopped = new AbortController()
   const { signal } = stopped
   void (async () => {
     let { look } = kept
+    let next = lookMs
     while (!signal.aborted) {
-      await sleep(lookMs, null, { signal, ref: false }).catch(() => {})
+      await sleep(next, null, { signal, ref: false }).catch(() => {})
       if (signal.aborted || grokLook() === look) continue
-      let now = await named(signal)
-      if (!now.mark && now.state !== 'out' && !signal.aborted) now = await named(signal)
+      const first = await named(signal)
+      const now = first.mark || signal.aborted ? first : await named(signal)
       if (signal.aborted) return
+      const answered = now.mark || [first, now].every(({ state }) => grokAnswered(state))
+      next = answered ? lookMs : laterMs
+      if (!answered) continue
       if (now.mark !== kept.mark) return onChanged(now)
       look = now.look
     }
-  })().catch(() => { if (!signal.aborted) onChanged({ state: 'unclear' }) })
+  })()
   return () => stopped.abort()
 }
