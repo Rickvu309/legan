@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url'
+import { reportLaneFailure } from './fail-artifacts.mjs'
 
 export const TYPES = ['feat', 'fix', 'perf', 'refactor', 'test', 'docs', 'build', 'chore', 'revert']
 export const SCOPES = [
@@ -28,5 +29,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const problems = checkTitle(title)
   for (const p of problems) console.log(p)
   console.log(problems.length ? 'Fix the title with node ci/dev.mjs pull edit <n> --title "<type(scope): subject>", then rerun the run with gh run rerun <run-id>.' : `"${title}" follows type(scope): subject.`)
+  if (problems.length) reportLaneFailure('title', [{ name: 'title', cmd: 'node ci/title.mjs', output: problems.join('\n') }])
   process.exit(problems.length ? 1 : 0)
 }

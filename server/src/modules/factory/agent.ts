@@ -174,7 +174,7 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (place: Place, ids: readonly string[]): Promise<string> => {
+  const contextOf = async (place: Place, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
       const found: OpenRecord[] = []
       for (const id of ids) {
@@ -203,14 +203,14 @@ export function createAgentLane(factory: Factory): Lane {
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
     await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
-    return parts.join('\n\n')
+    return { context: parts.join('\n\n'), opened: open.map(record => record.id) }
   }
 
   runs.promptRules(async (accountId, run) => {
     if (!run.factory || !run.projectId) return null
     const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
-    return { instructions: RULES, context: await contextOf(place, ids) }
+    return { instructions: RULES, ...await contextOf(place, ids) }
   })
 
   runs.tools(async (tx, run) => {
