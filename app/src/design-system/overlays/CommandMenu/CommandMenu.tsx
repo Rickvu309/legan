@@ -53,9 +53,9 @@ function groupItems(list: CommandItem[]) {
   return groups
 }
 
-function RowContent({ children }: { children: ReactNode }) {
+function RowContent({ chosen, children }: { chosen: boolean; children: ReactNode }) {
   const [ref, tip] = useCutTip<HTMLSpanElement>(children)
-  return <Tooltip label={tip}><span ref={ref} className="cmdm-content">{children}</span></Tooltip>
+  return <Tooltip label={tip} chosen={chosen}><span ref={ref} className="cmdm-content">{children}</span></Tooltip>
 }
 
 export interface CommandMenuProps {
@@ -78,6 +78,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
+  const [byKey, setByKey] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -86,7 +87,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) { setStack([]); setQ(''); setActive(0) }
+    if (open) { setStack([]); setQ(''); setActive(0); setByKey(false) }
   }
   const panelRef = useRef<HTMLDivElement>(null)
   useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
@@ -116,7 +117,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   if (!open) return null
 
-  const search = (query: string) => { setQ(query); onQueryChange?.(query) }
+  const search = (query: string) => { setQ(query); setByKey(false); onQueryChange?.(query) }
   const push = (it: CommandItem) => { setStack(s => [...s, it]); search('') }
   const pop = () => { setStack(s => s.slice(0, -1)); search('') }
   const run = (it: CommandItem | undefined) => {
@@ -137,6 +138,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       e.preventDefault()
       if (!flat.length) return
       const step = e.key === 'ArrowDown' ? 1 : -1
+      setByKey(true)
       setActive(a => (a + step + flat.length) % flat.length)
     } else if (e.key === 'Enter') {
       e.preventDefault()
@@ -157,11 +159,11 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const option = (it: CommandItem, i: number, position?: VirtualListPosition) => (
     <div {...position} key={itemKey(it)} id={optionId(i)} role="option" aria-selected={i === active}
       className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
-      onMouseMove={() => i !== active && setActive(i)}
+      onMouseMove={() => { if (i !== active) { setActive(i); setByKey(false) } }}
       onMouseDown={e => e.preventDefault()}
       onClick={() => run(it)}>
       <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
-      {it.content == null ? <CutText className="cmdm-label">{it.label}</CutText> : <RowContent>{it.content}</RowContent>}
+      {it.content == null ? <CutText className="cmdm-label" chosen={byKey && i === active}>{it.label}</CutText> : <RowContent chosen={byKey && i === active}>{it.content}</RowContent>}
       {it.shortcut && <CommandShortcut keys={it.shortcut} />}
       {(it.children?.length ?? 0) > 0 && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
     </div>

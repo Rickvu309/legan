@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Keys } from '../../components/data-display/Kbd/Kbd.tsx'
 import { useCutTip } from '../../hooks/useCut.ts'
@@ -9,6 +9,7 @@ import './Tooltip.css'
 export interface TooltipProps {
   tap?: boolean
   whileExpanded?: boolean
+  chosen?: boolean
   label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
@@ -33,6 +34,7 @@ interface TipPosition {
 
 interface Shown {
   root: HTMLElement
+  chosen: boolean
   hide: () => void
   close: () => void
 }
@@ -58,7 +60,7 @@ const SLOP = 10
 const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v: number, max: number) => Math.max(8, Math.min(v, max - 8))
 
-export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
+export function Tooltip({ tap, whileExpanded, chosen = false, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
   const [tip, setTip] = useState<Tip | null>(null)
   const [pos, setPos] = useState<TipPosition | null>(null)
   const id = useId()
@@ -92,11 +94,11 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     const own = root.current
     if (!own) return
     if (shown && shown.root !== own) {
-      if (own.contains(shown.root)) return
+      if (own.contains(shown.root) || (shown.chosen && shown.root.isConnected && !chosen)) return
       if (shown.root.contains(own)) shown.close()
       else shown.hide()
     }
-    shown = { root: own, hide, close }
+    shown = { root: own, chosen, hide, close }
     setTip(next)
   }
   function watch(target: Element, reopen?: () => void) {
@@ -159,11 +161,11 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     press.current = null
     if (held.shown) hide()
   }
-  function show(target: Element | null, keyboard: boolean) {
+  function show(target: Element | null, keyboard: boolean, atRest = false) {
     if (!target || isShown()) return
     const later = () => {
       stopTimer()
-      const instant = keyboard || Date.now() - tipClosedAt < 400
+      const instant = keyboard || (!atRest && Date.now() - tipClosedAt < 400)
       timer.current = setTimeout(() => {
         timer.current = 0
         const text = read()
@@ -178,6 +180,13 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
   const says = typeof label === 'function' || !!label
   useLayoutEffect(() => { latest.current = label })
   useEffect(() => { watched.current?.check() }, [says])
+  const choose = useEffectEvent(() => { show(root.current?.firstElementChild ?? null, false, true) })
+  const leave = useEffectEvent(hide)
+  useEffect(() => {
+    if (!chosen) return
+    choose()
+    return () => leave()
+  }, [chosen])
   useEffect(() => () => { clearTimeout(timer.current); clearTimeout(press.current?.timer); watched.current?.stop() }, [])
   useLayoutEffect(() => {
     if (!tip || !ref.current) return
@@ -254,7 +263,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
   )
 }
 
-export function CutText({ className, children }: { className?: string; children: string }) {
+export function CutText({ className, chosen, children }: { className?: string; chosen?: boolean; children: string }) {
   const [ref, tip] = useCutTip<HTMLSpanElement>(children)
-  return <Tooltip label={tip}><span ref={ref} className={className}>{children}</span></Tooltip>
+  return <Tooltip label={tip} chosen={chosen}><span ref={ref} className={className}>{children}</span></Tooltip>
 }
