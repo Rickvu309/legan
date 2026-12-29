@@ -19,8 +19,8 @@ const ENDS_TEXT = new Set(['thought', 'tool_call', 'end', 'error'])
 const ENDS_THOUGHT = new Set(['text', 'tool_call', 'end', 'error'])
 const ENDED = {
   cancelled: `${NAME} stopped before it finished. Try again.`,
-  max_tokens: `${NAME} reached its longest answer before it finished. Ask for a smaller part, then try again.`,
-  max_turn_requests: `${NAME} used all the steps of one turn before it finished. Ask for a smaller part, then try again.`,
+  max_tokens: `The answer got too long for ${NAME} before it was finished. Ask for a smaller part, then try again.`,
+  max_turn_requests: `${NAME} used all its steps for this answer before it finished. Ask for a smaller part, then try again.`,
   refusal: `${NAME} declined this request.`,
 }
 
@@ -80,7 +80,7 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
   const spent = message => ({ ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) })
   const failed = (message, more) => {
     const known = reasonOf(message)
-    return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
+    return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error. Try again.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
   }
 
   const called = ({ toolCallId: id, toolName, rawInput }) => {
@@ -112,7 +112,7 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
     }
     if (words(message.error)) return failed(message.error, spent(message))
     const reason = words(message.stopReason)
-    return { type: 'failed', error: Object.hasOwn(ENDED, reason) ? ENDED[reason] : `${NAME} ended with ${reason || 'no reason'}.`, ...spent(message) }
+    return { type: 'failed', error: Object.hasOwn(ENDED, reason) ? ENDED[reason] : `${NAME} stopped for a reason Legan doesn’t know. Try again.`, ...spent(message) }
   }
 
   const take = message => {
