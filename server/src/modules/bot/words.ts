@@ -53,10 +53,11 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
 export const NOTHING_STARTED = 'Nothing has started yet, because I still have a question.'
 
 export function withNothingStarted(answer: string): string {
+  if (answer.includes(NOTHING_STARTED)) return answer
   const text = answer.trimEnd()
   const start = text.lastIndexOf('\n') + 1
   const above = text.slice(0, start).trimEnd()
-  return above.endsWith(NOTHING_STARTED) ? answer : [above, NOTHING_STARTED, text.slice(start)].filter(Boolean).join('\n\n')
+  return [above, NOTHING_STARTED, text.slice(start)].filter(Boolean).join('\n\n')
 }
 
 export const NOTHING_STOPPED = 'Nothing I can stop from here was running. Send /now to see all your work.'
