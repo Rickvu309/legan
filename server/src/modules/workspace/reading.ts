@@ -90,9 +90,17 @@ export function soleOwner(member: Pick<Reading, 'role' | 'sole'>): boolean {
   return member.sole && member.role === 'Owner'
 }
 
-export async function placeRolesIn(tx: Tx, workspace: Reader['workspace']) {
+const writePlaces = Symbol('writePlaces')
+type WriteTx = Tx & { [writePlaces]?: { workspace: Reader['workspace']; places?: ReturnType<typeof placesIn> } }
+
+export function withWritePlaces(tx: Tx, workspace: Reader['workspace']): WriteTx {
+  return { ...tx, [writePlaces]: { workspace } }
+}
+
+export async function placeRolesIn(tx: WriteTx, workspace: Reader['workspace']) {
   const placeOf = placesOf(workspace)
-  const all = await placesIn(tx, workspace)
+  const kept = tx[writePlaces]
+  const all = await (kept?.workspace === workspace ? kept.places ??= placesIn(tx, workspace) : placesIn(tx, workspace))
   return (reader: Reader, role: PersonRole | 'Owner') => {
     const places = { ...all, role }
     const placesThen = ({ collection, id: named, data }: WorkspaceRecord) => {

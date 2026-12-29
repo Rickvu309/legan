@@ -80,6 +80,7 @@ type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) =
 export type Policy = { owner: string; reads: Reads; whenRead?: WhenRead; titleField?: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Marks; listMarks?: Readonly<Record<string, Marks>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
 
 type Options = { tx?: Tx }
+type WriteOptions = Options & { whenShared?: () => readonly Mutation[] }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
@@ -188,14 +189,14 @@ export const workspace: Module<WorkspaceHandle> = {
         const doc = await readOne(tx, reader.workspace, 'documents', id)
         return doc?.data ? reading.documentRole(doc.data) : null
       },
-      mutate: async (writer, origin, mutations, options = {}) => {
+      mutate: async (writer, origin, mutations, options: WriteOptions = {}) => {
         const accountId = typeof writer === 'string' ? writer : writer.workspace
         const onDeleted = async (tx: Tx, issues: readonly { id: string; isPrivate: boolean }[]) => {
           for (const handler of deletedHandlers) await handler(tx, accountId, issues)
         }
         if (typeof writer !== 'string') {
           if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
-          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles))
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues), linkedFiles, options.whenShared))
         }
         if (origin !== 'browser') {
           for (const m of mutations) {
@@ -204,7 +205,10 @@ export const workspace: Module<WorkspaceHandle> = {
         }
         return inTx(platform.db, options.tx, async tx => noted(tx, accountId, await applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues))))
       },
-      mutateInParts: (writer, mutations) => applyInParts(platform.db, rules, writer, mutations, part => handle.mutate(writer, 'browser', part)),
+      mutateInParts: (writer, mutations) => applyInParts(platform.db, rules, writer, mutations, (part, whenShared) => {
+        const options: WriteOptions = whenShared ? { whenShared } : {}
+        return handle.mutate(writer, 'browser', part, options)
+      }),
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: async (reader, collection, id, options = {}) => typeof reader === 'string'
         ? readOne(options.tx ?? platform.db, reader, collection, id)
