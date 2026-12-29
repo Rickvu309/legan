@@ -12,7 +12,7 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 | --- | --- | --- |
 | The computer shows **Offline** | The computer is asleep, off, behind a network's sign-in page, or the runner stopped | See [Computer and runner](#computer-and-runner) |
 | Work has not started yet | No computer is online, or the agent is not ready | See [Work and results](#work-and-results) |
-| An agent shows **is not signed in.** | Claude Code or Codex was signed out | Run the command shown on that computer |
+| An agent shows **is not signed in.** | The agent was signed out | Run the command shown on that computer |
 | The work failed | The agent or the runner hit an error | See [Work and results](#work-and-results) |
 | Legan’s changes were not applied | Someone edited the document while Legan worked | See [Work and results](#work-and-results) |
 
@@ -71,23 +71,23 @@ The issue says why the work is waiting, and email or Telegram tell you once. The
 
 - **No computer is connected yet**: [install the runner](/your-computer/install).
 - **None of your computers is online**: wake one up, or see **The computer shows Offline** above.
-- **None of your computers has Claude Code ready** (or Codex): install the agent on one and sign in, or send the work again with the other agent.
+- **None of your computers has Claude Code ready** (or Codex, or Grok Build): install the agent on one and sign in, or send the work again with another agent.
 - **A computer is offline**: wake it. To use another one, open **Settings**, then **Router**, choose another **Default computer** under **What goes where**, and send the work again.
 - **You have more than one account**: Legan doesn't guess which one to use. Choose a **Default computer** in the same place, and the work begins.
 </Accordion>
 
 <Accordion title="An agent is not ready">
-Open the computer in **Router**. **What it can run** shows a line for Claude Code and Codex.
+Open the computer in **Router**. **What it can run** shows a line for each agent.
 
 - **is not installed.**: install it, using **How to install**.
-- **is not signed in.**: on that computer, run the command shown, such as `claude` or `codex login`, and sign in.
-- **can't start its safety sandbox on that computer.**: Legan will not run that agent there. Use the other agent on that computer, or update the agent and check again. On Ubuntu, run `~/.legan/bin/legan status` on that computer: if Ubuntu stops the sandbox, it shows how to fix that.
+- **is not signed in.**: on that computer, run the command shown, such as `claude`, `codex login` or `grok login`, and sign in.
+- **can't start its safety sandbox on that computer.**: Legan gives that agent no work there. Use another agent on that computer, or update the agent and check again. On Ubuntu, run `~/.legan/bin/legan status` on that computer: if Ubuntu stops the sandbox, it shows how to fix that.
 - **CLAUDE_CONFIG_DIR on that computer is set to your home folder**, or the same with **CODEX_HOME**: where you set it, change it to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer. If the line stays, restart the computer.
 - **LEGAN_HOME on that computer is set to your home folder**: here `legan restart` isn't enough. Where you set it, change it to a folder of its own, such as `.legan` in your home folder. Open a terminal on that computer and run `export LEGAN_HOME="$HOME/.legan"`, or the folder you chose. Then copy a fresh command from **Add computer** and run it in the same terminal. Legan lists it as a new computer that starts empty. Add your repositories again, and set up again what else you used there: connected AI accounts, AI addresses, sharing and a hub. Your task files stay in `tasks` in the old folder. If the page of the new computer asks **Is this the same computer?**, select **Yes, same computer**: your choices move over, and Legan removes the old one from the list. If it still doesn't ask after a few minutes, remove the old computer in **Router** only. Don't run `legan uninstall` for the old folder.
 - **A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder**: find which of the three it is, and do the same.
 - **Legan’s own folder on that computer is in a system folder that Codex can always read**: use Claude Code there, or give Legan a folder outside the system folders, with the **LEGAN_HOME** steps above.
 
-See [Claude Code and Codex](/your-computer/claude-code-and-codex).
+See [Claude Code, Codex and Grok Build](/your-computer/claude-code-and-codex).
 </Accordion>
 
 <Accordion title="A run failed">
@@ -98,8 +98,8 @@ Common causes:
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
 - **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
-- **Stopped at your plan's limit**: the work says when the limit resets. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
-- Another error from Claude Code or Codex itself: fix it in the agent, then run again.
+- **Stopped at your plan's limit**: the work says when the limit resets, but not for Grok Build, which gives no time. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
+- Another error from the agent itself: fix it in the agent, then run again.
 </Accordion>
 
 <Accordion title="The result was not applied">

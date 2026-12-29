@@ -11,13 +11,16 @@ const hostOf = address => new URL(address).host
 const site = hostOf(SITE)
 
 const INSTALL = ['install.sh', 'install.ps1'].map(name => `${SITE}/${name}`)
+const GROK_PAGE = 'docs/your-computer/grok-build.mdx'
+const GROK_INSTALL = 'https://x.ai/cli/install.sh'
 const ONLY_THERE = /^\/(?:install\.(?:sh|ps1)|privacy|terms)(?![\w/-])/
 const UNSENT = /^\/app\/unsent\.?$/
 const NAMED = new RegExp(`(?<![\\w.@-])(https?://)?((?:[\\w-]+\\.)*${escaped(site)})(?![\\w-])(/[\\w./-]*)?`, 'gi')
 const OTHER_SITES = ['docs-site/wrangler.jsonc', 'app/wrangler.jsonc', 'site/lab.wrangler.jsonc'].flatMap(path => JSON.parse(read(path)).routes.map(route => route.pattern))
 
 const installsIn = text => [...text.matchAll(/[^\s"'`(|<>]*\/install\.(?:sh|ps1)\b/g)].map(match => match[0])
-const wrongInstalls = text => installsIn(text).filter(address => !INSTALL.includes(address))
+const isOtherAgent = (address, path) => path === GROK_PAGE && address === GROK_INSTALL
+const wrongInstalls = (text, path) => installsIn(text).filter(address => !INSTALL.includes(address) && !isOtherAgent(address, path))
 
 function wrongAddresses({ path, text }, products = PRODUCTS) {
   const open = products.filter(product => product.open).map(product => hostOf(product.address))
@@ -39,10 +42,12 @@ const PAGE = 'docs/index.mdx'
 
 test('every install command downloads from the main address', () => {
   assert.deepEqual(wrongInstalls(`curl -fsSL https://${now}/install.sh | bash\nirm http://${site}/install.ps1 | iex\ncurl ${site}/install.sh`), [`https://${now}/install.sh`, `http://${site}/install.ps1`, `${site}/install.sh`])
+  assert.deepEqual(wrongInstalls(`curl ${GROK_INSTALL}\ncurl https://${now}/install.sh`, GROK_PAGE), [`https://${now}/install.sh`])
+  assert.deepEqual(wrongInstalls(`curl ${GROK_INSTALL}`, PAGE), [GROK_INSTALL])
   const seen = new Set()
   for (const { path, text } of [...pages, ...['docs-site/test/fixtures/kitchen-sink.mdx', 'docs-site/AGENTS.md'].map(path => ({ path, text: read(path) }))]) {
-    assert.deepEqual(wrongInstalls(text), [], path)
-    for (const address of installsIn(text)) seen.add(address)
+    assert.deepEqual(wrongInstalls(text, path), [], path)
+    for (const address of installsIn(text)) if (!isOtherAgent(address, path)) seen.add(address)
   }
   assert.deepEqual([...seen].sort(), [...INSTALL].sort())
 })

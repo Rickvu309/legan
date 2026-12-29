@@ -194,7 +194,7 @@ export type Runner = {
   fail(run: RunSpec, error: string): Promise<void>
 }
 
-export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE]): Promise<Runner> {
+export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE], accounts?: Array<Record<string, unknown>>): Promise<Runner> {
   const { code } = await s.machines.createPairingCode(accountId)
   const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'CI laptop', os: 'Ubuntu 24.04' }) })
   const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
@@ -215,7 +215,7 @@ export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE]):
     machineId,
     token,
     async claim(running = []) {
-      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents, running, version: LATEST_RUNNER_VERSION }) })
+      const res = await s.app.request('/api/runner/poll', { method: 'POST', headers: json, body: JSON.stringify({ agents, accounts, running, version: LATEST_RUNNER_VERSION }) })
       const { commands } = (await res.json()) as { commands: Array<{ type: string; run?: RunSpec }> }
       return commands.flatMap(c => (c.type === 'run' && c.run ? [c.run] : []))
     },
