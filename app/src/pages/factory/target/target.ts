@@ -5,13 +5,14 @@ import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '..
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { whenText } from '../../../lib/when.ts'
+import { builders } from '../kit/builders.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_unasked' | 'account_unnamed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_cant_build' | 'agent_not_for_builds' | 'account_not_lent' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_limit' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
+  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_cant_build' | 'agent_not_for_builds' | 'runner_outdated_for_agent' | 'account_not_lent' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_limit' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen' | 'agent_not_chosen'
 
@@ -63,6 +64,7 @@ export const STAYS = 'Legan won’t switch to another computer or account by its
 const agentName = (n: TargetNames) => AGENTS[n.agent].label
 const needsSandbox = (agent: AgentId) => can(agent, 'builds') && !can(agent, 'buildsWithoutCommands')
 const sandboxed = (n: TargetNames) => AGENTS[needsSandbox(n.agent) ? n.agent : AGENT_IDS.find(needsSandbox) ?? n.agent].label
+const UPDATE: Fix = { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } }
 const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os), action: { does: 'open_computers', label: 'Open account', at: `account:${n.agent}` } })
 const withCommand = (n: TargetNames, verb: 'Install' | 'Update', command: string): Fix => knowsAgent(n.agent)
@@ -111,12 +113,13 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   hub_no_account: n => ({ says: `${capital(n.hub)} has no account for ${agentName(n)}.`, fix: { text: n.guest ? 'Ask its owner to turn on or add one, or choose another account.' : 'Turn on or add one on the hub’s computer, or choose another account.', action: CHOOSE.account } }),
   hub_unused: n => ({ says: `No Mac or Linux computer uses ${n.hub} now.`, fix: { text: 'Connect one to the hub in Router, or choose another account.', action: CHOOSE.account } }),
   hub_own: n => ({ says: `This access to ${n.hub} is for ${n.accountComputer}, and ${n.computer} has its own.`, fix: { text: `Choose the one for ${n.computer}.`, action: CHOOSE.account } }),
-  runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
-  account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
+  runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: UPDATE }),
+  account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: UPDATE }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: withCommand(n, 'Install', AGENTS[n.agent].install) }),
   agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', AGENTS[n.agent].update) }),
   agent_cant_build: n => ({ says: notYet(n.agent, 'builds') ?? '', short: `Can’t ${NOT_YET.builds} yet.`, fix: { text: '', action: CHOOSE.account } }),
   agent_not_for_builds: n => ({ says: `${agentName(n)} can’t build on ${n.accountComputer} yet.`, fix: { text: 'Choose an account of another agent.', action: CHOOSE.account } }),
+  runner_outdated_for_agent: n => ({ says: `Legan on ${n.accountComputer} is too old to build with ${agentName(n)}.`, fix: UPDATE }),
   account_not_lent: n => ({ says: `Legan can’t lend a ${agentName(n)} account to another computer yet.`, fix: { text: 'Choose another account.', action: CHOOSE.account } }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),

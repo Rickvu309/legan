@@ -83,6 +83,11 @@ test('an account that can’t build there, or can’t be lent, says so and leads
   }
 })
 
+test('a computer whose Legan is too old for one agent names that agent, and leads to its update', () => {
+  const found = explainBlock({ reason: 'runner_outdated_for_agent' as WorkBlock['reason'], about: 'account', text: 'The server’s words.' }, { computer: 'Studio Mac', accountComputer: 'Workstation', agent: 'codex' })
+  assert.deepEqual([found.says, found.fix], ['Legan on Workstation is too old to build with Codex.', explainBlock(block('runner_outdated', 'account').block, {}).fix])
+})
+
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
   assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)

@@ -90,6 +90,13 @@ onlyByChoice('it stays where the person chose it, for builds or for this work or
   assert.equal(ownAccount(chosen, 'studio'), 'a-other')
 })
 
+onlyByChoice('an agent the server leaves out is in no list and in no sentence, though the page knows it', () => {
+  const claudeOnly = facts([FIRST])
+  assert.deepEqual([...accountOptions(claudeOnly, 'studio'), ...addressOptions(claudeOnly, 'studio')].map(one => one.account.agent), ['claude'])
+  assert.deepEqual(usualTarget(claudeOnly, REPO, null), choose('a-first'))
+  assert.equal(readTarget(facts([]), REPO, choose(null)).blocked?.says, 'No Claude Code account is connected yet.')
+})
+
 cantBuild('an account or address whose agent can’t build is never chosen by itself, and says which accounts can build', () => {
   const address: AiSource = { id: 'asrc_one', machine: 'studio', agent: 'codex', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_one/1', state: 'ready' }
   const both = facts([OTHER, FIRST], { addresses: [address] })

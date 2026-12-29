@@ -49,6 +49,7 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
   agent_cant_build: () => [`Can’t ${NOT_YET.builds} yet`, 'Choose another'],
   agent_not_for_builds: (agent, home) => [`${agent} can’t build on ${home} yet`, 'Choose another'],
+  runner_outdated_for_agent: (_, home) => [`${home} needs an update`, 'Update'],
   account_not_lent: agent => [`Legan can’t lend ${agent} yet`, 'Choose another'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
   hub_limit: () => ['Your limit on this hub is reached', 'How to fix'],
