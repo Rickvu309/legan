@@ -23,11 +23,42 @@ function fallback(inputs = {}, pullRequest) {
   return step
 }
 
+function commentsCheckout(steps) {
+  const [first, clean, retry, fallbackStep] = steps
+  const env = { PR_HEAD: '${{ github.event.pull_request.head.sha }}' }
+  const fetch = first?.run
+  return first?.id === 'checkout'
+    && first?.['timeout-minutes'] === 2
+    && first?.['continue-on-error'] === true
+    && first?.shell === 'bash'
+    && isDeepStrictEqual(first?.env, env)
+    && typeof fetch === 'string'
+    && fetch.includes('refs/heads/main:refs/remotes/origin/main')
+    && fetch.includes('git merge-base origin/main HEAD')
+    && fetch.includes('git cat-file -e "$parent"')
+    && isDeepStrictEqual(clean, cleanup)
+    && retry?.id === 'retry'
+    && retry?.if === failed
+    && retry?.['timeout-minutes'] === 2
+    && retry?.['continue-on-error'] === true
+    && retry?.shell === 'bash'
+    && isDeepStrictEqual(retry?.env, env)
+    && retry?.run === fetch
+    && fallbackStep?.if === "steps.retry.outcome == 'failure'"
+    && fallbackStep?.['timeout-minutes'] === 1
+    && fallbackStep?.shell === 'bash'
+    && isDeepStrictEqual(fallbackStep?.env, env)
+    && fallbackStep?.run === fetch
+}
+
 export function check({ root }) {
   const dir = join(root, '.github/workflows')
   return readdirSync(dir).filter(file => /\.ya?ml$/.test(file)).flatMap(file => {
     const { jobs, on } = workflow(join(dir, file))
     return Object.entries(jobs).flatMap(([name, { steps = [] }]) => {
+      if (file === 'ci.yml' && name === 'comments') {
+        return commentsCheckout(steps) ? [] : [`${file} ${name}: expected a Git fetch of origin/main and the commit under test, one clean retry and a one-minute fallback.`]
+      }
       const attempts = steps.filter(step => step.uses?.startsWith('actions/checkout@'))
       if (!attempts.length) return []
       const { uses, with: inputs } = attempts[0]
