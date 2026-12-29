@@ -2474,6 +2474,34 @@ export const DeckDeleteKeepsFocus: Story = {
     await left(total - 3, 0)
   },
 }
+const chartedDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', [makeSlide({ layout: 'chart', title: 'The first month costs the most', chart: { label: 'Costs', unit: '', series: [{ label: 'March', value: 9500 }, { label: 'April', value: 6200 }] } })])
+}
+export const DeckChartValueNotANumber: Story = {
+  ...page('/document/market-entry-deck', { setup: chartedDeck }), name: 'Deck, a chart value that is not a number is told in words',
+  play: async ({ canvasElement }) => {
+    const data = within(await within(canvasElement).findByRole('region', { name: 'Chart data' }))
+    const value = (n: number) => data.getByRole('textbox', { name: `Point ${n} value` })
+    const series = () => getDeck('market-entry-deck')!.slides![0]!.chart!.series.map(p => [p.label, p.value])
+    await userEvent.clear(value(1))
+    await userEvent.type(value(1), '$4,500')
+    await expect(value(1)).toHaveAttribute('aria-invalid', 'true')
+    await expect(await data.findByRole('alert')).toHaveTextContent('Every value needs to be a number.')
+    await userEvent.tab()
+    await expect(value(1), 'the text stays to be corrected').toHaveValue('$4,500')
+    await expect(data.getByRole('alert')).toBeVisible()
+    await userEvent.click(value(1))
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => expect(value(2), 'the text moves with its point').toHaveValue('$4,500'))
+    await expect(value(1)).toHaveValue('6200')
+    await expect(series()).toEqual([['April', 6200], ['March', 9500]])
+    await userEvent.clear(value(2))
+    await userEvent.type(value(2), '4500')
+    await expect(data.queryByRole('alert')).toBeNull()
+    await expect(series()).toEqual([['April', 6200], ['March', 4500]])
+  },
+}
 
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'
