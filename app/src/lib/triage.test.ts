@@ -227,3 +227,14 @@ test('a long message gives a title that ends with a whole character', () => {
     assert.equal(made({ channel: 'telegram', text: `${before}${sign} and more` }).title, `${before}…`)
   }
 })
+
+test('a step in a list goes on from the place of a row that has gone', () => {
+  const before = ['a', 'b', 'c', 'd', 'e']
+  const step = (ids: string[], dir: number, from: string | null = 'c') => nextPick(before, ids, from, dir)
+  assert.deepEqual([step(before, 1), step(before, -1)], ['d', 'b'])
+  assert.deepEqual([step(['a', 'b', 'd', 'e'], 1), step(['a', 'b', 'd', 'e'], -1)], ['d', 'b'])
+  assert.deepEqual([step(['a', 'e'], 1), step(['a', 'e'], -1)], ['e', 'a'])
+  assert.deepEqual([step(['a', 'b'], 1), step(['d', 'e'], -1)], ['b', 'd'])
+  assert.deepEqual([step(['a', 'b'], 1, 'b'), step(['a', 'b'], -1, 'a')], ['b', 'a'])
+  assert.deepEqual([step(['a', 'b'], 1, null), step(['a', 'b'], -1, null), step([], 1)], ['a', 'b', null])
+})

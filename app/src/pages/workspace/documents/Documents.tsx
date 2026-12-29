@@ -22,6 +22,7 @@ import { filterDocuments, withParents } from './documentFilters.ts'
 import { useToday } from './useToday.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
+import { nextPick } from '../../../lib/triage.ts'
 
 registerIcons({
   building: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="1.6" width="8.8" height="10.8" rx="1.6"/><path d="M5.2 4.4h.01M8.8 4.4h.01M5.2 7h.01M8.8 7h.01M5.8 12.4V10h2.4v2.4"/></g></svg>',
@@ -126,6 +127,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const [selected, setSelected] = useState(() => new Set<string>())
   const [rowMenu, setRowMenu] = useState<RowMenu | null>(null)
   const hoverRef = useRef<string | null>(null)
+  const placeRef = useRef<{ id: string; ids: readonly string[] } | null>(null)
   const lastPinned = useRef<Doc[]>([])
   const pointer = useRef<string | null>(null)
   const anchorRef = useRef<string | null>(null)
@@ -172,6 +174,7 @@ export function Documents({ query, path }: DocumentsProps) {
   useEffect(() => {
     setSelected(new Set())
     setFocusId(null)
+    placeRef.current = null
     setRowMenu(null)
     hoverRef.current = null
   }, [tab])
@@ -181,17 +184,19 @@ export function Documents({ query, path }: DocumentsProps) {
     setSelected(s => visibleSelection(s, ids))
   }, [idKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => { if (focusId && ids.includes(focusId)) placeRef.current = { id: focusId, ids } }, [idKey, focusId]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const open = (d: Doc) => navigate('/document/' + d.id)
   const newDoc = () => navigate('/document/new')
   const rowFor = (id: string) => listRef.current?.querySelector<HTMLElement>(`.ws-row[data-doc="${CSS.escape(id)}"]`)
 
+  const unfocus = () => { setFocusId(null); placeRef.current = null }
   const focusLink = useRef(false)
   const move = (dir: number) => {
-    if (!ids.length) return
-    const at = ids.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = ids[at < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, at + dir))]
+    const next = nextPick(placeRef.current?.ids ?? [], ids, focusId ?? placeRef.current?.id ?? hoverRef.current, dir)
+    if (!next) return
     focusLink.current = !!listRef.current?.contains(document.activeElement)
-    setFocusId(next!)
+    setFocusId(next)
   }
   useLayoutEffect(() => {
     if (!focusLink.current || !focusId) return
@@ -222,7 +227,7 @@ export function Documents({ query, path }: DocumentsProps) {
   useHotkey('enter', () => { const d = visible.find(x => x.id === focusId); if (d) open(d) }, { enabled: live && !!focusId })
   useHotkey('x', () => { const id = target(); if (id && ids.includes(id)) select(null, id) }, { enabled: live })
   useHotkey('mod+a', () => setSelected(new Set(ids)), { enabled: live && ids.length > 0 })
-  useHotkey('escape', () => setFocusId(null), { enabled: !!focusId && !selected.size })
+  useHotkey('escape', unfocus, { enabled: !!focusId && !selected.size })
   useHotkey('f', filter.show, { enabled: base.length > 0 })
 
   const showContextMenu = (e: KeyboardEvent<HTMLElement>, doc: Doc) => {
@@ -239,7 +244,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const onPointer = (e: MouseEvent<HTMLDivElement>, id: string) => {
     hoverRef.current = id
     const at = e.clientX + ',' + e.clientY
-    if (pointer.current !== at && focusId && focusId !== id && !listRef.current?.contains(document.activeElement)) setFocusId(null)
+    if (pointer.current !== at && focusId && focusId !== id && !listRef.current?.contains(document.activeElement)) unfocus()
     pointer.current = at
   }
 

@@ -10,6 +10,7 @@ import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { stamped } from '../../lib/when.ts'
+import { nextPick } from '../../lib/triage.ts'
 import './icons.ts'
 import './issues-list.css'
 import {
@@ -155,6 +156,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const [sel, setSel] = useState(() => new Set<string>())
   const [focusId, setFocusId] = useState<string | null>(null)
   const anchorRef = useRef<string | null>(null)
+  const placeRef = useRef<{ id: string; ids: readonly string[] } | null>(null)
   const hoverRef = useRef<string | null>(null)
   const rowEls = useRef<Record<string, HTMLElement>>({})
   const viewKey = JSON.stringify([scope, tab, view])
@@ -164,6 +166,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     setSel(new Set())
     setFocusId(null)
     anchorRef.current = null
+    placeRef.current = null
   }
 
   const model = useMemo(() => {
@@ -298,9 +301,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const onCardClick = (id: string, e?: MouseEvent) => e ? onRowClick(e, { id }) : open(id)
 
   const move = (dir: number) => {
-    if (!flatIds.length) return
-    const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = flatIds[Math.min(flatIds.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flatIds.length - 1) : at + dir))]!
+    const next = nextPick(placeRef.current?.ids ?? [], flatIds, focusId ?? placeRef.current?.id ?? hoverRef.current, dir)
+    if (!next) return
     setFocusId(next)
     if (board) rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
@@ -326,7 +328,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('k|arrowup', () => move(-1))
   useHotkey('enter', () => { const id = focusId; if (id) open(id) }, { enabled: !!focusId })
   useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else { setFocusId(null); placeRef.current = null } })
   useHotkey('mod+a', () => setSel(new Set(flatIds)))
   const copied = selIds.length ? selIds : focusId ? [focusId] : EMPTY
   useHotkey('mod+.', () => copyIssueIds(copied), { enabled: copied.length > 0 })
@@ -347,7 +349,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('shift+end', () => extend('last'), { enabled: !!focusId })
   useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) removeIssues(selIds.length ? selIds : [id!]) })
   useEffect(() => {
-    if (focusId && !flatIds.includes(focusId)) setFocusId(null)
+    if (!focusId) return
+    if (flatIds.includes(focusId)) placeRef.current = { id: focusId, ids: flatIds }
+    else setFocusId(null)
   }, [flatIds, focusId])
 
   const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
