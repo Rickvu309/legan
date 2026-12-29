@@ -1791,3 +1791,65 @@ export const WorkHomeFoldedTabLongPress: Story = {
     await expect(page.getByRole('tooltip'), 'the tip stays after the finger lifts').toBeVisible()
   },
 }
+
+const THREE_AGENTS: Computer = {
+  ...STUDIO,
+  agents: [
+    { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null },
+    { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] },
+    { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one', 'model-two'] },
+  ],
+}
+const withGrok = (path: string, computer: Computer) => page(path, { setup: () => update(s => ({ computers: [computer], computer: { ...s.computer, machine: computer.id, agent: 'grok', models: {} } })) })
+const menuFits = (menu: HTMLElement) => {
+  const { left, right, top, bottom } = menu.getBoundingClientRect()
+  return left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight
+}
+
+export const GrokThreeAgents: Story = {
+  ...withGrok('/workbench', THREE_AGENTS),
+  name: 'The model menu lists three agents, and a model of Grok Build can be picked',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(canvas.getByRole('radio', { name: 'Code' }))
+    const chip = await canvas.findByRole('button', { name: 'Model: Grok Build default' })
+    await expect(chip).toHaveTextContent('Grok Build default')
+    await userEvent.click(chip)
+    const list = await screen.findByRole('menu', { name: 'Model' })
+    const menu = within(list)
+    for (const name of ['Claude Code', 'Codex', 'Grok Build']) await waitFor(() => expect(menu.getByText(name, { exact: true })).toBeVisible())
+    await waitFor(() => expect(menuFits(list)).toBe(true))
+    await expect(menu.getByRole('menuitemradio', { name: 'Grok Build default' })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemradio', { name: 'Codex default' })).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'model-two' }))
+    await expect(await canvas.findByRole('button', { name: 'Model: model-two' })).toHaveTextContent('model-two')
+    await expect(getState().workView?.runWith).toMatchObject({ agent: 'grok', model: 'model-two' })
+  },
+}
+
+export const GrokNoModelsReported: Story = {
+  ...withGrok('/workbench', { ...THREE_AGENTS, agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }),
+  name: 'Grok Build offers only its default when the computer reports no models',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(canvas.getByRole('radio', { name: 'Code' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Model: Grok Build default' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByRole('menuitemradio', { name: 'Grok Build default' })).toBeVisible())
+    await expect(menu.getAllByRole('menuitemradio')).toHaveLength(1)
+  },
+}
+
+export const GrokBuildModel: Story = {
+  ...withGrok('/issue/ADV-1', THREE_AGENTS),
+  name: 'The build model of an issue names Grok Build and the model it reports',
+  play: async () => {
+    const chip = await screen.findByRole('button', { name: 'Build model: Grok Build default' })
+    await expect(chip).toHaveTextContent('Grok Build default')
+    await userEvent.click(chip)
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await userEvent.click(await menu.findByRole('menuitemradio', { name: 'model-one' }))
+    await expect(await screen.findByRole('button', { name: 'Build model: model-one' })).toHaveTextContent('model-one')
+    await expect(getState().issues.find(issue => issue.id === 'ADV-1')?.build).toMatchObject({ agent: 'grok', model: 'model-one' })
+  },
+}

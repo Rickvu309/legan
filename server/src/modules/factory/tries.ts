@@ -13,7 +13,7 @@ const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopp
 
 const tryId = (machine: string, repository: string): string => `try-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
 
-type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'install' | 'checks'>
+type Outcome = Pick<CheckTry, 'state' | 'reason' | 'error' | 'commit' | 'branch' | 'install' | 'checks'>
 
 const NOTHING = { reason: null, error: null, commit: null, install: null, checks: [] }
 

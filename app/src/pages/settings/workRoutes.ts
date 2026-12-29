@@ -1,5 +1,5 @@
 import type { AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, NEEDS, can, chosenComputer, firstAble, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
@@ -8,14 +8,14 @@ import { choicesFor, isAddress, type Account } from '../../lib/accounts/accounts
 
 type Option = { value: string; label: string; description?: string | undefined; disabled?: boolean }
 
-export type WorkRow = { kind: AiKind; label: string; only?: AgentId; starts?: 'now'; shown?: (state: Pick<AppState, 'settings' | 'conversation'>) => boolean }
+export type WorkRow = { kind: AiKind; label: string; starts?: 'now'; shown?: (state: Pick<AppState, 'settings' | 'conversation'>) => boolean }
 
 export const WORK_ROWS: readonly WorkRow[] = [
   { kind: 'chat', label: WORK_NAMES.chat },
   { kind: 'document', label: WORK_NAMES.document },
   { kind: 'message', label: WORK_NAMES.message },
-  { kind: 'thread', label: WORK_NAMES.thread, only: 'claude', shown: state => state.conversation === true },
-  { kind: 'factory_chat', label: WORK_NAMES.factory_chat, only: 'claude', shown: factoryOn },
+  { kind: 'thread', label: WORK_NAMES.thread, shown: state => state.conversation === true },
+  { kind: 'factory_chat', label: WORK_NAMES.factory_chat, shown: factoryOn },
   { kind: 'build', label: WORK_NAMES.build, starts: 'now', shown: factoryOn },
 ]
 
@@ -34,7 +34,8 @@ export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: re
 
 export function routeOf(row: WorkRow, routes: SourceRoutes | undefined): SourceSetting | null {
   const route = routes?.[row.kind]
-  return route && (!row.only || route.agent === row.only || !knowsAgent(route.agent)) ? route : null
+  const needs = NEEDS[row.kind]
+  return route && (!needs || can(route.agent, needs) || !knowsAgent(route.agent)) ? route : null
 }
 
 export const inUse = (route: SourceSetting | null, accounts: readonly Account[]): SourceSetting | null => route && isHubSource(route.source, 'guest') && !accountOf(route, accounts) ? null : route
@@ -47,8 +48,9 @@ const goneName = ({ source }: SourceSetting): 'address' | 'account' => (isAddres
 
 export function optionsFor(row: WorkRow, route: SourceSetting | null, accounts: readonly Account[], usual: AgentId): Option[] {
   const missing = route && !accountOf(route, accounts)
+  const needs = NEEDS[row.kind]
   return [
-    { value: DEFAULT, label: `Default (${AGENTS[row.only ?? usual].label})` },
+    { value: DEFAULT, label: `Default (${AGENTS[needs && !can(usual, needs) ? firstAble(needs) : usual].label})` },
     ...choicesFor(row.kind, accounts, route?.source),
     ...(missing ? [{ value: valueOf(route), label: !route.source ? AGENTS[route.agent].label : goneName(route) === 'address' ? 'Address not found' : 'Account not found', disabled: true }] : []),
   ]

@@ -56,7 +56,7 @@ function visibleTo(kind: WorkKind, starter: string, given: Known): Visible {
 
 const leftAt = ({ left }: Known, source: string | null | undefined) => (source ? left.get(source) : undefined)
 
-const USES: Partial<Record<WorkKind, AgentAbility>> = { ...NEEDS, chat: 'chat', build: 'builds' }
+const USES: Partial<Record<WorkKind, AgentAbility>> = { ...NEEDS, build: 'builds' }
 
 export const waitsForChoice = (agent: string, kind: WorkKind, outside: boolean): boolean =>
   listed(agent)?.byChoice === true && can(agent, USES[kind] ?? 'documents') && (!outside || can(agent, 'outsideText'))

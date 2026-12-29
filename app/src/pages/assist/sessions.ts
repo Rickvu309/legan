@@ -32,7 +32,7 @@ import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
 import { answerInput, backInBox, followUpInput, quotedFrom, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
-import { chosenIn, followUpPick, modelStill, sentTo, startPick, type Touched } from './pick.ts'
+import { NEW_WORK, byHand, chosenIn, followUpPick, modelStill, pickUsed, sentTo, startPick, type Touched } from './pick.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
 
@@ -410,6 +410,7 @@ export { pendingOf, pendingStarts }
 export { useIssueWork } from './issueWork.ts'
 export { pickFor, runModel, touched } from './runModel.ts'
 export { AccountLine, usesHeader } from './AccountLine.tsx'
+export { beforeBuild } from './beforeBuild.ts'
 export { useRunTarget } from './workTarget.ts'
 
 export function discardStart(id: string): void {
@@ -710,7 +711,10 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     ...(tool && { tool }),
     ...(pick && { pick }),
   }
-  if (touched && s.workView?.runWith) update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
+  if (touched && s.workView?.runWith) {
+    pickUsed(NEW_WORK)
+    update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
+  }
   if (held) return startToolAgain(held, input)
   setPending(id, () => ({ input, at: now(), error: null }))
   toolSent(input)
@@ -826,6 +830,11 @@ export function followUp(id: string, text: string, { documentId, quote = null, q
 const rerunning = (id: string, rerun: { from: string; at: string } | null): void => update(s => ({ rerunning: { ...s.rerunning, [id]: rerun } }))
 const refuse = (id: string, reason: string | null): void => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } as Record<string, string> }))
 
+const markOf = (source: string) => {
+  const agent = accountsOf(getState()).find(one => one.source === source)?.agent
+  return agent ? byHand(agent) : {}
+}
+
 export function runAgain(id: string, source: string | null = null) {
   const runs = hostedRuns()
   if (!runs) return begin(id)
@@ -836,7 +845,7 @@ export function runAgain(id: string, source: string | null = null) {
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
   if (!moves) rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source } }), ...(moves && { ifWaiting: true }) })), error => {
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
     else refuse(id, failure(error))

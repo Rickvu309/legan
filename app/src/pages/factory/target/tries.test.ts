@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CheckStatus, CheckTry, Computer, WorkCheck } from '../../../../../shared/index.ts'
-import { blockOf, saysOf, shownOf, subjectOf } from './tries.ts'
+import { blockOf, branchOf, saysOf, shownOf, subjectOf } from './tries.ts'
 
 const check = (name: string, status: CheckStatus): WorkCheck => ({ name, command: name, status, exitCode: null, durationMs: null, log: null })
 const tried = (more: Partial<CheckTry> = {}): CheckTry => ({ id: 't', machine: 'm', repository: 'r', run: 'run-1', state: 'done', reason: null, error: null, commit: 'c70d2e94b1f', at: '2026-12-24T09:00:00.000Z', install: null, checks: [check('Tests', 'passed')], ...more })
@@ -28,6 +28,13 @@ test('a try that did not finish shows the reason the server gives', () => {
   assert.deepEqual(failed('fetch_failed', 'Check git fetch.'), { look: 'open', says: 'Couldn’t get the newest commit', why: 'Check git fetch.' })
   assert.deepEqual(failed('runner_restarted', 'It restarted.'), { look: 'open', says: 'The checks didn’t finish', why: 'It restarted.' })
   assert.deepEqual(failed('stopped', 'The checks were stopped.'), { look: 'open', says: 'The checks were stopped' })
+})
+
+test('a try keeps the branch it ran on, and one without a branch takes the default branch of today', () => {
+  assert.equal(branchOf(tried({ branch: 'release/2.4' }), held), 'release/2.4')
+  assert.equal(branchOf(tried(), held), 'main')
+  assert.equal(branchOf(tried(), { defaultBranch: null }), 'the default branch')
+  assert.match(shownOf(tried({ state: 'running', branch: 'release/2.4' }), held).why ?? '', /newest commit of main/)
 })
 
 test('a try that waits in line does not say that it runs', () => {

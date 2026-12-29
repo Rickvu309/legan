@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, nextPrompt, projectBrief, responseOf, sessionFor, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.ts'
+import { DOING, STATE_LABEL, addActivity, addRun, applyEvent, createSession, firstLine, isUnread, projectBrief, responseOf, sessionState, sourcesBrief, statusLine, thread } from '../../lib/agent/agentSession.ts'
 import type { AgentId, AgentSession, Project, RunState, SessionActivity } from '../../../../shared/index.ts'
 import type { transport as liveTransport } from '../../lib/agent/agentTransport.ts'
 import type { AppState } from '../../lib/store.ts'
-import { createRunner } from './agentRunner.ts'
+import { createRunner, nextPrompt, sessionFor } from './agentRunner.ts'
 import { MARK, workList } from './workList.ts'
 import { clearStart, forgetKept, keptStart, pendingOf, pendingStarts, setElsewhere, startKey, stopStart, stoppedStart } from './pendingWork.ts'
 

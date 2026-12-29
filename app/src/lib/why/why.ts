@@ -1,6 +1,7 @@
 import type { AgentRun, AiKind, ComputerReason, RunChoice, SourceReason } from '../../../../shared/index.ts'
 import { namesApart } from '../accounts/accounts.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
+import { NEEDS, anyAgent, said } from '../agent/computer.ts'
 import { hubStandsIn, isHubSource, throughHub } from '../hubs/hubs.ts'
 
 export const WORK_NAMES: Record<AiKind, string> = {
@@ -30,7 +31,7 @@ const ACCOUNT: Record<SourceReason, (facts: Facts) => string> = {
   picked: ({ program }) => `You chose ${program}.`,
   your_setting: ({ choice, account }) => `You set this ${account} for ${workOf(choice.kind)}.`,
   default_agent: ({ choice: { kind }, program }) =>
-    kind === 'factory_chat' || kind === 'thread' ? 'This work needs Claude Code.' : `No account was set for ${workOf(kind)}, so Legan chose ${program}.`,
+    kind === 'factory_chat' || kind === 'thread' ? `This work needs ${anyAgent(NEEDS[kind])}.` : `No account was set for ${workOf(kind)}, so Legan chose ${program}.`,
   continues: ({ program }) => `It continued earlier work, so it kept ${program}.`,
   sent_by_hand: ({ account }) => `You sent it to this ${account}.`,
   built_here: () => NO_AI,
@@ -56,11 +57,11 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   const stoodIn = hub && choice?.hubBecause ? hubStandsIn({ because: choice.hubBecause, agent, computer: name }, null) : null
   if (!choice?.reason) return { what, why: stoodIn ?? '' }
   const { kind, reason, computer } = choice
-  const account = ACCOUNT[reason]({ choice, program, account: hub ? 'hub' : 'account' })
+  const account = said(ACCOUNT[reason]({ choice, program, account: hub ? 'hub' : 'account' }))
   const because = computer && name ? COMPUTER[computer](name, reason, hub) : ''
   if (stoodIn) return { what, why: [stoodIn, because].filter(Boolean).join(' ') }
   if (kind === 'delivery') return { what: 'Pull request.', why: [because, account].filter(Boolean).join(' ') }
-  if (because && reason === 'picked' && computer === 'picked') return { what, why: `You chose ${program} and the computer.` }
+  if (because && reason === 'picked' && computer === 'picked') return { what, why: said(`You chose ${program} and the computer.`) }
   return { what, why: [account, because].filter(Boolean).join(' ') }
 }
 

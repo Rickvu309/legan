@@ -543,6 +543,9 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
     const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
+    const again = n.again && run ? await work.get(n.accountId, n.again as RunView['id']) : null
+    const lost = again?.chosen.filter(id => !run?.chosen.includes(id)).length ?? 0
+    const without = lost ? ` This time I can’t change the document${lost > 1 ? 's' : ''} from before.` : ''
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
@@ -558,11 +561,13 @@ export function createReplies({ platform, records, work, sender, steps, channels
       else text = blocking?.state === 'queued'
         ? `Your message is saved on ${item}, which has not started yet. Legan starts on it when the current request is done.${instead}${notes}`
         : `Legan is still working on ${item}. Your message is saved on it, and Legan starts on it when the current work finishes.${instead}${notes}`
+    } else if (again && run && !line && (run.state === 'queued' || run.state === 'running')) {
+      text = `I’m working on ${n.workItemId} again.${without}${notes}`
     } else if (t.confirmsEveryMessage) {
-      if (line) text = `Got it. ${n.created ? `This is a new task, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${instead}${notes}`
+      if (line) text = `Got it. ${n.created ? `This is a new task, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${without}${instead}${notes}`
       else text = `${n.created ? `Got it. This is a new task, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
-    } else if (told || notes) {
-      text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
+    } else if (told || without || notes) {
+      text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${without}${notes}`
     }
     if (!text) return
     const result = await sender.send(key, t, { text: text + open, files: [], ...(n.bare && !n.quiet && !n.created && !n.refused && { askingAbout: n.inboundId }) }, 'legan', n.inboundId)

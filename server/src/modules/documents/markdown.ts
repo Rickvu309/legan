@@ -8,7 +8,7 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
-import { itemLimit, LIMITS, MAX_PROBLEMS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
+import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
 import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
 import { underlinedHeadings } from './underline.ts'
@@ -334,14 +334,11 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
   const walk: Walk = { src: source, defs, out: [] }
-  const misread: Problem[] = []
   for (const node of tree.children) {
     if (!options.reportCharts || node.type !== 'code' || node.lang !== REPORT_CHART) { flow(node, walk, null); continue }
     const chart = readReportChart(node.value)
-    if (!chart.success) misread.push(...problemsOf(chart.error, 'block', [walk.out.length]))
     walk.out.push(chart.success ? { type: 'table', ...reportChartTable(chart.data) } : { type: 'code', text: node.value })
   }
-  if (misread.length) return { ok: false, problems: misread.slice(0, MAX_PROBLEMS) }
 
   if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
 
