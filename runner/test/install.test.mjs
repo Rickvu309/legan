@@ -219,11 +219,12 @@ const OWN = [
   ...TOP, 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'linger', 'command', 'proxy.json', 'proxy-live.json', 'proxy-check', ...HUB_LOGS,
   'bin/legan', `bin/legan${TEMP}`, 'bin/legan-setup', 'runtime/node-v24.1.0-linux-x64/bin/node', 'runner/0.1.0/cli.mjs', 'runner/0.2.0/test/a.mjs', 'runner/0.3.0.part/cli.mjs', 'runner/failures',
   `runner-runs/${RUN}.jsonl`, `runner-runs/${RUN}.jsonl${TEMP}`, 'sources/list.json', `sources/list.json${TEMP}`, 'sources/run-a1B2c3/key', 'sources/run-a1B2c3/settings.json', 'sources/run-a1B2c3/agent', `proxy-sessions/${ID}.json`, 'hub-sessions/12-0123456789abcdef/settings.json', '.setup.a1B2c3/node.tar.gz',
+  'grok/checked.json', `grok/runs/12-${ID}/config.toml`, `grok/conversations/${ID}/sessions/a/chat_history.jsonl`, `grok/conversations/${ID}/config.toml`,
   ...HUB_FILES.map(name => `hub/${name}`),
 ]
 const OTHERS = [
   'letter.txt', 'my-runner.json', 'old.hub.log', 'sources/walk-a1B2c3/key', 'sources/run-photo/key', 'sources/run-holiday/key', 'runner.txt', 'runner-notes.tmp', 'accounts.json.old', '.setup.notes/a.txt', '.profile', 'node.txt', 'bin/tool', 'bin/legan-tool', 'runtime/notes.txt', 'runtime/node-v24/bin/node', 'runtime/python/a', 'runner/notes.txt', 'runner/shoes/a', 'runner/1.0/a', 'runner/1.2.3-mine/a', 'runner/.hidden',
-  'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', ...BESIDE_THE_LOGS, ...BESIDE_A_HUB.map(name => `hub/${name}`), 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
+  'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', ...BESIDE_THE_LOGS, ...BESIDE_A_HUB.map(name => `hub/${name}`), 'grok/auth.json', 'grok/runs/notes.txt', 'grok/used/notes', 'grok/conversations/holiday/sessions/a', 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
 ]
 const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
 const walk = folder => readdirSync(folder, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(folder, entry.name)) : [join(folder, entry.name)])
