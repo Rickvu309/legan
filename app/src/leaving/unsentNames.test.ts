@@ -48,7 +48,7 @@ test('a key both apps use is named by the app it was typed in', () => {
 
 test('another product is named as the list names it, and text of a kind nobody knows is still a line', () => {
   const inBot = (id: string) => unsentName({ collection: 'unsent', id, stuck: true, app: 'bot', where: 'Bot' }, state)
-  assert.deepEqual([inBot('bot'), inBot('bot:m-1'), inBot('someday:m-1')], ['A message to Legan in Bot', 'A message to Legan in Bot', 'Unsent text in Bot'])
+  assert.deepEqual([inBot('bot'), inBot('bot:m-1'), inBot('bot:fact:f2:f1'), inBot('someday:m-1')], ['A message to Legan in Bot', 'A message to Legan in Bot', 'An unfinished correction of something I remember in Bot', 'Unsent text in Bot'])
 })
 
 test('where nothing is known about the workspace, a document and a project still have a line of their own', () => {
