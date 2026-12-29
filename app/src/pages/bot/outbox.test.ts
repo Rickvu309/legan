@@ -12,7 +12,7 @@ const refusal = (status: number, message: string) => Object.assign(new Error(mes
 
 beforeEach(() => reset())
 
-function box(answer: (message: Message) => Promise<{ stored: boolean }>) {
+function box(answer: (message: Message) => Promise<{ stored: boolean }>, refresh?: () => void) {
   const sent: Message[] = []
   const waits: Array<() => void> = []
   let at = START
@@ -24,7 +24,7 @@ function box(answer: (message: Message) => Promise<{ stored: boolean }>) {
       return answer(message)
     },
     newId: () => `msg-${++n}`,
-    onRepeat: () => { repeats++ },
+    onRepeat: () => { repeats++; refresh?.() },
     now: () => at++,
     wait: () => new Promise<void>(resolve => waits.push(resolve)),
   })
@@ -188,4 +188,36 @@ test('Undo restores the words left in the box once and keeps newer text', () => 
   undo!()
   undo!()
   assert.equal(getState().composerDrafts['bot'], 'One\n\nTwo')
+})
+
+test('a reply that outlasts the retry window waits for Send when the connection returns', async () => {
+  const { outbox, states, sent, later, retry } = box(() => sent.length === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve({ stored: true }))
+  outbox.start()
+  outbox.send('Yes, do exactly that.', [], 'e-1')
+  await settle()
+  later(10 * 60_000)
+  await retry()
+  assert.equal(sent.length, 1)
+  assert.deepEqual(states(), ['msg-1 unsent'])
+  assert.deepEqual(kept(), ['bot:msg-1'])
+  outbox.again(outbox.get()[0]!)
+  await settle()
+  assert.deepEqual(sent, [sent[0], sent[0]])
+  assert.deepEqual(states(), ['msg-1 sent'])
+})
+
+test('an expired reply leaves the outbox when a fresh read finds it in the conversation', async () => {
+  const stored = new Set<string>()
+  const { outbox, sent, later, retry, repeats } = box(({ id }) => {
+    stored.add(id)
+    return Promise.reject(new TypeError('lost response'))
+  }, () => outbox.arrived(stored))
+  outbox.start()
+  outbox.send('Yes', [], 'e-1')
+  await settle()
+  later(KEEP_TRYING_MS + 1)
+  await retry()
+  assert.equal(sent.length, 1)
+  assert.deepEqual([outbox.get(), kept()], [[], []])
+  assert.equal(repeats(), 1)
 })

@@ -73,6 +73,12 @@ export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms 
     try {
       for (let next = due(); open && next; next = due()) {
         const { id, text, files, seen, answer } = next
+        if (tooOld(next)) {
+          refused.set(id, null)
+          onRepeat()
+          tell()
+          continue
+        }
         try {
           const { stored } = await send({ id, text, files: files.map(file => file.fileId), seen, ...(answer && { answer }) })
           deleted.cancel(key => key === id)
