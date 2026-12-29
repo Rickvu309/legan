@@ -9,7 +9,7 @@ import type { Computer } from './store.ts'
 import { LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const REPOSITORY = 'github.com/acme/app'
-const TEXT = 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account.'
+const TEXT = 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account. Build there, or choose another account.'
 
 const computer = (over: Partial<Computer> = {}): Computer => ({
   id: newId('mach'), owner: newId('acct'), name: 'Studio', os: 'macOS 26.1', status: 'online', detailsOld: false, lastSeenAt: null, lookedAt: null, pausedAt: null,

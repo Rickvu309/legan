@@ -5,7 +5,7 @@ import { account, AGENTS as REPORTED, bench, MARK } from './testing/router.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
 const CHECKING = REPORTED.map(agent => (agent.id === 'codex' ? { ...agent, version: null, problem: 'unchecked' } : agent))
-const NO_HUB = 'Codex can’t use a hub yet. Choose another account for it, then send this again.'
+const NO_HUB = 'Codex can’t use a hub yet. Choose another account, then send this again.'
 
 async function world(router: boolean) {
   const s = await bench({ router })

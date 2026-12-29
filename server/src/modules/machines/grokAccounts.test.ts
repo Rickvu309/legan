@@ -95,7 +95,9 @@ async function connected(t: TestContext) {
     await platform.outbox.drain()
     return endings.splice(0)
   }
-  return { poll, ended, shown, connect, connectedAt, disconnect, signIn, place, issue, granted, redeem, building, computers, accountId }
+  const close = (closed: boolean) => { platform.config.openAgents = async () => agent => !closed || agent !== 'grok' }
+  close(false)
+  return { close, poll, ended, shown, connect, connectedAt, disconnect, signIn, place, issue, granted, redeem, building, computers, accountId }
 }
 
 test('a Grok Build sign-in without a fingerprint starts no work: it is not connected, has no ready place and gets no grant', async t => {
@@ -282,6 +284,37 @@ test('an earlier Legan that doesn’t report Grok Build at all ends no work with
   assert.deepEqual(await s.ended(), [])
   assert.equal((await s.signIn())?.refusal, 'account_unnamed')
   assert.equal((await s.place())?.state, 'agent_missing')
+})
+
+test('a sign-in of Grok Build stays as it is while Grok Build is closed to the owner of the computer, ends no work, and is followed again once it is open', async t => {
+  const s = await connected(t)
+  await s.poll([ONE])
+  const [before, own, since] = [await s.shown(), (await s.place())?.own, await s.connectedAt()]
+  const beat = await s.building()
+  s.close(true)
+  for (const report of [[], [PLAN], [OTHER]]) {
+    await s.poll(report)
+    assert.deepEqual([await s.shown(), (await s.place())?.own, await s.connectedAt()], [before, own, since], JSON.stringify(report))
+    assert.equal(await beat(), 'goes on', JSON.stringify(report))
+  }
+  await s.poll([], { id: 'claude', name: 'Claude Code', version: '99.0.0' })
+  assert.deepEqual((await s.shown()).filter(one => one.agent === 'grok'), before)
+  assert.deepEqual(await s.ended(), [])
+  s.close(false)
+  await s.poll([ONE])
+  assert.deepEqual([(await s.place())?.own, (await s.signIn())?.refusal, await beat()], [own, null, 'goes on'])
+  await s.poll([OTHER])
+  assert.deepEqual(await s.ended(), ['grok changed'])
+})
+
+test('no sign-in of Grok Build is written down for a computer while Grok Build is closed to its owner', async t => {
+  const s = await connected(t)
+  s.close(true)
+  await s.poll([ONE])
+  assert.equal(await s.signIn(), undefined)
+  s.close(false)
+  await s.poll([ONE])
+  assert.equal((await s.signIn())?.refusal, null)
 })
 
 test('work with Codex goes on when its sign-in no longer says which account it is', async t => {
