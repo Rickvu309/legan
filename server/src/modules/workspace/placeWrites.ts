@@ -11,7 +11,7 @@ import { projectFilesIn } from './projectWrites.ts'
 import { readOne } from './read.ts'
 import { placesOf, storedPerson } from './reading.ts'
 import type { Rights } from './rights.ts'
-import { teamIdentifiersIn } from './teamIdentifier.ts'
+import type { teamIdentifiersIn } from './teamIdentifier.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
 
@@ -34,7 +34,7 @@ export const isRuled = (collection: string) => RULED.includes(collection)
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, run: readonly Mutation[]) {
+export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, run: readonly Mutation[], claim: ReturnType<typeof teamIdentifiersIn>) {
   const { workspace } = reader
   const actor = { ...reader, role: membership.role, sole: membership.sole }
   let opened: ReturnType<typeof gateIn> | undefined
@@ -42,7 +42,6 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
   const files = projectFilesIn(tx, reader, gate)
   const namedIds = new Map<string, ReturnType<typeof namedElsewhere>>()
   const changedTeams = new Map<string, { id: string; before: Data }>()
-  const claim = teamIdentifiersIn(tx, workspace)
 
   let teams: ReturnType<typeof readTeams> | undefined
   const teamsNow = () => (teams ??= readTeams())

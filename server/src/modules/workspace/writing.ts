@@ -11,6 +11,7 @@ import { FEED, isRuled, placeWritesIn, PROJECTS, TEAMS, VIEWS } from './placeWri
 import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
 import { replayKey } from './replay.ts'
+import { identifierRuns } from './teamIdentifier.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
 
@@ -79,9 +80,9 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
 
   const links = fileLinksIn(tx, reader, files)
   const results: MutationResult[] = []
-  for (const run of inRuns(allowed)) {
+  for await (const { run, claim } of identifierRuns(tx, workspace, inRuns(allowed))) {
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
-    const places = placeWritesIn(tx, reader, membership, run)
+    const places = placeWritesIn(tx, reader, membership, run, claim)
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
       rule: async (m, stored) => (documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }),

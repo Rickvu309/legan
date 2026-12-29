@@ -125,24 +125,24 @@ test('a new team and a rename in one request see each other’s identifiers', as
   assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken'])
 })
 
-test('a conflicting rename keeps both identifiers reserved until the next request', async t => {
+test('a conflicting rename keeps the old identifier and leaves the new one free', async t => {
   const s = await setup(t)
   const results = await s.send(s.owner,
     ['patch', 'teams', 'open', { key: 'NEXT' }, { baseRev: 42 }],
     ['put', 'teams', 'one', team('OPS', 'open', s.owner)],
     ['put', 'teams', 'two', team('NEXT', 'open', s.owner)])
-  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['conflict', 'identifier_taken', 'identifier_taken'])
-  assert.equal((await s.one(s.owner, 'put', 'teams', 'two', team('NEXT', 'open', s.owner))).status, 'applied')
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['conflict', 'identifier_taken', 'applied'])
+  assert.equal((await s.stored('two', 'teams'))?.data?.['key'], 'NEXT')
 })
 
-test('an identifier released in a batch is available on the next read of teams', async t => {
+test('the first team to ask after a deletion gets the released identifier', async t => {
   const s = await setup(t)
   const results = await s.send(s.owner,
     ['delete', 'teams', 'open'],
     ['put', 'teams', 'one', team('OPS', 'open', s.owner)],
     ['put', 'projects', 'p', { name: 'Plan', team: null, members: [s.owner], lead: null }],
     ['put', 'teams', 'two', team('ops', 'open', s.owner)])
-  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken', 'applied', 'applied'])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'applied', 'applied', 'identifier_taken'])
 })
 
 test('a hundred new teams share one identifier lookup', async t => {
@@ -226,4 +226,40 @@ test('a team can keep its stored numeric identifier when its name changes', asyn
 test('one person alone can still send a numeric identifier', async t => {
   const s = await writers(t, { together: false })
   assert.equal((await s.one(s.owner, 'put', 'teams', 'digits', { ...team('', 'open', s.owner), key: 42 })).status, 'applied')
+})
+
+for (const op of ['patch', 'put'] as const) {
+  test(`a ${op} that renames a team frees its identifier for the next team`, async t => {
+    const s = await setup(t)
+    const results = await s.send(s.owner, [op, 'teams', 'open', team('NEXT', 'open', s.owner)], ['put', 'teams', 'new', team('ops', 'open', s.owner)])
+    assert.deepEqual(results.map(result => result.status), ['applied', 'applied'])
+  })
+}
+
+test('an issue keeps the identifier after a rename in the same batch', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'OPS-3', issue('open', 'Plan'))
+  const results = await s.send(s.owner, ['patch', 'teams', 'open', { key: 'NEXT' }], ['put', 'teams', 'new', team('ops', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken'])
+})
+
+test('a chain of renames takes each identifier in order', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner,
+    ['patch', 'teams', 'open', { key: 'NEXT' }],
+    ['patch', 'teams', 'quiet', { key: 'ops' }],
+    ['put', 'teams', 'last', team('FIN', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status), ['applied', 'applied', 'applied'])
+})
+
+test('one person alone may share and reuse identifiers in one batch', async t => {
+  const s = await writers(t, { together: false })
+  const results = await s.send(s.owner,
+    ['put', 'teams', 'one', team('OPS', 'open', s.owner)],
+    ['put', 'teams', 'two', team('OPS', 'open', s.owner)],
+    ['put', 'teams', 'three', team('OLD', 'open', s.owner)],
+    ['patch', 'teams', 'three', { key: 'NEXT' }],
+    ['put', 'teams', 'four', team('OLD', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status), Array(5).fill('applied'))
+  assert.equal((await s.stored('three', 'teams'))?.data?.['key'], 'NEXT')
 })
