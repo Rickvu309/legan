@@ -352,19 +352,22 @@ function ConnectAgain() {
   )
 }
 
+const CopyLink = ({ href }: { href: string | null | undefined }) => (href ? <Button onClick={() => void copyWithToast(href, 'Link copied')}>Copy link</Button> : null)
+
 function Steps({ view }: { view: StepsView }) {
   const [make, connect, start] = telegramSteps(view.bot)
   return (
     <SettingsSection className="s-section" title="Connect your bot">
       <SettingsCard flush>
         <SettingsRow label={make.label} description={make.description}>
-          {make.done ? <Val>Done</Val> : <Button href={make.href} target="_blank" rel="noreferrer">Open BotFather</Button>}
+          {make.done ? <Val>Done</Val> : <><Button href={make.href} target="_blank" rel="noreferrer">Open BotFather</Button><CopyLink href={make.href} /></>}
         </SettingsRow>
         <SettingsRow label={connect.label} description={connect.description}>
           {connect.done ? <Val>Done</Val> : <TokenField />}
         </SettingsRow>
         <SettingsRow label={start.label} description={start.description}>
           <Button kind={view.bot ? 'primary' : 'secondary'} href={view.startUrl ?? undefined} disabled={!view.startUrl} target="_blank" rel="noreferrer">Start in Telegram</Button>
+          <CopyLink href={view.startUrl} />
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>

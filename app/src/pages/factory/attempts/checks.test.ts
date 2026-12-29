@@ -41,8 +41,8 @@ test('changed lines are said in the singular and the plural', () => {
   assert.equal(linesOf(12_345, 2000), '12,345 lines added, 2,000 removed')
 })
 
-test('no checks and no result are both said out loud', () => {
-  assert.equal(untested({ evidence: evidence({}), target, checks }), 'This repository has no checks on Studio Mac, so nothing was tested.')
+test('a build that ran no check speaks of that build, because a check can be added later, and no result is said too', () => {
+  assert.equal(untested({ evidence: evidence({}), target, checks }), 'No check ran in this build.')
   assert.equal(untested({ evidence: null, target, checks }), 'Legan didn’t get the result of this build.')
   assert.equal(untested({ evidence: evidence({ checks: [check('not_run')] }), target, checks }), null)
 })

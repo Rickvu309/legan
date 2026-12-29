@@ -25,7 +25,7 @@ const FIELDS = {
   factoryRevisions: ['mark'],
   workOrders: ['project', 'key', 'title', 'stage', 'repository', 'blockedBy', 'latestAttempt', 'latestDelivery', 'createdAt', 'updatedAt', 'archivedAt'],
   workAttempts: ['project', 'n', 'state', 'reason', 'session', 'run', 'target', 'startedAt'],
-  workDeliveries: ['run', 'pullRequest', 'startedAt'],
+  workDeliveries: ['run', 'pullRequest', 'startedAt', 'reason'],
   factorySuggestions: ['project', 'kind', 'of', 'state', 'changes', 'at', 'updatedAt'],
   specProposals: ['project', 'kind', 'of', 'order', 'attempt', 'state', 'at'],
   guidanceNotes: ['project', 'text', 'order', 'attempt', 'state', 'at'],
@@ -61,6 +61,7 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
 
 const BUILDING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'delivering'])
 const DELIVERY: ReadonlySet<WorkOrderStage> = new Set(['delivering', 'delivery_failed', 'delivered', 'closed'])
+const NEEDS_BUILD: ReadonlySet<string | null | undefined> = new Set(['machine_revoked', 'commit_missing'])
 const STOPPED_BY_SERVER: ReadonlySet<string | null> = new Set(['factory_off', 'build_not_open'])
 
 const recordPath = (kind: FactoryRecordKind, key: string): string => `/${LISTS[kind].path}/${key}`
@@ -125,6 +126,7 @@ function orderRow(place: Place, order: WorkOrder): Row[] {
   const step = STEPS[stage]
   if (!step) return []
   if (stage === 'failed' && attempt?.state === 'stopped' && !STOPPED_BY_SERVER.has(attempt.reason) && !place.lastRun.get(attempt.session)?.interrupted) return row('waiting', 'You stopped it. Build it again')
+  if (stage === 'delivery_failed' && latestDelivery && NEEDS_BUILD.has(place.deliveries.get(latestDelivery)?.reason)) return row('failed', 'Build it again')
   return row(stage === 'failed' || stage === 'delivery_failed' ? 'failed' : 'waiting', step)
 }
 

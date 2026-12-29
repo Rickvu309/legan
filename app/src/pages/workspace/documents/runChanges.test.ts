@@ -147,3 +147,18 @@ test('asking for a kept version that was not applied compares it with the curren
   assert.equal(runSpan(versions)!.after.n, 2)
   assert.equal(runSpan([v(1, { applied: false })], 1), null)
 })
+
+test('a table with one new amount is one step of the review', () => {
+  const costs = (chairs: string) => ({ id: 't', type: 'table' as const, rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs]] })
+  const entries = runEntries('document', [costs('7.500.000 đ')], [costs('8.200.000 đ')])
+  assert.equal(stepCount(entries), 1)
+  assert.deepEqual(reviewSteps(entries).map(step => [step.kind, step.id]), [['changed', 't']])
+})
+
+test('a block Legan only moved is one step of the review, and is marked', () => {
+  const line = (id: string, text: string) => ({ id, type: 'p' as const, text })
+  const [a, b, c] = [line('a', 'Chi phí của tháng này.'), line('b', 'Lịch làm việc.'), line('c', 'Người phụ trách.')]
+  const entries = runEntries('document', [a, b, c], [b, c, a])
+  assert.deepEqual(reviewSteps(entries).map(step => [step.kind, step.id]), [['moved', 'a']])
+  assert.deepEqual([...markedIds(entries)], ['a'])
+})

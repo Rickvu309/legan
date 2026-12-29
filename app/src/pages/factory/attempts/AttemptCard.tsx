@@ -6,6 +6,8 @@ import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { StageMark } from '../kit/marks.tsx'
+import { LogBlock } from '../review/CheckLog.tsx'
+import { shownLog } from '../review/log.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
@@ -89,7 +91,7 @@ function Outdated({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }
 
 function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }) {
   const { act, state: { blocked } } = useTarget(order)
-  const { title, text, command, action, about, blocks } = failure
+  const { title, text, command, log, action, about, blocks } = failure
   if (blocks && blocked?.reason === blocks) return <Callout tone="error" size="sm" title={title} />
   return (
     <Callout tone="error" size="sm" title={title}>
@@ -100,6 +102,7 @@ function LatestFailed({ order, failure }: { order: WorkOrder; failure: Failure }
           {action && <Button size="sm" onClick={() => act(action.does, about, action.at)}>{action.label}</Button>}
         </div>
       )}
+      {log && <LogBlock label="Log of the install command" text={shownLog(log).text} />}
     </Callout>
   )
 }

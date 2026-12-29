@@ -76,7 +76,7 @@ export type ExportFor = (accountId: AccountId, documentId: string, options?: { n
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
 const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS | typeof DECK_OVER_LIMIT>, readonly [number, string, string]>> = {
   [OVER_LIMIT]: [422, 'document_too_large', 'This document is too large to download. Split it into two documents.'],
-  [TIMEOUT]: [422, 'document_too_slow', 'This document takes too long to make. Split it into two documents.'],
+  [TIMEOUT]: [422, 'document_too_slow', 'It took too long to make this file. Try again. If it happens again, split the document in two.'],
   [BUSY]: [503, 'files_busy', 'Many files are being made right now. Try again in a minute.'],
   [LOST]: NOT_MADE,
   [FAILED]: NOT_MADE,

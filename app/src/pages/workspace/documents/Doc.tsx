@@ -21,6 +21,8 @@ import { firstRevision, timeNow } from './documentDates.ts'
 import { available } from '../../../lib/available.ts'
 import { DocumentWeb } from './DocumentWeb.tsx'
 import { KeptNote } from './KeptNote.tsx'
+import { offerText } from './UncopiedTextDialog.tsx'
+import { notKeptText, showUnsaved } from './unsavedNotice.ts'
 import { DocumentSurface, canShowHistory, defaultViewOf, settleDocument } from './DocumentSurface.tsx'
 import type { SurfaceHandle } from './DocumentSurface.tsx'
 import { downloadItems } from './documentMenu.ts'
@@ -60,7 +62,7 @@ type Props = {
 onDocumentSave(e => {
   if (e.newVersion || e.signal?.aborted) return
   const options: ToastOptions = { tone: 'error', replaceKey: 'doc-save-' + e.id }
-  const title = e.title || 'Untitled'
+  const title = String(e.title || 'Untitled')
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') {
     if (!numberedSave(e)) {
@@ -70,26 +72,11 @@ onDocumentSave(e => {
     update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
     if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   }
-  else if (e.status === 'full') toast(`This browser’s storage is full. Keep this page open until “${title}” is saved.`, { tone: 'error', replaceKey: 'doc-full-' + e.id })
+  else if (e.status === 'full' || e.status === 'unkept') toast(notKeptText(e.status, title), { tone: 'error', replaceKey: 'doc-full-' + e.id })
   else if (e.status === 'error') {
-    const reason = refusalText(e.error, 'save')
-    if (!e.discard) return void toast(reason, options)
-    const text = e.copyText
-    const message = text === undefined ? `“${title}” wasn’t saved. ${reason}` : `An earlier edit of “${title}” wasn’t saved. ${reason}`
-    const discard = { action: 'Discard changes', onAction: e.discard, duration: Infinity, replaceKey: e }
-    let dismiss: ReturnType<typeof toast>
-    const show = () => {
-      const copy = async () => {
-        if (!text) return
-        const copied = await copyText(text)
-        if (e.signal?.aborted) return
-        if (!copied) return show()
-        dismiss = toast(e.partial ? 'Only the text was copied, not pictures or layout.' : 'Text copied', discard)
-      }
-      dismiss = toast(message, { ...discard, tone: 'error', ...(text && { action: 'Copy text', onAction: copy }) })
-    }
-    show()
-    e.signal?.addEventListener('abort', () => dismiss?.(), { once: true })
+    const { discard } = e
+    if (discard) showUnsaved({ ...e, discard }, title, { toast, copyText, offerText })
+    else toast(refusalText(e.error, 'save'), options)
   }
 })
 

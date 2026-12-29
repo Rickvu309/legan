@@ -27,7 +27,7 @@ type Noted = Pick<VersionRow, 'reason' | 'restoredFrom' | 'unchecked'>
 
 type NameOf = (id: string) => string | null | undefined
 
-type RestoreEffect = { takesOut: number; bringsBack: number; rewrites: number }
+type RestoreEffect = { takesOut: number; bringsBack: number; rewrites: number; moves?: number }
 
 export const isAutosave = (v: Autosaved | null | undefined): boolean => v?.reason === 'saved' && v.kept === false
 
@@ -100,12 +100,13 @@ export function historyRow(v: VersionRow, { me, nameOf, autosaves }: { me: strin
   return { n: v.n, title: `Version ${v.n}`, who: authorName(v.author, me, nameOf), note }
 }
 
-export function restoreSentence(name: string, { takesOut, bringsBack, rewrites }: RestoreEffect, noun: string = 'block'): string {
+export function restoreSentence(name: string, { takesOut, bringsBack, rewrites, moves }: RestoreEffect, noun: string = 'block'): string {
   const blocks = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
   const parts = [
     takesOut && `takes out ${blocks(takesOut)} you have now`,
     bringsBack && `brings back ${blocks(bringsBack)}`,
     rewrites && `rewrites ${blocks(rewrites)}`,
+    moves && `moves ${blocks(moves)}`,
   ].filter((part): part is string => Boolean(part))
   if (!parts.length) return `${capital(name)} has the same text as the document now.`
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`

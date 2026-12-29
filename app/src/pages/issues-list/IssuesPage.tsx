@@ -286,7 +286,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const newIssue = (extra?: Parameters<NonNullable<typeof actions.newIssue>>[0]) => actions.newIssue?.(extra)
   const addInGroup = (g: Group) => newIssue(groupDefaults(grouping, g))
   const collapse = (key: string) => setPrefs(scope, p => ({ collapsed: { ...p.collapsed, [key]: !p.collapsed[key] } }))
-  const moveTo = (id: string, g: Group) => moveToGroup(id, grouping, g.key)
+  const moveTo = (id: string, g: Group) => moveToGroup(targetsFor(id), grouping, g.key)
   const open = (id: string) => openFromList(id, {
     ids: flatIds, to: getRoute().raw,
     crumbs: savedView ? [{ label: 'Views', to: '/views' }, { label: savedView.name }] : mode === 'my' ? [{ label: 'Issues' }] : [{ label: team!.name, icon: team!.icon || 'teamClient', to: '/team/' + teamId }, { label: 'Issues' }],

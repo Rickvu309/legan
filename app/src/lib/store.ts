@@ -66,7 +66,7 @@ type IssueDraft = {
   tool?: unknown
 }
 
-type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][] }
+type ImportDraft = { file: string; source: string; headers: string[]; rows: string[][]; spreadsheetRows?: number[] }
 
 type ReviewsUi = { tab: string | null; order: string; showDone: boolean; kind: string; collapsed: Record<string, boolean> }
 

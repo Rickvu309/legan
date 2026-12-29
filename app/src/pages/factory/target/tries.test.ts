@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CheckStatus, CheckTry, Computer, WorkCheck } from '../../../../../shared/index.ts'
+import { triedInstall } from './install.ts'
 import { blockOf, branchOf, saysOf, shownOf, subjectOf } from './tries.ts'
 
 const check = (name: string, status: CheckStatus): WorkCheck => ({ name, command: name, status, exitCode: null, durationMs: null, log: null })
@@ -55,4 +56,14 @@ test('a press after a result is a new request, and a retry of the same press is 
   assert.equal(subjectOf('m', 'r', undefined), subjectOf('m', 'r', undefined))
   assert.notEqual(subjectOf('m', 'r', undefined), subjectOf('m', 'r', tried()))
   assert.notEqual(subjectOf('m', 'r', tried()), subjectOf('m', 'r', tried({ run: 'run-2' })))
+})
+
+test('a try whose install failed says what to do, with the command only when the computer can not run another one', () => {
+  const desk = { name: 'Desk', os: 'macOS' }
+  const advice = (status: CheckStatus, exitCode: number | null = null, command = 'npm ci') => triedInstall(tried({ install: { ...check('Install', status), exitCode, command } }), desk)
+  assert.deepEqual(advice('failed', 1), { text: 'Fix the cause in the repository and push the change, or correct the install command on Desk. Then try again.' })
+  assert.equal(advice('failed', 127)?.command, undefined)
+  assert.equal(advice('failed', 127, 'pnpm install')?.command, '~/.legan/bin/legan repo add . --install "npm ci"')
+  assert.equal(advice('timed_out')?.command, undefined)
+  assert.deepEqual([advice('passed', 0), advice('not_run'), triedInstall(tried(), desk)], [null, null, null])
 })

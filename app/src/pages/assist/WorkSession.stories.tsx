@@ -207,6 +207,26 @@ export const SessionStepsOpenStill: Story = {
   name: 'Session finished, steps open, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
 }
+const answerEnds = (runId: string, line: string) => update(s => ({
+  agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
+    ...x,
+    activities: x.activities.map((a): Activity => a.id === runId + '-end' ? { ...a, body: `${a.body}\n\n${line}` } : a),
+  } : x),
+}))
+const TOO_LONG_NAMED = 'Legan didn’t read “Factory rules 2025” and “Long An site survey”, because there was too much text for this work.'
+export const SessionNamesUnread: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession()
+    answerEnds('run-story-1', TOO_LONG_NAMED)
+    return to
+  } }),
+  name: 'Session names the documents that did not fit',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG_NAMED)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
 export const SessionFollowUp: Story = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
 const pushStep = (n: number, label: string, detail: string) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
@@ -439,6 +459,21 @@ export const SessionRerun: Story = {
     const t = within(thread(canvasElement))
     const line = await t.findByText(/^First try finished at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/)
     await expect(line).toBeVisible()
+  },
+}
+
+const TOO_LONG = 'Legan left one or more documents out of this work, because there was too much text.'
+export const SessionRerunLeftOut: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, rerun: true })
+    answerEnds('run-story-2', TOO_LONG)
+    return to
+  } }),
+  name: 'Session ran again and says that documents were left out',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
   },
 }
 

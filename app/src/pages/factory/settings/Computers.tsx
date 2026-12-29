@@ -7,7 +7,7 @@ import { actions } from '../../../shell/actions.ts'
 import { ModulePanel } from '../frame/ModulePanel.tsx'
 import { computersPath, settingsPath } from '../frame/paths.ts'
 import { whenThere } from '../frame/whenThere.ts'
-import { useBuildAnswer } from '../target/mayBuild.ts'
+import { useBuildAccess } from '../target/mayBuild.ts'
 import { Ready } from './Ready.tsx'
 import { pointAt } from './pointAt.ts'
 import { readySays } from './readySays.ts'
@@ -29,12 +29,13 @@ export function Computers({ project, computer }: { project: Project; computer: s
   const { query } = useRoute()
   const show = query['at']
   const name = useStore(s => s.computers?.find(one => one.id === computer)?.name)
-  const mayBuild = useBuildAnswer()
+  const access = useBuildAccess()
+  const { mayBuild } = access
   const at = useMemo((): ComputersAt => ({
     mayBuild, list: computersPath(project.id), one: id => computersPath(project.id, id), show, may: MAY, add: 'primary',
-    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS, ready: id => <Ready project={project.id} computer={id} mayBuild={mayBuild} />,
+    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS, ready: id => <Ready project={project.id} computer={id} access={access} />,
     sub: { list: 'These computers are yours. You can use them in every project.', one: 'This computer is yours. You can use it in every project.' },
-  }), [project.id, show, mayBuild])
+  }), [project.id, show, mayBuild, access])
   useEffect(() => {
     if (show) whenThere('.fac-computers h1', () => pointAt(show))
   }, [show, computer])

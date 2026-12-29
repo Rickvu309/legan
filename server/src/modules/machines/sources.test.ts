@@ -102,7 +102,13 @@ test('a computer says which agents it still checks, and nothing at all when it c
   const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => (problem: string | null) => ({ id, version: '1.0.0', problem }))
   const plain = { id: 'mach_1', name: 'Desk', owner: 'acct_1', state: 'ready', repositories: [] }
   assert.deepEqual(checks(claude!('unchecked'), codex!(null), grok!('unchecked')), [{ ...plain, checking: ['claude', 'grok'] }])
-  for (const problem of [null, 'missing', 'signed_out', 'outdated', 'sandbox']) assert.equal(JSON.stringify(checks(claude!(null), grok!(problem))), JSON.stringify([plain]), String(problem))
+  for (const problem of [null, 'missing', 'outdated', 'sandbox']) assert.equal(JSON.stringify(checks(claude!(null), grok!(problem))), JSON.stringify([plain]), String(problem))
+})
+
+test('a computer says which agents it reported as signed out, and nothing at all when it reported none', () => {
+  const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => (problem: string | null) => ({ id, version: '1.0.0', problem }))
+  assert.deepEqual(checks(claude!('signed_out'), codex!(null), grok!('signed_out'))[0]?.signedOut, ['claude', 'grok'])
+  for (const problem of [null, 'missing', 'unchecked', 'outdated', 'sandbox']) assert.equal(checks(claude!(null), grok!(problem))[0]?.signedOut, undefined, String(problem))
 })
 
 test('every workspace has one random key of its own, also when two computers ask at once', async t => {

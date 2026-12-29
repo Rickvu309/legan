@@ -177,6 +177,7 @@ function usePane(session: Session, docs: Doc[]) {
     show: (next: string = tab) => write({ open: true, tab: next }),
     setTab: (next: string) => write({ tab: next }),
     setExpanded: (next: boolean) => write({ expanded: next }),
+    gone: () => write({ open: false, expanded: false }),
     close: () => {
       closed.current = true
       write({ open: false, expanded: false })
@@ -231,6 +232,12 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     pane.close()
     requestAnimationFrame(() => toggle.current?.focus())
   }
+  const onGone = () => {
+    pane.gone()
+    requestAnimationFrame(() => {
+      if (document.activeElement !== reply.current) toggle.current?.focus()
+    })
+  }
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
@@ -266,7 +273,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   }
   const paneLabel = docs.length ? 'Documents and details' : 'Chat details'
   const drawPane = pane.open && (({ narrow }: { narrow: boolean }) => (
-    <DocumentPane docs={shownDocs} building={building} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} narrow={narrow}
+    <DocumentPane docs={shownDocs} building={building} tab={pane.tab} onTab={pane.setTab} expanded={pane.expanded} onExpand={pane.setExpanded} onClose={closePane} onGone={onGone} narrow={narrow}
       onAskLegan={() => reply.current?.focus()} onAskAbout={reference => askAbout(reference, narrow)} details={<SessionDetails session={session} issue={issue} run={run} docs={docs} onOpenDocument={id => pane.show(id)} />} />
   ))
   return (

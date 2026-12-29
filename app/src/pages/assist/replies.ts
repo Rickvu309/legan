@@ -188,7 +188,7 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
 
 const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'chat_takes_no_files'])
 
-const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'session_busy'])
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)

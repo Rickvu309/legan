@@ -25,5 +25,10 @@ function lostNote({ machine, stopRequested }: LostRun, computers: readonly Pick<
 export function previewStatus(run: Pick<SessionRun, 'state' | 'saving'> | undefined, progress: string, record: LostRun = { machine: null, stopRequested: false }, computers: readonly Pick<Computer, 'id' | 'name' | 'status'>[] = []) {
   if (run?.state === 'done' && run.saving) return { line: 'Saving the deck…', note: undefined }
   const note = run?.state === 'lost' ? lostNote(record, computers) : CUT_SHORT[run?.state ?? '']
-  return { line: note ? '' : progress, note }
+  return { line: progress, note }
+}
+
+export function previewId(run: string, docs: readonly { id: string }[], linked: readonly string[]) {
+  const id = `deck-${run}`
+  return linked.includes(id) || docs.some(d => d.id === id) ? null : id
 }

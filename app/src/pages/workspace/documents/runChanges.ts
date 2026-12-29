@@ -59,7 +59,7 @@ export function runEntries(kind: string, before: readonly AnySlide[] | readonly 
 }
 
 export const markedIds = (entries: readonly Entry[] | null | undefined): Set<string> => new Set((entries ?? [])
-  .filter(e => e.kind === 'changed' || e.kind === 'added')
+  .filter(e => e.kind === 'changed' || e.kind === 'added' || e.kind === 'moved')
   .map(e => (e.slide ?? e.block).id)
   .filter(Boolean))
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bareEnter, enterAddsNoLine, oneLine } from './oneLineKeys.ts'
+import { bareEnter, enterAddsNoLine, leavesField, oneLine } from './oneLineKeys.ts'
 
 type Press = Parameters<typeof enterAddsNoLine>[0] & { prevented: boolean }
 
@@ -30,3 +30,12 @@ test('only a bare Enter moves on', () => {
 })
 
 test('oneLine turns line breaks into spaces', () => assert.equal(oneLine('a\nb\r\nc'), 'a b c'))
+
+test('Escape leaves a field of a document, but not while a word is being composed or when it already did something', () => {
+  const escape = { key: 'Escape', keyCode: 27, defaultPrevented: false, nativeEvent: { isComposing: false } }
+  assert.equal(leavesField(escape), true)
+  assert.equal(leavesField({ ...escape, nativeEvent: { isComposing: true } }), false)
+  assert.equal(leavesField({ ...escape, keyCode: 229 }), false)
+  assert.equal(leavesField({ ...escape, defaultPrevented: true }), false)
+  assert.equal(leavesField({ ...escape, key: 'Enter' }), false)
+})

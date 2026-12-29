@@ -174,3 +174,17 @@ test('a build that can’t start its sandbox says so for every agent that never 
   for (const agent of ['codex', 'grok']) assert.equal(failed(agent).blocks, 'sandbox_unavailable', agent)
   for (const agent of ['claude', 'quill']) assert.deepEqual([failed(agent).title, failed(agent).text], ['The build failed', 'The program’s own sentence.'], agent)
 })
+
+test('a build whose install failed says first what to do, and keeps the output apart with its lines', () => {
+  const ended = (code: number, command = 'npm ci') => `The install command ended with code ${code}, so no agent started. The command: ${command}\n\nnpm error code EUSAGE\nnpm error package.json and package-lock.json are not in sync.`
+  const failed = (error?: string) => failureOf(attempt('failed', 'install_failed', error))!
+  const text = 'No agent started. Fix the cause in the repository and push the change, or correct the install command on Studio Mac. Then build again.'
+  const title = 'The install command failed on Studio Mac'
+  assert.deepEqual(failed(), { title, text, about: 'm1' })
+  assert.deepEqual(failed(ended(1)), { title, text, log: ended(1), about: 'm1' })
+  assert.equal(failed(ended(127)).command, undefined)
+  assert.equal(failed(ended(127, 'pnpm install')).command, '~/.legan/bin/legan repo add . --install "npm ci"')
+  assert.match(failed(ended(127)).text, /Set another install command in the repository’s folder there/)
+  const noSandbox = failed('The install command could not start, so no agent started. The command: npm ci\n\nThe sandbox can’t start.')
+  assert.deepEqual([noSandbox.text, noSandbox.command], ['No agent started. Fix the reason below on Studio Mac, then build again.', undefined])
+})

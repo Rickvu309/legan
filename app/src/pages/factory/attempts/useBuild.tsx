@@ -6,7 +6,8 @@ import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
-import { useBuildAnswer } from '../target/mayBuild.ts'
+import { AccessUnknown } from '../target/AccessUnknown.tsx'
+import { useBuildAccess } from '../target/mayBuild.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
@@ -16,7 +17,7 @@ import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { HELD, holdOf } from './held.ts'
-import { CHECKING, useHold } from './hold.ts'
+import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
@@ -44,12 +45,13 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const review = useReviewOf(latest)
   const runs = useRuns(latest)
   const target = useTarget(order, picks)
-  const access = useBuildAnswer()
-  const mayBuild = access ?? true
+  const access = useBuildAccess()
+  const gate = buildGate(access, target)
+  const { closed } = gate
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, mayWait, state: { blocked, price, sends, warning, computer, account: shown } } = target
+  const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
   const shut = useShut(order)
 
@@ -57,7 +59,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
 
   const start = () => {
     if (shut) return void toast(shut, { tone: 'error' })
-    if (!mayBuild) return void toast(NOT_OPEN, { tone: 'error' })
+    if (closed) return void toast(closed, { tone: 'error' })
     if (blocked && blocked.reason !== 'no_repository') {
       const { action } = blocked.fix
       return action ? target.act(action.does, target.about, action.at) : target.open(machine ? 'account' : 'computer')
@@ -76,28 +78,29 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     })
     before(build)
   }
-  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), target.checking, () => {
-    if (blocked && mayBuild && !shut) refuse(blocked.says)
+  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), gate, () => {
+    if (blocked && !closed && !shut) refuse(blocked.says)
     else start()
   }, refuse)
   const waiting = busy || held
   const press = () => {
     if (waiting) return
-    if (mayWait && mayBuild && !shut) wait()
+    if (gate.waits && !shut) wait()
     else start()
   }
   const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
-    const button = <ReasonButton kind={mayBuild ? 'primary' : 'secondary'} loading={waiting} reason={!mayBuild ? NOT_OPEN : target.ready || mayWait ? null : blocked?.says ?? 'Legan is still checking your computers.'} onClick={press}>{label}</ReasonButton>
+    const button = <ReasonButton kind={access.mayBuild === false ? 'secondary' : 'primary'} loading={waiting} reason={closed ?? (target.ready || gate.waits ? null : blocked?.says ?? 'Legan is still checking your computers.')} onClick={press}>{label}</ReasonButton>
     const note = (
       <>
+        <AccessUnknown access={access} />
         {!blocked && <span className="fac-at-starts">{buildNote(n, latest, computer?.computer.name ?? 'your computer', stage === 'changes_requested' ? review : null)}</span>}
         {targetNote}
         {n === 1 && computer && !computer.blocked && order.repository && <TryOffer computer={computer.computer} repository={order.repository} project={order.project} />}
       </>
     )
-    return step(mayBuild ? note : NOT_OPEN, <>{button}<CheckSetup order={order} target={target} mayBuild={access} build={button} /></>)
+    return step(access.mayBuild === false ? NOT_OPEN : note, <>{button}<CheckSetup order={order} target={target} access={access} build={button} /></>)
   }
   const stopButton = <Button loading={stopping} onClick={() => { if (settled()) stop() }}>{latest?.state === 'stopping' ? 'Stopping' : 'Stop'}</Button>
   const name = latest?.target.machineName ?? 'your computer'

@@ -146,6 +146,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const [body = 0, , blueprint = 0, ...requirements] = bodies.map(bytesOf)
     return documents.markdown(accountId, bodies).then(texts => ({ bodies, texts }), (error: unknown) => {
       const refusal = refusalOf(error)
+      if (refusal.code === 'document_open_timeout') return new HttpError(refusal.status, refusal.code, `It took too long to read ${inputs.order.key} with its blueprint and requirements. Try again. If it happens again, make them shorter.`)
       return refusal.status === 422 ? tooLong(inputs.order.key, { body, blueprint, requirements: requirements.reduce((sum, one) => sum + one, 0) }) : refusal
     })
   }

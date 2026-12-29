@@ -78,7 +78,44 @@ export const Second: Story = { ...story(second), name: 'Second attempt' }
 
 export const NoResult: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: null, summary: null })] })), name: 'No result came back' }
 
-export const NoChecks: Story = { ...story(() => showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })), name: 'No checks in the repository' }
+const noChecks = (checks: { name: string; command: string; online?: boolean }[]) => story(() => {
+  const path = showReview({ attempts: [attempt(1, { evidence: evidence({ checks: [] }) })] })
+  update({ computers: [{ id: 'm1', name: 'Studio Mac', os: 'macOS 15.5', status: 'online', lastSeenAt: null, runnerVersion: '0.3.0', updateAvailable: false, agents: [], repos: [{ key: 'github.com/kestrel/client-portal', name: 'client-portal', defaultBranch: 'main', host: 'github', checks }], proxy: null, commands: true }] })
+  return path
+})
+
+export const NoChecks: Story = {
+  ...noChecks([]),
+  name: 'No checks in the repository',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('No check ran in this build.')).toBeVisible()
+    await expect(checks.getByText(/^Add a check on Studio Mac, with your own commands\. The next build there runs it\./)).toBeVisible()
+  },
+}
+
+export const CheckAddedLater: Story = {
+  ...noChecks([{ name: 'Tests', command: 'npm test' }]),
+  name: 'No check ran, and the computer has one now',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('No check ran in this build.')).toBeVisible()
+    await expect(checks.getByText('Studio Mac has a check for this repository now. The next build there runs it.')).toBeVisible()
+    await expect(checks.queryByText(/Add a check/)).toBeNull()
+  },
+}
+
+export const OnlineCheckAddedLater: Story = {
+  ...noChecks([{ name: 'End to end', command: 'npm run e2e', online: true }]),
+  name: 'No check ran, and the one the computer has now waits for a person',
+  play: async ({ canvasElement }) => {
+    const { c } = await parts(canvasElement)
+    const checks = within(c.getByRole('region', { name: 'Tests and checks' }))
+    await expect(checks.getByText('Studio Mac has a check for this repository now.')).toBeVisible()
+  },
+}
 
 const SANDBOX = 'This computer can edit but can’t run your checks. The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both. Run ~/.legan/bin/legan status on it to see how to fix that.'
 
@@ -271,6 +308,18 @@ export const Keys: Story = {
     await userEvent.keyboard('Chỉ gửi một lần.{Control>}{Enter}{/Control}')
     await waitFor(() => expect(getState().workReviews?.at(-1)?.note).toBe('Chỉ gửi một lần.'))
     await expect(getState().workReviews?.at(-1)?.criteria).toEqual([{ id: 'c1', verdict: 'unmet', note: 'Gửi hai lần.' }, { id: 'c2', verdict: 'met' }])
+  },
+}
+
+export const UnclearIsSentToo: Story = {
+  ...story(clean),
+  name: 'The step says that criteria marked unclear go to the agent too',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await judge(c, 1, 'Not met')
+    await judge(c, 2, 'Unclear')
+    await userEvent.click(decision.getByRole('button', { name: /^Request changes/ }))
+    await expect(await decision.findByText('The agent also gets the 2 criteria you marked not met or unclear. The pull request says all of it too.')).toBeVisible()
   },
 }
 
