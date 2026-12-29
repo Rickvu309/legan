@@ -405,7 +405,7 @@ const connection = { online: false }
 
 export const RetryAccess: Story = {
   ...page('/work-order/WO-11', { setup: fresh([studio()]), beforeEach: accessLost }),
-  name: 'Build stays closed until Legan knows whether the account may build',
+  name: 'After a failed question about access, Build stays closed until the answer is there',
   play: async ({ canvasElement }) => {
     const main = inPage(canvasElement)
     await expect((await main.findAllByText('Legan doesn’t know yet whether building is open for your account.'))[0]!).toBeVisible()

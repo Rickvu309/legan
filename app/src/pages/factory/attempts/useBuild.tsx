@@ -8,7 +8,7 @@ import { factoryApi } from '../api.ts'
 import { TargetNote } from '../target/BuildWith.tsx'
 import { AccessUnknown } from '../target/AccessUnknown.tsx'
 import { useBuildAccess } from '../target/mayBuild.ts'
-import { accessReason, NOT_OPEN } from '../target/notOpen.ts'
+import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
 import { sentPick } from '../target/clicks.ts'
@@ -17,7 +17,7 @@ import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { HELD, holdOf } from './held.ts'
-import { CHECKING, useHold } from './hold.ts'
+import { buildGate, CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
 import { buildNote } from './words.ts'
@@ -46,11 +46,12 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
   const runs = useRuns(latest)
   const target = useTarget(order, picks)
   const access = useBuildAccess()
-  const closed = accessReason(access.mayBuild)
+  const gate = buildGate(access, target)
+  const { closed } = gate
   const { stopping, stop } = useStop(latest, runs)
   const { busy, send } = useSend(`${stage}:${order.attempts}`)
   const settled = useSettled(stage)
-  const { choice: { machine, account, model }, mayWait, state: { blocked, price, sends, warning, computer, account: shown } } = target
+  const { choice: { machine, account, model }, state: { blocked, price, sends, warning, computer, account: shown } } = target
   const n = order.attempts + 1
   const shut = useShut(order)
 
@@ -77,20 +78,20 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     })
     before(build)
   }
-  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), target.checking, () => {
+  const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), gate, () => {
     if (blocked && !closed && !shut) refuse(blocked.says)
     else start()
   }, refuse)
   const waiting = busy || held
   const press = () => {
     if (waiting) return
-    if (mayWait && !closed && !shut) wait()
+    if (gate.waits && !shut) wait()
     else start()
   }
   const targetNote = blocked || price || sends || warning ? <TargetNote target={target} /> : null
   const build = (label: string): Step => {
     if (shut) return step(shut, <ReasonButton reason={shut}>{label}</ReasonButton>)
-    const button = <ReasonButton kind={access.mayBuild === false ? 'secondary' : 'primary'} loading={waiting} reason={closed ?? (target.ready || mayWait ? null : blocked?.says ?? 'Legan is still checking your computers.')} onClick={press}>{label}</ReasonButton>
+    const button = <ReasonButton kind={access.mayBuild === false ? 'secondary' : 'primary'} loading={waiting} reason={closed ?? (target.ready || gate.waits ? null : blocked?.says ?? 'Legan is still checking your computers.')} onClick={press}>{label}</ReasonButton>
     const note = (
       <>
         <AccessUnknown access={access} />
