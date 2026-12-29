@@ -9,6 +9,7 @@ import { deliverMail } from './deliver.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
+import { issueOfOwnMail } from './ownMail.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { ownWords, quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
@@ -149,7 +150,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         return bytes === null ? 0 : answerLength(payload.parsed, bytes, text, { subject: question.subject ?? '', text: question.text }, c.taskEmailDomain)
       },
 
-      continues: async () => NEW_REQUEST,
+      async continues(claim, _message, tx) {
+        const { parsed } = claim.payload
+        return claim.kind === 'new' && parsed ? { continues: await issueOfOwnMail(tx ?? db, claim.accountId, parsed, clock.now()), instead: null } : NEW_REQUEST
+      },
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),

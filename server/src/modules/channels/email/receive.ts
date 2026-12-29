@@ -7,6 +7,7 @@ import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
 import { readMail } from './large.ts'
+import { knownIssueOf } from './ownMail.ts'
 import { isHeard, lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
@@ -122,7 +123,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
        order by created_at desc limit 1`,
       [accountId, threadIds],
     )
-    continuesItemId = sent.rows[0]?.work_item_id ?? null
+    continuesItemId = sent.rows[0]?.work_item_id ?? (await knownIssueOf(tx, accountId, parsed))
     const notice = continuesItemId === null ? await ownNotice() : undefined
     if (notice) return startsNothing(() => notice)
   }
