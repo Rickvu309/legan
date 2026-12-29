@@ -115,7 +115,7 @@ const ROWS = [
     selects: { lanes: ['static', 'image'], stories: null },
   },
   { name: 'journey steps', match: p => /^ci\/verify\/journeys\/[^/]+\.steps$/.test(p), selects: { lanes: ['static', 'journeys'], stories: null } },
-  { name: 'developer commands', match: p => p === 'ci/dev.mjs' || (p.startsWith('ci/dev/') && p.endsWith('.mjs')) || p === 'ci/pr-body.mjs' || p === 'ci/title.mjs', selects: { lanes: ['static', 'site'], stories: null } },
+  { name: 'developer commands', match: p => p === 'ci/dev.mjs' || (p.startsWith('ci/dev/') && p.endsWith('.mjs')) || /^ci\/(?:pr-body|title)\.mjs$/.test(p), selects: { lanes: ['static', 'site'], stories: null } },
   {
     name: 'ci tools',
     match: p => /^ci\/(metrics|recheck|culprit|not-yours|outcome|ops)\.mjs$/.test(p) || /^ci\/(outcome|evals|ops)\//.test(p),
@@ -148,7 +148,7 @@ const ROWS = [
     match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),
     selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'affected' },
   },
-  { name: 'bundle budget check', match: p => p === 'app/scripts/check-bundle.mjs', selects: { lanes: ['static', 'site'], stories: null } },
+  { name: 'bundle budget check', match: p => /^app\/scripts\/check-bundle\.mjs$/.test(p), selects: { lanes: ['static', 'site'], stories: null } },
   { name: 'app static checks', match: p => /^app\/scripts\/(check-tokens|check-icons|check-harness|token-contract)\.mjs$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'app scripts', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/'), selects: appEverything },
   { name: 'app other', match: p => p.startsWith('app/'), selects: appAffected },
