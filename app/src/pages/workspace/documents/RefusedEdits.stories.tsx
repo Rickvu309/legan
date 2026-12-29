@@ -34,7 +34,7 @@ const timeout = { timeout: 8000 }
 const storageKey = 'legan.drafts.documents.acct_story'
 let server: ReturnType<typeof standInSync>
 
-type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; refuse?: boolean; why?: string }
+type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; refuse?: boolean | 'forbidden'; why?: string }
 
 function Page({ setup }: { setup: Setup }) {
   const [ready, setReady] = useState(false)
@@ -57,8 +57,11 @@ function Page({ setup }: { setup: Setup }) {
     }
     if (setup.refuse) {
       const send = globalThis.fetch
+      const denied = setup.refuse === 'forbidden'
       globalThis.fetch = async (url, init) => String(url).endsWith(`/documents/${id}/save`)
-        ? Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
+        ? denied
+          ? Response.json({ error: { code: 'forbidden', message: 'Not allowed.' } }, { status: 400 })
+          : Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
         : send(url, init)
     }
     let live = true
@@ -242,5 +245,20 @@ export const LongTitleAndReasonFit: Story = {
     } finally {
       stack.style.removeProperty('--toast-room')
     }
+  },
+}
+
+export const DownloadWithoutUnsavedChanges: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const field = await edit()
+    await userEvent.click(await action('Document options'))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
+    await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await expect(field).toHaveTextContent('Open at seven!')
   },
 }

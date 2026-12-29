@@ -9,10 +9,11 @@ import type { Doc, PaintedDeck, SlideEdit, SlideEditResult } from '../../../../.
 
 type Notice = { message: string; tone?: string; action?: string }
 const notices: Notice[] = []
-Object.assign(globalThis, { noticesOfDownload: notices })
+const question = { asked: [] as unknown[], accept: false }
+Object.assign(globalThis, { noticesOfDownload: notices, downloadQuestion: question })
 
 const STUBS: [string, string][] = [
-  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, openDialog = null, toast = (message, options) => { noticesOfDownload.push({ message, ...options }) }'],
+  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, openDialog = null, confirmDialog = options => { downloadQuestion.asked.push(options); return Promise.resolve(downloadQuestion.accept) }, toast = (message, options) => { noticesOfDownload.push({ message, ...options }) }'],
   ['/lib/mode.ts', 'export const remoteMode = () => true, shownHost = () => ""'],
   ['/lib/docs/docs.ts', 'export const openDocs = null'],
   ['/shell/AgentButton.tsx', 'export const AgentButton = null'],
@@ -40,7 +41,7 @@ const { standInSync } = await import('../../../lib/remote/testing/sync.ts')
 const { getState, patch, startStore } = await import('../../../lib/store.ts')
 hooks.deregister()
 
-type Server = { retryClock?: boolean; save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
+type Server = { denyExport?: boolean; retryClock?: boolean; save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
 
 const LETTER = { id: 'letter', name: 'Letter', layout: 'letter', fields: [{ id: 'no', label: 'Number', required: true }], blocks: [] }
 
@@ -57,6 +58,7 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     if (path === 'sync/mutations' && server.mutations) return server.mutations()
     if (path === 'documents/d/export') {
       asked.push('export')
+      if (server.denyExport) return forbidden()
       return new Response(JSON.stringify(server.painted?.() ?? stand.record('documents', 'd')!.data), { headers: { 'content-disposition': 'attachment; filename="file"' } })
     }
     if (path === 'documents/d/save') {
@@ -368,4 +370,47 @@ test('a second press leaves one download running and its refusal replaces the pr
   assert.ok(progress && 'replaceKey' in progress && progress.replaceKey)
   assert.ok(result && 'replaceKey' in result)
   assert.deepEqual([asked, result.replaceKey, said().slice(1)], [[], progress.replaceKey, [UNSAVED]])
+})
+
+const forbidden = () => Response.json({ error: { code: 'forbidden', message: 'Not allowed.' } }, { status: 400 })
+
+test('when editing is no longer allowed Download asks before leaving out unsaved text and keeps it on the page', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: forbidden })
+  patch('documents', 'd', { body: para('New text') })
+  question.asked.length = 0
+  question.accept = false
+  await downloadDocument('d')
+  const prompt = { title: 'Download without your unsaved changes?', body: 'They stay on this page, but won’t be in the file.', confirm: 'Download' }
+  assert.deepEqual(question.asked, [prompt])
+  assert.deepEqual([asked, await filed(), notices], [['save'], [], []])
+  assert.match(typed(), /New text/)
+  question.accept = true
+  await downloadDocument('d')
+  assert.deepEqual(question.asked, [prompt, prompt])
+  assert.deepEqual([asked, notices], [['save', 'save', 'export'], []])
+  const files = await filed()
+  assert.equal(files.length, 1)
+  assert.match(files[0]!, /Old text/)
+  assert.doesNotMatch(files[0]!, /New text/)
+  assert.match(typed(), /New text/)
+  assert.ok(remote()!.held('documents', 'd'))
+})
+
+test('when a download without unsaved changes is refused, the page keeps the typed text', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: forbidden, denyExport: true })
+  patch('documents', 'd', { body: para('New text') })
+  question.accept = true
+  await downloadDocument('d', { format: 'pdf' })
+  assert.deepEqual([asked, await filed(), said()], [['save', 'export'], [], [line('Could not download this document. Try again.')]])
+  assert.match(typed(), /New text/)
+})
+
+test('a 403 without a forbidden code reports unsaved changes without asking to download', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: () => new Response(null, { status: 403 }) })
+  patch('documents', 'd', { body: para('New text') })
+  question.asked.length = 0
+  question.accept = false
+  await downloadDocument('d')
+  assert.deepEqual([asked, question.asked, await filed(), said()], [['save'], [], [], [UNSAVED]])
+  assert.match(typed(), /New text/)
 })
