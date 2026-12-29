@@ -226,8 +226,8 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null
       if (refused) calls.delete(requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
-      const note = !stopped && error && SAYS_WHY.has(error.code ?? '') ? error.message : null
-      mine(p => ({ ...p, state: 'failed', reason, note }))
+      const note = !stopped && error && (SAYS_WHY.has(error.code ?? '') || (carried?.tool && error.code === 'not_held')) ? error.message : null
+      mine(p => ({ ...p, state: 'failed', reason, note, code: stopped ? undefined : error?.code }))
       if (getState().pendingReplies?.[id]?.requestId === requestId) {
         saveDraft(olderKey(id, requestId), toKeep({ ...reply, reason }))
         dropSlot(id, requestId)

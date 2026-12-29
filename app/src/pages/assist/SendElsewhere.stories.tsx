@@ -1,9 +1,10 @@
+import { anyAgent } from '../../lib/agent/computer.ts'
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AgentRun, AgentSession, AiSource, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
 import { getState, reset, update } from '../../lib/store.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { startKey } from './pendingWork.ts'
 import { scriptRuns } from './replies.ts'
 import { retryStart } from './sessions.ts'
@@ -138,7 +139,8 @@ export const SendWaitingElsewhereRefused: Story = {
     const { t, menu } = await open(canvasElement)
     await userEvent.click(within(menu).getByRole('menuitem', { name: /Codex, m…v/ }))
     await waitFor(() => expect(t.getByRole('alert')).toHaveTextContent('Choose Claude Code for this work.'))
-    await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
+    await userEvent.click(t.getByRole('button', { name: ACTION }))
+    await expect(rows(await screen.findByRole('menu'))).toEqual([OTHERS[0], OTHERS[1], OTHERS[4]])
   },
 }
 
@@ -431,3 +433,130 @@ const replied = (name: string, { agent, source, asked, saved }: { agent: 'claude
 
 export const ReplyAfterMoveToCodex = replied('Send to another account, a reply after a move to Codex leaves the Claude model behind', { agent: 'codex', source: 'codex/mark/four', asked: 'gpt-6-luna', saved: 'haiku' })
 export const ReplyAfterMoveToClaude = replied('Send to another account, a reply after a move to Claude Code leaves the Codex model behind', { agent: 'claude', source: SECOND, asked: 'opus', saved: 'gpt-6-luna' })
+
+const outside = (ready: boolean) => {
+  const path = session('failed')
+  const reason = 'not_held'
+  const body = `This work includes a file or text from someone else, and Legan gives such work only to ${anyAgent('outsideText')} for now. Choose ${anyAgent('outsideText')} for this work, then run it again.`
+  update(s => ({
+    aiSources: [], hubs: [], hubUses: [],
+    agentAccounts: ready ? ACCOUNTS : ACCOUNTS.filter(one => one.machine === STUDIO.id || one.agent === 'codex'),
+    agentRuns: s.agentRuns!.map(run => ({ ...run, agent: 'grok', machine: OFFICE.id, choice: { ...run.choice!, source: 'grok/mark/one' } })),
+    agentSessions: s.agentSessions.map(one => one.id !== ID ? one : {
+      ...one, agent: 'grok', runs: [{ id: RUN, state: 'failed', agent: 'grok', reason, error: body, startedAt: ago(9), endedAt: ago(4) }],
+      activities: one.activities.map(a => a.type === 'error' ? { ...a, reason, body } : a),
+    }),
+  }))
+  return path
+}
+const outsideLabel = () => `Run with ${anyAgent('outsideText')}`
+
+export const SendOutsideWork: Story = {
+  ...page('/workbench', { setup: () => outside(true), beforeEach: taking(never) }),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('button', { name: outsideLabel() })).toBeVisible()
+    await expect(thread.queryByRole('button', { name: 'Try again' })).toBeNull()
+    await userEvent.click(await thread.findByRole('button', { name: ACTION }))
+    await expect(rows(await screen.findByRole('menu'))).toEqual(OTHERS.slice(0, 2))
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const SendOutsideWorkPaid: Story = {
+  ...page('/workbench', { setup: () => {
+    const path = outside(true)
+    update({ agentAccounts: [ACCOUNTS[2]!] })
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('button', { name: outsideLabel() })).toBeVisible()
+    const cost = thread.getByText('Charged per use')
+    await expect(cost).toBeVisible()
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key`)
+  },
+}
+
+export const SendOutsideWorkGuest: Story = {
+  ...page('/workbench', { setup: () => {
+    const path = outside(false)
+    shareHub()
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    const button = await thread.findByRole('button', { name: outsideLabel() })
+    const cost = thread.getByText('Its owner pays')
+    await expect(cost).toBeVisible()
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, through Mira’s hub`)
+    await userEvent.click(button)
+    const dialog = await screen.findByRole('dialog', { name: 'Use Mira’s hub?' })
+    await expect(sent).toEqual([])
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Use this hub' }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1' } }]))
+  },
+}
+
+const afterLimit = (paid: boolean) => page('/workbench', { setup: () => {
+  const path = session('failed')
+  update({
+    computers: [{ ...STUDIO, status: 'online' }, OFFICE], aiSources: [], hubs: [], hubUses: [],
+    agentAccounts: [ACCOUNTS[0]!, ACCOUNTS[paid ? 2 : 1]!],
+    refusedRuns: { [ID]: { run: RUN, code: 'not_held', text: `Choose ${anyAgent('outsideText')} for this work, then run it again.` } },
+  })
+  return path
+}, beforeEach: taking(never) })
+
+export const SendOutsideWorkAfterLimit: Story = {
+  ...afterLimit(false),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await userEvent.click(await thread.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' } }]))
+  },
+}
+
+export const SendOutsideWorkPaidAlternative: Story = {
+  ...afterLimit(true),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('button', { name: outsideLabel() })).toBeVisible()
+    await userEvent.click(await thread.findByRole('button', { name: ACTION }))
+    await expect(rows(await screen.findByRole('menu'))).toEqual([OTHERS[1]])
+  },
+}
+
+export const SendOutsideWorkPicked: Story = {
+  ...SendOutsideWork,
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await userEvent.click(await thread.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' } }]))
+  },
+}
+
+export const SendOutsideWorkOffline: Story = {
+  ...page('/workbench', { setup: () => outside(false), beforeEach: taking(never) }),
+  decorators: ruled(),
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByRole('link', { name: 'Open Router' })).toBeVisible()
+    await expect(thread.queryByRole('button', { name: outsideLabel() })).toBeNull()
+    await expect(thread.queryByRole('button', { name: ACTION })).toBeNull()
+  },
+}
+
+export const SendOutsideWorkAt360: Story = {
+  ...inFrame('pages--send-outside-work', 360, 'Run again on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--send-outside-work', found => !!found.querySelector('.ses-end-actions'))
+    const row = doc.querySelector('.ses-end-actions')!
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+  },
+}

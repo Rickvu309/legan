@@ -42,12 +42,14 @@ export function whyNotDone(start: Start | null, reply: ReturnType<typeof usePend
   return reply?.state === 'failed' && reply.with?.tool ? reply.note ?? REPLY_REASON[reply.reason as keyof typeof REPLY_REASON] ?? REPLY_REASON.problem : null
 }
 
-export function useIssueWork(issueId: string): { id: string | null; busy: boolean; refused: string | null } {
+export function useIssueWork(issueId: string) {
   const session = useStore(s => s.agentSessions.find(x => x.issue === issueId))
   const startId = useStore(s => startOn(s, issueId)?.[0] ?? null)
   const start = useStore(s => (startId ? pendingOf(s, startId) : null))
   const reply = usePendingReply(session)
   const id = session?.id ?? startId
   const going = !!start && !failed(start) && !start.stoppedAt
-  return { id, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused: whyNotDone(start, reply) }
+  const refused = whyNotDone(start, reply)
+  const code = start && failed(start) ? start.code : reply?.code
+  return { id, code, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused }
 }

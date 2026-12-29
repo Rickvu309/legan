@@ -233,7 +233,7 @@ const setPending = (id: string, fn: (pending: PendingStart | undefined) => Pendi
 export const hostedRuns = (): HostedRuns | null => scriptedRuns() ?? (available('localRunner') ? null : api().runs)
 
 function unsent(id: string, error: Failure): false {
-  if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error) }))
+  if (getState().pendingWork?.[id]) setPending(id, p => ({ ...p, error: failure(error), code: error?.code }))
   else if (!getState().stoppedWork?.[id]) toast(failure(error), { tone: 'error' })
   return false
 }
@@ -407,6 +407,7 @@ export function retryStart(id: string, reply?: ReplyAdded, source: string | null
 }
 
 export { pendingOf, pendingStarts }
+export { OutsidePlace, useOutsideChoice } from './outsideChoice.tsx'
 export { useIssueWork } from './issueWork.ts'
 export { pickFor, runModel, touched } from './runModel.ts'
 export { AccountLine, usesHeader } from './AccountLine.tsx'
@@ -442,7 +443,7 @@ export function pendingSession(id: string, pending: Start) {
       ? 'Legan already has your first message. This chat shows it in a moment, and your reply goes back in the box.'
       : 'Legan already has this message. This chat shows it in a moment.',
   }] : []
-  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
+  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', ...(error && pending.code === 'not_held' && { reason: pending.code }), title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
   const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error || unsent ? 'failed' : 'queued'
   return {
@@ -778,7 +779,7 @@ export function startWork({ issue: issueId = null, prompt, quote, project = null
   const ask = prompt?.trim() || undefined
   if (tool && !canUseTools()) return null
   if (issue && toolDraft) saveDraft(toolDraftKey(issue.id), toolDraft)
-  if (tool || !available('localRunner')) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, factory, tool }) : null
+  if (tool || hostedRuns()) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, factory, tool }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -828,7 +829,9 @@ export function followUp(id: string, text: string, { documentId, quote = null, q
 }
 
 const rerunning = (id: string, rerun: { from: string; at: string } | null): void => update(s => ({ rerunning: { ...s.rerunning, [id]: rerun } }))
-const refuse = (id: string, reason: string | null): void => update(s => ({ refusedRuns: { ...s.refusedRuns, [id]: reason } as Record<string, string> }))
+const refuse = (id: string, run: string, error?: Failure): void => update(s => ({
+  refusedRuns: { ...s.refusedRuns, [id]: error ? { run, text: failure(error), code: error.code } : null },
+}))
 
 const markOf = (source: string) => {
   const agent = accountsOf(getState()).find(one => one.source === source)?.agent
@@ -843,12 +846,12 @@ export function runAgain(id: string, source: string | null = null) {
   const run = latestRun(session)
   const moves = source !== null && run?.state === 'queued'
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
-  refuse(id, null)
+  refuse(id, run.id)
   if (!moves) rerunning(id, { from: run.id, at: now() })
   return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source, ...markOf(source) } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
-    else refuse(id, failure(error))
+    else refuse(id, run.id, error ?? {})
     return false
   })
 }
