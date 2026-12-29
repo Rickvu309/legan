@@ -124,12 +124,14 @@ export function AskSelection({ root, onAsk }: Props) {
     window.addEventListener('resize', read)
     el.addEventListener('pointerdown', down)
     document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', up)
     el.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('selectionchange', read)
       window.removeEventListener('resize', read)
       el.removeEventListener('pointerdown', down)
       document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', up)
       el.removeEventListener('keydown', key)
     }
   }, [root])
