@@ -56,7 +56,10 @@ if (first === 'agent' && second === 'stdio') {
     while (plan.greets && fs.existsSync(plan.greets)) await new Promise(ok => setTimeout(ok, 25))
     if (plan.greets) note({ greeted: true })
     console.log(JSON.stringify(plan.greeting ? { jsonrpc: '2.0', id, result: { protocolVersion: 1, authMethods: plan.greeting.map(id => ({ id })) } } : { jsonrpc: '2.0', id, error: { code: -1, message: 'no' } }))
-  }).on('close', () => setTimeout(() => note({ ended: true }), 30))
+  }).on('close', () => setTimeout(() => {
+    note({ ended: true })
+    if (plan.leavesOpen) require('node:child_process').spawn('/bin/sleep', [String(plan.leavesOpen / 1000)], { detached: true, env: {}, stdio: ['ignore', 'inherit', 'inherit'] }).unref()
+  }, plan.closesLate ?? 30))
 }
 `)
   return { command, plant, calls }

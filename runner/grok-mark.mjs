@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { GROK_GREETING, RENEWS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
-import { isBusy } from './in-use.mjs'
+import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
 
 const LIMIT_MS = 30_000
@@ -117,7 +117,7 @@ function markOf(heard, team, seal) {
   return heard.some(({ method }) => method === 'cached_token') ? seal(JSON.stringify(['grok', first.user, team])) : null
 }
 
-async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, renews }) {
+async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs, renews }) {
   const cwd = grokEmptyFolder(scratch)
   const receiver = await listen()
   const over = AbortSignal.any([AbortSignal.timeout(limitMs), signal])
@@ -158,8 +158,9 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, r
       if (person()) await sleep(againMs, null, { signal: AbortSignal.any([over, receiver.any]) }).catch(() => {})
     }
     child.stdin.end()
-    const { lay } = await Promise.race([closed, sleep(CLOSES_MS)]) ?? {}
-    if (lay?.length) return { state: 'rules' }
+    const end = await Promise.race([closed, sleep(closesMs, null, { ref: false })])
+    if (end?.lay?.length || layIn(grokTraces(scratch)).length) return { state: 'rules' }
+    if (!Number.isFinite(end?.ms)) return { state: 'unclear' }
     if (!person()) return { state: stands.team || stands.organisation ? 'team' : 'unsaid', stands }
     const mark = markOf(receiver.heard, team, seal)
     return mark ? { state: 'in', mark } : { state: receiver.heard.length ? 'unnamed' : 'silent' }
@@ -176,7 +177,7 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, r
   }
 }
 
-export async function grokNamed({ command, scratch, seal, signal = new AbortController().signal, answerMs, waitMs, limitMs = LIMIT_MS, againMs = AGAIN_MS, lateMs = LATE_MS, working = false }) {
+export async function grokNamed({ command, scratch, seal, signal = new AbortController().signal, answerMs, waitMs, limitMs = LIMIT_MS, againMs = AGAIN_MS, lateMs = LATE_MS, closesMs = CLOSES_MS, working = false }) {
   const old = await grokIsOld(command, scratch, signal)
   if (old !== false) return { state: old ? 'outdated' : 'unclear' }
   const { state, busy } = working ? { busy: 'run' } : await grokState({ command, scratch, signal, answerMs, waitMs })
@@ -187,7 +188,7 @@ export async function grokNamed({ command, scratch, seal, signal = new AbortCont
     const look = grokLook()
     if (!look && !working) return { state: 'elsewhere' }
     const [first, onlyEnded] = RENEWS
-    const asks = renews => ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, renews }).catch(() => ({ state: 'unclear' }))
+    const asks = renews => ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs, renews }).catch(() => ({ state: 'unclear' }))
     let said = await asks(first)
     if (said.state === 'out' && !signal.aborted) said = await asks(onlyEnded)
     if (grokLook() === look) return !said.mark ? said : look ? { ...said, look } : { state: 'elsewhere' }
