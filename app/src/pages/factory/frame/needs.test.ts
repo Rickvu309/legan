@@ -46,11 +46,11 @@ test('everybody else is told what a build needs', () => {
 })
 
 test('the Factory introduction names the agents available for builds', () => {
-  whenAble(() => needs([]), SIGN_IN, 'You can plan right away. A build needs a Mac or a Linux computer you own, with Claude Code, Codex or Grok Build signed in.')
+  whenAble('builds', () => needs([]), SIGN_IN, 'You can plan right away. A build needs a Mac or a Linux computer you own, with Claude Code or Codex signed in, or Grok Build on Linux.')
 })
 
 test('the empty account menu uses the build setup explanation', () => {
   const menu = readFileSync(new URL('../target/BuildWith.tsx', import.meta.url), 'utf8')
   assert.match(menu, /header: explain\('no_accounts'\)\.says/)
-  whenAble(() => explain('no_accounts').says, 'No Claude Code or Codex account is connected yet.', 'No Claude Code, Codex or Grok Build account is connected yet.')
+  whenAble('builds', () => explain('no_accounts').says, 'No Claude Code or Codex account is connected yet.', 'No Claude Code, Codex or Grok Build account is connected yet.')
 })

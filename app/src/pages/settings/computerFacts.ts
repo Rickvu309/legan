@@ -162,6 +162,6 @@ export const givenName = (repo: Pick<MachineRepository, 'key' | 'name'>): string
 export const problemsFirst = (repos: readonly MachineRepository[]): MachineRepository[] => [...repos].sort((a, b) => Number(!!b.problem) - Number(!!a.problem))
 
 export function installAdvice(): string {
-  const more = anyAgent({ ability: 'builds', withoutChoice: '' })
-  return `Legan works through ${more || anyAgent('builds')} on a computer that stays on. Install ${more ? 'one' : 'either one'}, sign in, then run this command. Pair only your own computer login.`
+  const more = anyAgent({ ability: 'documents', onlyChoice: true })
+  return `Legan works through ${anyAgent({})}${more ? `, or ${more} on Linux,` : ''} on a computer that stays on. Install ${more ? 'one' : 'either one'}, sign in, then run this command. Pair only your own computer login.`
 }

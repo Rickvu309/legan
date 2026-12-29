@@ -284,7 +284,7 @@ test('a Mac keeps a quiet Grok Build detail and leaves it out of the list and si
 })
 
 test('adding a computer names the agents available to install', () => {
-  whenAble(() => facts.installAdvice(),
+  whenAble('documents', () => facts.installAdvice(),
     'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.',
-    'Legan works through Claude Code, Codex or Grok Build on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+    'Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
 })

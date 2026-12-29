@@ -8,7 +8,7 @@ import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, 
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
 import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
-import { startComputer } from './workTarget.ts'
+import { sessionComputer, startComputer } from './workTarget.ts'
 import { noAgentBody } from './computerWords.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
@@ -202,7 +202,11 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
   const at = now()
   if (ask) session = addActivity(session, promptActivity(uid('act'), at, ask, attach))
   const last = session.activities.at(-1)
-  const noAgent = { link: { label: 'Open Router', to: COMPUTER_LINK }, body: noAgentBody() }
+  const state = getState()
+  const run = latestRun(session)
+  const record = run && state.agentRuns?.find(one => one.id === run.id)
+  const computer = sessionComputer(state, run ? record?.machine ?? null : undefined)
+  const noAgent = { link: { label: 'Open Router', to: COMPUTER_LINK }, body: noAgentBody(computer, record?.choice?.kind, agent ?? session.agent) }
   if (last?.type === 'elicitation' && last.body === noAgent.body) return change(id, () => session!)
   session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...noAgent })
   change(id, () => session!)
