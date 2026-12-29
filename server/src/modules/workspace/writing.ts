@@ -5,6 +5,7 @@ import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
 import { applyMutations, lockAccount } from './mutate.ts'
 import { readsFor } from './policy.ts'
+import { projectWritesIn } from './projectWrites.ts'
 import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
 import { replayKey } from './replay.ts'
@@ -15,7 +16,8 @@ type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReader
 type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 
 const DOCUMENTS = 'documents'
-const OPENING: readonly string[] = ['teams', 'projects', 'people', ISSUES_COLLECTION]
+const PROJECTS = 'projects'
+const OPENING: readonly string[] = ['teams', PROJECTS, 'people', ISSUES_COLLECTION]
 const OWNERS: readonly unknown[] = ['owner', 'workspace', 'projectFiles']
 const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
 
@@ -62,12 +64,16 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const members = new Set((await people.membersIn(tx, workspace)).map(one => one.person))
   const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
+  const projects = projectWritesIn(tx, reader, membership)
   const results: MutationResult[] = []
   for (const run of inRuns(allowed)) {
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
     results.push(...await apply(run, {
       keyOf: id => replayKey(reader, id).key,
-      rule: async (m, stored) => (documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }),
+      rule: async (m, stored) => {
+        if (m.collection === PROJECTS) return projects(m, stored)
+        return documents && m.collection === DOCUMENTS ? documents.rule(m, stored) : { m }
+      },
     }))
   }
   const answers = await answersFor(tx, reader, membership, allowed, results, documentsNow)
