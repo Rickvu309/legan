@@ -356,7 +356,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
             </div>
           </div>
           <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} empty="Add team">{team?.name}</PropRow>
-          {!pick.initiatives.length ? ini && <div className="ws-prow"><span className="ws-pk">Initiatives</span><div className="ws-pv"><span className="ws-pill"><Icon name="initiative14" /><span className="ws-pill-text">{ini.name}</span></span></div></div> : <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>}
+          {(ini || pick.initiatives.length > 0) && <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>}
           <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label" tip={plabels.map(l => l.name).join(', ')}>
             {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
           </PropRow>

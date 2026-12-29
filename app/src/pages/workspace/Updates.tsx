@@ -212,7 +212,9 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const list = updates.filter(u => u.kind === kind && u.target === target)
   const linesOf = (texts: readonly string[] = []): BulletLine[] => (texts.length ? texts : ['']).map(text => ({ id: uid('l'), text }))
   const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: linesOf(), links: [] })
-  const [mode, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
+  const touches = useStore(s => kind === 'project' || may('initiatives', 'change', s))
+  const [picked, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
+  const mode = touches ? picked : 'update'
   const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: linesOf(draft.lines), links: draft.links } : blank()))
   const [comment, setComment] = useState('')
   const commentRef = useRef<HTMLTextAreaElement>(null)
@@ -226,7 +228,6 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const pct = kind === 'project' ? pctOf(record.counts) : null
   const prev = list[0]
   const post = () => {
-    const touches = kind === 'project' || may('initiatives')
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
     whenSaved(() => {
@@ -255,8 +256,8 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
     <div className="ws-updates">
       <section className={'ws-composer wx-' + mode} aria-label={mode === 'comment' ? 'New comment' : 'New update'}>
         <header>
-          <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
-            options={[{ id: 'comment', label: 'Comment' }, { id: 'update', label: 'Update' }]} />
+          {touches && <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
+            options={[{ id: 'comment', label: 'Comment' }, { id: 'update', label: 'Update' }]} />}
           {mode === 'update' && <HealthPill value={u.health} onChange={h => setU({ ...u, health: h })} />}
           {mode === 'update' && u.by === 'legan' && <span className="wx-by"><Icon name="vessel" size={16} />Drafted by Legan</span>}
         </header>

@@ -3,6 +3,7 @@ import { useMemo, useState, type ComponentProps, type CSSProperties, type Keyboa
 import type { ListView, ProjectCounts } from '../../../../shared/index.ts'
 import { Field, Input, Select, FormDialog, Avatar, Button, Checkbox, EmptyChord, EmptyState, HealthBadge, Icon, ProgressRing, Collection, ColumnHeader, DisplayPopover, IconButton, Popover, openDialog, usePopover, toast, useHotkey } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, insert, update, useStore } from '../../lib/store.ts'
 import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectColor } from './common.tsx'
 import { dv } from './kit/dates.ts'
@@ -82,7 +83,8 @@ export function Initiatives({ query }: InitiativesProps) {
   const people = useDisplayPeople()
   const tab = ['planned', 'active', 'all'].includes(query.tab!) ? query.tab! : initiatives.length ? 'active' : 'all'
   const setTab = (next: string): void => navigate('/initiatives?tab=' + next)
-  useHotkey('n i', openNewInitiative)
+  const starts = useStore(s => may('initiatives', 'create', s))
+  useHotkey('n i', openNewInitiative, { enabled: starts })
   const [open, setOpen] = useState<Record<string, boolean>>({ 'q1-growth': true })
   const saved = useStore(s => s.initiativesView)
   const view = useMemo(() => keptView(saved, INITIATIVES_VIEW, COLUMNS, { ordering: ORDERINGS.map(o => o.value), dir: ['asc', 'desc'] }), [saved])
@@ -131,7 +133,7 @@ export function Initiatives({ query }: InitiativesProps) {
     ...(filtered ? [{ separator: true }, { id: 'clear', label: 'Clear filters', onSelect: clearFilters }] : []),
   ]
 
-  const create = { label: 'New initiative', onClick: openNewInitiative }
+  const create = starts ? { label: 'New initiative', onClick: openNewInitiative } : undefined
   const tabs = [{ id: 'active', label: 'Active' }, { id: 'planned', label: 'Planned' }, { id: 'all', label: 'All initiatives' }]
   const empty = !initiatives.length
   const tools = (
@@ -155,7 +157,7 @@ export function Initiatives({ query }: InitiativesProps) {
       <Collection title="Initiatives" create={create} tabs={tabs} value={tab} onChange={setTab} tools={tools}>
         <EmptyState illustration="initiatives" variant="feature" title="No initiatives yet"
           text="Goals that group your projects show up here."
-          action={<Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button>} />
+          {...(starts && { action: <Button kind="primary" onClick={openNewInitiative}>Create new initiative<EmptyChord keys={['N', 'I']} /></Button> })} />
       </Collection>
     )
   }
