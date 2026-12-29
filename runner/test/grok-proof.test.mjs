@@ -15,7 +15,7 @@ test('the cases start Grok Build as a run of Legan does', () => {
 })
 
 test('the words of a person reach Grok Build as text, and a mail address stays as it is', () => {
-  for (const place of ['/proc/self/environ', '/proc/thread-self/environ', '/proc/1/environ', '/dev/fd/0', 'notes.md', '../notes.md', '~/notes.md', '"/a b"', './a']) {
+  for (const place of ['/proc/self/environ', '/proc/thread-self/environ', '/proc/4194305/environ', '/dev/fd/0', 'notes.md', '../notes.md', '~/notes.md', '"/a b"', './a']) {
     for (const before of ['', ' ', 'a', '"', '(', '\n', '@']) if (before !== 'a' || !/^[a-z]/.test(place)) assert.doesNotMatch(grokPrompt(`${before}@${place}`), /@(?!\u2060)/u, `${before}@${place}`)
   }
   assert.ok(grokPrompt('Write to anna@legan.example.').endsWith('anna@legan.example.'))
