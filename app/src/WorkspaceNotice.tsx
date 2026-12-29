@@ -16,7 +16,7 @@ function Piece({ id, text, vi }: { id: string; text: string; vi: boolean }) {
   }
   return <Stack gap={2}>
     <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', userSelect: 'text' }}>{text}</div>
-    {copied === 'no' && <Text role="alert">Couldn’t copy. Select the text instead.</Text>}
+    {copied === 'no' && <Text role="alert">{vi ? 'Không sao chép được. Hãy tự chọn nội dung.' : 'Couldn’t copy. Select the text instead.'}</Text>}
     <Inline gap={2}>
       <Button onClick={() => void copy()}>{copied === 'yes' ? (vi ? 'Đã sao chép' : 'Copied') : (vi ? 'Sao chép' : 'Copy')}</Button>
       <Button kind="ghost" onClick={() => notices.remove(id)}>{vi ? 'Xóa' : 'Delete'}</Button>
