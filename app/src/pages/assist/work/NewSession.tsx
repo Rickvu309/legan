@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react'
-import type { AgentId, WorkRunWith } from '../../../../../shared/index.ts'
+import type { AgentId } from '../../../../../shared/index.ts'
 import { Button, Composer, Icon, Inline, Menu, Panel, ResourceLink, StatusIcon, Tooltip, WorkSpinner, toast, useCut, usePopover } from '../../../design-system/index.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { holdComposer } from './newChat.ts'
@@ -14,7 +14,7 @@ import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { useReplySending } from '../replies.ts'
-import { chosenModel, onComputer, pickFor, runModel, sentModel, touched } from '../runModel.ts'
+import { chosenModel, moveAccount, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
@@ -22,9 +22,9 @@ import { placeFor, sendReason } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine } from '../AccountLine.tsx'
-import { useWorkTarget } from '../workTarget.ts'
+import { useWorkPick, useWorkTarget } from '../workTarget.ts'
 import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
-import { NEW_WORK, pickedHere, startPick, type Touched } from '../pick.ts'
+import { startPick, type Touched } from '../pick.ts'
 import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
@@ -46,7 +46,6 @@ type ComputerProps = {
   chipRef?: RefObject<HTMLElement | null>
 }
 
-const NO_PICK: Partial<WorkRunWith> = {}
 export let sendOrigin: { x: number; y: number; at: number } | null = null
 export const takeSendOrigin = () => {
   const origin = sendOrigin
@@ -179,11 +178,11 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [mode, setMode] = useState('chat')
   const [issueRound, setIssueRound] = useState(0)
   const [text, setText] = useDraft('work')
-  const defaultAgent = useStore(s => s.computer?.agent)
-  const picked = useStore(s => s.workView?.runWith) ?? NO_PICK
-  const { agent = null, model = null } = picked
   const [selected, setSelected] = useState<Touched | null>(null)
-  const own = selected ?? (agent ? picked as Touched : null)
+  const stored = useWorkPick()
+  const own = selected ?? stored
+  const { agent = null, model = null } = own ?? {}
+  const accounts = useStore(s => s.agentAccounts)
   const [project, setProject] = useState(initial?.project || null)
   const [issueId, setIssueId] = useState(initial?.issue || linked || null)
   const [linkedSeen, setLinkedSeen] = useState(linked)
@@ -268,17 +267,15 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const checking = synced && !!chosen && !chosen.lastSeenAt
   const checkingWidth = useRef(0)
   const measureChecking = (el: HTMLElement | null) => { if (el && checking) checkingWidth.current = el.getBoundingClientRect().width }
-  const runWith = (id: AgentId, value: string | null = null, machine = own?.machine) => {
+  const pickModel = (agent: AgentId, model: string) => {
     setSelected(null)
-    update(s => ({ workView: { ...s.workView, runWith: { agent: id, model: value, ...(machine && { machine }) } } }))
-  }
-  const pickModel = (id: AgentId, value: string) => {
-    pickedHere(NEW_WORK, id)
-    runWith(id, value)
+    const runWith = pickWorkModel(agent, model, own?.machine)
+    update(s => ({ workView: { ...s.workView, runWith } }))
   }
   const runOn = (machine: string) => {
-    const { agent, model } = onComputer(agentsOn(machine), { agent: runsWith, model: sends }, own || agentIds.includes(defaultAgent) ? undefined : defaultAgent)
-    runWith(agent, model, machine)
+    const moved = selected && moveAccount(selected, machine, agentsOn(machine), listed, accounts)
+    setSelected(moved?.selected ?? null)
+    update(s => ({ workView: { ...s.workView, runWith: moved?.runWith ?? moveWork(s.workView?.runWith, machine) } }))
   }
   const addComputer = () => {
     if (!synced || !actions.addComputer) return navigate(COMPUTER_LINK)
