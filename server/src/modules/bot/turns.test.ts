@@ -621,7 +621,7 @@ const saysOf = (state: string) => `I’ll answer when ${answersWhen({ state, com
 test('a conversation that waits for an AI address says what to do about that address', () => {
   assert.deepEqual(['key_refused', 'source_off', 'source_removed', 'sources_off', 'company_settings'].map(saysOf), [
     'I’ll answer when you change the key of the AI address on Desk, because it was refused.',
-    'I’ll answer when you turn on the AI address on Desk in Settings, Computers.',
+    'I’ll answer when you turn on the AI address on Desk in Router.',
     'I’ll answer when you choose another AI for the conversation in Router. The AI address it used is gone.',
     'I’ll answer when you choose another AI for the conversation in Router. Legan isn’t using AI addresses of your own at the moment.',
     'I’ll answer when you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses.',
