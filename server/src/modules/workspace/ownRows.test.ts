@@ -204,7 +204,7 @@ test('a change of one person is checked against their own record, not another’
   }
 })
 
-test('an owner alone again gets the same bytes, and a person who returns finds their lists', async t => {
+test('an owner alone again retains their lists with a shared cursor, and a person who returns finds their lists', async t => {
   const { records, owner, member, members, join, store, storeLists, sync, ask } = await setup(t)
   await storeLists(owner)
   const answers = async () => {
@@ -219,7 +219,12 @@ test('an owner alone again gets the same bytes, and a person who returns finds t
   const desk = { collection: 'computers', id: 'desk', data: { name: 'Desk' } }
   await store(desk.collection, desk.id, desk.data, member)
   await members.leave(member.id)
-  assert.deepEqual(await answers(), before)
+  const later = await answers()
+  const { seq, ...prior } = JSON.parse(before.snapshot)
+  const { seq: cursor, ...now } = JSON.parse(later.snapshot)
+  assert.equal(typeof seq, 'number')
+  assert.equal(typeof cursor, 'string')
+  assert.deepEqual({ ...later, snapshot: now }, { ...before, snapshot: prior })
   await join(member, 'Member')
   assert.deepEqual(inOrder(await sync(member).snapshot()), inOrder([...listsOf(member), desk]))
 })

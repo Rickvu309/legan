@@ -49,7 +49,7 @@ export type Workspace = Awaited<ReturnType<typeof oneWorkspace>>
 export async function pageOf(who: Person): Promise<{ text: string; goesOn: string; resume: string | undefined }> {
   const { status, text } = await who.ask('GET', { path: '/sync/snapshot' })
   assert.equal(status, 200, text)
-  const { seq, resume } = JSON.parse(text) as { seq: number; resume?: string }
+  const { seq, resume } = JSON.parse(text) as { seq: number | string; resume?: string }
   return { text, resume, goesOn: `/sync/stream?${resume ? `resume=${resume}` : `after=${seq}`}` }
 }
 
@@ -57,9 +57,10 @@ const pages = new WeakMap<Person, string>()
 
 export async function recordsOf(place: Workspace, who: Person): Promise<string> {
   const { text, goesOn, resume } = await pageOf(who)
-  const from = resume ? pages.get(who) ?? goesOn : '/sync/stream?after=0'
+  const shared = resume || typeof JSON.parse(text).seq === 'string'
+  const from = shared ? pages.get(who) ?? goesOn : '/sync/stream?after=0'
   pages.set(who, goesOn)
-  return text + await listening(place, who, from, async () => {}, 'event: ready', !!resume)
+  return text + await listening(place, who, from, async () => {}, 'event: ready', !!shared)
 }
 
 export async function pickOf(place: Workspace, who: Person, { machineId, signIn: { agent, method, label } }: StandIn) {

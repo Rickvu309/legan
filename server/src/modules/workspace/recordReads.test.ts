@@ -31,7 +31,7 @@ async function setup(t: TestContext) {
   const shown = async (person: AccountId) => (await sync(person).snapshot())?.value.records ?? []
   const pages = async (person: AccountId) => {
     const changes: Change[] = []
-    for (let start: 'fresh' | symbol = 'fresh'; ;) {
+    for (let start: string = 'fresh'; ;) {
       const page = await sync(person).changes(start, 9)
       assert.ok(!page.resync)
       changes.push(...page.changes)

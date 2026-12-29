@@ -5,9 +5,10 @@ import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/in
 import type { IdentityHandle } from '../identity/index.ts'
 import { WorkspaceError } from './grammar.ts'
 import { dayIn, readHistory } from './history.ts'
-import type { Mutation, WorkspaceHandle } from './index.ts'
+import type { Mutation, MutationResult, Outcome, Reader, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
-import { readLatestSeq } from './read.ts'
+import type { WhenRead } from './policy.ts'
+import { syncRead } from './read.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -50,25 +51,33 @@ function matchesEtag(header: string, target: string, legacy: number | null): boo
   })
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireReader, connection, membershipIn }: Pick<IdentityHandle, 'requireReader' | 'connection' | 'membershipIn'>) {
+function answer(result: MutationResult | Outcome): object {
+  if (result.status === 'duplicate') return { ...result, first: answer(result.first) }
+  if (result.status !== 'applied' || result.seq !== 0) return result
+  const { seq: _seq, ...shown } = result
+  return shown
+}
+
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireReader, connection, membershipIn }: Pick<IdentityHandle, 'requireReader' | 'connection' | 'membershipIn'>, whenRead: ReadonlyMap<string, WhenRead>) {
+  const sync = (reader: Reader) => syncRead(platform.db, { membershipIn }, reader, undefined, whenRead, platform.config.edgeSecret?.reveal())
   app.get('/sync/snapshot', async c => {
-    const { workspace: accountId, person } = await requireReader(c)
+    const reader = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
-    const owner = person === accountId
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
-    const after = owner && afterParam ? cursor(afterParam) : null
     c.header('cache-control', 'no-store')
-    if (key && (owner || !afterParam) && (ifNoneMatch || after !== null)) {
-      const seq = await readLatestSeq(platform.db, accountId, person)
-      const etag = etagOf(key, accountId, person, seq)
-      if (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, owner ? seq : null))) {
-        return c.body(null, 304, { etag })
-      }
-    }
-    const snapshot = await ws.snapshot(accountId, person)
-    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq))
-    return c.json(snapshot)
+    const result = await sync(reader).page(afterParam || ifNoneMatch ? seq => {
+      const after = afterParam ? cursor(afterParam) : null
+      if (!key) return false
+      const etag = etagOf(key, reader.workspace, reader.person, seq)
+      if (after !== seq && (!ifNoneMatch || !matchesEtag(ifNoneMatch, etag, seq))) return false
+      c.header('etag', etag)
+      return true
+    } : undefined)
+    if (!result) throw new HttpError(403, 'forbidden', 'You can’t read this workspace.')
+    if (result.unchanged) return c.body(null, 304)
+    if (key && typeof result.body.seq === 'number') c.header('etag', etagOf(key, reader.workspace, reader.person, result.body.seq))
+    return c.json(result.body)
   })
 
   app.get('/sync/project-history', async c => {
@@ -92,7 +101,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       try {
         const results = await ws.mutateInParts(writer, body.mutations as Mutation[])
         if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
-        return c.json({ results })
+        return c.json({ results: results.map(answer) })
       } catch (error) {
         if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
         throw error
@@ -106,11 +115,13 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   })
 
   app.get('/sync/stream', async c => {
-    const { workspace: accountId, person } = await requireReader(c)
-    const lastEventId = c.req.header('last-event-id')
-    const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
+    const reader = await requireReader(c)
+    const raw = c.req.header('last-event-id') || c.req.query('after')
+    const after = !raw || CURSOR.test(raw) ? cursor(raw) : raw
+    const reads = sync(reader)
+    if (typeof after === 'string' && await reads.invalidNumber(after)) cursor(after)
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person)
+    const body = changeStream(ws.subscribe, reader.workspace, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), reads.stream)
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }
