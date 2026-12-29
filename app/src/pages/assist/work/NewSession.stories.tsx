@@ -1,5 +1,6 @@
 import { scriptRuns } from '../replies.ts'
 import { filesKey } from '../keptUploads.ts'
+import { scriptFiles } from '../../../lib/uploads/testing/keptUploads.ts'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
@@ -1872,12 +1873,13 @@ const fileWork = (ready: boolean, method = 'claude.ai') => page('/workbench', {
   },
   beforeEach: () => {
     fileStarts.length = 0
+    scriptFiles(async () => false)
     const pending = () => new Promise<never>(() => {})
     scriptRuns({ start: input => { fileStarts.push(input); return pending() }, stop: pending, answer: pending, rerun: pending })
     scriptWillRun(async ({ pick }) => pick?.source ? {
       chosen: { agent: 'claude', source: pick.source, label: 'Plan', model: null, machine: THREE_AGENTS.id, account: 'one', reason: 'picked', because: 'same_source' }, waiting: null, refused: null,
     } : { chosen: null, waiting: null, refused: { reason: 'not_held', text: `Choose ${anyAgent('outsideText')} for this work, then run it again.`, machine: null, account: null } })
-    return () => { scriptRuns(null); scriptWillRun(null) }
+    return () => { scriptRuns(null); scriptWillRun(null); scriptFiles(null) }
   },
 })
 
