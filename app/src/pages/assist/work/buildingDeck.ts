@@ -101,7 +101,9 @@ export function useBuildingDeck(session: Session, count: SlideCount | null, issu
   const run = latestRun(session)
   const deck = useRunDeck(run?.id ?? null, isLive(run) ? previewSteps(run?.id, count) : 0)
   const made = useMemo(() => (deck && run ? { run: run.id, deck } : null), [deck, run?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const target = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.document) ?? issue?.document ?? session.document
+  const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
+  const computers = useStore(s => s.computers)
+  const target = record?.document ?? issue?.document ?? session.document
   const changed = docs.find(d => d.id === target && d.design)
   const state = run?.state
   const building = useMemo((): Building | null => {
@@ -112,10 +114,10 @@ export function useBuildingDeck(session: Session, count: SlideCount | null, issu
     if (docs.some(d => d.id === id)) return null
     const project = session.project ?? issue?.project
     return {
-      deck, session, ...previewStatus(run, progress(deck)),
+      deck, session, ...previewStatus(run, progress(deck), record, computers),
       doc: { id, kind: 'deck', title: deck.slides[0]?.title || 'New deck', owner: null, createdBy: 'legan', updatedBy: 'legan', updatedAt: new Date().toISOString(), ...(project && { project }), ...(session.issue && { issue: session.issue }) },
     }
-  }, [made, changed, state, run, docs, session, issue])
+  }, [made, changed, state, run, record, computers, docs, session, issue])
   const title = building?.doc.title
   const listed = useMemo(() => (building && !docs.some(d => d.id === building.doc.id) ? [...docs, building.doc] : docs), [docs, building?.doc.id, title]) // eslint-disable-line react-hooks/exhaustive-deps
   return { building, docs: listed }
