@@ -167,6 +167,16 @@ const printed = (command, args, options) => new Promise((done, failed) => {
   execFile(found.file, [...found.prefix, ...args], { ...options, encoding: 'utf8', timeout: LOOK_MS, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => options.signal?.aborted ? failed(options.signal.reason) : done(error ? '' : stdout))
 })
 
+const LATER_OR_AROUND = new Set([
+  'session_start', 'session_end', 'user_prompt_submit', 'post_tool_use', 'post_tool_use_failure', 'permission_denied', 'stop', 'stop_failure', 'stop_cancelled', 'notification',
+  'subagent_start', 'subagent_stop', 'pre_compact', 'post_compact',
+])
+
+export function othersControl(inspected, home) {
+  const hooks = parsed(inspected)?.hooks
+  return Array.isArray(hooks) && hooks.some(hook => !LATER_OR_AROUND.has(hook?.event) && hook?.source?.path !== join(home, 'hooks'))
+}
+
 export function guardInForce(inspected, home) {
   const seen = parsed(inspected)
   if (!Array.isArray(seen?.hooks) || seen.hookLoadErrors?.length) return false
@@ -196,7 +206,8 @@ export async function openGrokHome({ command, cwd, conversation, web = false, cl
     const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })
     const version = parsed(inspected)?.grokVersion
     refuseOld(version)
-    if (!version || !guardInForce(inspected, home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
+    if (othersControl(inspected, home)) throw problem('Another program or a company setting on this computer also controls the steps of Grok Build, so Legan can’t keep it in the folder of its work. The work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
+    if (!version || !guardInForce(inspected, home)) throw problem('The settings of Grok Build on this computer, or of your company, don’t let Legan add its check, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
     await allowVersion(version, { command, record: join(grokHome(), 'checked.json'), checking, prove, signal })
     return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close }
   } catch (error) {
