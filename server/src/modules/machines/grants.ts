@@ -84,9 +84,9 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
-    account_unnamed: account?.unnamed === 'key' ? usesPlanOnly(account.agent) : `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
+    account_unnamed: moment === 'beat' ? `${agent} on ${holder.name} no longer says which account it uses, so the run was ended. Check the sign-in there, then run the work order again.` : account?.unnamed === 'key' ? usesPlanOnly(account.agent) : `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
-  const reason = !account ? 'account_disconnected' : moment === 'beat' ? ENDS_BUILDS[account.state] : account.refusal
+  const reason = !account ? 'account_disconnected' : moment === 'beat' ? ENDS_BUILDS[account.state] ?? (account.lostName ? 'account_unnamed' : null) : account.refusal
   if (!reason || reason === 'machine_offline') return null
   return refusal(reason, words[reason] ?? `${which} can’t be used now.`)
 }
