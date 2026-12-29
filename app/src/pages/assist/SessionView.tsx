@@ -409,12 +409,12 @@ function useHubEnd(run: Run, a: Shown | null | undefined, sendsOn: boolean) {
   })
   const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'source' | 'label' | 'computer'>
   const said = hubEnding({ ...known, sendsOn, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
-  return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
+  return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit, undefined, run.agent) : null }
 }
 
 function atLimit(run: Run, a: Shown | null | undefined) {
   if ((a?.reason ?? run.reason) !== 'plan_limit') return null
-  return { title: limitTitle(run.limit), resets: resetLine(run.limit) }
+  return { title: limitTitle(run.limit), resets: resetLine(run.limit, undefined, run.agent) }
 }
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]

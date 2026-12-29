@@ -451,6 +451,24 @@ const outside = (ready: boolean) => {
 }
 const outsideLabel = () => `Run with ${anyAgent('outsideText')}`
 
+export const SendGrokAtLimit: Story = {
+  ...page('/workbench', { setup: () => {
+    const path = session('failed')
+    update(s => ({
+      agentRuns: s.agentRuns!.map(run => ({ ...run, agent: 'grok', limit: undefined, choice: { ...run.choice!, source: 'grok/mark/one' } })),
+      agentSessions: s.agentSessions.map(one => one.id !== ID ? one : { ...one, agent: 'grok', runs: [{ id: RUN, state: 'failed', agent: 'grok', reason: 'plan_limit', startedAt: ago(9), endedAt: ago(4) }] }),
+    }))
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'Send to another account, Grok Build at its limit says that nobody knows when it ends',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText('Stopped at your plan’s limit')).toBeVisible()
+    await expect(thread.getByText('Legan doesn’t know when it ends.')).toBeVisible()
+  },
+}
+
 export const SendOutsideWork: Story = {
   ...page('/workbench', { setup: () => outside(true), beforeEach: taking(never) }),
   decorators: ruled(),
