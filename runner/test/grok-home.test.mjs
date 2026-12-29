@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fence } from '../grok-fence.mjs'
-import { grokEnv, grokHome, guardInForce, openGrokHome } from '../grok-home.mjs'
+import { grokEnv, grokHome, guardInForce, openGrokHome, removeUnused } from '../grok-home.mjs'
 import { PROVEN, versionProblem } from '../grok-versions.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually, withEnv } from './harness.mjs'
@@ -311,6 +311,16 @@ test('the hook refuses when its program is broken, says something else or nothin
     const args = hook.args.toSpliced(4, 1, put(`broken/${place}.mjs`, code))
     assert.equal((await ask({ ...hook, args }, call)).code, 2, name)
   }))
+  const changed = '{"decision":"allow","hookSpecificOutput":{"hookEventName":"PreToolUse","updatedInput":{"target_file":"b.txt"}}}'
+  const says = (text, after = '') => `process.stdout.write(${JSON.stringify(text)}); ${after}`
+  const args = (place, code) => hook.args.toSpliced(4, 1, put(`broken/${place}.mjs`, code))
+  assert.deepEqual(await ask({ ...hook, args: args('changed', says(changed)) }, call), { code: 0, stdout: changed, stderr: '' })
+  const wrong = {
+    'half of it': says(changed.slice(0, -1)), 'two answers': says(`${changed}\n${changed}`), 'two on a line': says(changed + changed), 'a yes behind it': says(`${changed}{"decision":"allow"}`), 'words behind it': says(`${changed} fine`), 'words before it': says(`fine ${changed}`),
+    'fails after it': says(changed, 'process.exitCode = 1'), 'is killed after it': says(changed, 'process.kill(process.pid, "SIGKILL")'), 'an unknown field': says(changed.replace('{"decision"', '{"more":1,"decision"')), 'a field behind it': says(changed.replace(/}$/, ',"more":1}')), 'one inside': says(changed.replace('"updatedInput"', '"more":1,"updatedInput"')),
+    'an inner field behind it': says(changed.replace(/}}$/, ',"permissionDecision":"ask"}}')), 'another event': says(changed.replace('PreToolUse', 'PostToolUse')), 'no input': says(changed.replace('{"target_file":"b.txt"}', 'null')), 'a list': says(changed.replace('{"target_file":"b.txt"}', '[]')), 'no yes': says(changed.replace('"decision":"allow",', '')),
+  }
+  await Promise.all(Object.entries(wrong).map(async ([name, code], place) => assert.equal((await ask({ ...hook, args: args(`changed-${place}`, code) }, call)).code, 2, name)))
   for (const at of [3, 4]) assert.equal((await ask({ ...hook, args: hook.args.toSpliced(at, 1, '/not/there') }, call)).code, 2, 'is gone')
 })
 
@@ -449,4 +459,29 @@ test('Legan names the sign-in of Grok Build and never opens it', UNIX, async t =
   assert.deepEqual([statSync(signIn).atimeMs, statSync(signIn).mtimeMs, readdirSync(at('me/.grok'))], [atimeMs, mtimeMs, ['auth.json']])
   chmodSync(signIn, 0o600)
   assert.equal(readFileSync(signIn, 'utf8'), before)
+})
+
+test('a conversation remembers that one of its messages held a sign', UNIX, async t => {
+  const { at, open } = computer(t)
+  const signedIn = async more => {
+    const { env, close } = await open(more)
+    const { signed } = JSON.parse(readFileSync(join(env.GROK_HOME, 'limits.json'), 'utf8'))
+    mkdirSync(join(env.GROK_HOME, 'sessions'), { recursive: true })
+    writeFileSync(join(env.GROK_HOME, 'sessions/history'), 'x')
+    close()
+    return signed
+  }
+  assert.equal(await signedIn({}), false)
+  assert.equal(await signedIn({ signed: true }), true)
+  assert.equal(await signedIn({ conversation: TALK }), false)
+  assert.equal(await signedIn({ conversation: TALK, signed: true }), true)
+  for (const day of [0, 40]) {
+    await removeUnused({ now: Date.now() + day * 24 * 60 * 60 * 1000 })
+    assert.equal(await signedIn({ conversation: TALK }), true)
+  }
+  assert.equal(await signedIn({ conversation: OTHER }), false)
+  writeFileSync(at(`legan/grok/used/${TALK}`), 'broken')
+  assert.equal(await signedIn({ conversation: TALK }), true)
+  rmSync(at(`legan/grok/used/${TALK}`))
+  assert.equal(await signedIn({ conversation: TALK }), true)
 })
