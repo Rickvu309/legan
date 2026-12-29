@@ -154,12 +154,11 @@ test('a real Grok Build names its account', NEEDS, async t => {
       assert.equal((await g.mark()).state, 'in')
       assert.equal(g.service.renewals, renewals, `${life} s left`)
       const beside = await ended(t, { life })
-      const { state } = await beside.mark({ working: true })
-      t.diagnostic(`beside other work, ${life} s left: ${state}, ${beside.service.renewals} renewals`)
+      assert.deepEqual([(await beside.mark({ working: true })).state, beside.service.renewals], ['in', renewals], `${life} s left, beside other work`)
     }
     const short = await ended(t, { life: 300 })
     short.service.renewed = 300
-    t.diagnostic(`a sign-in that never lasts ten minutes: ${JSON.stringify(await short.mark())}, ${short.service.renewals} renewals; beside other work ${(await short.mark({ working: true })).state}`)
+    assert.deepEqual([(await short.mark()).state, (await short.mark({ working: true })).state], ['in', 'in'], 'a sign-in that never lasts ten minutes')
   })
   await t.test('and beside other work the question alone renews a sign-in that has ended', async t => {
     const g = await ended(t)
