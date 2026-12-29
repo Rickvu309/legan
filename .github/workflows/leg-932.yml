@@ -1,0 +1,25 @@
+name: leg-932
+on:
+  push:
+    branches: ['remote/leg-932-mac']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - shell: bash
+        run: |
+          set -eu
+          root="$(mktemp -d /Users/Shared/legan-XXXXXXXX)"
+          trap 'rm -rf -- "$root"' EXIT
+          mkdir "$root/home" "$root/tmp" "$root/home/.grok"
+          env -i PATH="$PATH" HOME="$root/home" TMPDIR="$root/tmp" GROK_HOME="$root/home/.grok" GROK_AUTH_PATH="$root/home/.grok/auth.json" GROK_DISABLE_AUTOUPDATER=1 node ci/leg-932.mjs 2>/dev/null
