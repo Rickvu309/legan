@@ -91,7 +91,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
     sections: [
       { rows: [
         { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
-        { key: 'history', label: 'Version history', help: 'Keep every revision of a document.', type: 'toggle', value: true },
+        { key: 'history', label: 'Version history', help: 'Show the version history of a document.', type: 'toggle', value: true },
         { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
       ] },
     ],

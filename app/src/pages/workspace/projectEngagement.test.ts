@@ -101,3 +101,11 @@ test('a result the reader may not open and one the project already links are not
   assert.deepEqual(deliverables, [])
   assert.equal(sources.length, 1)
 })
+
+test('the sources count and order use the text each row can read', () => {
+  const waiting = (fileId: string) => file(fileId, true, { fileId, text: 'waiting' })
+  const project = { id: 'p', files: [waiting('scan'), waiting('brief'), file('list')] }
+  const current = new Map([['scan', { text: 'unread' }], ['brief', { text: 'ok' }]])
+  const { reads, sources } = engagement(project, [], [], { ...access, current })
+  assert.deepEqual([reads, sources.map(s => s.kind === 'file' && s.file.id)], [2, ['brief', 'list', 'scan']])
+})

@@ -25,7 +25,7 @@ import { norm } from './snippet.ts'
 import { historyPage, panelHistory } from './panelHistory.ts'
 import { pickFor, runModel, touched } from './runModel.ts'
 import type { Touched } from './pick.ts'
-import { modelsOf } from '../../lib/agent/computer.ts'
+import { knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
@@ -402,14 +402,14 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
     update(s => ({ workView: { ...s.workView, runWith: { ...own, agent: choice.agent, model: value } } }))
   }
-  const pill = ready ? {
+  const pill = ready && knowsAgent(choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
     options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, onlyCodex: claudeOnly && !agentIds.length && known.length > 0 }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, onlyCodex: claudeOnly && !agentIds.length && known.includes('codex') }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)

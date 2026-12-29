@@ -5,7 +5,7 @@ import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useFreshPulls } from '../delivery/useFreshPulls.ts'
 import { comesToNothing } from '../fix.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
+import { StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { stageIs } from '../kit/stages.ts'
 import { noteTooLong } from '../kit/limits.ts'
@@ -211,6 +211,7 @@ const ENDED: Partial<Record<WorkOrderStage, string>> = { canceled: 'was canceled
 
 function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase }) {
   const orders = useOrders()
+  const orderWords = useOrderWords()
   const fix = result.workOrder ? orders.get(result.workOrder) : null
   const repository = useFixRepository(testCase.project)
   const open = useRecords('workOrders', testCase.project).filter(one => !stageIs(one.stage, 'over') && !comesToNothing(one)).toReversed()
@@ -228,7 +229,7 @@ function Recorded({ result, testCase }: { result: TestResult; testCase: TestCase
       <EvidenceFiles files={result.files} />
       {result.status === 'failed' && (
         <Section title="Fix">
-          {fix && <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={stageOf(fix.stage).words} /></div>}
+          {fix && <div className="fac-refs"><RefRow kind="workOrder" record={fix} mark={<StageMark stage={fix.stage} />} end={orderWords(fix, stageOf(fix.stage).words)} /></div>}
           {isUnfixed(result, orders) && (
             <div className="tst-make">
               <Button icon="facWorkOrders" loading={busy} onClick={() => void make({ repository, steps })}>{fix ? 'Create a new fix' : 'Create work order'}</Button>

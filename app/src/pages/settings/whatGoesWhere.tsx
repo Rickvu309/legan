@@ -6,7 +6,7 @@ import { available } from '../../lib/available.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
-import { AGENTS, modelName, modelsOf, recordAgents, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, modelName, modelsOf, recordAgents, said, setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
 import { fieldPick } from './computers.tsx'
 import { OWN_MODEL, settingOf, withRoute } from './savedRoutes.ts'
@@ -16,7 +16,7 @@ const NO_COMPUTERS: Computer[] = []
 
 function ModelChoice({ row, route, account, save }: { row: WorkRow; route: SourceSetting; account: Account; save: (setting: SourceSetting) => void }) {
   const offered = modelsOf({ agents: recordAgents(account.computer) }, account.agent)
-  const own = { value: OWN_MODEL, label: `${AGENTS[account.agent].label} default` }
+  const own = { value: OWN_MODEL, label: said(`${AGENTS[account.agent].label} default`) }
   const value = route.model ?? OWN_MODEL
   const known = offered.some(model => model.value === OWN_MODEL) ? offered : [own, ...offered]
   const options = known.some(model => model.value === value) ? known : [{ value, label: modelName(value) ?? value }, ...known]

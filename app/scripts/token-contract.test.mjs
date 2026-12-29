@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { colorForeground, contrastRatio, MIN_TEXT_CONTRAST } from '../src/design-system/tokens/contrast.ts'
 import { LABEL_COLORS, AVATAR_COLORS } from '../src/design-system/tokens/palette.ts'
-import { checkContrast, checkMotionMirror, checkThemes, inspectTokens, readThemes, unusedTokens } from './token-contract.mjs'
+import { checkContrast, checkMotionMirror, checkThemes, inspectTokens, laidOver, readThemes, unusedTokens } from './token-contract.mjs'
 
 const themes = `
 :root { --scale: 8px; --edge: var(--scale); }
@@ -63,6 +63,30 @@ test('avatar initials and checkmarks stay legible on presets and custom grays in
       assert.ok(contrastRatio(fill, ink) >= MIN_TEXT_CONTRAST, ink + ' on ' + fill)
     }
   }
+})
+
+test('small grey words in Factory are read on an open row, picked or not, in the light theme', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const { roles, shared } = readThemes(laidOver(read('tokens/tokens.css'), read('tokens/factory.css')))
+  const tokens = new Map([...shared, ...roles.light])
+  const colorOf = name => {
+    const value = tokens.get(name)
+    const alias = value.match(/^var\((--[\w-]+)\)$/)
+    return alias ? colorOf(alias[1]) : value
+  }
+  const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16))
+  const over = (front, back, share) => '#' + front.map((c, i) => Math.round(c * share + channels(back)[i] * (1 - share)).toString(16).padStart(2, '0')).join('')
+  const rows = read('layout/RecordTable/RecordTable.css').split('\n')
+  const tintOf = selector => rows.find(line => line.startsWith(selector + ' {')).match(/--rt-tint: (.+?); }/)[1]
+  const [, open] = tintOf('.rt-row[data-open]').match(/^var\((--[\w-]+)\)$/)
+  const [, red, green, blue, alpha] = colorOf(open).match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/)
+  const [, picked, ink, share] = tintOf('.rt-row[data-open][data-selected]').match(/^color-mix\(in srgb, var\((--[\w-]+)\), var\((--[\w-]+)\) (\d+)%\)$/)
+  const grounds = {
+    'an open row': over([red, green, blue], colorOf('--panel'), Number(alpha)),
+    'an open and picked row': over(channels(colorOf(ink)), colorOf(picked), share / 100),
+  }
+  const faint = Object.entries(grounds).map(([name, ground]) => [name, contrastRatio(colorOf('--caption'), ground)]).filter(([, ratio]) => ratio < MIN_TEXT_CONTRAST)
+  assert.deepEqual(faint.map(([name, ratio]) => `--caption on ${name} has ${ratio.toFixed(2)}:1`), [])
 })
 
 test('the JS motion mirror holds the same durations and curves as tokens.css', async () => {

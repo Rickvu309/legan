@@ -1,5 +1,5 @@
 import type { AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, chosenComputer, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
@@ -21,6 +21,11 @@ export const WORK_ROWS: readonly WorkRow[] = [
 
 export const DEFAULT = 'default'
 
+export const defaultAgents = (saved: AgentId): Option[] => [
+  ...AGENT_IDS.map(value => ({ value, label: AGENTS[value].label })),
+  ...(AGENT_IDS.includes(saved) ? [] : [{ value: saved, label: AGENTS[saved].label, disabled: true }]),
+]
+
 export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string; computers: Computer[] } | null {
   const chosen = chosenComputer(computer, list)?.id
   const computers = list.filter(one => !isWindows(one) || one.id === chosen)
@@ -29,7 +34,7 @@ export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: re
 
 export function routeOf(row: WorkRow, routes: SourceRoutes | undefined): SourceSetting | null {
   const route = routes?.[row.kind]
-  return route && AGENT_IDS.includes(route.agent) && (!row.only || route.agent === row.only) ? route : null
+  return route && (!row.only || route.agent === row.only || !knowsAgent(route.agent)) ? route : null
 }
 
 export const inUse = (route: SourceSetting | null, accounts: readonly Account[]): SourceSetting | null => route && isHubSource(route.source, 'guest') && !accountOf(route, accounts) ? null : route

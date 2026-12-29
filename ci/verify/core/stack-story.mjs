@@ -62,6 +62,11 @@ export function agentStarts(file, count = STORY_LINES.agents) {
     .map(call => redact(JSON.stringify({ at: call.at, pid: call.pid, marker: call.marker ?? null, ...(call.ended ? { ended: call.ended } : {}) })))
 }
 
+export function whyNotUp(work, error) {
+  const said = tail(join(work, 'server.log'), 12)
+  return said.length ? `${error.message}\nlast lines of server.log:\n${said.map(line => `  ${line}`).join('\n')}` : error.message
+}
+
 export function stackStory(work, lines = STORY_LINES) {
   return {
     at: new Date().toISOString(),

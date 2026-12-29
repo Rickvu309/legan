@@ -106,3 +106,10 @@ test('a long first line without spaces gives a title that ends with a whole char
     assert.equal(titleFromPrompt(`${before}${sign}more`), `${before}…`)
   }
 })
+
+test('another chart kind is a change, and an equal chart is not', () => {
+  const chart = (chartKind?: DraftBlock['chartKind']): DraftBlock[] => [{ id: 'c', type: 'table', ...(chartKind && { chartKind }), rows: [['', 'Net'], ['Q1', '1']] }]
+  assert.equal(sameBlocks(chart('bar'), chart('bar')), true)
+  assert.equal(sameBlocks(chart('bar'), chart('line')), false)
+  assert.equal(sameBlocks(chart('bar'), chart()), false)
+})

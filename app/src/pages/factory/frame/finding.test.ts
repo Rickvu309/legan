@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../../../lib/store.ts'
+import { factsOf } from '../kit/stages.ts'
 import { finding } from './finding.ts'
 
 const at = '2027-01-10T08:00:00.000Z'
@@ -80,4 +81,15 @@ test('shortcut help follows the project order and keeps each module’s letter',
   const projects = state.projects.map(project => project.id === 'a' ? { ...project, factoryModules } : project)
   const found = find({ ...state, projects }, '/factory/a')!
   assert.deepEqual(found.shortcuts.filter(one => one.keys.startsWith('G then')).map(one => one.keys), ['G then H', 'G then W', 'G then R'])
+})
+
+test('search names the AI account only for a held build', () => {
+  const search = finding(modules, stage => factsOf(stage).words)
+  const words = (queuedCause: string) => search({
+    ...state, workOrders: [{ ...state.workOrders![0], stage: 'queued' }],
+    workAttempts: [{ id: 't1', state: 'queued', run: 'r', hold: { waits: 'trial' } }],
+    agentRuns: [{ id: 'r', queuedCause }],
+  } as unknown as AppState, '/inbox')!.records.find(one => one.key === 'WO-1')!.words()
+  assert.equal(words('plan_limit'), 'Waiting for the AI account')
+  assert.equal(words('all_offline'), 'Waiting for a computer')
 })

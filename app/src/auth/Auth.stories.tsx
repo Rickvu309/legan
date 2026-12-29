@@ -47,6 +47,16 @@ export const LogInEmail: Story = {
   },
 }
 export const LogInEmailDark = { ...LogInEmail, ...dark, name: 'Email, dark' }
+const described = (props: Partial<StepProps['email']>, name: string, ...lines: string[]): Story => ({
+  ...screen('email', props, name),
+  play: async ({ canvasElement }) => {
+    const email = within(canvasElement).getByRole('textbox', { name: 'Email address' })
+    await expect(email).toHaveFocus()
+    await expect(email).toHaveAccessibleDescription(lines.join(' '))
+  },
+})
+export const LogInEmailNoticeRead = described({ notice: COPY.mayBeLeft, error: COPY.emailMissing }, 'Email, the field reads the line under the title', COPY.mayBeLeft, COPY.emailMissing)
+export const LogInEmailProductRead = described({ product: { name: 'Office', docs: '/get-started/quickstart' } }, 'Email, the field reads where you continue to', COPY.emailLead('Office'))
 export const LogInEmailTyped = screen('email', { email: 'linh@tranadvisory.example' }, 'Email typed')
 export const LogInEmailTypedDark = { ...LogInEmailTyped, ...dark, name: 'Email typed, dark' }
 export const LogInEmailMissing = screen('email', { error: COPY.emailMissing }, 'Email missing')
@@ -67,6 +77,15 @@ export const LogInEmailSessionExpired = screen('email', { email: 'linh@tranadvis
 export const LogInEmailSessionExpiredDark = { ...LogInEmailSessionExpired, ...dark, name: 'Email session expired, dark' }
 export const LogInCode = screen('code', { wait: 60 }, 'Code')
 export const LogInCodeDark = { ...LogInCode, ...dark, name: 'Code, dark' }
+export const LogInCodeAddressRead: Story = {
+  ...screen('code', { error: verifyMessage({ code: 'auth_code_invalid' }), wait: 30 }, 'Code, the field names the address the code went to'),
+  play: async ({ canvasElement }) => {
+    const code = within(canvasElement).getByRole('textbox', { name: 'Sign-in code' })
+    await expect(code).toHaveFocus()
+    await expect(code).toHaveAccessibleDescription(/linh@tranadvisory\.example/)
+    await expect(code, 'the error is still read').toHaveAccessibleDescription(new RegExp(verifyMessage({ code: 'auth_code_invalid' })))
+  },
+}
 export const LogInCodeHelp: Story = {
   ...screen('code', { wait: 60 }, 'Code, Help open'),
   play: async ({ canvasElement }) => {

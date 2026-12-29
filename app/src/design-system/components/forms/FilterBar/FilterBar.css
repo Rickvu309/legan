@@ -1,4 +1,4 @@
-.fbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-height: var(--control-md); line-height: normal; }
+.fbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); min-width: 0; min-height: var(--control-md); line-height: normal; }
 .fbar-add, .fbar-clear { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 24px; border-radius: var(--r-pill); font-size: var(--text-xs); font-weight: var(--weight-medium); white-space: nowrap; transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
 .fbar-add { padding: 0 var(--space-2-5) 0 var(--space-2); color: var(--body); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .fbar-add.compact { width: 24px; padding: 0; justify-content: center; }
@@ -18,7 +18,7 @@ button.fbar-seg { transition: background var(--speed-highlight-out) var(--ease-q
 button.fbar-seg:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
 .fbar-op { color: var(--muted); }
 .fbar-value { color: var(--heading); font-weight: var(--weight-medium); min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
-.fbar-value > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
+.fbar-value-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 input.fbar-value { max-width: 28ch; cursor: text; }
 .fbar-remove { padding: 0 var(--space-1-5); color: var(--caption); }
 .fbar-remove .ico { transform: scale(.86); }

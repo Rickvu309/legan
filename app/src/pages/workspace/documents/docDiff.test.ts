@@ -118,3 +118,10 @@ test('a large duplicate-heavy document still aligns unique anchors without quadr
   const entries = diffBlocks(make('a', 'Old start', 'Old end'), make('b', 'New start', 'New end'))
   assert.ok(entries.some(e => e.kind === 'same' && e.block.type === 'h' && e.block.text === 'Middle anchor'))
 })
+
+test('another chart kind counts as a change in the history', () => {
+  const chart = (chartKind: 'bar' | 'line', value = '1'): Block => ({ id: 'c', type: 'table', chartKind, rows: [['', 'Net'], ['Q1', value]] })
+  assert.equal(changeCount(diffBlocks([chart('bar')], [chart('bar')])), 0)
+  assert.notEqual(changeCount(diffBlocks([chart('bar')], [chart('line')])), 0)
+  assert.notEqual(changeCount(diffBlocks([chart('bar')], [chart('bar', '2')])), 0)
+})

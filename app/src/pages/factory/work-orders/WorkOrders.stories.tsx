@@ -127,6 +127,7 @@ export const ReadOrder: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     const scope = await field(canvasElement, 'Out of scope')
+    await expect(scope).toHaveAccessibleDescription('What you write here before a build also goes into its pull request.')
     await userEvent.type(scope, ' Refunds.')
     await waitFor(() => expect(current().outOfScope).toMatch(/Refunds\.$/))
     await expect(canvas.getByText('BP-1, revision 2')).toBeVisible()

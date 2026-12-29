@@ -201,13 +201,73 @@ export const CompareTwoWays: Story = {
     await expect(d.getByText('Compare with')).toBeVisible()
     await expect(within(switcher).getByRole('radio', { name: 'Current text' })).toHaveAttribute('aria-checked', 'true')
     await expect(marked('added')).toEqual([LEGAN_LINE, TAB_LINE])
-    const middle = (el: Element) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }
-    await expect(Math.abs(middle(d.getByText(says)) - middle(switcher))).toBeLessThanOrEqual(1)
+    const sentence = d.getByText(says).getBoundingClientRect(), choices = switcher.getBoundingClientRect()
+    if (window.innerWidth > 760) await expect(Math.abs((sentence.top + sentence.bottom - choices.top - choices.bottom) / 2), 'the choice is on the line of the sentence').toBeLessThanOrEqual(1)
+    else await expect(choices.top, 'the choice is under the sentence').toBeGreaterThanOrEqual(sentence.bottom)
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Version 3' }))
     await waitFor(() => expect(d.getByText('What version 4 changed from version 3.')).toBeVisible())
     await expect(marked('added')).toEqual([TAB_LINE])
     await userEvent.click(within(switcher).getByRole('radio', { name: 'Current text' }))
     await waitFor(() => expect(d.getByText(says)).toBeVisible())
+  },
+}
+
+const COMPARE_TWO_WAYS = 'pages-document-history--compare-two-ways'
+
+export const CompareAt360: Story = {
+  ...inFrame(COMPARE_TWO_WAYS, 360, 'Version history at 360 px'),
+  name: 'Compare with current or the version before, in a 360px window',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, COMPARE_TWO_WAYS, found => found.querySelector('.ws-vh-compare [role=radio]') && found.querySelector('.ws-vh-says p:last-child')?.textContent)
+    await doc.fonts.ready
+    const pane = doc.querySelector('.ws-vh-main')!.getBoundingClientRect()
+    const words = doc.createRange()
+    words.selectNodeContents(doc.querySelector('.ws-vh-says p:last-child')!)
+    await expect(new Set([...words.getClientRects()].map(rect => Math.round(rect.top))).size, 'lines the sentence takes').toBeLessThanOrEqual(2)
+    for (const choice of doc.querySelectorAll('.ws-vh-compare [role=radio]')) {
+      const at = choice.getBoundingClientRect()
+      await expect(at.left, 'the choice starts inside the dialog').toBeGreaterThanOrEqual(pane.left)
+      await expect(at.right, 'the choice ends inside the dialog').toBeLessThanOrEqual(pane.right)
+    }
+  },
+}
+
+const KIOSK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#8a94a6"/></svg>')
+
+function addTakenOut() {
+  const me = getState().session.me
+  const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
+  const before: Block[] = [
+    goal,
+    { id: 'c-1', type: 'p', text: LEGAN_LINE },
+    { id: 'c-2', type: 'table', text: '', rows: [['Site', 'Source'], ['Riverside', 'Field notes']], cellHtml: [[null, null], [null, '<a href="https://example.com/notes">Field notes</a>']] },
+    { id: 'c-3', type: 'issue', ref: getState().issues[0]!.id },
+    { id: 'c-4', type: 'picture', file: KIOSK, alt: 'The kiosk beside the river', width: 320, height: 120 },
+  ]
+  update(s => ({
+    documents: [{
+      id: ID, title: TITLE, owner: me, pinned: false, body: [goal], team: 'mkt', visibility: 'Advisory', revision: 2,
+      revisions: [
+        { n: 2, who: me, date: 'Jan 15, 2027', time: '8:14 PM', body: [goal] },
+        { n: 1, who: me, date: 'Jan 15, 2027', time: '8:06 PM', body: before },
+      ],
+      updated: 'Jan 15', group: 'week', touched: Date.now(),
+    }, ...s.documents],
+  }))
+}
+
+export const TakenOut: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: addTakenOut }),
+  name: 'A paragraph, a table, a link and a picture that were taken out',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
+    const look = (el: Element) => { const { color, textDecorationLine } = getComputedStyle(el); return { color, textDecorationLine } }
+    const words = look(document.querySelector('.ws-vh-b.is-removed p')!)
+    await expect(words.textDecorationLine).toBe('line-through')
+    const others = [...document.querySelectorAll('.ws-vh-b.is-removed :is(th, td, td a, .ws-vh-link, figcaption)')]
+    await expect(others, 'four cells, the link in one of them, the linked issue, and the words under the picture').toHaveLength(7)
+    for (const el of others) await expect(look(el), el.textContent).toEqual(words)
   },
 }
 
