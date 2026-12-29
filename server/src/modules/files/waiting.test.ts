@@ -130,14 +130,26 @@ test('a file that nobody asked for since its server stopped is read by the look 
 test('a file waits for one file of another account, however many that account has waiting', async () => {
   const release = await busyReaders()
   const opened: string[] = []
-  const on = server({ open: key => (opened.push(accountOf(key)), platform.files.open(key)) })
+  const { promise: placesTaken, resolve: goOn } = Promise.withResolvers<void>()
+  releases.push(goOn)
+  const on = server({
+    open(key) {
+      const stored = platform.files.open(key)
+      if (opened.push(accountOf(key)) === EXTRACT_LIMITS.concurrent) goOn()
+      return Readable.from((async function* () {
+        await placesTaken
+        yield* stored
+      })(), { objectMode: false })
+    },
+  })
   const [many, one] = [newId('acct'), newId('acct')]
   const own = await Promise.all(Array.from({ length: 8 }, (_, n) => waiting(on, many, `many-${n}.txt`)))
   const small = await waiting(on, one, 'one.txt')
   await release()
   const texts = await Promise.all([...own, small].map(({ read }) => read))
   assert.deepEqual(new Set(texts.map(text => text?.status)), new Set(['ok']))
-  assert.deepEqual([opened.length, opened.indexOf(one)], [9, 1])
+  assert.equal(opened.length, 9)
+  assert.deepEqual(new Set(opened.slice(0, EXTRACT_LIMITS.concurrent)), new Set([many, one]))
 })
 
 setFlagsFromString('--expose-gc')
