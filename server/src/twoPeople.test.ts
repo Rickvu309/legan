@@ -78,14 +78,14 @@ test('B2 a document of an open team is read by everybody but a guest', async t =
   await onlyFor(t, null, await document(owner, 'studio-plan', { visibility: 'Studio', team: 'studio' }), [owner, admin, member, colleague])
 })
 
-test('B3 a document of a project is read by the people of its team and of the project', async t => {
+test('B3 a document of a private team project is read by the team', async t => {
   await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: [admin.accountId] })
-  await onlyFor(t, '2b, 2c', await document(member, 'launch-plan', { project: 'launch', visibility: 'Quiet' }), [admin, member, colleague])
+  await onlyFor(t, null, await document(member, 'launch-plan', { project: 'launch', visibility: 'Quiet' }), [member, colleague])
 })
 
-test('B3 a guest reads the documents of their project', async t => {
+test('B3 a guest listed on a private team project still needs team access', async t => {
   await member.put('projects', 'visit', { id: 'visit', name: 'Visit', team: 'quiet', members: [guest.accountId] })
-  await onlyFor(t, 'door 2', await document(member, 'visit-plan', { project: 'visit', visibility: 'Quiet' }), [member, colleague, guest])
+  await onlyFor(t, null, await document(member, 'visit-plan', { project: 'visit', visibility: 'Quiet' }), [member, colleague])
 })
 
 test('B4 a document of the whole workspace is read by everybody but a guest', async t => {

@@ -1,5 +1,6 @@
 import type { AccountId, Log } from '../../platform/index.ts'
 import type { WorkspaceHandle } from './index.ts'
+import type { syncRead } from './read.ts'
 import { LIMITS } from './limits.ts'
 
 const encoder = new TextEncoder()
@@ -11,12 +12,12 @@ export const STREAM_HEADERS = {
 }
 
 export function changeStream(
-  ws: Pick<WorkspaceHandle, 'changesSince' | 'subscribe'>,
+  subscribe: WorkspaceHandle['subscribe'],
   accountId: AccountId,
-  after: number,
+  after: number | string,
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
-  person?: AccountId,
+  changes: ReturnType<typeof syncRead>['stream'],
 ): ReadableStream<Uint8Array> {
   let cursor = after
   let visible = after
@@ -58,7 +59,7 @@ export function changeStream(
             again = false
             for (;;) {
               if (closed) return
-              const page = await ws.changesSince(accountId, cursor, { person, visibleSeq: !ready })
+              const page = await changes(cursor, !ready)
               if (closed) return
               if (page.resync) {
                 send('event: resync\ndata: {}\n\n')
@@ -88,7 +89,7 @@ export function changeStream(
       signals.request?.addEventListener('abort', close, { once: true })
       send(`retry: 1000\n: open\n\n`)
       try {
-        const stop = await ws.subscribe(accountId, () => void pump())
+        const stop = await subscribe(accountId, () => void pump())
         if (closed) stop()
         else unsubscribe = stop
       } catch (error) {

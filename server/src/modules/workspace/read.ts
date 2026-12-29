@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
 import type { SyncedValues, ValueRecord } from '../../../../shared/index.ts'
 import type { AccountId, Db, Queryable, Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
@@ -43,12 +44,17 @@ export async function readSnapshot(db: Db, accountId: AccountId, person?: Accoun
   })
 }
 
-async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: AccountId): Promise<Snapshot> {
+async function liveRecords(tx: Tx, accountId: AccountId, person?: AccountId) {
   const params: unknown[] = [accountId]
   const { rows } = await tx.query<RecordRow>(
     `select collection, id, data, rev from workspace_records where account_id = $1 and not deleted${rowsSql(params, person)} order by collection, id`,
     params,
   )
+  return rows.map(row => toRecord(row))
+}
+
+async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: AccountId): Promise<Snapshot> {
+  const records = await liveRecords(tx, accountId, person)
   const numbers = await tx.query<{ key: string; last: string }>(
     `select substring(id from '^(.+)-[0-9]+$') as key, max(substring(id from '-([0-9]+)$')::bigint) as last
      from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1`,
@@ -56,7 +62,7 @@ async function snapshotIn(tx: Tx, accountId: AccountId, seq: number, person?: Ac
   )
   return {
     seq,
-    records: rows.map(row => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })),
+    records,
     numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
   }
 }
@@ -169,20 +175,29 @@ async function checkedChanges({ tx, gate, reader }: SyncView, records: Workspace
 
 const scanSize = 128
 
-async function snapshotFor({ tx, reader, gate }: SyncView): Promise<{ place: number; value: Omit<Snapshot, 'seq'> }> {
-  const { seq: place, records, numbers } = await snapshotIn(tx, reader.workspace, await readLatestSeq(tx, reader.workspace), reader.person)
-  if (soleOwner(gate.membership)) return { place, value: { records: await completed(gate, records), numbers } }
+async function snapshotFor({ tx, reader, gate }: SyncView, place: number): Promise<Omit<Snapshot, 'seq'>> {
+  if (soleOwner(gate.membership)) {
+    const { records, numbers } = await snapshotIn(tx, reader.workspace, place, reader.person)
+    return { records: (await completed(gate, records)).map(plainId), numbers }
+  }
+  const records = await liveRecords(tx, reader.workspace, reader.person)
   const visible = (await checkedRows(gate, reader, records)).map(item => plainId(item.record))
-  return { place, value: { records: visible, numbers: gate.numbers(numbers, records) } }
+  const numbers: Record<string, number> = Object.create(null)
+  for (const row of visible) {
+    if (row.collection !== ISSUES_COLLECTION) continue
+    const match = /^(.+)-([0-9]{1,15})$/.exec(row.id)
+    if (match) numbers[match[1]!] = Math.max(numbers[match[1]!] ?? 0, Number(match[2]))
+  }
+  return { records: visible, numbers: gate.numbers(numbers, records) }
 }
 
-async function changesFor(view: SyncView, after: number, limit: number): Promise<ChangesSince> {
+async function changesFor(view: SyncView, after: number, limit: number, visibleSeq = false): Promise<ChangesSince> {
   if (!Number.isSafeInteger(limit) || limit < 1) return { resync: true }
   const { tx, reader, gate } = view
   const size = Math.min(limit, LIMITS.changesPerRead)
   if (soleOwner(gate.membership)) {
-    const page = await storedChanges(tx, reader.workspace, after, size, reader.person)
-    return page.resync ? page : { ...page, changes: await completed(gate, page.changes) }
+    const page = await storedChanges(tx, reader.workspace, after, size, reader.person, visibleSeq)
+    return page.resync ? page : { ...page, changes: (await completed(gate, page.changes)).map(plainId) }
   }
   let cursor = after
   const changes: Change[] = []
@@ -203,44 +218,86 @@ async function changesFor(view: SyncView, after: number, limit: number): Promise
   }
 }
 
-type Continuation = { scope: string; position: number }
-const continuations = new WeakMap<symbol, Continuation>()
+const processKey = randomBytes(32)
 
-function scopeOf({ workspace, person }: Reader, { role, sole, rightsRevision }: Gate['membership']) {
-  return JSON.stringify([1, workspace, person, role, sole, rightsRevision])
+function cursors(secret: string | undefined, { workspace, person }: Reader, { role, sole, rightsRevision }: Gate['membership']) {
+  const key = secret ? createHmac('sha256', secret).update('legan.workspace.cursor.v1').digest() : processKey
+  const scope = createHash('sha256').update(JSON.stringify([workspace, person, role, sole, rightsRevision])).digest()
+  return {
+    seal(position: number) {
+      const iv = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', key, iv)
+      const seq = Buffer.alloc(8)
+      seq.writeBigUInt64BE(BigInt(position))
+      return Buffer.concat([iv, cipher.update(scope), cipher.update(seq), cipher.final(), cipher.getAuthTag()]).toString('base64url')
+    },
+    open(value: unknown) {
+      if (typeof value !== 'string' || value.length !== 91) return null
+      const bytes = Buffer.from(value, 'base64url')
+      if (bytes.toString('base64url') !== value) return null
+      try {
+        const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
+        cipher.setAuthTag(bytes.subarray(-16))
+        const plain = Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()])
+        return plain.subarray(0, 32).equals(scope) ? Number(plain.readBigUInt64BE(32)) : null
+      } catch {
+        return null
+      }
+    },
+  }
 }
 
-function continuation(scope: string, position: number) {
-  const key = Symbol()
-  continuations.set(key, { scope, position })
-  return key
-}
-
-export function syncRead(db: Db, identity: Membership, reader: Reader, sourcesIn?: Parameters<typeof gateIn>[3], whenRead?: Parameters<typeof gateIn>[4]) {
+export function syncRead(db: Db, identity: Membership, reader: Reader, sourcesIn?: Parameters<typeof gateIn>[3], whenRead?: Parameters<typeof gateIn>[4], secret?: string) {
   const read = <T>(load: (view: SyncView) => Promise<T>) => db.tx(async tx => {
     await tx.query('set transaction isolation level repeatable read, read only')
     const gate = await gateIn(tx, reader, identity.membershipIn, sourcesIn, whenRead)
-    if (!gate) return null
-    return { membership: gate.membership, value: await load({ tx, reader, gate }) }
+    return gate ? load({ tx, reader, gate }) : null
+  })
+  const snapshot = (unchanged?: (seq: number) => boolean) => read(async view => {
+    const { membership } = view.gate
+    const alone = soleOwner(membership)
+    const seq = await readLatestSeq(view.tx, reader.workspace, alone ? reader.person : undefined)
+    if (alone && unchanged?.(seq)) return { unchanged: true as const, seq }
+    const value = await snapshotFor(view, seq)
+    return { unchanged: false as const, membership, value, seq, continuation: cursors(secret, reader, membership).seal(seq) }
   })
   return {
     async snapshot() {
-      const result = await read(snapshotFor)
-      if (!result) return null
-      const { membership, value: { place, value } } = result
-      return { membership, value, continuation: continuation(scopeOf(reader, membership), place) }
+      const result = await snapshot()
+      if (!result || result.unchanged) return null
+      const { membership, value, continuation } = result
+      return { membership, value, continuation }
     },
-    async changes(start: 'fresh' | symbol | null, limit: number) {
+    async changes(start: string | null, limit: number) {
       const result = await read(async view => {
-        const scope = scopeOf(reader, view.gate.membership)
-        const cursor = start === 'fresh' ? { scope, position: 0 } : start && continuations.get(start)
-        if (!cursor || cursor.scope !== scope) return null
-        const page = await changesFor(view, cursor.position, limit)
+        const cursor = cursors(secret, reader, view.gate.membership)
+        const position = start === 'fresh' ? 0 : cursor.open(start)
+        if (position === null) return null
+        const page = await changesFor(view, position, limit)
         if (page.resync) return null
         const { seq, ...visible } = page
-        return { ...visible, continuation: continuation(scope, seq) }
+        return { ...visible, continuation: cursor.seal(seq) }
       })
-      return result?.value ?? { resync: true as const }
+      return result ?? { resync: true as const }
+    },
+    async page(unchanged: (seq: number) => boolean) {
+      const result = await snapshot(unchanged)
+      if (!result || result.unchanged) return result
+      const seq = soleOwner(result.membership) ? result.seq : result.continuation
+      return { unchanged: false as const, body: { seq, ...result.value } }
+    },
+    async stream(start: string | number, visibleSeq: boolean) {
+      const result = await read(async view => {
+        const { membership } = view.gate
+        if (soleOwner(membership)) return typeof start === 'number' ? changesFor(view, start, LIMITS.changesPerRead, visibleSeq) : null
+        const cursor = cursors(secret, reader, membership)
+        const position = cursor.open(start)
+        if (position === null) return null
+        const page = await changesFor(view, position, LIMITS.changesPerRead)
+        if (page.resync) return null
+        return { ...page, seq: cursor.seal(page.seq), changes: page.changes.map(change => ({ ...change, seq: cursor.seal(change.seq) })) }
+      })
+      return result ?? { resync: true as const }
     },
   }
 }

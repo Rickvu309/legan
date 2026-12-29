@@ -257,7 +257,7 @@ for (const loss of ['unverified revision', 'source revocation', 'document deleti
     assert.ok(fresh)
     const expected = fresh.value.records
     assert.deepEqual(expected.map(record => record.id), stillOpen ? ['new', 'source'] : ['new'])
-    const fold = async (start: 'fresh' | symbol, records: WorkspaceRecord[]) => {
+    const fold = async (start: string, records: WorkspaceRecord[]) => {
       const state = indexed(records)
       for (;;) {
         const page = await sync.changes(start, 1)
@@ -348,7 +348,7 @@ test('complete replay ends on the snapshot across kinds, readers and hidden head
       for (const bound of [true, false]) {
         const sync = reads.syncRead(db, members, who, bound ? async (_tx, _scope, batch) =>
           new Map(batch.filter(row => row.data?.['document']).map(row => [row, { documents: [String(row.data?.['document'])] }])) : undefined)
-        let start: symbol | 'fresh' = 'fresh'
+        let start: string = 'fresh'
         const state = indexed([])
         for (;;) {
           const page = await sync.changes(start, 37)

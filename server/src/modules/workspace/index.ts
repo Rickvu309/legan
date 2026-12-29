@@ -342,6 +342,6 @@ export const workspace: Module<WorkspaceHandle> = {
         })
       },
     }
-    return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn) }
+    return { ...handle, routes: app => workspaceRoutes(app, handle, platform, signedIn, whenRead) }
   },
 }
