@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clientStrict, compareStrict, serverStrict } from './strict-fields.mjs'
+import { localScans } from '../clean-files.mjs'
+import { repo } from './fixtures/repo.mjs'
+import { check, clientStrict, compareStrict, serverStrict } from './strict-fields.mjs'
 
 test('parses client STRICT and server policy strictFields including trailing commas', () => {
   const client = clientStrict("export const STRICT = {\n  documents: ['slides', 'body'],\n}\n")
@@ -32,4 +34,22 @@ test('escaped policy names resolve collection constants from sibling files befor
 test('a policy without a strictFields literal still rejects hidden options in an escaped call', () => {
   const parsed = serverStrict([String.raw`records.\u{70}olicy('docs', { ...unknown })`])
   assert.match(parsed.unresolved[0], /object spread/)
+})
+
+test('caches clean strict-fields comparisons and invalidates when client or server changes', t => {
+  const files = repo({
+    'app/src/lib/remote/keys.ts': "export const STRICT = { documents: ['body'] }\n",
+    'server/src/modules/documents/index.ts': "records.policy('documents', { strictFields: ['body'] })\n",
+  })
+  t.after(files.cleanup)
+  const run = () => {
+    const cache = localScans(files.root, { LEGAN_REUSE_SCANS: '1' })
+    const out = check({ root: files.root, cache })
+    cache.save()
+    return out
+  }
+  assert.deepEqual(run(), [])
+  assert.deepEqual(run(), [])
+  files.write('server/src/modules/documents/index.ts', "records.policy('documents', { strictFields: ['body', 'slides'] })\n")
+  assert.equal(run().length, 1)
 })

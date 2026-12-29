@@ -38,7 +38,8 @@ function sqlTextOf(node) {
 }
 
 export function scanSource(file, source) {
-  if (!file.endsWith('.ts') || file.endsWith('.test.ts') || !/\blimit\b/i.test(source)) return []
+  if (!file.endsWith('.ts') || file.endsWith('.test.ts')) return []
+  if ((!/\blimit\b/i.test(source) || !/\bselect\b/i.test(source)) && !source.includes('\\u')) return []
   const parsed = parseSync(file, source, { lang: 'ts' })
   const problems = []
   walk(parsed.program, node => {
@@ -55,7 +56,7 @@ export function scanSource(file, source) {
 
 export function check({ root, cache }) {
   const scan = cache?.wrap(import.meta.filename, scanSource) ?? scanSource
-  const listed = execFileSync('git', ['ls-files', '--', 'server/src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  const listed = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'server/src'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean))].sort()
   const problems = []
   for (const file of listed) {
     if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue
