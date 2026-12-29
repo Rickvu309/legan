@@ -190,6 +190,7 @@ const atRest = (...messages: [string, ToastOptions][]) => function AtRest() {
 const parts = async (message: string) => {
   const words = await screen.findByText(message)
   const card = words.closest<HTMLElement>('.toast')!
+  await waitFor(() => expect(card.getAnimations(), 'the message has come to rest').toHaveLength(0))
   return { words, card, close: within(card).getByRole('button', { name: 'Dismiss notification' }) }
 }
 
