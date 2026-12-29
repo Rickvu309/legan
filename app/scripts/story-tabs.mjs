@@ -18,7 +18,9 @@ export async function openStory(send, url) {
   try {
     return await send('Page.navigate', { url })
   } finally {
-    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(error => {
+      if (error.message !== 'Script not found') throw error
+    })
   }
 }
 
