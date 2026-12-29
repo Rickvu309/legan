@@ -19,7 +19,7 @@ const ofTeam = sub => ({ sub, team_id: 'made-up-team', principal_id: sub, princi
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 async function signInService(t) {
-  const has = { renewals: 0, asked: 0, waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
+  const has = { renewals: 0, refused: 0, asked: 0, waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk }).on('end', async () => {
@@ -34,7 +34,7 @@ async function signInService(t) {
       if (renews) {
         has.asked++
         if (has.down) return say({ error: 'server_error' }, 500)
-        if (has.used.has(given.get('refresh_token'))) return say({ error: 'invalid_grant' }, 400)
+        if (has.used.has(given.get('refresh_token'))) return has.refused++, say({ error: 'invalid_grant' }, 400)
         has.used.add(given.get('refresh_token'))
         await sleep(has.waitMs)
         await has.held
@@ -63,7 +63,7 @@ async function ended(t, { who, life } = {}) {
   const own = { GROK_OAUTH2_ISSUER: service.address, GROK_OAUTH2_CLIENT_ID: 'made-up', GROK_CLI_CHAT_PROXY_BASE_URL: `${service.address}/v1`, GROK_XAI_API_BASE_URL: `${service.address}/v1`, GROK_DISABLE_AUTOUPDATER: '1', GROK_AUTH_PATH: signIn, HTTPS_PROXY: closed, HTTP_PROXY: closed, ALL_PROXY: closed, NO_PROXY: '127.0.0.1' }
   const command = join(dir, 'grok')
   writeFileSync(command, `#!/bin/sh\n${Object.entries(own).map(([name, value]) => `export ${name}='${value}'`).join('\n')}\nexec '${REAL}' "$@"\n`, { mode: 0o755 })
-  const start = args => spawn(command, args, { cwd: dir, env: { PATH: process.env.PATH, HOME: join(dir, 'home'), GROK_HOME: join(dir, 'own') }, stdio: 'ignore' })
+  const start = (args, more) => spawn(command, args, { cwd: dir, env: { ...more, PATH: process.env.PATH, HOME: join(dir, 'home'), GROK_HOME: join(dir, 'own') }, stdio: 'ignore' })
   const login = async () => assert.equal((await once(start(['login', '--device-auth']), 'close'))[0], 0)
   await login()
   if (!life) await sleep(1200)
@@ -148,17 +148,21 @@ test('a real Grok Build names its account', NEEDS, async t => {
     assert.equal((await g.mark()).mark, first.mark)
     assert.deepEqual([g.service.renewals, (await g.mark()).look], [1, first.look])
   })
-  await t.test('and a check before work leaves ten minutes at least, and renews no longer one', async t => {
-    for (const [life, renewals] of [[300, 1], [1800, 0]]) {
-      const g = await ended(t, { life })
-      assert.equal((await g.mark()).state, 'in')
-      assert.equal(g.service.renewals, renewals, `${life} s left`)
+  await t.test('and the check renews a sign-in no earlier than the program does by itself', async t => {
+    await Promise.all([[200, 1], [1800, 0]].map(async ([life, renewals]) => {
       const beside = await ended(t, { life })
       assert.deepEqual([(await beside.mark({ working: true })).state, beside.service.renewals], ['in', renewals], `${life} s left, beside other work`)
-    }
-    const short = await ended(t, { life: 300 })
-    short.service.renewed = 300
-    assert.deepEqual([(await short.mark()).state, (await short.mark({ working: true })).state], ['in', 'in'], 'a sign-in that never lasts ten minutes')
+      const g = await ended(t, { life })
+      assert.deepEqual([(await g.mark()).state, g.service.renewals], ['in', renewals], `${life} s left`)
+    }))
+  })
+  await t.test('and a sign-in that always lasts less than ten minutes stays whole, and can be renewed afterwards', async t => {
+    const g = await ended(t, { life: 400 })
+    Object.assign(g.service, { renewed: 400, waitMs: 300 })
+    for (const more of [{}, { working: true }, {}]) assert.equal((await g.mark(more)).state, 'in')
+    g.service.renewed = 3600
+    await once(g.start(['models'], { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }), 'close')
+    assert.deepEqual([g.service.refused, g.service.renewals, g.file().refresh_token], [0, 1, 'made-up-1'])
   })
   await t.test('and beside other work the question alone renews a sign-in that has ended', async t => {
     const g = await ended(t)
