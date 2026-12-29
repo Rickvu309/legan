@@ -184,7 +184,7 @@ const filesOf = folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(na
 
 export const holdingWork = agent => KEEPS.slice(1).toSorted(([, one], [, other]) => (other === agent) - (one === agent)).find(([name]) => process.env[name] && workOf().some(work => holds(real(process.env[name]) ?? process.env[name], work))) ?? KEEPS.find(([, owner]) => owner === agent)
 const workOf = () => leganHomes().flatMap(folder => [join(folder, 'work'), join(folder, 'tasks')])
-const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'config.toml']
+const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml']
 const entries = folder => { try { return readdirSync(folder) } catch { return [] } }
 function allBut(open, folder, shut, named = []) {
   const listed = shut && holds(shut, folder) ? open.filter(kept => kept !== folder && holds(folder, kept)).map(kept => kept.slice(folder.length + 1).split('/')[0]) : entries(folder)
