@@ -140,7 +140,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent;
     mkdirSync(join(root, 'bin'))
     for (const tool of ['bwrap', 'socat']) program(join(root, 'bin', tool), SANDBOX)
     const tailscale = program(join(root, 'tailscale'), `const fs = require('node:fs')\nif (fs.existsSync(${JSON.stringify(join(root, 'tailscale-down'))})) process.exit(1)\nconsole.log(${JSON.stringify(JSON.stringify({ BackendState: 'Running', Self: { TailscaleIPs: [address] } }))})`)
-    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_GH: join(root, 'no-gh'), LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex') }
+    const env = { PATH: `${join(root, 'bin')}:${process.env['PATH'] ?? ''}`, HOME: root, TMPDIR: join(root, 'tmp'), LEGAN_HOME: join(root, 'home'), LEGAN_TAILSCALE: tailscale, LEGAN_GH: join(root, 'no-gh'), LEGAN_CLAUDE: claude ?? join(root, 'no-claude'), LEGAN_CODEX: join(root, 'no-codex'), LEGAN_GROK: join(root, 'no-grok') }
     const start = (...args: string[]) => {
       const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       children.push(child)

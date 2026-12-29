@@ -16,7 +16,7 @@ function started(file) {
   return new Promise(done => execFile(process.execPath, [file], { env, timeout: 120000 }, (error, stdout, stderr) => done({ failed: Boolean(error), output: stdout + stderr })))
 }
 
-test('a test that starts the real claude, codex or tailscale fails by name, and one with a stand-in does not', async t => {
+test('a test that starts the real claude, codex, grok or tailscale fails by name, and one with a stand-in does not', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-real-programs-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const run = async (name, code) => {
@@ -24,7 +24,7 @@ test('a test that starts the real claude, codex or tailscale fails by name, and 
     writeFileSync(file, `import ${url('made-up-homes.mjs')}\nimport test from 'node:test'\nimport { delimiter } from 'node:path'\nimport { quiet } from ${url('../agents.mjs')}\nimport { fakeAgent } from ${url('fake-agents.mjs')}\nimport { withEnv } from ${url('harness.mjs')}\n${code}`)
     return started(file)
   }
-  for (const name of ['claude', 'codex', 'tailscale']) {
+  for (const name of ['claude', 'codex', 'grok', 'tailscale']) {
     const { failed, output } = await run(name, `test('asks twice', async () => { for (const _ of [1, 2]) await quiet('${name}', ['status', 'a-value']) })`)
     assert.ok(failed && output.includes(`${name} status (2×)`) && !output.includes('a-value'), output)
   }

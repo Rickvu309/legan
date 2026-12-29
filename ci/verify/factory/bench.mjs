@@ -44,7 +44,7 @@ export function makeComputer(home, { address = loopback(1), name = 'build-comput
   return {
     home, calls, address,
     env: {
-      PATH: `${bin}:${process.env.PATH}`, LEGAN_HOME: join(home, '.legan'), LEGAN_CLAUDE: at.claude, LEGAN_CODEX: join(home, 'no-codex'), LEGAN_GH: at.gh, LEGAN_TAILSCALE: at.tailscale,
+      PATH: `${bin}:${process.env.PATH}`, LEGAN_HOME: join(home, '.legan'), LEGAN_CLAUDE: at.claude, LEGAN_CODEX: join(home, 'no-codex'), LEGAN_GROK: join(home, 'no-grok'), LEGAN_GH: at.gh, LEGAN_TAILSCALE: at.tailscale,
       ACCEPTANCE_AGENT_CALLS: calls,
     },
   }
