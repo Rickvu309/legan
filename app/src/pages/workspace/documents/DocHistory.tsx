@@ -104,7 +104,6 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const localDeck = local && deck ? doc.versions : undefined
   const all = useMemo((): readonly Row[] => (!local ? synced.map(v => ({ ...v, source: v, author: authorOf(v, me) }))
     : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.revisions, synced, me])
-  const versions = useMemo(() => foldAutosaves(all), [all])
   const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
   const route = useRoute()
   const addressed = route.path.endsWith('/' + doc.id) && route.query['v'] === 'history'
@@ -113,7 +112,10 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const wanted = useStore(s => s.historyAsk?.[doc.id]) ?? null
   useEffect(() => () => update(s => ({ historyAsk: Object.fromEntries(Object.entries(s.historyAsk ?? {}).filter(([key]) => key !== doc.id)) })), [doc.id])
   const selected = (addressed ? asked : picked) ?? wanted
-  const setSelected = (n: number) => (addressed ? navigate(`${route.path}?v=history&n=${n}`, { replace: true }) : setPicked(n))
+  const [opened, setOpened] = useState<readonly number[]>([])
+  const folded = useMemo(() => foldAutosaves(all, opened), [all, opened])
+  const held = rowOf(folded, selected)?.n === selected ? null : selected
+  const versions = useMemo(() => (held === null ? folded : foldAutosaves(all, [...opened, held])), [folded, all, opened, held])
   const [highlight, setHighlight] = useState(true)
   const [compare, setCompare] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
@@ -191,9 +193,14 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
     out.at(-1)!.revs.push(r)
     return out
   }, [])
+  const setSelected = (n: number, open: boolean) => {
+    setOpened(now => [...now, ...(rev.held ? [] : [rev.n]), ...(open ? [n] : [])])
+    if (addressed) navigate(`${route.path}?v=history&n=${n}`, { replace: true })
+    else setPicked(n)
+  }
   const moveSelection = (step: number) => {
     const next = versions[versions.indexOf(rev) + step]
-    if (next) setSelected(next.n)
+    if (next) setSelected(next.n, false)
   }
   const restoreButton = !readOnly && <>
     <i />
@@ -226,7 +233,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
             const { date, time } = whenOf(r)
             const shown = day.revs.length > 1 ? time : [date, time].filter(Boolean).join(', ')
             return (
-              <HistoryRow key={r.n} picked={r.n === rev.n} chosen={chosen} autosave={isAutosave(r)} onPick={() => setSelected(r.n)}>
+              <HistoryRow key={r.n} picked={r.n === rev.n} chosen={chosen} autosave={isAutosave(r)} onPick={() => setSelected(r.n, true)}>
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
