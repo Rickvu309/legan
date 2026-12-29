@@ -391,7 +391,35 @@ export const OrderWithoutComputer: Story = {
 
 export const OrderWithoutComputerDark: Story = { ...OrderWithoutComputer, globals: { theme: 'dark' } }
 
+const accessLost = () => {
+  const before = access.answer
+  connection.online = false
+  access.answer = async () => {
+    if (!connection.online) throw new Error('No answer')
+    return { enabled: true, mayBuild: true }
+  }
+  return () => { access.answer = before }
+}
+
 const connection = { online: false }
+
+export const RetryAccess: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([studio()]), beforeEach: accessLost }),
+  name: 'Build stays closed until Legan knows whether the account may build',
+  play: async ({ canvasElement }) => {
+    const main = inPage(canvasElement)
+    await expect((await main.findAllByText('Legan doesn’t know yet whether building is open for your account.'))[0]!).toBeVisible()
+    await expect(main.getAllByRole('button', { name: 'Build' })[0]!).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(main.getAllByRole('button', { name: 'Check setup' })[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    await expect(list.getByRole('status')).toHaveTextContent('Legan doesn’t know yet whether building is open for your account.')
+    await expect(list.queryByText(/You can build/)).toBeNull()
+    connection.online = true
+    await userEvent.click(list.getByRole('button', { name: 'Try again, Build access' }))
+    await waitFor(() => expect(list.getByRole('status')).toHaveTextContent(/^You can build\./))
+    await expect(list.queryByText('Build access')).toBeNull()
+  },
+}
 
 export const RetrySetup: Story = {
   ...page('/work-order/WO-11', {

@@ -6,7 +6,7 @@ import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
-import { NOT_OPEN } from './notOpen.ts'
+import { NOT_KNOWN, NOT_OPEN } from './notOpen.ts'
 import { explain, noAccounts, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
 
 export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' | 'sandbox'
@@ -177,16 +177,18 @@ const WAITING = (ids: readonly RowId[], value: string, state: RowState = 'waitin
 const FIVE: readonly RowId[] = ['computer', 'account', 'repository', 'checks', 'github']
 const COUNT = ['', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things']
 
-function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
+function summary(rows: readonly ReadyRow[], mayBuild: boolean | null): string {
   const fixes = rows.filter(one => one.state === 'fix').length
-  if (!mayBuild) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
-  if (fixes) return `${COUNT[fixes]} to fix.`
+  if (mayBuild === false) return `${NOT_OPEN} ${fixes ? `${COUNT[fixes]} to fix before then.` : 'Everything it needs is set up.'}`
+  const unknown = mayBuild === null ? [NOT_KNOWN] : []
+  if (fixes) return [...unknown, `${COUNT[fixes]} to fix.`].join(' ')
   const without = rows.flatMap(one => one.id === 'sandbox' && one.state === 'unknown' ? ['Legan doesn’t know yet whether your checks can run.'] : one.state !== 'advice' ? [] : one.id === 'sandbox' ? ['Checks won’t run until the sandbox works.'] : one.id === 'checks' ? ['The review will show no checks.'] : ['Delivering needs the GitHub CLI, signed in.'])
+  if (unknown.length) return [...unknown, ...without, ...(rows.every(one => one.state === 'good') ? ['Everything else is set up.'] : [])].join(' ')
   if (without.length) return ['You can build.', ...without].join(' ')
   return rows.every(one => one.state === 'good') ? 'Everything is set up.' : 'You can build.'
 }
 
-function details(asked: Asked, mayBuild: boolean): Readiness {
+function details(asked: Asked, mayBuild: boolean | null): Readiness {
   const { facts, repository, state: { computer, price } } = asked
   const none = !facts.computers.length
   if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
@@ -207,7 +209,7 @@ function details(asked: Asked, mayBuild: boolean): Readiness {
 }
 
 export function readinessOf(asked: Asked, mayBuild: boolean | null) {
-  const setup = details(asked, mayBuild !== false)
+  const setup = details(asked, mayBuild)
   const ready = mayBuild && !asked.state.blocked && setup.rows.every(one => one.state === 'good')
   return { ...setup, title: ready ? 'Ready to build' : 'Build setup' }
 }

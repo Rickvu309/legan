@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createAccess } from './mayBuild.ts'
+import { buildAnswer, createAccess } from './mayBuild.ts'
+import { accessReason } from './notOpen.ts'
 
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -108,4 +109,32 @@ test('the last reader leaving cancels the next try', async t => {
   t.mock.timers.tick(90_000)
   online()
   assert.equal(calls(), 1)
+})
+
+test('A failed access lookup leaves permission unknown and offers a retry', async () => {
+  const connection = new EventTarget()
+  const answers = [() => Promise.reject(new Error('offline')), () => Promise.reject(new Error('offline')), async () => ({})]
+  const access = createAccess(() => answers.shift()!(), connection)
+  const seen: boolean[] = []
+  access.subscribe(() => {})
+  access.watch(() => seen.push(access.state().asking))
+  await settled()
+  assert.equal(buildAnswer(access.read()), null)
+  assert.deepEqual(access.state(), { failed: true, asking: false })
+  access.retry()
+  assert.deepEqual(access.state(), { failed: true, asking: true })
+  await settled()
+  assert.deepEqual(access.state(), { failed: true, asking: false })
+  access.retry()
+  await settled()
+  assert.deepEqual(access.state(), { failed: false, asking: false })
+  assert.equal(buildAnswer(access.read()), true)
+  assert.deepEqual(seen, [false, true, false, true, false])
+})
+
+test('Build is closed without an answer and after a no, and only a yes opens it', () => {
+  assert.equal(accessReason(null), 'Legan doesn’t know yet whether building is open for your account.')
+  assert.equal(accessReason(false), 'Building isn’t open for your account yet.')
+  assert.equal(accessReason(true), null)
+  assert.deepEqual([null, {}, { mayBuild: true }, { mayBuild: false }].map(buildAnswer), [null, true, true, false])
 })

@@ -210,6 +210,15 @@ test('a person who may not build reads that first, then what is left to set up',
   assert.equal(read({ block: 'machine_paused', mayBuild: false }).says, 'Building isn’t open for your account yet. One thing to fix before then.')
 })
 
+test('while nobody knows whether a person may build, the setup says so and never that they can', () => {
+  const unknown = 'Legan doesn’t know yet whether building is open for your account.'
+  const signedIn: Partial<Computer> = { github: { host: 'github.com', state: 'signed_in' } }
+  assert.equal(read({ computer: signedIn, mayBuild: null }).says, `${unknown} Everything else is set up.`)
+  assert.equal(read({ mayBuild: null }).says, unknown)
+  assert.equal(read({ computer: { ...signedIn, repos: [held({ checks: [] })] }, mayBuild: null }).says, `${unknown} The review will show no checks.`)
+  assert.equal(read({ block: 'machine_paused', mayBuild: null }).says, `${unknown} One thing to fix.`)
+})
+
 const hub: Hub = { id: 'm9', machine: 'm9', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: 'm1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
 
 test('the setup names a hub, and says when it doesn’t answer or can’t be used', () => {
