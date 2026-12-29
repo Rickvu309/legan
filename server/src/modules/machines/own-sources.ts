@@ -166,13 +166,14 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
 
   const part: Part = {
     async reported(tx, { accountId, machineId }, body) {
-      const { sources } = body
+      const { sources, open } = body
       if (!sources || !inUse(accountId)) return
       const now = platform.clock.now()
       const known = await rowsOf(tx, machineId)
+      const follows = (source: Pick<OwnSource, 'agent'>) => usesAddresses(source) && open(source.agent)
       for (const { id: local, agent, name, kind, host, model, rev, problem } of sources) {
         const row = known.find(r => r.local_id === local)
-        if (row && !usesAddresses(row)) continue
+        if (!follows({ agent }) || (row && !follows(row))) continue
         if (row && !row.gone_at && row.name === name && row.agent === agent && row.kind === kind && row.host === host && row.model === model && row.rev === rev && row.problem === problem) continue
         const { rows } = await tx.query<OwnSource>(
           `${EARLIER_ENTRIES} insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, model, rev, problem, is_on, held)
@@ -185,7 +186,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
         )
         if (rows[0]) await mirror(tx, rows[0])
       }
-      for (const row of known.filter(r => usesAddresses(r) && !r.gone_at && !sources.some(s => s.id === r.local_id))) {
+      for (const row of known.filter(r => follows(r) && !r.gone_at && !sources.some(s => s.id === r.local_id))) {
         await tx.query('update machines_sources set gone_at = $2 where id = $1', [row.id, now])
         await mirror(tx, { ...row, gone_at: now })
       }
