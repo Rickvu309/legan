@@ -8,7 +8,9 @@ type EditRun = { kind: 'edit'; del: string; ins: string }
 
 type Run = SameRun | EditRun
 
-export type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[] }
+type PictureVersion = { documentId: string; version: number }
+
+export type BlockEntry = { pictureVersion?: PictureVersion } & ({ kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[] })
 
 type Counted = { kind: string }
 
@@ -154,7 +156,7 @@ function unambiguousSuffix(a: readonly string[], b: readonly string[], start: nu
   return a.length - first
 }
 
-export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
+export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = [], history?: { documentId: string; before: number | undefined; after: number }): BlockEntry[] {
   const out: BlockEntry[] = []
   const a = before.map(signature), b = after.map(signature)
   let start = 0
@@ -199,6 +201,13 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
   }
   gap(a.length - end, b.length - end)
   for (let k = b.length - end; k < b.length; k++) out.push({ kind: 'same', block: after[k]! })
+  if (history) {
+    for (const entry of out) {
+      if (entry.block.type !== 'picture') continue
+      const version = entry.kind === 'removed' ? history.before : history.after
+      if (version !== undefined) entry.pictureVersion = { documentId: history.documentId, version }
+    }
+  }
   return out
 }
 

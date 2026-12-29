@@ -27,7 +27,7 @@ type Entry = BlockEntry | SlideEntry
 
 type Content = readonly AnySlide[] | readonly DocBlock[]
 
-type Diff = (before: Content, after: Content) => Entry[]
+type Diff = (before: Content, after: Content, history?: Parameters<typeof diffBlocks>[2]) => Entry[]
 
 type Kind = 'deck' | 'document'
 
@@ -136,9 +136,10 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const ready = mine.status === 'ready' && (mode === 'current' || !prev || before.status === 'ready')
   const entries = useMemo(() => {
     if (!ready) return []
-    const list = diff(mode === 'current' ? now : prev ? before.body! : NOTHING, mine.body!)
+    const history = !local && !deck && rev ? { documentId: doc.id, before: mode === 'previous' ? prev?.n : undefined, after: rev.n } : undefined
+    const list = diff(mode === 'current' ? now : prev ? before.body! : NOTHING, mine.body!, history)
     return highlight ? list : list.filter(e => e.kind !== 'removed')
-  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff])
+  }, [ready, mode, now, mine.body, before.body, prev, highlight, diff, local, deck, doc.id, rev])
   const nameOf = (id: string) => people.find(p => p.id === id)?.name
   const named = (v: Row) => versionName(v, whenOf(v).time)
 

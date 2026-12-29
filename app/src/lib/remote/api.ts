@@ -249,7 +249,14 @@ export function createApi({
 
   const asking = new Map<string, Promise<Fields>>()
 
-  const filePath = (fileId: string, entry?: string) => (entry === undefined ? '' : `/bot/entries/${segment(entry)}`) + `/files/${segment(fileId)}`
+  type FileSource = string | { documentId: string; version: number }
+
+  function filePath(fileId: string, source?: FileSource) {
+    const path = `/files/${segment(fileId)}`
+    if (source === undefined) return path
+    if (typeof source === 'string') return `/bot/entries/${segment(source)}` + path
+    return `/documents/${segment(source.documentId)}/versions/${segment(source.version)}` + path
+  }
 
   function askText(path: string): Promise<Fields> {
     const joined = asking.get(path)
@@ -273,7 +280,7 @@ export function createApi({
     stream,
     files: {
       upload,
-      downloadUrl: (fileId: string, entry?: string) => base + filePath(fileId, entry),
+      downloadUrl: (fileId: string, source?: FileSource) => base + filePath(fileId, source),
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text,
     },

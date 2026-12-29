@@ -92,3 +92,30 @@ test('the kind of a picture comes from its bytes, and a turned photo is noticed'
   assert.deepEqual([1, 3, 6].map(way => turnedJpeg(exif(way))), [false, true, true])
   assert.equal(turnedJpeg(new Uint8Array([0xff, 0xd8, 0xff])), false)
 })
+
+test('a replaced picture comes from its own saved version on each side of history', () => {
+  const old = picture('a', 'old'), next = picture('b', 'next')
+  const entries = diffBlocks([old], [next], { documentId: 'doc', before: 2, after: 9 })
+  assert.deepEqual(entries, [
+    { kind: 'removed', block: old, pictureVersion: { documentId: 'doc', version: 2 } },
+    { kind: 'added', block: next, pictureVersion: { documentId: 'doc', version: 9 } },
+  ])
+})
+
+test('unchanged pictures and new descriptions use the selected version even when the file is the same', () => {
+  const same = picture('a'), edited = picture('b', 'other')
+  const entries = diffBlocks([same, edited], [same, { ...edited, alt: 'Another description' }], { documentId: 'doc', before: 2, after: 9 })
+  assert.deepEqual(entries.map(e => [e.kind, e.pictureVersion]), [
+    ['same', { documentId: 'doc', version: 9 }],
+    ['changed', { documentId: 'doc', version: 9 }],
+  ])
+})
+
+test('comparing with current keeps live pictures live and local history needs no version address', () => {
+  const live = picture('a', 'live'), old = picture('b', 'old')
+  const entries = diffBlocks([live], [old], { documentId: 'doc', before: undefined, after: 3 })
+  assert.deepEqual(entries[0], { kind: 'removed', block: live })
+  assert.deepEqual(entries[1]?.pictureVersion, { documentId: 'doc', version: 3 })
+  const local = [picture('one', 'blob:here'), picture('two', 'data:image/png;base64,AA==')]
+  assert.deepEqual(diffBlocks([], local), local.map(block => ({ kind: 'added', block })))
+})

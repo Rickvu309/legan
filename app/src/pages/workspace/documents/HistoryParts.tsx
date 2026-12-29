@@ -66,7 +66,7 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
   if (b.type === 'table') return <div {...props}><TableText block={b} /></div>
   if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
   if (b.type === 'picture') {
-    return <div {...props}><figure className="ed-picture"><StillPicture picture={b} />{(b.alt || entry.kind === 'changed') && <figcaption><Text entry={entry} highlight={highlight} /></figcaption>}</figure></div>
+    return <div {...props}><figure className="ed-picture"><StillPicture picture={b} version={entry.pictureVersion} />{(b.alt || entry.kind === 'changed') && <figcaption><Text entry={entry} highlight={highlight} /></figcaption>}</figure></div>
   }
   const text = <Text entry={entry} highlight={highlight} />
   if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>

@@ -317,6 +317,7 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 
 type Props = {
   initial: Block[]
+  pictureVersion?: Parameters<typeof PictureFigure>[0]['version']
   incoming?: Block[] | undefined
   pressed?: RefObject<boolean> | undefined
   onChange?: ((blocks: Block[]) => void) | undefined
@@ -331,7 +332,7 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ initial, pictureVersion, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -897,7 +898,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
       case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
-      case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
+      case 'picture': return <PictureFigure key={b.id} version={pictureVersion} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"
