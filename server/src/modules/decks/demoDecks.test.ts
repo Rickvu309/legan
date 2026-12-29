@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import { before, test } from 'node:test'
 import JSZip from 'jszip'
 import { createDeckEngine, type DeckFile } from 'legan-deck-engine'
-import { DEMO_DECKS, demoDeck, demoDesigns } from './demoDecks.ts'
+import { demoDeck, demoDesigns } from './demoDecks.ts'
 import { LOOK } from './look.ts'
 
 type Made = Record<string, Awaited<ReturnType<typeof demoDeck>>>
 
 const engine = createDeckEngine({ look: LOOK })
-const kept = JSON.parse(readFileSync(DEMO_DECKS, 'utf8')) as Made
+const kept = JSON.parse(readFileSync(new URL('../../../../app/src/pages/workspace/documents/demoDecks.json', import.meta.url), 'utf8')) as Made
 let designs: Record<string, DeckFile> = {}
 before(async () => { designs = await demoDesigns(engine) })
 
@@ -19,7 +19,7 @@ const joined = (words: readonly string[]) => words.join('').replace(/\s/g, '')
 
 test('the demo decks are the ones their sources make', async () => {
   assert.deepEqual(Object.keys(kept), Object.keys(designs))
-  for (const [id, design] of Object.entries(designs)) assert.ok(JSON.stringify(await demoDeck(engine, design)) === JSON.stringify(kept[id]), `${id} changed: run node src/modules/decks/demoDecks.ts in server/`)
+  for (const [id, design] of Object.entries(designs)) assert.ok(JSON.stringify(await demoDeck(engine, design)) === JSON.stringify(kept[id]), `${id} changed: run node src/modules/decks/demoDecks.ts ../app/src/pages/workspace/documents/demoDecks.json in server/`)
 })
 
 test('each demo PowerPoint holds the words, numbers and notes of its design', async () => {

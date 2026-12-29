@@ -4,8 +4,6 @@ import { FACTORY_NAME, FACTORY_SLIDES } from './factoryDeck.ts'
 import { LOOK } from './look.ts'
 import { scriptedDeck } from './scriptedDeck.ts'
 
-export const DEMO_DECKS = new URL('../../../../app/src/pages/workspace/documents/demoDecks.json', import.meta.url)
-
 const PLAN_NAME = 'Tax alert plan'
 const PLAN: readonly SourceSlide[] = [
   { layout: 'title' as const, title: PLAN_NAME, body: 'Kestrel Co, January 2027' },
@@ -41,8 +39,10 @@ export async function demoDeck(engine: DeckEngine, design: DeckFile) {
 }
 
 if (import.meta.main) {
+  const [, , file] = process.argv
+  if (!file) throw new Error('Name the file to write: node src/modules/decks/demoDecks.ts <file>')
   const engine = createDeckEngine({ look: LOOK })
   const made: Record<string, Awaited<ReturnType<typeof demoDeck>>> = {}
   for (const [id, design] of Object.entries(await demoDesigns(engine))) made[id] = await demoDeck(engine, design)
-  writeFileSync(DEMO_DECKS, JSON.stringify(made) + '\n')
+  writeFileSync(file, JSON.stringify(made) + '\n')
 }
