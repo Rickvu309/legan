@@ -9,12 +9,14 @@ import { editRecord } from '../kit/useEdits.ts'
 import { Made } from './Made.tsx'
 import { counted } from './model.ts'
 import { oneLine } from './words.ts'
-import { nowISO } from '../kit/clock.ts'
+import { nowISO, nowMs } from '../kit/clock.ts'
 
 type Undo = () => void
+type Step = { message: ReactNode; madeAt: number; undo: Undo }
 
-const undos: Undo[] = []
-const MOST_UNDOS = 50
+const steps: Step[] = []
+const MOST_STEPS = 50
+const STEP_COMES_BACK_MS = 60_000
 
 let goBack: ((ids: readonly string[]) => void) | null = null
 
@@ -23,24 +25,23 @@ export function onUndone(run: (ids: readonly string[]) => void): () => void {
   return () => { if (goBack === run) goBack = null }
 }
 
+const show = ({ message, undo }: Step) => toast(message, { action: 'Undo', onAction: undo, replaceKey: 'feedback' })
+
 function done(message: ReactNode, records: readonly { id: string }[], undo: Undo): void {
-  const once = () => {
-    const at = undos.indexOf(once)
+  const step: Step = { message, madeAt: nowMs(), undo: () => {
+    const at = steps.indexOf(step)
     if (at < 0) return
-    undos.splice(at, 1)
+    steps.splice(at, 1)
     undo()
     goBack?.(records.map(record => record.id))
-  }
-  undos.push(once)
-  if (undos.length > MOST_UNDOS) undos.shift()
-  toast(message, { action: 'Undo', onAction: once, replaceKey: 'feedback' })
-}
-
-export function undoLast(): void {
-  const last = undos.at(-1)
-  if (!last) return
-  last()
-  toast('Undone', { replaceKey: 'feedback' })
+    const before = steps.at(-1)
+    if (before && nowMs() - before.madeAt < STEP_COMES_BACK_MS) return void show(before)
+    steps.length = 0
+    toast('Undone', { replaceKey: 'feedback' })
+  } }
+  steps.push(step)
+  if (steps.length > MOST_STEPS) steps.shift()
+  show(step)
 }
 
 const nameOf = (records: readonly { key: string }[], many = 'pieces'): string => records.length === 1 ? records[0]!.key : `${records.length} ${many}`

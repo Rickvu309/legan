@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useRef, useState } from 'react'
 import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { Text } from '../../components/primitives/Text/Text.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { withTestClipboard } from '../../docs/withTestClipboard.ts'
 import { copyWithToast, toast, useToastClearance, type ToastOptions } from './OverlayHost.tsx'
@@ -63,6 +64,29 @@ export const WithActionAndUndo: Story = {
     await expect(args.undo).toHaveBeenCalledTimes(1)
     await expect(args.onAction).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByText('ADV-94 accepted')).toBeNull())
+  },
+}
+export const UndoneByKey: Story = {
+  args: { message: 'ADV-94 deleted', action: 'Undo' },
+  render: ({ message, onAction }) => (
+    <Stack align="center">
+      <Button onClick={() => { toast(message, { action: 'Undo', onAction }) }}>Show toast</Button>
+      <Input aria-label="Title" />
+    </Stack>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Show toast' }))
+    await screen.findByText('ADV-94 deleted')
+    c.getByRole('textbox', { name: 'Title' }).focus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(args.onAction, 'a text field keeps the key').not.toHaveBeenCalled()
+    c.getByRole('button', { name: 'Show toast' }).focus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(args.onAction).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByText('ADV-94 deleted')).toBeNull())
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(args.onAction).toHaveBeenCalledTimes(1)
   },
 }
 export const MessageOnly: Story = {
