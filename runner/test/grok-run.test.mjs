@@ -223,6 +223,29 @@ test('every end that is not a finished answer is a failure with a sentence, and 
   }
 })
 
+test('work that could write nothing in its own folder ends as failed below its answer, and other refusals leave it done', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  start()
+  const { queued, events } = await run({ prompt: '[shut-out]', folder: 's0' })
+  assert.deepEqual([queued.status, events.at(-2).text, queued.uploads], ['failed', 'Here is the answer.', []])
+  assert.match(events.at(-1).error, /^Grok Build couldn’t write files in the folder of this work\. Start the work again\./)
+  assert.ok(events.at(-1).tokens)
+  for (const [i, prompt] of ['[shut-out-beside]', '[shut-out-once]', '[shut-out-changed]'].entries()) assert.equal((await run({ prompt, folder: `s${i + 1}` })).queued.status, 'done', prompt)
+})
+
+test('a person reads Legan’s own words for an error of the service, and the log holds the program’s without an address or a path', UNIX, async t => {
+  const { start, run } = await withGrok(t)
+  const { lines } = start()
+  for (const [folder, prompt, shown, logged] of [['e1', '[service-500]', /^Grok Build’s service had a problem/, /boom at \[address\] for \[address\]/], ['e2', '[last-words]', /^Grok Build stopped with an error that Legan doesn’t know/, /stopped at \[path\]/]]) {
+    const { events } = await run({ prompt, folder })
+    assert.match(events.at(-1).error, shown)
+    assert.doesNotMatch(JSON.stringify(events), /boom|example|\/home\/person/)
+    const said = lines.filter(line => /ended with an error/.test(line)).at(-1)
+    assert.match(said, logged)
+    assert.doesNotMatch(said, /example|\/home\/person/)
+  }
+})
+
 test('after a program that died in the middle of an answer, the next message starts a new one in the same conversation', UNIX, async t => {
   const { dir, start, run } = await withGrok(t)
   withEnv(t, { LEGAN_HOME: join(dir, 'grok-place') })

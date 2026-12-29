@@ -1,5 +1,8 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { createGrokParser } from '../grok-json.mjs'
 import { grokPrompt } from '../grok-prompt.mjs'
@@ -114,7 +117,7 @@ test('every end other than the end of a turn is a failure with a sentence, also 
     assert.match(failed.error, said)
     assert.deepEqual(failed.tokens.total, { 'grok-one': COUNTS })
   }
-  assert.equal(last([text('Half'), end('hook_stopped', { error: 'Agent stopped by a rule' })]).error, 'Agent stopped by a rule')
+  assert.match(last([text('Half'), end('hook_stopped', { error: 'Agent stopped by a rule' })]).error, /an error that Legan doesn’t know/)
 })
 
 test('a turn that ends without a word is a failure', () => {
@@ -124,12 +127,50 @@ test('a turn that ends without a word is a failure', () => {
   }
 })
 
-test('an error is told in the program’s own sentence without the lines around it, and is no start', () => {
+test('an error that Legan does not know is told in Legan’s own words, is no start, and leaves the words of the program to the log', () => {
   const wrapped = (message, http_status) => ({ type: 'error', message: `Internal error: ${JSON.stringify({ message, http_status }, null, 2)}` })
-  assert.deepEqual(reads([{ type: 'error', message: 'It broke.' }]), [{ type: 'failed', error: 'It broke.' }])
-  assert.equal(last([wrapped('API error (status 500 Internal Server Error): boom', 500)]).error, 'API error (status 500 Internal Server Error): boom')
-  assert.equal(last([wrapped('It is not there\n\n  Model:     grok-one\n  Auth:      ApiKey\n  Version:   1.0.121\n  Available: grok-one', 418)]).error, 'It is not there')
-  assert.equal(last([{ type: 'error' }]).error, 'Grok Build stopped with an error. Try again.')
+  const told = (message, options) => {
+    const parse = parser(options)
+    const [{ type, error }, ...more] = parse(JSON.stringify(message))
+    assert.deepEqual([type, more], ['failed', []])
+    return [error, parse.trouble()]
+  }
+  const [unknown, own] = told({ type: 'error', message: 'It broke.' })
+  assert.match(unknown, /^Grok Build stopped with an error that Legan doesn’t know\. .* Start the work again\./)
+  assert.equal(own, 'It broke.')
+  const boom = 'API error (status 500 Internal Server Error): boom'
+  assert.match(told(wrapped(boom, 500))[0], /^Grok Build’s service had a problem/)
+  assert.match(told(wrapped(boom, 503), { source: true })[0], /^The AI address had a problem/)
+  assert.equal(told(wrapped(boom, 500))[1], boom)
+  assert.deepEqual(told(wrapped('It is not there\n\n  Model:     grok-one\n  Auth:      ApiKey', 418)), [unknown, 'It is not there'])
+  assert.deepEqual(told({ type: 'error' }), [unknown, 'an error without words'])
+  assert.deepEqual(told(wrapped(boom, 500), { reasonOf: () => ({ error: 'Known.' }) }), ['Known.', null])
+})
+
+test('a run counts as shut out when the limits refused each write in its own folder, and nothing else counts', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'legan-shut-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const [cwd, beside] = ['.legan/one', 'beside'].map(name => join(root, name))
+  for (const folder of [cwd, beside]) await mkdir(folder, { recursive: true })
+  await symlink(beside, join(cwd, 'link'), 'junction')
+  const said = words => [{ type: 'content', content: { type: 'text', text: words } }]
+  const [RULE, HOOK, SYSTEM] = ['Tool `write` was not executed: Denied by permission policy: deny rule on edit matching "/x/**"', 'Hook denied: Legan could not check this call.', 'Tool `write` failed: IO Error: Read-only file system (os error 30)']
+  const NOT_FOUND = 'The string to replace was not found in the file, use the read_file tool to see the correct string.'
+  const after = (tries, before) => {
+    const parse = createGrokParser({ cwd, sessionId: SESSION, before })
+    for (const [at, [file_path, words, tool = 'write']] of tries.entries()) for (const line of [call(`c${at}`, tool, { file_path, content: 'x' }), update(`c${at}`, words ? 'failed' : 'completed', said(words ?? 'ok'))]) parse(JSON.stringify(line))
+    return parse
+  }
+  const shut = (...tries) => after(tries).shutOut()
+  for (const words of [RULE, HOOK, SYSTEM]) assert.equal(shut(['note.md', words]), true, words)
+  assert.equal(shut([join(cwd, 'new/note.md'), RULE], ['a.md', HOOK, 'search_replace']), true)
+  assert.equal(shut(['a.md', NOT_FOUND, 'search_replace']), false)
+  assert.equal(shut(['a.md', 'Failed to parse arguments for tool `write`: missing field `content`']), false)
+  for (const path of ['../beside/a.md', join(beside, 'a.md'), 'link/a.md', '.git/config']) assert.equal(shut([path, HOOK]), false, path)
+  assert.equal(shut(['note.md', RULE], ['note.md']), false)
+  assert.equal(shut(['note.md'], ['note.md', RULE]), false)
+  assert.equal(after([], after([['note.md', RULE]]).soFar()).shutOut(), true)
+  assert.equal(after([['note.md', RULE]], after([['note.md']]).soFar()).shutOut(), false)
 })
 
 test('a refused sign-in is known by the number in the program’s own error, and only when no step is open', () => {
