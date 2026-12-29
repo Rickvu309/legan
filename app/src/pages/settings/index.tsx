@@ -9,7 +9,8 @@ import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { available, hiddenPath, factoryOn } from '../../lib/available.ts'
-import { may } from '../../lib/rights/rights.ts'
+import { mayOpen } from './entries.ts'
+import { NotYours } from './NotYours.tsx'
 import { Overview } from './overview.tsx'
 import { Account, Appearance, Notifications, Preferences, Workspace } from './personal.tsx'
 import { Members, MemberAccess, Teams, TeamSettings, openCreateTeam } from './people.tsx'
@@ -134,7 +135,7 @@ const FACTORY_ROWS = new Set(['Repositories', 'Run commands for work orders', 'C
 const SEARCH_ROWS: Record<string, string[]> = ROWS
 const FEATURE_PAGES: Partial<Record<string, unknown>> = FEATURES
 const isFeature = (section: string): section is ComponentProps<typeof FeaturePage>['id'] => !!FEATURE_PAGES[section]
-const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => (i.id !== 'import' || may('importJob')) && (!i.to || !hiddenPath(i.to))) })).filter(g => g.items.length)
+const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g, items: g.items.filter(i => mayOpen(i.id) && (!i.to || !hiddenPath(i.to))) })).filter(g => g.items.length)
 
 const filterGroups = (groups: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
@@ -224,7 +225,8 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
 }
 
 function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
-  const imports = useStore(s => may('importJob', 'create', s))
+  const imports = useStore(s => mayOpen('import', s))
+  const connects = useStore(s => mayOpen('connections', s))
   switch (section === 'import' && !imports ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
@@ -236,7 +238,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
     case 'labels': return <Labels />
     case 'templates': return id ? <EditTemplate id={id} type={query['type']} /> : <Templates />
-    case 'connections': return id === 'gmail' ? <Gmail /> : <Connections />
+    case 'connections': return !connects ? <NotYours /> : id === 'gmail' ? <Gmail /> : <Connections />
     case 'agents': return id === 'legan' ? <AgentSetup /> : <Agents />
     case 'import': return id === 'map' ? <MapColumns /> : id === 'results' ? <ImportResults /> : <ImportPage />
     case 'billing': return id === 'plan' ? <PlanDetails /> : <Billing />
@@ -272,7 +274,8 @@ function Settings({ params, query, path }: RouteProps) {
 
 const channelPage = (name: string, Channel: typeof Email) => function ChannelPage() {
   useHotkey('escape', () => navigate('/bot'))
-  return <Panel title={<Crumbs items={[{ label: 'Bot', to: '/bot' }, { label: name }]} />} bodyClassName="s-panel"><Channel /></Panel>
+  const connects = useStore(s => mayOpen('email', s))
+  return <Panel title={<Crumbs items={[{ label: 'Bot', to: '/bot' }, { label: name }]} />} bodyClassName="s-panel">{connects ? <Channel /> : <NotYours />}</Panel>
 }
 
 function MovedChannel() {

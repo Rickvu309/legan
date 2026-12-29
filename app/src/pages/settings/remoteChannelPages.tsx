@@ -8,6 +8,8 @@ import { triageTeam } from '../../lib/triage.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, IconButton, PrefixInput, Callout, Dialog, EmptyState, Spinner, Stack, openDialog, copyWithToast, toast, breakable } from '../../design-system/index.ts'
 import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
 import { CHANNELS, EMAIL } from './channels.ts'
+import { mayOpen } from './entries.ts'
+import { NotYours } from './NotYours.tsx'
 import { useDates } from './dates.ts'
 import {
   channelCache, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, TELEGRAM_STEPS, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
@@ -64,10 +66,11 @@ function Loading() {
 
 function LoadFailed({ failure }: { failure: Failure }) {
   if (failure.kind === 'signed_out') return null
+  if (failure.kind === 'forbidden') return <NotYours />
   return (
     <SettingsSection className="s-section">
       <Callout tone="error" title={failure.kind === 'unreachable' ? 'Legan can’t be reached' : 'Couldn’t load channels'}>
-        <Stack gap={2} align="start">{failure.kind === 'unreachable' ? 'Check your connection and try again.' : failure.message}{failure.kind !== 'forbidden' && <Button size="sm" onClick={() => void load()}>Try again</Button>}</Stack>
+        <Stack gap={2} align="start">{failure.kind === 'unreachable' ? 'Check your connection and try again.' : failure.message}<Button size="sm" onClick={() => void load()}>Try again</Button></Stack>
       </Callout>
     </SettingsSection>
   )
@@ -411,7 +414,8 @@ export const FeedingChannels = ({ teamId, children }: { teamId: string; children
 
 export function useFeedingChannels(teamId: string) {
   const demo = available('localChannels')
-  const current = useChannels({ off: demo })
+  const connects = useStore(s => mayOpen('email', s))
+  const current = useChannels({ off: demo || !connects })
   const teams = useStore(s => s.teams)
   const channels = useStore(s => s.channels)
   if (demo) return Object.entries(channels).filter(([, channel]) => channel?.status === 'connected' && triageTeam(channel, teams)?.id === teamId).map(([kind]) => kind)

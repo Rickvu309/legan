@@ -4,6 +4,7 @@ import { available } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { Page, Go, Val } from './kit.tsx'
+import { mayOpen } from './entries.ts'
 import { PLANS } from './billing.tsx'
 import { reconnectGmail } from './connections.tsx'
 
@@ -24,6 +25,7 @@ export function Overview() {
   const privateTeams = teams.filter(t => !t.archived && privateTeam(t)).length
   const agentOn = settings.agent.enabled
   const linked = available('integrations')
+  const connects = useStore(s => mayOpen('connections', s))
   const attention = linked && gmail?.status === 'needs-signin'
 
   return (
@@ -64,7 +66,7 @@ export function Overview() {
       </SettingsSection>
 
       <SettingsSection className="s-section s-ov" title="Agents and connections"
-        actions={<Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
+        actions={connects && <Button size="sm" kind="ghost" className="s-headbtn" onClick={() => navigate('/settings/connections')}>View all</Button>}>
         <SettingsCard flush>
           <SettingsRow href={available('agentAccess') ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description={available('reviews') ? 'Reads linked items. Prepares private drafts. Never sends without approval.' : 'Reads linked items. Works on your issues, documents and projects.'}>
             {available('agentAccess') && <><Val>{agentOn ? 'Enabled' : 'Paused'}</Val><Go /></>}

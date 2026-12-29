@@ -12,6 +12,7 @@ import { useMemberTable } from '../org/Members.tsx'
 import { inTriage } from '../../lib/triage.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { accessSaved } from './formDrafts.ts'
+import { mayOpen } from './entries.ts'
 import { useFeedingChannels } from './remoteChannelPages.tsx'
 import { CHANNELS } from './channels.ts'
 
@@ -270,6 +271,7 @@ export function TeamSettings({ id }: { id: string }) {
   const issues = useStore(s => s.issues)
   const projects = useStore(s => s.projects)
   const feeding = useFeedingChannels(id)
+  const connects = useStore(s => mayOpen('email', s))
   const crumbs = { to: '/settings/teams', label: 'Teams' }
   if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
   const vis = teamVisibility(team)
@@ -289,7 +291,7 @@ export function TeamSettings({ id }: { id: string }) {
       <SettingsSection className="s-section" title="Issues">
         <SettingsCard flush>
           <SettingsRow icon="triage" label="Triage" description="Accept or decline new requests" href={hrefTo('/team/' + team.id + '/triage')}><Val>{plural(inTriage(issues, team.id).length, 'request')}</Val><Go /></SettingsRow>
-          {Object.entries(CHANNELS).map(([kind, c]) => (
+          {connects && Object.entries(CHANNELS).map(([kind, c]) => (
             <SettingsRow key={kind} icon={c.icon} label={`${c.label} intake`} description={c.intake} href={hrefTo(c.route)}><Val>{intake(kind)}</Val><Go /></SettingsRow>
           ))}
           <SettingsRow icon="sLabels" label="Labels" description="Shared by every team in the workspace" href={hrefTo('/settings/labels')}><Go /></SettingsRow>
