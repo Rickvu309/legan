@@ -25,7 +25,7 @@ async function onlyGrokBuild(router: boolean) {
 test('router on: work that waited while only Grok Build was ready goes to it when a person makes it the default and sends the work again', async () => {
   const { s, desk, beat, again, stopped, waits } = await onlyGrokBuild(true)
   const first = await s.start()
-  await waits(first.id, 'Grok Build is ready on “Desk”. Choose it as your default agent, then stop this work and send it again.')
+  await waits(first.id, 'Grok Build is ready on “Desk”. Choose it as your default agent, then stop this work and run it again.')
 
   const unchanged = await again(await stopped(first))
   assert.equal(unchanged.agent, 'claude', 'sending it again changes nothing while the default is the same')
