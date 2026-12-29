@@ -1,3 +1,4 @@
+import { historyFixture } from './testing/historyFixture.ts'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { migrate, newId, type AccountId } from '../../platform/index.ts'
@@ -25,7 +26,9 @@ const send = async (a: AccountId, ...mutations: Omit<Mutation, 'mutationId'>[]) 
 const read = async (a: AccountId, collection: string, record = 'one') => (await ws.get<string>(a, collection, record))?.data
 const storedAsBefore = async (a: AccountId, collection: string, data: Record<string, unknown>) => {
   await send(a, { collection, id: 'one', op: 'put', data: {} })
-  for (const table of ['workspace_records', 'workspace_changes']) await platform.db.query(`update ${table} set data = $3 where account_id = $1 and collection = $2`, [a, collection, JSON.stringify(data)])
+  const params = [a, collection, JSON.stringify(data)]
+  await platform.db.query('update workspace_records set data = $3 where account_id = $1 and collection = $2', params)
+  await historyFixture(platform.db, 'update workspace_changes set data = $3 where account_id = $1 and collection = $2', params)
 }
 
 test('the limit of a title is 500, and a title at the limit stays whole', async () => {

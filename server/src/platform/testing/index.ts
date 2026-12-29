@@ -197,11 +197,13 @@ async function createDatabase(admin: pg.Pool, database: string, template?: strin
   }
 }
 
+const historyGuard = readFileSync(new URL('./historyGuard.sql', import.meta.url), 'utf8')
+
 const MIGRATION_FILE = /^\d{3}_[a-z0-9_]+\.sql$/
 
 function migrationFingerprint(modules: readonly Module[]): string | null {
   const names = new Set(['platform'])
-  const parts: string[] = []
+  const parts: string[] = [historyGuard]
   for (const mod of modules) {
     if (names.has(mod.name)) return null
     names.add(mod.name)
@@ -222,6 +224,7 @@ async function fillTemplate(s: Server, name: string, modules: readonly Module[])
   const db = createDb(new Secret(s.url(name)), log, { max: 2, connectMs: TEST_CONNECT_MS })
   try {
     await migrate(db, modules)
+    await db.query(historyGuard)
   } finally {
     await db.close()
   }
@@ -361,6 +364,15 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
   const { db, sideBySide } = watchTransactions(createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS }))
+  const transaction = db.tx
+  db.tx = (work, limits) => {
+    if (limits?.work !== 'migrations') return transaction(work, limits)
+    return transaction(async tx => {
+      const result = await work(tx)
+      await tx.query(historyGuard)
+      return result
+    }, limits)
+  }
   const real = createOutbox({ db, clock, log })
   const outbox: typeof real = {
     ...real,
