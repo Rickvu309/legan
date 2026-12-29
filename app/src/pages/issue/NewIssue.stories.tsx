@@ -171,6 +171,41 @@ export const NewIssueTemplates: Story = {
   },
 }
 
+async function replaceOwnText(canvasElement: HTMLElement) {
+  const dialog = await compose(canvasElement)
+  const title = dialog.getByRole('textbox', { name: 'Issue title' })
+  const description = dialog.getByRole('textbox', { name: 'Description' })
+  await userEvent.type(title, 'Order cups')
+  await userEvent.type(description, 'Forty, blue')
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Apply template…' })).toHaveFocus())
+  await userEvent.keyboard('client{Enter}')
+  await expect(title).toHaveValue('Client request')
+  await waitFor(() => expect(screen.getByText('Your text was replaced')).toBeVisible())
+  return { dialog, title, description }
+}
+
+export const NewIssueTextReplaced: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, text replaced by a template',
+  play: async ({ canvasElement }) => {
+    await replaceOwnText(canvasElement)
+    await expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible()
+  },
+}
+
+export const NewIssueTemplateUndo: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, text back after Undo',
+  play: async ({ canvasElement }) => {
+    const { dialog, title, description } = await replaceOwnText(canvasElement)
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await expect(title).toHaveValue('Order cups')
+    await expect(description).toHaveValue('Forty, blue')
+    await expect(dialog.getByRole('button', { name: 'ADV' })).toBeVisible()
+  },
+}
+
 export const NewIssueTeamMenu: Story = {
   ...page('/team/mkt/issues'),
   name: 'New issue, team menu',
