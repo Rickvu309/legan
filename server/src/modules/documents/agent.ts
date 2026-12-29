@@ -580,7 +580,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       id, kind: of.kind, title: of.title, content, issue: (await liveIssue(accountId, run.issueId, { tx }))?.id ?? null,
       more: { owner: made.owner, ...CLOSED_PLACE, ...(template && { template, fields, guidelines }) }, behind, listed, outside: outside || of.outside, slot,
     })
-    await keepCopy(tx, accountId, run.sessionId, of.id, id, clock.now())
+    await keepCopy(tx, accountId, asker.person, run.sessionId, of.id, id, clock.now())
     await link(tx, accountId, run, id, true)
     await tellMade(tx, accountId, run, { id, title: of.title, kind: of.kind }, version.n, true, slot)
     await runs.explain(tx, accountId, run.id, `document${suffixOf(slot)}`, async () => ({ text: COPIED + unfinished(run), attach: [] }))
@@ -600,7 +600,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const toExisting = async (accountId: AccountId, run: EndedRun, named: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
-    const [copy] = (await copiesIn(db, accountId, run.sessionId, [named])).get(named) ?? []
+    const starter = await db.tx(tx => starterOf(tx, accountId, run.id))
+    const [copy] = (await copiesIn(db, accountId, starter, run.sessionId, [named])).get(named) ?? []
     const documentId = copy && (await store.versions.latest(db, accountId, copy, { applied: true }))?.run === run.id ? copy : named
     const before = await store.read(accountId, documentId)
     const kind = before?.kind ?? was
@@ -783,7 +784,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const starterOf = async (tx: Tx, accountId: AccountId, runId: string): Promise<Starter> => (await runs.askedBy(tx, accountId, runId as RunId))?.person ?? null
 
   const goesOnIn = async (accountId: AccountId, sessionId: string, starter: Starter, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, string>> => {
-    const copies = await copiesIn(options?.tx ?? db, accountId, sessionId, ids)
+    const copies = await copiesIn(options?.tx ?? db, accountId, starter, sessionId, ids)
     const open = await openTo(accountId, starter, [...new Set([...ids, ...[...copies.values()].flat()])], options)
     return new Map(ids.flatMap(id => {
       const found = [...(copies.get(id) ?? []), id].find(one => open.has(one))

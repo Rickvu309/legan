@@ -392,6 +392,21 @@ test('a change that not everybody who opens the document may see goes into one c
   assert.match((await stored(common)).text, /Whippance/)
 })
 
+test('two people in one conversation each continue in their own copy of the same document', async () => {
+  const access = [member, colleague].map(({ accountId: person }) => ({ person, role: 'Can view' }))
+  const documentId = await page('shared-chat', { visibility: 'Restricted', team: null, access }, owner)
+  const sessionId = fresh()
+  const asked = (who: Person) => ({ sessionId, documentId, pick: { agent: 'claude', machine: deskOf(who).machineId } })
+  const first = await edits(member, asked(member), text => `${text}\n\nFirst Ryde.\n`)
+  const other = await edits(colleague, asked(colleague), text => `${text}\n\nNorthwood quay.\n`)
+  const last = await edits(member, asked(member), text => `${text}\n\nSecond Ryde.\n`)
+  assert.ok(await isGone(`doc-${last.id}`))
+  assert.match((await stored(`doc-${first.id}`)).text, /First Ryde.*Second Ryde/)
+  assert.match((await stored(`doc-${other.id}`)).text, /Northwood quay/)
+  assert.doesNotMatch(await readsDocuments(colleague), /First Ryde|Second Ryde/)
+  assert.doesNotMatch(await readsDocuments(member), /Northwood quay/)
+})
+
 test('the issue says of a copy only that a document was made, and keeps its own document', async () => {
   const common = await page('on-issue')
   await owner.put('issues', 'has-shared', issue({ creator: colleague.accountId, document: common }))
