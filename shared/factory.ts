@@ -566,6 +566,7 @@ export type AgentAccount = {
   person?: string | null
   source?: string
   address?: AccountAddress | null
+  whose?: 'team' | 'organization' | 'unclear'
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

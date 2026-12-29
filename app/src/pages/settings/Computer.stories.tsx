@@ -810,6 +810,21 @@ export const ComputerGrokWithApiKey: Story = {
   },
 }
 
+const grokSignIn = (whose: 'team' | 'unclear'): AgentAccount => ({
+  ...account('acc_grok', ID), agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'unknown', whose,
+})
+
+export const ComputerGrokPersonalSignIn: Story = {
+  ...showsGrok(GROK, {}, [grokSignIn('team')]),
+  name: 'Grok Build needs a personal sign-in',
+  play: async ({ canvasElement }) => {
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(rowOf(accounts, 'Grok Build')).toHaveTextContent('Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet. Sign in with your own account, or choose another agent.')
+    update({ agentAccounts: [grokSignIn('unclear')] })
+    await waitFor(() => expect(rowOf(accounts, 'Grok Build')).toHaveTextContent('Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization. Sign in again with your own account, or choose another agent.'))
+  },
+}
+
 export const ComputerGrokOnWindows: Story = {
   ...showsGrok(NO_GROK, { os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),
   name: 'Grok Build on Windows says Linux only, with no steps',
