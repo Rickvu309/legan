@@ -88,9 +88,9 @@ test('a repeated write after a right is gone tells nothing of the document', asy
 
 test('a write to a document that closes for its writer later in the batch is done and answers without its content', async t => {
   const s = await writers(t)
-  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.owner] })
+  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.owner, s.member] })
   await s.put('documents', 'd', { owner: s.member, visibility: 'Quiet', team: 'quiet', title: 'Whitby' })
-  const [words, team, late] = await s.send(s.owner, ['patch', 'documents', 'd', { title: 'Yarrow' }], ['patch', 'teams', 'quiet', { members: [] }], ['patch', 'documents', 'd', { title: 'Late' }])
+  const [words, team, late] = await s.send(s.owner, ['patch', 'documents', 'd', { title: 'Yarrow' }], ['patch', 'teams', 'quiet', { members: [s.member] }], ['patch', 'documents', 'd', { title: 'Late' }])
   assert.deepEqual(words && bare(words), { status: 'applied', seq: 0, record: { collection: 'documents', id: 'd', data: null, rev: 0, deleted: true } })
   assert.equal(team?.status, 'applied')
   assert.deepEqual(late && bare(late), NOT_FOUND)
@@ -108,7 +108,7 @@ test('a request id belongs to one record within a batch too', async t => {
 test('the answer about a project leaves out the text of its files, as a reading does', async t => {
   const s = await writers(t)
   const files = [{ fileId: 'one', text: 'Whitby', excerpt: 'Whitby' }]
-  const answer = await s.one(s.owner, 'put', 'projects', 'p', { name: 'One', files })
+  const answer = await s.one(s.owner, 'put', 'projects', 'p', { name: 'One', team: null, members: [s.owner], files })
   assert.deepEqual(answer.status === 'applied' && answer.record.data?.['files'], [{ fileId: 'one' }])
   assert.deepEqual((await s.stored('p', 'projects'))?.data?.['files'], files)
 })
@@ -127,7 +127,7 @@ test('an answer holds no running number of the workspace', async t => {
 test('records without a rule for several writers are the workspace owner’s to change', async t => {
   const s = await writers(t)
   await s.put('issues', 'i', { title: 'Whitby' })
-  for (const who of [s.admin, s.member, s.guest, s.stranger]) for (const collection of ['issues', 'teams', 'storeValues', 'deckTemplates', 'activity', 'documentVersions', 'unheard']) {
+  for (const who of [s.admin, s.member, s.guest, s.stranger]) for (const collection of ['issues', 'storeValues', 'deckTemplates', 'activity', 'documentVersions', 'unheard']) {
     for (const op of ['put', 'patch', 'delete'] as const) assert.deepEqual(bare(await s.one(who, op, collection, 'i', { title: 'Mine' })), NOT_FOUND)
   }
   assert.equal((await s.stored('i', 'issues'))?.data?.['title'], 'Whitby')

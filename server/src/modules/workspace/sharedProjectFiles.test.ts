@@ -13,14 +13,15 @@ const FILES = [file('brief'), file('budget'), file('notes', { text: 'none', line
 const switchedOff = (files: File[]) => files.map(one => (one.id === 'brief' ? { ...one, usedByLegan: false } : one))
 const withoutText = ({ text: _text, excerpt: _excerpt, ...rest }: File) => rest
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, by: 'owner' | 'admin' | 'member' = 'owner') {
   const s = await writers(t)
-  await s.put('projects', 'p', { id: 'p', name: 'Launch', files: FILES })
+  const writer = s.readerOf(s[by])
+  await s.put('projects', 'p', { id: 'p', name: 'Launch', team: null, members: [s.owner, s.admin, s.member], files: FILES })
   const read = async () => {
-    const snapshot = await syncRead(s.db, s.people, s.readerOf(s.owner)).snapshot()
+    const snapshot = await syncRead(s.db, s.people, writer).snapshot()
     return snapshot?.value.records.find(one => one.collection === 'projects' && one.id === 'p')?.data ?? assert.fail()
   }
-  const save = async (...change: Parameters<typeof s.one> extends [unknown, ...infer Rest] ? Rest : never) => (await s.records.mutateInParts(s.readerOf(s.owner), s.mutations([change])))?.[0] ?? assert.fail()
+  const save = async (...change: Parameters<typeof s.one> extends [unknown, ...infer Rest] ? Rest : never) => (await s.records.mutateInParts(writer, s.mutations([change])))?.[0] ?? assert.fail()
   const files = async () => (await s.stored('p', 'projects'))?.data?.['files']
   const project = await read()
   assert.deepEqual(project['files'], FILES.map(withoutText))
@@ -62,15 +63,16 @@ test('a text that comes with the list is written, and another file under an old 
   assert.deepEqual(await s.files(), [{ ...FILES[0], text: 'waiting', excerpt: ['New first line'] }, { ...budget, fileId: 'other' }, FILES[2]])
 })
 
-test('a save from an older list, or from another text than the stored one, is a conflict', async t => {
+test('a save from an older list is a conflict, and a text its reader did not get is not compared', async t => {
   const s = await setup(t)
   const theirs = s.listed.toReversed()
   assert.equal((await s.saveFrom(s.listed, theirs)).status, 'applied')
   const now = await s.files()
   assert.deepEqual(now, FILES.toReversed())
   assert.equal((await s.saveFrom(s.listed, switchedOff(s.listed))).status, 'conflict')
-  assert.equal((await s.saveFrom(theirs.map(one => ({ ...one, text: 'waiting' })), switchedOff(theirs))).status, 'conflict')
   assert.deepEqual(await s.files(), now)
+  assert.equal((await s.saveFrom(theirs.map(one => ({ ...one, text: 'waiting' })), switchedOff(theirs))).status, 'applied')
+  assert.deepEqual(await s.files(), switchedOff(FILES).toReversed())
 })
 
 test('a deleted project made again from what its reader got keeps the text of its files', async t => {
@@ -163,7 +165,7 @@ test('an entry with the id of a file taken off and another fileId gets no text',
 
 test('a file gets no text from another project that holds it, nor from its name', async t => {
   const s = await setup(t)
-  await s.put('projects', 'q', { id: 'q', name: 'Other', files: [] })
+  await s.put('projects', 'q', { id: 'q', name: 'Other', team: null, members: [s.owner], files: [] })
   const listed = [...s.listed, { ...withoutText(FILES[0]!), id: 'copy', fileId: 'copy' }]
   assert.equal((await s.save('patch', 'projects', 'q', { files: listed }, { from: { files: [] } })).status, 'applied')
   assert.deepEqual((await s.stored('q', 'projects'))?.data?.['files'], listed)
@@ -224,4 +226,68 @@ test('the history of the files is read only for a file that comes back without i
   const plain = withoutText(file('plain'))
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [plain, ...s.listed] }), ['applied', 1])
   assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [plain, ...switchedOff(s.listed)] }), ['applied', 0])
+})
+
+for (const by of ['admin', 'member'] as const) {
+  test(`the files of a project keep their text through every save of the ${by} who writes it`, async t => {
+    const s = await setup(t, by)
+    assert.equal((await s.saveFrom(s.listed, switchedOff(s.listed))).status, 'applied')
+    assert.deepEqual(await s.files(), switchedOff(FILES))
+    assert.equal((await s.save('put', 'projects', 'p', { ...s.project, name: 'Second launch' })).status, 'applied')
+    assert.deepEqual(await s.files(), FILES)
+    const less = s.listed.filter(one => one.id !== 'budget')
+    assert.equal((await s.saveFrom(s.listed, less)).status, 'applied')
+    const back = await s.saveFrom(less, s.listed)
+    assert.equal(back.status, 'applied')
+    assert.deepEqual(await s.files(), FILES)
+    assert.doesNotMatch(JSON.stringify(back), /"text"|"excerpt"|First line/)
+  })
+}
+
+const GUESSES = [FILES, FILES.map(one => ({ ...one, text: 'waiting', excerpt: ['Another line'] }))] as const
+const withoutIds = (text: string, people: readonly string[]) => people.reduce((next, id, at) => next.replaceAll(id, `person ${at}`), text)
+
+for (const by of ['owner', 'admin', 'member'] as const) {
+  test(`a text the ${by} did not get is answered alike whether what they send holds it or another one`, async t => {
+    type Save = Parameters<Awaited<ReturnType<typeof setup>>['save']>
+    const ways: Record<string, (guess: readonly File[], listed: readonly File[]) => Save> = {
+      'as the start': (guess, listed) => ['patch', 'projects', 'p', { files: switchedOff([...listed]) }, { from: { files: guess } }],
+      'as the start of the same list': (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess } }],
+      'as the start of an older list': (guess, listed) => ['patch', 'projects', 'p', { files: listed }, { from: { files: guess.toReversed() } }],
+      'as the start of a change of the name': (guess, _listed) => ['patch', 'projects', 'p', { name: 'Renamed' }, { from: { name: 'Launch', files: guess } }],
+      'as the list': (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed } }],
+      'as the list over an older one': (guess, listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: listed.toReversed() } }],
+      'as both': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess } }],
+      'as both over an older list': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { from: { files: guess.toReversed() } }],
+      'in a whole project': (guess, _listed) => ['put', 'projects', 'p', { name: 'Launch', team: null, members: [], files: guess }],
+      'in a whole project with a start': (guess, listed) => ['put', 'projects', 'p', { name: 'Launch', files: listed }, { from: { name: 'Launch', files: guess } }],
+      'with an old number': (guess, _listed) => ['patch', 'projects', 'p', { files: guess }, { baseRev: 9, from: { files: guess } }],
+    }
+    const answers = await Promise.all(GUESSES.map(async guess => {
+      const s = await setup(t, by)
+      const told: [string, string][] = []
+      for (const [way, change] of Object.entries(ways)) {
+        await s.put('projects', 'p', { id: 'p', name: 'Launch', team: null, members: [s.owner, s.admin, s.member], files: FILES })
+        const { mutationId: _id, ...answer } = await s.save(...change(guess, s.listed))
+        assert.doesNotMatch(JSON.stringify(answer), /"text"|"excerpt"|First line|Another line/)
+        told.push([way, withoutIds(JSON.stringify(answer), [s.owner, s.admin, s.member])])
+      }
+      return told
+    }))
+    assert.deepEqual(answers[0], answers[1])
+    assert.deepEqual(new Set(answers[0]?.map(([, told]) => JSON.parse(told).status)), new Set(['applied', 'conflict']))
+  })
+}
+
+test('a person who may not write the files is answered alike whether what they send holds the stored text or another one', async t => {
+  const s = await setup(t)
+  const told: unknown[][] = []
+  for (const guess of GUESSES) {
+    const answers = await s.send(s.colleague, ['patch', 'projects', 'p', { files: guess }], ['patch', 'projects', 'p', { files: guess }, { from: { files: guess } }], ['put', 'projects', 'p', { ...s.project, files: guess }])
+    assert.deepEqual(answers.map(answer => 'reason' in answer && answer.reason), ['forbidden', 'forbidden', 'forbidden'])
+    told.push(answers.map(({ mutationId: _id, ...answer }) => answer))
+  }
+  assert.deepEqual(told[0], told[1])
+  assert.doesNotMatch(JSON.stringify(told), /"text"|"excerpt"|First line/)
+  assert.deepEqual(await s.files(), FILES)
 })

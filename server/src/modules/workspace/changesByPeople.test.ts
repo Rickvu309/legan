@@ -13,7 +13,7 @@ after(() => platform.close())
 const { db } = platform
 await migrate(db, [identity, workspace])
 const signedIn = identity.start(platform, () => { throw new Error('Unexpected dependency') })
-const roles = new Map<string, 'Owner' | 'Admin' | 'Member'>()
+const roles = new Map<string, 'Owner' | 'Admin' | 'Member' | 'Guest'>()
 const service = {
   ...signedIn,
   async membershipIn(_tx: Tx, { workspace: account, person }: Reader) {
@@ -26,17 +26,17 @@ const ws = workspace.start(platform, <H extends object>() => service as unknown 
 
 let sent = 0
 const change = (op: Mutation['op'], collection: string, id: string, data?: Data, more: Partial<Mutation> = {}) => ({ mutationId: `m-${++sent}`, op, collection, id, ...(data && { data }), ...more }) as Mutation
-const send = (by: Reader, changes: readonly Mutation[], options: { tx?: Tx } = {}) => ws.mutate(by.workspace, 'browser', changes, options)
+const send = (by: Reader, changes: readonly Mutation[], options: { tx?: Tx } = {}) => ws.mutate(by, 'browser', changes, options)
 const statuses = (results: readonly MutationResult[]) => results.map(({ status }) => status)
 
 async function place(...seeds: Seed[]) {
   const account = newId('acct')
-  const [admin, member] = [newId('acct'), newId('acct')]
-  for (const [person, role] of [[account, 'Owner'], [admin, 'Admin'], [member, 'Member']] as const) roles.set(`${account} ${person}`, role)
+  const [admin, member, guest] = [newId('acct'), newId('acct'), newId('acct')]
+  for (const [person, role] of [[account, 'Owner'], [admin, 'Admin'], [member, 'Member'], [guest, 'Guest']] as const) roles.set(`${account} ${person}`, role)
   await store(account, seeds)
   const by = (person: AccountId): Reader => ({ workspace: account, person })
   const stored = async (collection: string, id: string) => (await ws.get(account, collection, id)) as { data: Data | null; deleted: boolean } | null
-  return { account, owner: by(account), admin: by(admin), member: by(member), stored, add: (...more: Seed[]) => store(account, more) }
+  return { account, owner: by(account), admin: by(admin), member: by(member), guest: by(guest), stored, add: (...more: Seed[]) => store(account, more) }
 }
 
 async function store(account: AccountId, seeds: readonly Seed[]) {
@@ -292,4 +292,115 @@ test('only the owner of a view changes who it is shared with', async () => {
     assert.deepEqual(statuses(await send(member, [change('patch', collection, 'due', { shared: 'Only me' })])), ['applied'])
     assert.equal((await stored(collection, 'due'))?.data?.['shared'], 'Only me')
   }
+})
+
+const reasonOf = (answer: MutationResult | undefined) => (answer?.status === 'refused' ? answer.reason : answer?.status)
+const reasons = (results: readonly MutationResult[]) => results.map(reasonOf)
+
+test('an Admin manages the people of open teams and makes nobody an Owner', async () => {
+  const { account, admin, member, stored, add } = await place()
+  await add(['teams', 'studio', team([account], 'open')], ['teams', 'quiet', team([account], 'invite')])
+  for (const { person } of [admin, member]) await add(['people', person, { id: person, name: 'Sam', role: 'Member' }])
+  await add(['people', account, { id: account, name: 'Alex', role: 'Owner' }])
+  const list = [account, member.person]
+  assert.deepEqual(reasons(await send(admin, [change('patch', 'teams', 'studio', { members: list }), change('patch', 'teams', 'studio', { name: 'Atelier' })])), ['applied', 'applied'])
+  assert.deepEqual((await stored('teams', 'studio'))?.data, team(list, 'open', { name: 'Atelier' }))
+  assert.deepEqual(reasons(await send(admin, [change('patch', 'teams', 'quiet', { members: [account, admin.person] })])), ['not_found'])
+  const raises = [admin.person, member.person].map(id => change('patch', 'people', id, { role: 'Owner' }))
+  assert.deepEqual(reasons(await send(admin, [...raises, change('patch', 'people', account, { role: 'Member' })])), ['forbidden', 'forbidden', 'forbidden'])
+  assert.deepEqual([(await stored('people', admin.person))?.data?.['role'], (await stored('people', account))?.data?.['role']], ['Member', 'Owner'])
+  assert.deepEqual((await stored('teams', 'quiet'))?.data, team([account], 'invite'))
+})
+
+test('a Member and a Guest change no role, no other person and no access of a team', async () => {
+  const { account, admin, member, guest, stored, add } = await place()
+  await add(['teams', 'studio', team([account, member.person, guest.person], 'open')], ['people', admin.person, { id: admin.person, name: 'Sam', role: 'Member' }])
+  for (const { person } of [member, guest]) await add(['people', person, { id: person, name: 'Sam', role: 'Member' }])
+  const changes = (person: string) => [
+    change('patch', 'people', person, { role: 'Admin' }),
+    change('patch', 'people', admin.person, { name: 'Renamed' }),
+    change('delete', 'people', admin.person),
+    change('patch', 'teams', 'studio', { access: 'invite' }),
+  ]
+  assert.deepEqual(reasons(await send(member, changes(member.person))), ['forbidden', 'forbidden', 'forbidden', 'forbidden'])
+  assert.deepEqual(statuses(await send(guest, changes(guest.person))), ['refused', 'refused', 'refused', 'refused'])
+  for (const { person } of [admin, member, guest]) assert.deepEqual((await stored('people', person))?.data, { id: person, name: 'Sam', role: 'Member' })
+  assert.deepEqual((await stored('teams', 'studio'))?.data, team([account, member.person, guest.person], 'open'))
+})
+
+test('the Owner who enters a private team leaves one line for each time, and no other change leaves one', async () => {
+  const { account, admin, owner, member, stored, add } = await place()
+  await add(['teams', 'quiet', team([member.person], 'invite')], ['teams', 'studio', team([member.person], 'open')])
+  const enters = change('patch', 'teams', 'quiet', { members: [member.person, account] })
+  const leaves = change('patch', 'teams', 'quiet', { members: [member.person] })
+  assert.deepEqual(statuses(await send(owner, [enters, change('patch', 'teams', 'quiet', { name: 'Atelier' }), leaves])), ['applied', 'applied', 'applied'])
+  assert.deepEqual(statuses(await send(owner, [enters])), ['duplicate'])
+  assert.equal(linesOf(await stored('teamActivity', 'quiet')).length, 1)
+  assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'quiet', { members: [member.person, account] })])), ['applied'])
+  const lines = linesOf(await stored('teamActivity', 'quiet'))
+  assert.deepEqual(lines.map(({ who, text }) => [who, text]), [[account, 'joined the team'], [account, 'joined the team']])
+  assert.equal(new Set(lines.map(({ id }) => id)).size, 2)
+  assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'studio', { members: [member.person, account] })])), ['applied'])
+  assert.deepEqual(statuses(await send(admin, [change('patch', 'teams', 'studio', { members: [member.person, account, admin.person] })])), ['applied'])
+  assert.equal(await stored('teamActivity', 'studio'), null)
+})
+
+test('a closed view, a deleted one and one that is nowhere are answered alike', async () => {
+  const { member, admin, stored, add } = await place()
+  for (const collection of ['savedViews', 'orgViews']) {
+    const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }
+    await add([collection, 'closed', own], [collection, 'gone', own])
+    await send(member, [change('delete', collection, 'gone')])
+    for (const [op, data] of [['patch', { name: 'Mine' }], ['patch', { shared: 'Workspace' }], ['delete', undefined]] as const) {
+      const answers = await send(admin, ['closed', 'gone', 'nowhere'].map(id => change(op, collection, id, data)))
+      const plain = answers.map(({ mutationId: _id, ...answer }) => answer)
+      assert.deepEqual([plain[0], plain[1]], [plain[2], plain[2]])
+      assert.equal(reasonOf(answers[0]), 'not_found')
+    }
+    assert.deepEqual((await stored(collection, 'closed'))?.data, own)
+  }
+})
+
+test('a view with a team is stored with the id of the team, and only its owner shares it', { todo: 'Reading a view shared with a team or the workspace comes with R1.' }, async () => {
+  const { account, member, admin, stored, add } = await place()
+  await add(['teams', 'studio', team([account, member.person, admin.person], 'open')])
+  const view = { name: 'Due soon', kind: 'projects', owner: member.person, shared: 'studio' }
+  assert.deepEqual(statuses(await send(member, [change('put', 'savedViews', 'due', view)])), ['applied'])
+  assert.deepEqual((await stored('savedViews', 'due'))?.data, view)
+  assert.deepEqual(reasons(await send(admin, [change('patch', 'savedViews', 'due', { shared: 'Only me' })])), ['forbidden'])
+  assert.deepEqual((await ws.get(admin, 'savedViews', 'due'))?.data, view)
+})
+
+const closedView = (owner: string) => ({ name: 'Due soon', kind: 'projects', owner, shared: 'Only me' })
+
+test('a person makes a view of their own and of nobody else', async () => {
+  const { member, admin, stored } = await place()
+  assert.deepEqual(reasons(await send(member, [change('put', 'savedViews', 'mine', closedView(member.person)), change('put', 'savedViews', 'theirs', closedView(admin.person))])), ['applied', 'forbidden'])
+  assert.deepEqual([(await stored('savedViews', 'mine'))?.data, await stored('savedViews', 'theirs')], [closedView(member.person), null])
+})
+
+test('a project of a private team is answered like one that is nowhere, and a move into the team too', async () => {
+  const { account, admin, member, stored, add } = await place(['projects', 'open', project(null, [])])
+  await add(['teams', 'quiet', team([account], 'invite')], ['projects', 'closed', { ...project('quiet', [admin.person]), name: 'Whitby' }], ['projects', 'gone', { ...project('quiet', []), name: 'Whitby' }])
+  await add(['projects', 'own', project(null, [member.person])])
+  await ws.mutate(account, 'browser', [change('delete', 'projects', 'gone')])
+  for (const by of [admin, member]) for (const [op, data, more] of [['patch', { name: 'Mine' }, {}], ['patch', { name: 'Mine' }, { baseRev: 9 }], ['put', { name: 'Mine' }, { baseRev: 1 }], ['delete', undefined, {}]] as const) {
+    const answers = await send(by, ['closed', 'gone', 'nowhere'].map(id => change(op, 'projects', id, data, more)))
+    const plain = answers.map(({ mutationId: _id, ...answer }) => answer)
+    assert.deepEqual([plain[0], plain[1]], [plain[2], plain[2]])
+    assert.equal(reasonOf(answers[0]), 'not_found')
+  }
+  const moves = await send(member, ['quiet', 'nowhere'].map(id => change('patch', 'projects', 'own', { team: id })))
+  assert.deepEqual(reasons(moves), ['not_found', 'not_found'])
+  assert.doesNotMatch(JSON.stringify(moves), /Whitby|Quiet/)
+  assert.equal((await stored('projects', 'closed'))?.data?.['name'], 'Whitby')
+})
+
+test('a project follows the teams changed before it in the batch', async () => {
+  const { account, owner, add } = await place(['projects', 'one', project('quiet', [])])
+  await add(['teams', 'quiet', team([account], 'open')])
+  const closes = change('patch', 'teams', 'quiet', { access: 'invite' })
+  const { person } = await place().then(other => other.member)
+  assert.deepEqual(reasons(await send(owner, [change('patch', 'projects', 'one', { name: 'First' }), closes, change('patch', 'projects', 'one', { name: 'Second' })])), ['applied', 'applied', 'applied'])
+  assert.deepEqual(reasons(await send(owner, [change('patch', 'teams', 'quiet', { members: [account, person] }), change('patch', 'teams', 'quiet', { members: [person], lead: person }), change('patch', 'projects', 'one', { name: 'Third' })])).at(-1), 'not_found')
 })

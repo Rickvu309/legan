@@ -303,9 +303,9 @@ test('the stored id of the workspace owner stays as it is when the list changes'
 
 test('a right is read as it stands after the changes of teams and projects before it in the batch', async t => {
   const s = await setup(t)
-  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.owner] })
+  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.owner, s.colleague] })
   await s.holds('d', { visibility: 'Quiet', team: 'quiet' })
-  const [team, words] = await s.send(s.owner, ['patch', 'teams', 'quiet', { members: [] }], ['patch', 'documents', 'd', { title: 'Two' }])
+  const [team, words] = await s.send(s.owner, ['patch', 'teams', 'quiet', { members: [s.colleague] }], ['patch', 'documents', 'd', { title: 'Two' }])
   assert.deepEqual([team && told(team), words && told(words)], [['applied', null], ['refused', 'not_found']])
 })
 
