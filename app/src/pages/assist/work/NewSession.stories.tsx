@@ -1905,6 +1905,8 @@ export const NewOutsideWork: Story = {
   ...fileWork(true),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: outsideLabel() })).toBeVisible()
+    await expect(canvasElement).toHaveTextContent(`${outsideLabel()} for this work, then send it.`)
+    await expect(canvasElement).not.toHaveTextContent('run it again')
   },
 }
 
