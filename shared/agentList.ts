@@ -27,6 +27,7 @@ export type ListedAgent = {
   oldestOnMac: string
   oldestBuilder: string | null
   runsFrom: string
+  modesFrom: string
   buildsFrom: string | null
   updateCommand: string
   planSignIn: { method: string; label: string }
