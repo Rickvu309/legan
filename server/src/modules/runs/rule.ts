@@ -92,11 +92,16 @@ const offered = (places: readonly SourcePlace[]): SourcePlace | undefined => pla
 
 export const hubBecause = (named: string | null): HubBecause => (named === null ? 'no_sign_in' : 'no_sign_in_there')
 
-function checkedAt({ agent, only, prefer, repository }: Bound, { computers, home, starter }: RuleFacts): WaitsFor | null {
+function checkedAt({ agent, only, prefer, repository }: Pick<Bound, 'agent' | 'only' | 'prefer' | 'repository'>, { computers, home, starter }: RuleFacts): WaitsFor | null {
   if (repository !== null) return null
   const checking = computers.filter(c => c.state === 'ready' && mayUse(c, starter) && (only === null || c.id === only) && c.checking?.includes(agent))
   const computer = checking.find(c => c.id === prefer) ?? checking.find(c => c.id === home) ?? checking[0]
   return computer ? { state: 'agent_not_ready', computer: computer.name, unchecked: true } : null
+}
+
+function awayAt({ only, repository }: Bound, { computers }: RuleFacts): WaitsFor | null {
+  const computer = repository === null ? computers.find(c => c.id === only) : undefined
+  return computer && computer.state !== 'ready' ? { state: computer.state, computer: computer.name } : null
 }
 
 export function placeFor(asked: Bound, all: RuleFacts): Placed {
@@ -119,7 +124,7 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   if (!chosen) {
     const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
     const near = nearest ?? here[0]
-    const checked = near || known !== null ? null : checkedAt(bound, facts)
+    const checked = near || known !== null ? null : checkedAt(bound, facts) ?? awayAt(bound, facts)
     const waits: WaitsFor = nearest ? waitAt(nearest) : checked ?? { state: near ? 'no_repository' : 'no_place', computer: near?.machineName ?? facts.computers.find(c => c.id === bound.only)?.name ?? null }
     return { source: known, label, machine: bound.only, lender: null, because: null, waits, ...why }
   }
@@ -162,6 +167,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     const { source, agent } = picked(ask, pick, facts)
     if (!agent) return { refused: 'source_unknown', waits: null }
     const there = !pick.machine || facts.places.some(p => p.machine === pick.machine && (source === null ? p.agent === agent : p.source === source))
+      || (source === null && checkedAt({ agent, only: pick.machine, prefer: null, repository }, facts) !== null)
     const chosen = facts.places.find(p => source !== null && p.source === source)
     const lent = !there && source !== null && !chosen?.custom && !isHubKey(source) && NEVER_WAITS.has(kind) && facts.computers.some(c => c.id === pick.machine)
     if (!there && !lent) return { refused: 'machine_unknown', waits: null }
