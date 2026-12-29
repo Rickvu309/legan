@@ -1,5 +1,5 @@
 import { joinedKeys, removeMissing, showNotices } from './removed.ts'
-import { choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, type Page } from './workspaces.ts'
+import { OWN_KEYS, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, type Page } from './workspaces.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
@@ -286,11 +286,13 @@ export async function startRemote({
   if (missed) {
     replaceAddress('/' + answer.workspace.slug)
   } else moveTo(answer.workspace.slug)
-  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
+  const joined = page.workspace && page.workspace !== account.id ? page.workspace : null
+  const roleIn = (places: typeof membership) => (joined ? places?.workspaces.find(entry => entry.id === joined)?.role ?? 'Member' : 'Owner')
+  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email, ...(joined && { me: account.id }) }
   const session = getState().session
   const start = freshState(info)
-  workspace = { ...start.workspace, isShared: answer.alone !== true, name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
+  workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
+  update({ ...start, workspace, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -305,10 +307,10 @@ export async function startRemote({
   const stopDrafts = keepDrafts({ store: drafts, storage: kept, account: key, locks, useless, onFull: onStorageFull })
   const stopWorkspace = subscribe(() => {
     const shown = getState().workspace
-    if (shown && shown.isShared === workspace!.isShared && shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR) return
+    if (shown && shown.isShared === workspace!.isShared && shown.role === workspace!.role && shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR) return
     update(s => {
       const { color, ...kept } = s.workspace ?? workspace!
-      return { workspace: { ...kept, isShared: workspace!.isShared === true, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
+      return { workspace: { ...kept, isShared: workspace!.isShared === true, role: workspace!.role!, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
     })
   })
   saveNow = async changes => {
@@ -349,7 +351,11 @@ export async function startRemote({
     fetch: held(fetch as never) as typeof fetch,
     EventSource,
     base,
-    defaults: () => freshState(info),
+    defaults: () => {
+      const all = freshState(info)
+      return joined ? Object.fromEntries(OWN_KEYS.flatMap(key => (key in all ? [[key, all[key]]] : []))) : all
+    },
+    ...(joined && { shownWithout: { ...start, workspace } }),
     snapshot,
     cache: copy,
     draftOwner: key,
@@ -439,7 +445,13 @@ export async function startRemote({
       if (places.workspaces.some(w => !w.own)) reload()
       return
     }
-    if (places.workspaces.some(w => w.id === page.workspace)) return
+    if (places.workspaces.some(w => w.id === page.workspace)) {
+      const role = roleIn(places)
+      if (workspace!.role === role) return
+      workspace = { ...workspace!, role }
+      update(s => ({ workspace: { ...s.workspace, role } }))
+      return
+    }
     leaving = true
     leaveField()
     cover(true)

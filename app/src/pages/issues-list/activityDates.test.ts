@@ -7,7 +7,7 @@ import { feedTime } from '../../lib/feed.ts'
 const hooks = registerHooks({
   load(url, context, next) {
     if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: "export const STATUSES = [], PRIORITIES = [], formatDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })" }
-    if (url.endsWith('/lib/store.ts')) return { format: 'module', shortCircuit: true, source: 'export const update = null, useStore = null' }
+    if (url.endsWith('/lib/store.ts')) return { format: 'module', shortCircuit: true, source: 'export const getState = null, update = null, useStore = null' }
     if (url.endsWith('/issue/lib.ts')) return { format: 'module', shortCircuit: true, source: 'export const isSubscribed = null, setStatus = null, setPriority = null, setAssignee = null, setProject = null' }
     return next(url, context)
   },

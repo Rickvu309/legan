@@ -1490,3 +1490,88 @@ test('a joined page starts without asking another address for text, and a home p
     }
   }
 })
+
+const storedIn = (page: { sent: [string, string][] }) => page.sent.flatMap(([, body]) => (JSON.parse(body) as { mutations: { collection: string; id: string }[] }).mutations.map(m => m.collection + '/' + m.id))
+
+test('a page knows its reader and their role in the workspace it opened', async () => {
+  for (const role of ['Member', 'Admin', 'Owner']) {
+    const page = await joinedPage('/shared-law', memoryStorage(), [joinedPlaces[0]!, { ...joinedPlaces[1]!, role }])
+    try {
+      assert.deepEqual([getState().session.me, getState().workspace.role], ['acct_1', role])
+    } finally {
+      page.stop()
+    }
+  }
+  const own = await joinedPage('/linh-law', memoryStorage())
+  try {
+    assert.deepEqual([getState().session.me, getState().workspace.role], ['mv', 'Owner'])
+  } finally {
+    await endPage()
+    own.stop()
+  }
+})
+
+test('a person alone is mv and the owner', async () => {
+  fresh()
+  const server = backend()
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} })
+  try {
+    assert.deepEqual([getState().session.me, getState().workspace.role], ['mv', 'Owner'])
+  } finally {
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('the role follows the list and is never sent', async t => {
+  const shown: (() => void)[] = []
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
+  Object.defineProperty(globalThis, 'addEventListener', { value: (type: string, fn: () => void) => { if (type === 'pageshow') shown.push(fn) }, configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
+  const places = joinedPlaces.map(place => ({ ...place }))
+  const page = await joinedPage('/shared-law', memoryStorage(), places)
+  try {
+    update(s => ({ workspace: { ...s.workspace, name: 'Another name' } }))
+    assert.equal(getState().workspace.role, 'Member')
+    places[1]!.role = 'Admin'
+    for (const fn of shown) fn()
+    await becomes(() => getState().workspace.role, 'Admin')
+    assert.equal(page.client.status === 'stopped', false)
+    update(s => ({ workspace: { ...s.workspace, description: 'A new line' } }))
+    await becomes(() => page.sent.some(([, body]) => body.includes('A new line')), true)
+    assert.ok(page.sent.every(([, body]) => !body.includes('"Admin"') && !body.includes('"role"')))
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('a joined page sends only what is the reader’s own, and keeps the rest to show', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage())
+  try {
+    await becomes(() => storedIn(page).includes('storeValues/favorites'), true)
+    const own = ['settings', 'favorites', 'sidebar', 'recents', 'issuesList', 'inboxView', 'searchView', 'projectsView', 'initiativesView', 'viewsView', 'workView', 'documentView', 'factoryViews', 'agentModel', 'agentStarred'].map(key => 'storeValues/' + key)
+    assert.deepEqual(storedIn(page).filter(row => !own.includes(row) && row !== 'storeOrder/inbox'), [])
+    assert.deepEqual(getState().teams, [])
+    assert.deepEqual([getState().agent.id, getState().agent.teams, getState().workspace.slug], ['legan', [], 'shared-law'])
+    const count = page.sent.length
+    update({ composerDrafts: { work: 'nothing to send' } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(page.sent.length, count)
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})
+
+test('an own page still sends what a new workspace starts with', async () => {
+  const page = await joinedPage('/linh-law', memoryStorage())
+  try {
+    await becomes(() => ['people/mv', 'storeValues/workspace', 'storeValues/agent', 'storeValues/favorites', 'labels/email'].every(row => storedIn(page).includes(row)), true)
+    assert.equal(storedIn(page).filter(row => row.startsWith('teams/')).length, 1)
+    assert.deepEqual(getState().teams.map(team => [team.lead, team.members]), [['mv', ['mv']]])
+  } finally {
+    await endPage()
+    page.stop()
+  }
+})

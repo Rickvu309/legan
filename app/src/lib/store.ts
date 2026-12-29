@@ -123,7 +123,7 @@ type LaterState = {
   conversation?: boolean
 }
 
-export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean } }
+export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }
 
 type WorkspaceSnapshot = Omit<AppState, 'session' | 'workspaces' | 'workspaceSnapshots'>
 
@@ -176,7 +176,7 @@ export function update(fn: Patch | ((s: AppState) => Patch)): void {
 
 export function freshState(info: FreshInfo): AppState {
   const base = initial()
-  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, signedIn: state.session.signedIn } }
+  const next: AppState = { ...base, ...fresh(base, { ...info, signedIn: remoteMode() }), session: { ...base.session, ...(info.me && { me: info.me }), signedIn: state.session.signedIn } }
   for (const mod of areas) {
     if (!mod.fresh) continue
     Object.assign(next, mod.fresh(next, info))

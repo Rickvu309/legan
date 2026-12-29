@@ -54,6 +54,7 @@ export type ClientOptions = {
   EventSource: StreamSourceClass
   base?: string
   defaults?: () => Data
+  shownWithout?: Data
   sleep?: (ms: number) => unknown
   random?: () => number
   log?: (event: string, fields: Data) => void
@@ -187,7 +188,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -460,7 +461,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const [collection, id] = k.split('\u0000')
       entries.push({ collection: collection!, id: id!, data })
     }
-    return assemble(key, entries, store.getState()[key])
+    return assemble(key, entries, store.getState()[key]) ?? shownWithout[key]
   }
 
   function updatedRows(key: SyncedKey, current: unknown) {
