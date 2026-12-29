@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { AgentSession } from '../../../../../shared/index.ts'
+import type { ActivityItem, AgentSession } from '../../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
 import { demoComputer } from '../../../lib/agent/computer.ts'
@@ -455,3 +455,142 @@ export const UnsentStartNoRoom = unsentStory('Unsent start on a full device is s
     Storage.prototype.setItem = setItem
   }
 })
+
+const ISSUE = 'ADV-77'
+const CHAT = 'ses-story-on-issue'
+const REQUEST = 'req-story-on-issue'
+const COMMENT = 'Compare the hours with the budget.'
+const NOT_READY = '“Studio Mac” is offline. Turn it on, then try again.'
+const refuses = () => Promise.reject(Object.assign(new Error(NOT_READY), { code: 'machine_offline', status: 409 }))
+
+const onIssue = (message: string | null, reply: typeof server.answer) => page('/issue/' + ISSUE, {
+  setup: () => {
+    const input = { requestId: REQUEST, sessionId: CHAT, issueId: ISSUE, documentId: null, projectId: null, title: 'Research hours', message, agent: 'claude', model: null, machineId: 'mach-story', sources: [] }
+    update(s => ({
+      agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE),
+      activity: { ...s.activity, [ISSUE]: [
+        ...(message ? [{ id: 'act-story-ask', kind: 'comment', who: s.session.me, text: '@legan ' + message, at: now(), replies: [] } satisfies ActivityItem] : []),
+        { id: 'act-story-start', kind: 'session', who: 'legan', session: CHAT, at: now() } satisfies ActivityItem,
+      ] },
+      pendingWork: { ...s.pendingWork, [CHAT]: { input, at: now(), error: 'waiting' } },
+    }))
+    void retryStart(CHAT)
+  },
+  beforeEach: () => {
+    server = { calls: [], answer: reply }
+    scriptLocks(null)
+    scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
+    return () => { scriptRuns(null); scriptLocks(undefined) }
+  },
+})
+
+const arrives = () => update(s => ({
+  agentSessions: [{
+    id: CHAT, issue: ISSUE, document: null, project: null, title: 'Research hours', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: null, plan: null, activities: [],
+    runs: [{ id: 'run-story-unsent', requestId: REQUEST, state: 'running', startedAt: now(), claimedAt: now(), agent: 'claude' }],
+  } satisfies AgentSession, ...s.agentSessions],
+}))
+
+const chats = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.iss-activity .ses-card, .iss-activity .ses-threaded')]
+const oneChat = (root: HTMLElement) => waitFor(() => {
+  const [chat, ...others] = chats(root)
+  expect(chat, 'the start shows in the activity').toBeTruthy()
+  expect(others, 'no second chat').toEqual([])
+  return chat!
+})
+
+export const IssueStartRefused: Story = {
+  ...onIssue(null, refuses),
+  name: 'A start that was refused shows its reason on the issue, and Try again sends it once more',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    const c = within(chat)
+    await waitFor(() => expect(c.getByText(NOT_READY)).toBeVisible())
+    await expect(c.getByText('Legan couldn’t start')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+    server.answer = started
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.calls.map(call => call.requestId)).toEqual([REQUEST, REQUEST]))
+    await waitFor(() => expect(c.queryByText(NOT_READY)).toBeNull())
+    arrives()
+    await waitFor(() => expect(getState().pendingWork?.[CHAT]).toBeUndefined())
+    await expect(await oneChat(canvasElement)).toBe(chat)
+  },
+}
+
+export const IssueStartRefusedStill: Story = { ...onIssue(null, refuses), name: 'A refused start on an issue, still' }
+
+export const IssueStartArrives: Story = {
+  ...onIssue(null, never),
+  name: 'A start on its way becomes the running chat in the same card, and the focus stays',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await waitFor(() => expect(within(chat).getByText('is starting')).toBeVisible())
+    const menu = within(chat).getByRole('button', { name: 'More for this chat' })
+    menu.focus({ preventScroll: true })
+    const place = () => {
+      const before = chat.previousElementSibling ?? chat.parentElement!
+      return Math.round(chat.getBoundingClientRect().top - before.getBoundingClientRect().top)
+    }
+    const top = place()
+    arrives()
+    await waitFor(() => expect(within(chat).getByText('is working')).toBeVisible())
+    await expect(await oneChat(canvasElement), 'the card is the same one').toBe(chat)
+    await expect(menu, 'the focus stays').toHaveFocus()
+    await expect(place(), 'the card stays where it was in the activity').toBe(top)
+  },
+}
+
+export const IssueCommentStartRefused: Story = {
+  ...onIssue(COMMENT, refuses),
+  name: 'A refused start stands under the comment that asked for it',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await expect(chat.closest('.iss-cm'), 'the chat is inside the comment').toHaveTextContent('@legan ' + COMMENT)
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    server.answer = started
+    await userEvent.click(within(chat).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.calls.map(call => call.requestId)).toEqual([REQUEST, REQUEST]))
+    await waitFor(() => expect(within(chat).queryByText(NOT_READY)).toBeNull())
+  },
+}
+
+const ADDED = 'Only the hours of this year.'
+
+export const IssueCommentStartReplied: Story = {
+  ...onIssue(COMMENT, refuses),
+  name: 'A reply under a refused start can be read there when the start is refused again',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await expect(within(chat).queryByText(COMMENT), 'the thread does not repeat the comment above it').toBeNull()
+    const reply = within(chat.closest<HTMLElement>('.iss-cm')!)
+    await userEvent.type(reply.getByPlaceholderText('Leave a reply…'), ADDED)
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(server.calls.map(call => call.message)).toEqual([COMMENT, COMMENT + '\n\n' + ADDED]))
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await waitFor(() => expect(within(chat).getByText(ADDED, { exact: false })).toBeVisible())
+    await expect(await oneChat(canvasElement)).toBe(chat)
+  },
+}
+
+function reloadIssue() {
+  const { activity } = getState()
+  reloadPage()
+  update(s => ({ activity, agentSessions: s.agentSessions.filter(x => x.issue !== ISSUE) }))
+}
+
+export const IssueStartAfterReload: Story = {
+  ...onIssue(null, refuses),
+  name: 'After a reload, a refused start still stands on the issue as not sent, and Discard takes it away',
+  play: async ({ canvasElement }) => {
+    await within(await oneChat(canvasElement)).findByText(NOT_READY)
+    reloadIssue()
+    await waitFor(() => expect(within(chats(canvasElement)[0]!).getByText('Not sent')).toBeVisible())
+    const c = within(await oneChat(canvasElement))
+    await expect(c.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(chats(canvasElement)).toEqual([]))
+    await expect(getRoute().path).toBe('/issue/' + ISSUE)
+  },
+}
