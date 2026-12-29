@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -139,6 +139,32 @@ async function working(t, times) {
   t.after(stop)
   return { ...g, ended, stop, questions: () => g.calls().filter(({ args, ended: over, authenticate }) => args[0] === 'agent' && !over && !authenticate).length }
 }
+
+test('Legan never opens the file of the sign-in, for the report, before work or during it', UNIX, async t => {
+  const unread = path => { writeFileSync(`${path}.new`, '{}'); utimesSync(`${path}.new`, 1, 2); renameSync(`${path}.new`, path) }
+  const opened = path => statSync(path).atimeMs !== 1000
+  const g = place(t)
+  const control = join(g.dir, 'control.json')
+  unread(control)
+  readFileSync(control)
+  if (!opened(control)) return t.skip('this file system doesn’t note when a file is read')
+  unread(g.signIn)
+  await g.accounts.check()
+  const sent = sentOf(g.accounts.report()[0])
+  const { kept } = await g.accounts.before('grok', sent)
+  const ended = []
+  t.after(g.accounts.during('grok', kept, problem => ended.push(problem)))
+  const before = g.calls().length
+  assert.equal(opened(g.signIn), false)
+  unread(g.signIn)
+  await eventually(() => g.calls().slice(before).some(({ authenticate }) => authenticate), 'the check during the work')
+  await g.accounts.steady('grok')
+  grokAgain()
+  await g.accounts.check()
+  assert.equal(await g.accounts.problem('grok', sent), null)
+  assert.notEqual(await signedInNow('grok', { command: g.command, home: g.home, own: true }), null)
+  assert.deepEqual([opened(g.signIn), ended], [false, []])
+})
 
 test('another account during the work ends it once, and says so', UNIX, async t => {
   const g = await working(t)
@@ -341,7 +367,7 @@ test('rules of a company that arrive with the check are seen before they are cle
     assert.deepEqual(await g.marks({ working: true }), { state: 'rules' }, rules)
     assert.deepEqual(readdirSync(join(g.dir, 'scratch', 'check')).sort(), ['empty', 'home'])
   }
-  assert.match((await g.accounts.problem('grok', sent)).error, /company/)
+  assert.match((await g.accounts.problem('grok', sent)).error, /A company’s rules apply to Grok Build with this account\./)
 })
 
 test('a program that is too old is never asked about its sign-in', UNIX, async t => {
