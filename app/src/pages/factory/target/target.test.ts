@@ -26,6 +26,19 @@ const facts = (answer: Partial<WorkTargets>, changes: Partial<Facts> = {}): Fact
 const choose = (machine: string | null, accountId: string | null): Choice => ({ machine, account: accountId, model: null })
 const reason = (from: Facts, choice: Choice, repository: string | null = REPO) => readTarget(from, repository, choice).blocked?.reason ?? null
 
+test('sign-in uses an installed build agent on the chosen computer', () => {
+  const fix = (agents: Computer['agents']) => readTarget(facts({}, { computers: [desk, { ...studio, agents }], accounts: [] }), REPO, choose('studio', null)).blocked!.fix
+  const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+  const other = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  assert.equal(fix([codex]).command, '~/.legan/bin/legan account login codex')
+  assert.equal(fix([{ ...studio.agents[0]!, problem: 'missing' }, other, codex]).command, '~/.legan/bin/legan account login codex')
+  for (const agents of [[], [other], [{ ...codex, problem: 'missing' }]]) {
+    const advice = fix(agents)
+    assert.equal(advice.command, undefined)
+    assert.equal(advice.action?.does, 'open_computers')
+  }
+})
+
 test('what the server refuses is refused here, in the person’s words, with the computer it is about', () => {
   const names = { computer: 'Studio Mac', accountComputer: 'Workstation', repository: 'acme/app' }
   const says = (found: ReturnType<typeof block>) => { const b = explainBlock(found.block, names); return [b.reason, b.says] }

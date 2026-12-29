@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { createAsks } from './asks.ts'
+import { waitForLook, type LookFailure } from './look.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -26,6 +27,67 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
 
 const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing', 'computer_folder'] as const
 const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off', 'account_folder', 'computer_folder'] as const
+
+test('the account row uses the sign-in command for the computer being checked', () => {
+  const computer = { agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
+  const found = read({ computer, facts: { accounts: [] }, choice: { ...CHOSEN, account: null } })
+  const fix = found.rows.find(one => one.id === 'account')?.fix
+  assert.equal(fix?.command, '~/.legan/bin/legan account login codex')
+  assert.equal(fix?.machine, 'm1')
+})
+
+test('Check again distinguishes a lost connection from a computer that did not answer', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const results: LookFailure[] = []
+  const end = (failure: LookFailure) => results.push(failure)
+  const offline = waitForLook(async () => { throw new TypeError('offline') }, end)
+  await Promise.resolve()
+  assert.deepEqual(results, [{ problem: 'No answer from Legan. Check your connection, then try again.' }])
+  offline()
+  let calls = 0
+  const stop = waitForLook(async () => { calls++ }, end)
+  await Promise.resolve()
+  t.mock.timers.tick(5_000)
+  assert.equal(calls, 2)
+  assert.equal(results.length, 1)
+  t.mock.timers.tick(10_000)
+  assert.equal(results[1], 'silent')
+  stop()
+})
+
+test('an accepted check waits for the computer even if the second request fails', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const results: LookFailure[] = []
+  let calls = 0
+  const stop = waitForLook(async () => {
+    if (++calls === 2) throw new TypeError('offline')
+  }, failure => results.push(failure))
+  await Promise.resolve()
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  assert.equal(calls, 2)
+  assert.deepEqual(results, [])
+  t.mock.timers.tick(9_999)
+  assert.deepEqual(results, [])
+  t.mock.timers.tick(1)
+  assert.deepEqual(results, ['silent'])
+  stop()
+})
+
+test('a pending request cannot blame the computer and closing stops the check', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const results: LookFailure[] = []
+  const end = (failure: LookFailure) => results.push(failure)
+  const pending = () => new Promise<void>(() => {})
+  const stop = waitForLook(pending, end)
+  stop()
+  t.mock.timers.tick(15_000)
+  assert.equal(results.length, 0)
+  const close = waitForLook(pending, end)
+  t.mock.timers.tick(15_000)
+  assert.deepEqual(results, [{ problem: 'No answer from Legan. Check your connection, then try again.' }])
+  close()
+})
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [

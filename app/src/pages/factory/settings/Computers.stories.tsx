@@ -283,12 +283,12 @@ export const ReadyNoAnswer: Story = {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })]),
     beforeEach: onLook(() => { throw new Error('No answer') }),
   }),
-  name: 'Build setup: a computer that doesn’t answer leaves the time of its last look',
+  name: 'Build setup: Check again reports a lost connection to Legan',
   play: async ({ canvasElement }) => {
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
     const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
     await userEvent.click(how.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(how.getByRole('status')).toHaveTextContent('Studio Mac didn’t answer. Checked 6 minutes ago.'))
+    await waitFor(() => expect(how.getByRole('status')).toHaveTextContent('No answer from Legan. Check your connection, then try again.'))
     await waitFor(() => expect(how.getByRole('button', { name: 'Check again' })).toBeEnabled())
   },
 }
@@ -390,6 +390,33 @@ export const OrderWithoutComputer: Story = {
 }
 
 export const OrderWithoutComputerDark: Story = { ...OrderWithoutComputer, globals: { theme: 'dark' } }
+
+const connection = { online: false }
+
+export const RetrySetup: Story = {
+  ...page('/work-order/WO-11', {
+    setup: fresh([studio()]),
+    beforeEach: () => {
+      const before = standIn.answer
+      connection.online = false
+      standIn.answer = async repository => {
+        if (!connection.online) throw new Error('No answer')
+        return before(repository)
+      }
+      return () => { standIn.answer = before }
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Check setup' }))[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    const retry = await list.findByRole('button', { name: 'Try again' })
+    await expect(list.getByRole('status')).toHaveTextContent('Legan couldn’t check your computers.')
+    connection.online = true
+    await userEvent.click(retry)
+    await expect(await list.findByText('Studio Mac is online')).toBeVisible()
+    await expect(list.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
 
 export const ReadyFromAnOrder: Story = {
   ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),

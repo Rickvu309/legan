@@ -18,6 +18,7 @@ export function CheckSetup({ order, target, mayBuild, build }: { order: Pick<Wor
           <div className="dialog-body">
             <p className="ft-order">{order.title}</p>
             <p role="status">{ready.says}</p>
+            {facts.failed && <Button size="sm" onClick={retry}>Try again</Button>}
             <ReadyList {...ready} mayBuild={mayBuild !== false} checking={checking} onRetry={retry} repositories={settingsPath(order.project)}
               onFix={(does, machine, at) => { setOpen(false); act(does, machine, at) }} />
           </div>

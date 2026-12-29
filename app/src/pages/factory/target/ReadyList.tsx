@@ -3,6 +3,7 @@ import { Button, CodeBlock, Dialog, Icon, SettingsCard, SettingsRow, toast } fro
 import { api } from '../../../lib/remote/index.ts'
 import { recentText, whenText } from '../../../lib/when.ts'
 import { useFleet } from '../kit/fleet.ts'
+import { waitForLook, type LookFailure } from './look.ts'
 import type { Readiness, ReadyRow, RowFix, RowState } from './readiness.ts'
 import type { FixAction } from './target.ts'
 import './ready.css'
@@ -69,36 +70,23 @@ function useResume() {
   return { busy, resume }
 }
 
-const LOOK_MS = 15_000
-const ASK_AGAIN_MS = 5_000
-
 function useLook(machine: string | null, onRetry: () => void) {
   const { computers, accounts } = useFleet()
   const computer = computers.find(one => one.id === machine)
   const lookedAt = computer?.lookedAt ?? null
   const [from, setFrom] = useState<{ lookedAt: string | null } | null>(null)
-  const [ended, setEnded] = useState<'looked' | 'silent' | null>(null)
-  const end = useEffectEvent((how: 'looked' | 'silent') => {
+  const [ended, setEnded] = useState<'looked' | LookFailure | null>(null)
+  const end = useEffectEvent((how: 'looked' | LookFailure) => {
     setFrom(null)
     setEnded(how)
-    onRetry()
+    if (typeof how === 'string') onRetry()
   })
   useEffect(() => {
     if (from && lookedAt !== from.lookedAt) end('looked')
   }, [from, lookedAt])
   useEffect(() => {
-    if (!from) return
-    let open = true
-    const silent = () => { if (open) end('silent') }
-    const timer = setTimeout(silent, LOOK_MS)
-    const ask = () => api().machines.look(machine!)
-    ask().catch(silent)
-    const second = setTimeout(() => void ask().catch(() => {}), ASK_AGAIN_MS)
-    return () => {
-      open = false
-      clearTimeout(second)
-      clearTimeout(timer)
-    }
+    if (!from || !machine) return undefined
+    return waitForLook(() => api().machines.look(machine), failure => end(failure))
   }, [from, machine])
   const again = () => {
     setEnded(null)
@@ -119,7 +107,7 @@ function HowTo({ row, fix, checking, onRetry, onClose }: { row: ReadyRow; fix: R
       <div className="dialog-body">
         <p>{fix.text}</p>
         {fix.command && <CodeBlock code={fix.command} filename="Terminal" />}
-        <p role="status" className="ft-still">{!ended || busy ? '' : ended === 'silent' ? silence : `Not yet. ${row.label}: ${row.value}.`}</p>
+        <p role="status" className="ft-still">{!ended || busy ? '' : typeof ended === 'object' ? ended.problem : ended === 'silent' ? silence : `Not yet. ${row.label}: ${row.value}.`}</p>
       </div>
     </Dialog>
   )

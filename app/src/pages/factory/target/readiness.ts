@@ -7,7 +7,7 @@ import { addRepository } from '../../../lib/agent/fixes.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 import { checksOf } from '../settings/places.ts'
 import { NOT_OPEN } from './notOpen.ts'
-import { explain, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
+import { explain, noAccounts, type Blocked, type Choice, type Facts, type FixAction, type TargetReason, type TargetState } from './target.ts'
 
 export type RowId = 'computer' | 'account' | 'repository' | 'checks' | 'github' | 'sandbox'
 
@@ -110,7 +110,10 @@ function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
 
 function accountRow(asked: Asked): ReadyRow {
   const { facts, choice, state: { account, computer } } = asked
-  if (!facts.accounts.length && !account) return row('account', 'fix', 'None connected', fixOf(explain('no_accounts'), 'Sign in', null))
+  if (!facts.accounts.length && !account) {
+    const blocked = noAccounts(computer?.computer)
+    return row('account', 'fix', 'None connected', fixOf(blocked, blocked.fix.command ? 'Sign in' : 'Open Computers', choice.machine))
+  }
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
   const blocked = accountBlock(asked)
   const agent = AGENTS[account?.account.agent ?? firstAble('builds')].label
