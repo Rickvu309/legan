@@ -5,7 +5,7 @@ import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { startStore } from '../store.ts'
 import { AGENTS as LIST } from './agentList.ts'
 import { AGENTS, AGENT_IDS, anyAgent, emptyComputer, workTarget } from './computer.ts'
-import { agentIssue, sandboxSteps } from './fixes.ts'
+import { agentIssue, sandboxRepair, sandboxSteps } from './fixes.ts'
 
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 
@@ -73,4 +73,17 @@ test('a default agent the page doesn’t know counts as ready only on a computer
   const has = { ...LAPTOP, id: 'office', agents: [...LAPTOP.agents, { id: quill, name: 'Quill', version: '1.0.0', model: null }] }
   const on = (machine: string) => workTarget(setting, [LAPTOP, has], { machine }).agentIds
   assert.deepEqual([on('laptop'), on('office')], [['claude'], ['claude', quill]])
+})
+
+test('a program unavailable on the laptop is named only when another computer supports it', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const mac = { ...LAPTOP, agents: [{ ...grok, problem: 'not_on_mac' }] }
+  const stopped = { ...mac, os: 'Debian', agents: ['grok', 'codex'].map(id => ({ ...grok, id, problem: 'sandbox' })) }
+  assert.deepEqual([sandboxRepair(stopped, 'grok'), sandboxRepair(stopped, 'codex')], [false, true])
+  assert.equal(AGENTS.grok.sandboxTitle, 'Grok Build can’t start on this computer')
+  assert.equal(AGENTS.codex.sandboxTitle, 'Codex can’t write files on this computer')
+  opened([mac])
+  assert.equal(anyAgent(), 'Claude Code or Codex')
+  opened([mac, { ...LAPTOP, os: 'Debian', id: 'desk', agents: [grok] }])
+  assert.equal(anyAgent(), 'Claude Code, Codex or Grok Build')
 })

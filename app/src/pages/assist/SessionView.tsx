@@ -10,7 +10,9 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { computersOf } from '../../lib/agent/computer.ts'
+import { factoryOn } from '../../lib/available.ts'
+import { sandboxRepair } from '../../lib/agent/fixes.ts'
+import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
@@ -250,7 +252,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(line && run?.saving ? [<SavingTurn key="doc:saving" line={line} run={run} draft={draft?.run === run.id && !made.byRun.get(run.id)?.some(item => item.kind === draft.kind) ? draft : null} documents={sessionDocumentIds(session)} />] : []),
           ...(line && !run?.saving ? [<NotKeptTurn key="doc:saving" line={line} />] : []),
           ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
-          ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
+          ...ended.map(a => <Activity key={keyOf(a)} a={a} sentRun={run} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
         ]
@@ -434,7 +436,7 @@ function RunEnd({ session, kind, run, a, onAgain, elsewhere, refused, className 
           {a?.body && <p className="ses-note">{a.body}</p>}
         </div>
       ) : kind === 'failed' ? (
-        <Activity a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
+        <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
       ) : (
         <p className="ses-note">{kind === 'interrupted' ? 'Stopped before finishing.' : 'You stopped Legan.'}</p>
       )}
@@ -592,6 +594,15 @@ function Writing({ text, label }: { text: string; label: string }) {
   )
 }
 
+function SandboxHelp({ run }: { run: Run }) {
+  const repair = useStore(s => {
+    if (!factoryOn(s)) return false
+    const machine = s.agentRuns?.find(record => record.id === run.id)?.machine
+    return s.computers?.some(computer => computer.id === machine && sandboxRepair(computer, run.agent))
+  })
+  return repair ? <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button> : null
+}
+
 const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, retryLabel, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
   a: LooseShown
   answered?: boolean
@@ -635,13 +646,16 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
           )}
         </div>
       )
-    case 'error': return (
-      <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
-        {a.resets && <p>{a.resets}</p>}
-        <p>{a.body}</p>
-        {a.reason === 'sandbox' && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Fix in Router</Button>}
-      </Callout>
-    )
+    case 'error': {
+      const sandbox = (a.reason ?? sentRun?.reason) === 'sandbox' && sentRun
+      return (
+        <Callout tone="error" title={a.title ?? (sandbox ? AGENTS[sandbox.agent].sandboxTitle : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
+          {a.resets && <p>{a.resets}</p>}
+          <p>{a.body}</p>
+          {sandbox && <SandboxHelp run={sandbox} />}
+        </Callout>
+      )
+    }
     case 'elicitation': return answered
       ? <div className={'ses-response ' + className}><Markdown text={a.body!} breaks /></div>
       : (

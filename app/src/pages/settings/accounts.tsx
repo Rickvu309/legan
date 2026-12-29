@@ -133,7 +133,7 @@ export function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
 
 export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
-  const own = accounts?.filter(a => a.machine === computer.id) ?? []
+  const own = accounts?.filter(a => a.machine === computer.id && !notHereYet(computer, a.agent)) ?? []
   return (
     <>
       <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
@@ -141,7 +141,7 @@ export function ComputerAccounts({ computer }: DetailProps) {
         <SettingsCard flush>
           {own.length === 0
             ? <NoAccount computer={computer} />
-            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || (own.some(a => a.agent === id) && !notHereYet(computer, id))).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
+            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || own.some(a => a.agent === id)).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
         </SettingsCard>
       </DetailSection>
       <OwnSources computer={computer} />
