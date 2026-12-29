@@ -17,6 +17,8 @@ const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: '
 const RULES = 'documents/Shop rules.md'
 const body = (text: string) => [{ type: 'p' as const, id: 'b1', text: 'Be kind.' }, { type: 'p' as const, id: 'b2', text }]
 
+const asked = (more: Record<string, unknown> = {}) => ({ requestId: crypto.randomUUID(), sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources: ['doc-rules'], ...more })
+
 async function setup(t: TestContext) {
   let handles: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
@@ -36,13 +38,16 @@ async function setup(t: TestContext) {
   const { code } = await h.machines.createPairingCode(accountId)
   const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })
   const auth = { authorization: `Bearer ${((await paired.json()) as { token: string }).token}` }
-  const write = async (collection: string, id: string, op: 'put' | 'patch' | 'delete', data?: Record<string, unknown>) => {
-    const [result] = await h.records.mutate<string>(accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection, id, op, ...(data && { data }) } as never])
+  const write = async (collection: string, id: string, op: 'put' | 'patch' | 'delete', data?: Record<string, unknown>, owner = accountId) => {
+    const [result] = await h.records.mutate<string>(owner, 'browser', [{ mutationId: crypto.randomUUID(), collection, id, op, ...(data && { data }) } as never])
     assert.equal(result?.status, 'applied')
   }
-  const claim = async (running: string[] = []): Promise<RunSpec> => {
+  const poll = async (running: string[] = []): Promise<RunSpec[]> => {
     const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running, version: LATEST_RUNNER_VERSION }) })
-    const [spec] = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+  }
+  const claim = async (running: string[] = []): Promise<RunSpec> => {
+    const [spec] = await poll(running)
     assert.ok(spec)
     return spec
   }
@@ -51,13 +56,17 @@ async function setup(t: TestContext) {
     const run = await h.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
     return { run, spec: await claim(running) }
   }
-  const post = async (path: string, sent: Record<string, unknown>): Promise<{ run: RunView; spec: RunSpec }> => {
+  const request = async (path: string, sent: Record<string, unknown>) => {
     const res = await app.request(`/api/runs${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(sent) })
-    assert.equal(res.status, 200, await res.clone().text())
-    const { run } = (await res.json()) as { run: RunView }
-    return { run, spec: await claim() }
+    return { status: res.status, text: await res.text() }
   }
-  const ask = (more: Record<string, unknown> = {}) => post('', { requestId: crypto.randomUUID(), sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources: ['doc-rules'], ...more })
+  const queue = async (path: string, sent: Record<string, unknown>): Promise<RunView> => {
+    const { status, text } = await request(path, sent)
+    assert.equal(status, 200, text)
+    return (JSON.parse(text) as { run: RunView }).run
+  }
+  const post = async (path: string, sent: Record<string, unknown>): Promise<{ run: RunView; spec: RunSpec }> => ({ run: await queue(path, sent), spec: await claim() })
+  const ask = (more: Record<string, unknown> = {}) => post('', asked(more))
   const read = async (spec: RunSpec, path: string) => {
     const file = spec.inputs.find(input => input.path === path)
     assert.ok(file, path)
@@ -107,7 +116,7 @@ async function setup(t: TestContext) {
     await platform.outbox.drain()
   }
   await write('documents', 'doc-rules', 'put', { title: 'Shop rules', body: body('Open at eight.') })
-  return { platform, runs: h.runs, files: h.files, accountId, write, claim, start, post, ask, read, send, upload, finish, record, textOf, history, textAt, live, said, entries, comments, outcome, edit, stop, settleAgain }
+  return { app, platform, runs: h.runs, files: h.files, accountId, write, poll, claim, start, request, queue, post, ask, read, send, upload, finish, record, textOf, history, textAt, live, said, entries, comments, outcome, edit, stop, settleAgain }
 }
 
 const nine = (text: string) => text.replace('eight', 'nine')
@@ -661,4 +670,155 @@ for (const [how, end] of Object.entries(ENDS)) test(`work changes no document wh
   assert.equal(await s.textOf('doc-rules'), BEFORE)
   assert.deepEqual(await s.history('doc-rules'), [])
   assert.doesNotMatch(await s.said(), /updated “Shop rules”/)
+})
+
+const HOURS = 'documents/Opening hours.md'
+const byHand = async (t: TestContext, place: Record<string, unknown> = { issue: 'ISS-1' }, resources: string[] = []) => {
+  const s = await setup(t)
+  await s.write('projects', 'PRJ-1', 'put', { name: 'Shop', resources })
+  await s.write('issues', 'ISS-1', 'put', { title: 'Open later', project: 'PRJ-1' })
+  await s.write('issues', 'SHUT-1', 'put', { title: 'Pay', importedPrivate: true, project: null })
+  await s.write('documents', 'doc-rules', 'patch', place)
+  await s.write('documents', 'doc-hours', 'put', { title: 'Opening hours', body: body('Open at eight.'), ...place })
+  return s
+}
+const BOTH = { issueId: 'ISS-1', sources: ['doc-rules', 'doc-hours'] }
+const PICKED = { ...BOTH, addedByHand: ['doc-rules'] }
+const onlyRulesChange = async (s: Ended, spec: RunSpec) => {
+  assert.deepEqual(spec.inputs.map(({ path }) => path), [RULES])
+  await s.finish(spec, { [RULES]: nine(await s.read(spec, RULES)), [HOURS]: 'Be kind.\n\nOpen at nine.\n' })
+  assert.deepEqual([await s.textOf('doc-rules'), await s.textOf('doc-hours')], [AFTER, BEFORE])
+  assert.deepEqual((await s.history('doc-rules')).map(({ reason }) => reason), ['agent', 'saved'])
+  assert.deepEqual([await s.history('doc-hours'), await s.live()], [[], ['doc-hours', 'doc-rules']])
+}
+
+for (const [what, place, resources] of [
+  ['of the project', { project: 'PRJ-1' }, []],
+  ['among the resources of the project', {}, ['doc-rules', 'doc-hours']],
+  ['of the issue', { issue: 'ISS-1' }, []],
+] satisfies [string, Record<string, unknown>, string[]][]) test(`of two documents ${what}, the one that the person added by hand gets the change as its next version and the other stays as it was`, async t => {
+  const s = await byHand(t, place, resources)
+  await onlyRulesChange(s, (await s.ask(PICKED)).spec)
+})
+
+test('a document of the issue that the person added by hand can be changed when the project of the issue is deleted', async t => {
+  const s = await byHand(t)
+  await s.write('projects', 'PRJ-1', 'delete')
+  await onlyRulesChange(s, (await s.ask(PICKED)).spec)
+})
+
+for (const [what, sent, chosen] of [
+  ['no list of documents added by hand', {}, ['doc-loose']],
+  ['an empty list of documents added by hand', { addedByHand: [] }, ['doc-loose']],
+  ['a list with one document of the issue', { addedByHand: ['doc-rules'] }, ['doc-rules', 'doc-loose']],
+  ['a list with an issue', { addedByHand: ['ISS-2'] }, ['doc-loose']],
+  ['a list with a document that is not among the sources', { addedByHand: ['doc-other'] }, ['doc-loose']],
+] satisfies [string, Record<string, unknown>, string[]][]) test(`in a request with ${what}, the work can change ${chosen.length > 1 ? 'that document and the one' : 'only the document'} outside the issue`, async t => {
+  const s = await byHand(t)
+  await s.write('issues', 'ISS-2', 'put', { title: 'Close later' })
+  for (const [id, place] of [['doc-loose', {}], ['doc-other', { issue: 'ISS-1' }]] as const) await s.write('documents', id, 'put', { title: id, body: body('Open at eight.'), ...place })
+  const { run, spec } = await s.ask({ issueId: 'ISS-1', sources: ['doc-rules', 'doc-hours', 'doc-loose', 'ISS-2'], ...sent })
+  assert.deepEqual(run.chosen, chosen)
+  assert.deepEqual(run.sources, ['doc-rules', 'doc-hours', 'doc-loose', 'ISS-2'])
+  assert.equal(spec.inputs.length, chosen.length)
+  assert.doesNotMatch(JSON.stringify(spec), /doc-other/)
+})
+
+for (const way of ['a start', 'an answer'] as const) test(`${way} takes only documents that the person can read`, async t => {
+  const s = await byHand(t)
+  const other = await testSignIn(s.app, s.platform)
+  await s.write('documents', 'doc-theirs', 'put', { title: 'Their list', body: body('Count to eight.') }, other.accountId)
+  await s.write('documents', 'doc-shut', 'put', { title: 'Pay list', body: body('Ann earns eight.'), issue: 'SHUT-1' })
+  await s.write('documents', 'doc-gone', 'put', { title: 'Old list', body: body('Count to eight.'), issue: 'ISS-1' })
+  await s.write('documents', 'doc-gone', 'delete')
+  const replyFor = async (id: string, listed: boolean) => {
+    const [requestId, sessionId] = [crypto.randomUUID(), crypto.randomUUID()]
+    const carried = { requestId, sources: [id], ...(listed && { addedByHand: [id] }) }
+    let path = ''
+    if (way === 'an answer') {
+      const { run, spec } = await s.ask({ issueId: 'ISS-1', sessionId, sources: [] })
+      assert.equal(await s.send(spec, { type: 'question', text: 'From when?' }), 200)
+      path = `/${run.id}/answer`
+    }
+    const { status, text } = await s.request(path, path ? { ...carried, text: 'From Monday' } : asked({ issueId: 'ISS-1', sessionId, ...carried }))
+    assert.equal(status, 200, text)
+    const { run } = JSON.parse(text) as { run: RunView }
+    assert.deepEqual([run.sources, run.chosen, run.inputs], [[id], [], []])
+    await s.stop(run.id)
+    return [[run.id, 'RUN'], [requestId, 'REQUEST'], [sessionId, 'SESSION'], [id, 'DOCUMENT']].reduce((said, [from = '', to = '']) => said.replaceAll(from, to), text)
+  }
+  const expected = await replyFor('doc-none', false)
+  for (const id of ['doc-none', 'doc-gone', 'doc-shut', 'doc-theirs']) assert.equal(await replyFor(id, true), expected, id)
+})
+
+test('work that is tried again can still change the document that the person added by hand', async t => {
+  const s = await byHand(t)
+  const { run, spec } = await s.ask(PICKED)
+  assert.equal(await s.send(spec, FAILS), 200)
+  await onlyRulesChange(s, (await s.post(`/${run.id}/rerun`, { requestId: 'again-1' })).spec)
+})
+
+test('work that starts anew begins with its own list of documents added by hand', async t => {
+  const s = await byHand(t)
+  const { run, spec } = await s.ask(PICKED)
+  assert.deepEqual(run.chosen, ['doc-rules'])
+  assert.equal(await s.send(spec, FAILS), 200)
+  await markRun(s.platform.db, run.id, { startedBy: 'acc_another' })
+  const again = await s.post(`/${run.id}/rerun`, { requestId: 'again-1' })
+  assert.notEqual(again.run.sessionId, run.sessionId)
+  assert.deepEqual([again.run.sources, again.run.chosen, again.spec.inputs], [[], [], []])
+  await s.finish(again.spec, { [RULES]: 'Be kind.\n\nOpen at nine.\n' })
+  assert.deepEqual([await s.textOf('doc-rules'), await s.history('doc-rules')], [BEFORE, []])
+})
+
+test('the answer to a question keeps the right to change the document that the person added by hand', async t => {
+  const s = await byHand(t)
+  const { run, spec } = await s.ask(PICKED)
+  assert.equal(await s.send(spec, { type: 'question', text: 'From when?' }), 200)
+  await onlyRulesChange(s, (await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'From Monday' })).spec)
+})
+
+test('a document of the issue that the person adds by hand to an answer can be changed, and one that comes along with the answer stays as it was', async t => {
+  const s = await byHand(t)
+  const { run, spec } = await s.ask({ ...BOTH, sources: [] })
+  assert.equal(await s.send(spec, { type: 'question', text: 'Which one?' }), 200)
+  const { sources, addedByHand } = PICKED
+  await onlyRulesChange(s, (await s.post(`/${run.id}/answer`, { requestId: 'answer-1', text: 'These rules', sources, addedByHand })).spec)
+})
+
+for (const what of ['document', 'issue'] as const) test(`a document that the person added by hand stays as it was when the ${what} holds text from someone else`, async t => {
+  const s = await byHand(t)
+  if (what === 'document') await s.write('documents', 'doc-rules', 'patch', { outside: true })
+  else await s.write('issues', 'ISS-1', 'patch', { outside: true })
+  const { spec } = await s.ask(PICKED)
+  assert.deepEqual(spec.inputs.map(({ path }) => path), what === 'document' ? [] : [RULES])
+  await s.finish(spec, { [RULES]: 'Be kind.\n\nOpen at nine.\n' })
+  assert.equal(await s.textOf('doc-rules'), BEFORE)
+  assert.deepEqual((await s.history('doc-rules')).filter(({ reason }) => reason === 'agent'), [])
+})
+
+test('a document that the person added by hand stays as it was once it is closed to Legan', async t => {
+  const s = await byHand(t)
+  const { run, spec } = await s.ask(PICKED)
+  const given = await s.read(spec, RULES)
+  await s.write('documents', 'doc-rules', 'patch', { issue: 'SHUT-1' })
+  await s.finish(spec, { [RULES]: nine(given) })
+  assert.equal(await s.textOf('doc-rules'), BEFORE)
+  const comments = await s.comments(run.id)
+  assert.match(comments, /^A document became private while Legan worked, so /m)
+  assert.doesNotMatch(comments, /Shop rules|doc-rules/)
+})
+
+test('of two documents added by hand, the work can change the one that is still there', async t => {
+  const s = await byHand(t)
+  await s.write('documents', 'doc-old', 'put', { title: 'Old list', body: body('Count to eight.'), issue: 'ISS-1' })
+  const run = await s.queue('', asked({ issueId: 'ISS-1', sources: ['doc-rules', 'doc-old', 'doc-hours'], addedByHand: ['doc-rules', 'doc-old'] }))
+  assert.deepEqual(run.chosen, ['doc-rules', 'doc-old'])
+  await s.write('documents', 'doc-old', 'delete')
+  assert.deepEqual(await s.poll(), [])
+  const spec = await s.claim()
+  const taken = await s.runs.get(s.accountId, run.id)
+  assert.deepEqual([taken?.sources, taken?.chosen], [['doc-rules', 'doc-hours'], ['doc-rules']])
+  await onlyRulesChange(s, spec)
+  assert.equal((await s.record('doc-old'))?.data ?? null, null)
 })

@@ -99,3 +99,9 @@ test('an agent without a name reads right at the start and in the middle of a se
   assert.equal(why({ reason: 'default_agent', computer: null }, quill), 'No account was set for documents and decks, so Legan chose another agent.')
   assert.equal(why({ reason: 'continues', computer: null }, quill), 'It continued earlier work, so it kept another agent.')
 })
+
+test('a reason this page does not know is left out, and the rest is still said', () => {
+  assert.equal(why({ reason: 'newer_reason' as SourceReason }), 'The computer was your default.')
+  assert.equal(why({ computer: 'newer_reason' as ComputerReason }), 'You set this account for documents and decks.')
+  assert.equal(why({ reason: 'newer_reason' as SourceReason, computer: 'newer_reason' as ComputerReason }), '')
+})

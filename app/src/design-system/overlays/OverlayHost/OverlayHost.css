@@ -1,9 +1,11 @@
 .toasts { position: fixed; right: calc(var(--toast-right, 0px) + var(--space-4)); bottom: calc(var(--toast-bottom, 0px) + var(--space-4)); width: min(360px, calc(var(--toast-room, 100vw) - 2 * var(--space-4))); z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-2); align-items: stretch; pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: var(--space-2-5); min-height: 40px; padding: var(--space-2) var(--space-2) var(--space-2) 14px; border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-menu); font-size: var(--text-sm); overflow-wrap: anywhere; transition: opacity var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out); }
+.toast { --mark: 14px; position: relative; pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1) var(--space-2-5); min-height: calc(var(--control-sm) + 2 * var(--space-2)); padding: var(--space-2) calc(var(--space-2) + var(--control-sm) + var(--space-2-5)) var(--space-2) 14px; border-radius: var(--r-panel); background: var(--raised); box-shadow: var(--shadow-menu); font-size: var(--text-sm); overflow-wrap: anywhere; transition: opacity var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out); }
 @starting-style { .toast { opacity: 0; transform: translateY(100%); } }
 .toast[data-leaving] { opacity: 0; transform: translateY(6px) scale(.97); transition-duration: var(--duration-base); }
-.toast > .ico { color: var(--muted); }
-.toast > span:not(.ico) { flex: 1; min-width: 0; }
-.toast .icon-btn { flex: none; }
+.toast[data-tone=error] { --mark: 16px; }
+.toast > .ico { align-self: flex-start; margin-block-start: calc((max(1lh, var(--control-sm)) - var(--mark)) / 2); color: var(--muted); }
+.toast > .ico + span { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, .5fr); min-width: 0; max-width: calc(100% - var(--mark) - var(--space-2-5)); }
+.toast > .ico + span > span { width: 200%; padding-block: max(0px, calc((var(--control-sm) - 1lh) / 2)); }
+.toast .icon-btn { position: absolute; top: var(--space-2); right: var(--space-2); }
 .toast .btn { margin-inline-start: var(--space-1); }
 .toast[data-tone=error] > .ico { color: var(--error-text); }

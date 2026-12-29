@@ -182,7 +182,7 @@ test('deck tools: slides edited while Legan worked stay as they are, and the rep
   assert.equal(edited.status, 200, await edited.clone().text())
   await computer.finish(second, 'The title is changed.')
   await work(s)
-  assert.equal(mails(s)[0]?.text.replace(/https?:\S+/, 'URL'), 'The title is changed.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. The work item has both versions.\n\nOpen ISS-1 in Legan: URL')
+  assert.equal(mails(s)[0]?.text.replace(/https?:\S+/, 'URL'), 'The title is changed.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. The issue has both versions.\n\nOpen ISS-1 in Legan: URL')
   assert.deepEqual(mails(s)[0]?.attachments ?? [], [])
 })
 
@@ -428,7 +428,7 @@ for (const channel of ['email', 'telegram'] as const) test(`on a private issue a
   await work(s)
   assert.equal(gone.mock.callCount(), 1)
   const said = channel === 'email' ? mails(s).map(m => m.text) : chat(s)
-  const asNew = channel === 'telegram' ? ' To make this a new task instead, send /new and your request.' : ''
+  const asNew = channel === 'telegram' ? ' To make this a new issue instead, send /new and your request.' : ''
   assert.deepEqual(said, [`Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.${asNew}\n\nOpen Legan: https://legan.test/an-legal`])
   const { rows } = await s.platform.db.query("select 1 from channels_inbound where strpos(outcome::text, 'Client proposal') > 0 or outcome ? 'why'")
   assert.deepEqual(rows, [])

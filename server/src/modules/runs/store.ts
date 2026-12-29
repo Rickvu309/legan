@@ -132,6 +132,7 @@ export type StartInput = {
   machineId?: MachineId | null
   sources?: string[]
   chosen?: Chosen
+  addedByHand?: readonly string[]
   inputs?: RunFile[]
   prompt?: string | null
   factory?: FactoryPlace | null
@@ -1163,6 +1164,7 @@ export type QueueInput = {
   sources: string[]
   replyToRun?: string
   chosen?: Chosen
+  addedByHand?: readonly string[]
   stillChosen?: readonly string[]
   inputs: RunFile[]
   retry: boolean
@@ -1193,18 +1195,18 @@ function missingMention(input: Pick<QueueInput, 'repeats' | 'chosen' | 'issueId'
   return [...(record ? [record] : []), ...(isList(input.chosen) ? input.chosen : input.sources)].some(id => !received.has(id) && id !== issue?.['document'] && !(Array.isArray(resources) && resources.includes(id)))
 }
 
-function chosenNow({ sources, chosen = [], issueId }: Pick<QueueInput, 'sources' | 'chosen' | 'issueId'>, read: readonly WorkspaceRecord[]): string[] {
+function chosenNow({ sources, chosen = [], addedByHand = [], issueId }: Pick<QueueInput, 'sources' | 'chosen' | 'addedByHand' | 'issueId'>, read: readonly WorkspaceRecord[]): string[] {
   if (chosen !== 'by the person in the app') return sources.filter(id => chosen.includes(id))
   const data = (collection: string, id: unknown) => read.find(record => record.collection === collection && record.id === id)?.data
   const issue = issueId === null ? null : data('issues', issueId)
-  if (issue === undefined) return []
   const projectId = issue?.['project'] || null
   const project = projectId === null ? null : data('projects', projectId)
-  if (project === undefined) return []
   const resources = project?.['resources']
   return sources.filter(id => {
     const document = data('documents', id)
     if (!document) return false
+    if (addedByHand.includes(id)) return true
+    if (issue === undefined || project === undefined) return false
     const cameWithIssue = issueId !== null && document['issue'] === issueId
     const cameWithProject = projectId !== null && (document['project'] === projectId || (Array.isArray(resources) && resources.includes(id)))
     return !cameWithIssue && !cameWithProject

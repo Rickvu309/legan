@@ -82,7 +82,7 @@ function Page({ setup }: { setup: Setup }) {
 
 const page = (setup: Setup) => () => <Page setup={setup} />
 const action = (name: string) => screen.findByRole('button', { name }, timeout)
-const notice = (message: string) => screen.findByText(message, { selector: '.toast > span' }, timeout)
+const notice = (message: string) => screen.findByText(message, { selector: '.toast span' }, timeout)
 
 const seen = (element: HTMLElement) => waitFor(() => expect(element).toBeVisible())
 

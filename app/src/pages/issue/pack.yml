@@ -8,6 +8,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/files
+  - app/src/lib/pastedLines
   - app/src/lib/remote
   - app/src/lib/titles
   - app/src/lib/uploads

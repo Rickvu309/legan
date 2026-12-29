@@ -4,6 +4,7 @@ import { Menu } from '../../../design-system/index.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { dateGroup, dates, recentlyEdited } from './documentDates.ts'
 import { canEditDocument, canLinkFromHome, documentRole, documentTeam } from './documentState.ts'
+import { useToday } from './useToday.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
@@ -45,6 +46,7 @@ export function DocumentPinPicker({ anchor, onClose, home = false, team, candida
   const documents = useStore(s => s.documents)
   const session = useStore(s => s.session)
   const pins = useStore(s => s.pins)
+  const today = useToday()
   const toggle = team
     ? (id: string) => toggleTeamPin(id, team.id)
     : home ? toggleHomePin : toggleDocumentPin
@@ -58,7 +60,7 @@ export function DocumentPinPicker({ anchor, onClose, home = false, team, candida
   })
   const sorted = home ? recentlyEdited(available) : available
   const items: MenuItem[] = home && sorted.length > 3 ? dates.flatMap((header): MenuItem[] => {
-    const rows = sorted.filter(doc => dateGroup(doc) === header)
+    const rows = sorted.filter(doc => dateGroup(doc, today) === header)
     return rows.length ? [{ header }, ...rows.map(option)] : []
   }) : sorted.map(option)
   return (
