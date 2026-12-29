@@ -7,7 +7,7 @@ import {
   Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut, breakable,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -838,6 +838,11 @@ function sentBy(c: FeedItem) {
   return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
+function DeletedToo({ issueId, comment }: { issueId: string; comment: string }) {
+  const replies = useStore(s => s.activity[issueId]?.find(a => a.id === comment)?.replies?.length ?? 0)
+  return <>{replies > 0 && `Its ${replies === 1 ? 'reply is' : 'replies are'} deleted too. `}This can’t be undone.</>
+}
+
 const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const nameOf = usePersonName()
@@ -856,6 +861,13 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const saveEdit = () => { const t = editing!.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
   const mine = c.who === meId
   const sent = sentBy(c)
+  const remove = () => {
+    const next = options.ref.current?.closest('.iss-activity')?.querySelector<HTMLElement>('.actfeed-foot textarea')
+    void confirmDialog({
+      title: 'Delete this comment?', body: <DeletedToo issueId={issueId} comment={c.id} />, confirm: 'Delete comment', tone: 'danger',
+      onConfirm: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)),
+    }).then(deleted => { if (deleted) next?.focus({ preventScroll: true }) })
+  }
   const tools = (
     <span className="cm-tools">
       <ReactionButton size="sm" onPick={react} />
@@ -866,7 +878,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
         { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
-        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
+        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: remove },
       ] satisfies (MenuItem | false)[]).filter(item => !!item)} />}
     </span>
   )
