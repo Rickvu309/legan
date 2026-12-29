@@ -83,8 +83,8 @@ for (const { agent, name } of OTHERS) {
     const { source, set, refused } = await beside(agent)
     for (const settings of [{}, { agent }]) {
       await set(settings)
-      await refused({ issueId: 'MAIL' }, { agent })
-      await refused({ issueId: 'MAIL' }, { source })
+      await refused({ issueId: 'MAIL' }, { agent, chosen: true })
+      await refused({ issueId: 'MAIL' }, { source, chosen: true })
     }
   })
 

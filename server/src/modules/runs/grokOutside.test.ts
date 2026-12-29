@@ -9,7 +9,6 @@ const signIn = account('grok', null, { method: 'grok.com', fingerprint: 'b'.repe
 
 for (const router of [true, false]) test(`${router ? 'with the rule on' : 'with ROUTER=off'} Grok Build gets a person’s own work, and never work with text from someone else`, async () => {
   const s = await bench({ router, grokBuild: 'open' })
-  await s.platform.db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
   const desk = await s.computer('Desk')
   const beat = async (running: string[] = []) => (await s.poll(desk, [signIn], running, [...AGENTS, GROK_BUILD], { version: LIST.grok.runsFrom })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   await beat()
