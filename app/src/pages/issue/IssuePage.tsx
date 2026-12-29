@@ -328,7 +328,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
         {assignee?.name}
       </PropertyRow>
       <PropertyRow ref={refs.due} icon="calendar" label="Due date" placeholder="Set due date" aria-expanded={menu?.kind === 'due'} onClick={() => openMenu('due')}>
-        {time((issue.dueFull || issue.due) as string)}
+        {time(dueFields(issue).dueFull as string)}
       </PropertyRow>
     </PropertySection>
   )

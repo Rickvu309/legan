@@ -5,6 +5,7 @@ import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
+import { dueFields } from '../../lib/issueFields.ts'
 import { canInvite, availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
@@ -277,7 +278,7 @@ export function Person({ params }: { params: { id: string } }) {
                 <Collapse open={!collapsed[g.id]}>
                   {g.items.map(i => (
                     <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title} priority={i.priority || 'none'}
-                      status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={i.due} />
+                      status={i.status} labels={labels.filter(l => l.id === i.labels?.[0])} assignee={i.assignee} due={dueFields(i).due} />
                   ))}
                 </Collapse>
               </div>

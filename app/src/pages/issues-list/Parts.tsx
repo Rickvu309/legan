@@ -3,6 +3,7 @@ import type { AgentSession, Issue, Label } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../design-system/index.ts'
 import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.ts'
+import { dueFields } from '../../lib/issueFields.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { copyIssue, deleteIssues, useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.tsx'
@@ -143,6 +144,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
   const ownLabels = useStore(s => indexed ? null : s.labels)
   const ownProject = useStore(s => indexed ? null : byIdIndex(s.projects).get(issue.project))
   const ownKids = useStore(s => indexed ? '' : kidStats(s.issues, issue.id))
+  const due = useStore(() => dueFields(issue).due)
   const labels = indexed ? labelById : byIdIndex(ownLabels!)
   const shownProject = indexed ? project : ownProject
   const stats = indexed ? kids : ownKids
@@ -160,7 +162,7 @@ export const IssueListRow = memo(function IssueListRow({ issue, depth, props, se
       progress={progress}
       labels={props.labels ? myLabels : NO_KIDS} draft={props.labels && issue.draft}
       project={props.project ? shownProject?.name : undefined} reviewers={props.reviewer ? issue.reviewers?.map(r => r.person) : undefined}
-      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? issue.due ?? null : undefined} note={asking ? <NeedsInput /> : note}
+      assignee={props.owner ? issue.assignee ?? null : undefined} due={props.due && !note ? due : undefined} note={asking ? <NeedsInput /> : note}
       onOpen={e => onClick(e, issue)} onSelect={(_, e) => onCheck(e, issue)}
       onContextMenu={e => onContext(e, issue)} onMouseEnter={() => onHover(issue.id)}
       onProperty={(key, anchor) => onProp(key, anchor, issue)} />

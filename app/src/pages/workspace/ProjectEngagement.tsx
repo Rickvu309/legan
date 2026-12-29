@@ -5,6 +5,7 @@ import { documentMark } from '../../lib/documentMark.ts'
 import { followText } from '../../lib/files/followText.ts'
 import { openFilePreview } from '../../lib/files/FileView.tsx'
 import { KINDS, kindOf } from '../../lib/files/files.ts'
+import { dueFields } from '../../lib/issueFields.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -91,7 +92,7 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
         more={work.length > WORK_ROWS && <a href={hrefTo('/project/' + p.id + '?tab=issues')}>View all</a>}>
         {rows.length
           ? <div className="ws-pwork-list" role="list" style={keys}>
-            {rows.map(i => <IssueRow key={i.id} role="listitem" id={i.id} title={i.title} status={i.status} due={i.due ?? null} assignee={i.assignee} to={'/issue/' + i.id} />)}
+            {rows.map(i => <IssueRow key={i.id} role="listitem" id={i.id} title={i.title} status={i.status} due={dueFields(i).due} assignee={i.assignee} to={'/issue/' + i.id} />)}
           </div>
           : <p className="ws-psec-empty">Open issues for this project show up here</p>}
       </ProjectSection>
