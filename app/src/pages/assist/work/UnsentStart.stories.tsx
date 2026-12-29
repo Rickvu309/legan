@@ -495,7 +495,7 @@ export const IssueStartRefused: Story = {
   play: async ({ canvasElement }) => {
     const chat = await oneChat(canvasElement)
     const c = within(chat)
-    await expect(await c.findByText(NOT_READY)).toBeVisible()
+    await waitFor(() => expect(c.getByText(NOT_READY)).toBeVisible())
     await expect(c.getByText('Legan couldn’t start')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
     server.answer = started
@@ -537,7 +537,7 @@ export const IssueCommentStartRefused: Story = {
   play: async ({ canvasElement }) => {
     const chat = await oneChat(canvasElement)
     await expect(chat.closest('.iss-cm'), 'the chat is inside the comment').toHaveTextContent('@legan ' + COMMENT)
-    await expect(await within(chat).findByText(NOT_READY)).toBeVisible()
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
     server.answer = started
     await userEvent.click(within(chat).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(server.calls.map(call => call.requestId)).toEqual([REQUEST, REQUEST]))
