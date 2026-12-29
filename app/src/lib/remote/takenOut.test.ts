@@ -164,7 +164,7 @@ test('the memory reads the pictures of a document in the same way', () => {
 
 type Save = { requestId: string; baseRev: number; body: Data[]; undoes?: Record<string, string> }
 
-async function openDocument() {
+async function openDocument(keepaliveBytes?: number) {
   const text = { id: 'b0', type: 'p', text: 'Words' }
   const picture = (file: string) => ({ id: `b-${file}`, type: 'picture', file })
   let row = { data: { id: 'd', title: 'Plan', body: [text, picture('p1'), picture('p2')] } as Data, rev: 1 }
@@ -187,9 +187,11 @@ async function openDocument() {
   const store = { getState: () => state, update, subscribe: (fn: () => void) => { heard.add(fn); return () => heard.delete(fn) } }
   const client = createClient({ store: store as unknown as ClientOptions['store'], fetch, EventSource: Stream as unknown as ClientOptions['EventSource'], sleep: async () => {}, random: () => 0.5 })
   await client.start()
-  const save = async (_: string, input: unknown) => {
+  const early: boolean[] = []
+  const save = async (_: string, input: unknown, options?: { keepalive?: boolean }) => {
     const sent = input as Save
     saves.push(structuredClone(sent))
+    early.push(!!options?.keepalive)
     if (lost) {
       lost = false
       throw new ApiError({ status: 503, code: 'busy', message: 'Busy' })
@@ -204,10 +206,10 @@ async function openDocument() {
     tell()
     return { status: 'saved', rev: row.rev, version: { n: 1 } }
   }
-  const saver = createSaver({ client: client as unknown as SaverClient, api: { documents: { save } }, takenOut: createTakenOut(() => true), requestId: () => `save-${++turn}`, retries: [0], settleWithin: 20 })
+  const saver = createSaver({ client: client as unknown as SaverClient, api: { documents: { save } }, takenOut: createTakenOut(() => true), requestId: () => `save-${++turn}`, retries: [0], settleWithin: 20, ...(keepaliveBytes && { keepaliveBytes }) })
   const body = (...files: string[]) => update({ documents: state['documents']!.map(one => ({ ...one, body: [text, ...files.map(picture)] })) })
   const settle = async () => { await saver.flush('d'); await setImmediate() }
-  return { body, settle, saves, stop: () => saver.stop(), conflictOnce: () => { conflict = true }, loseOne: () => { lost = true } }
+  return { body, settle, saves, early, hide: () => saver.hide(), stop: () => saver.stop(), conflictOnce: () => { conflict = true }, loseOne: () => { lost = true } }
 }
 
 test('documents: a save that puts back pictures names each save that took one out', async () => {
@@ -244,4 +246,26 @@ test('documents: a picture taken out and put back before a save is sent names no
   await p.settle()
   assert.deepEqual(p.saves.map(one => one.undoes), [undefined])
   p.stop()
+})
+
+test('documents: a closing tab counts the note of the pictures too before it chooses how to send', async () => {
+  const measure = await openDocument()
+  measure.body()
+  await measure.settle()
+  measure.body('p1', 'p2')
+  await measure.hide()
+  const { undoes, ...rest } = measure.saves[1]!
+  assert.equal(Object.keys(undoes!).length, 2)
+  assert.deepEqual(measure.early, [false, true])
+  measure.stop()
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
+  for (const [limit, early] of [[bytes({ ...rest, undoes }), true], [bytes(rest) + 10, false]] as const) {
+    const p = await openDocument(limit)
+    p.body()
+    await p.settle()
+    p.body('p1', 'p2')
+    await p.hide()
+    assert.deepEqual([p.early.at(-1), Object.keys(p.saves.at(-1)!.undoes!).length], [early, 2])
+    p.stop()
+  }
 })

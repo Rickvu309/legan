@@ -711,13 +711,14 @@ export function createSaver({
       const input = replay && unanswered ? unanswered : draft
       const from = replay ? asking.get(id)?.held : held
       cancel(id)
-      const bytes = new TextEncoder().encode(JSON.stringify(input)).length
+      const whole = withUndoes(id, input)
+      const bytes = new TextEncoder().encode(JSON.stringify(whole)).length
       if (bytes > budget) {
         out.push(save(id).catch(() => null))
         continue
       }
       budget -= bytes
-      const sending = api.documents.save(id, withUndoes(id, input), { keepalive: true })
+      const sending = api.documents.save(id, whole, { keepalive: true })
       const run = finish(id, input, from, sending)
       beside(id, run)
       out.push(run.catch(() => null))
