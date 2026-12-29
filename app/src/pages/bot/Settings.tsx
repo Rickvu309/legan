@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { BotNoticeKind, BotNoticeMode, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, Toggle, toast } from '../../design-system/index.ts'
+import { useStore } from '../../lib/store.ts'
+import { mayConnect } from './welcome.ts'
 import { Facts } from './Facts.tsx'
 import { mayDo, useControls } from './controls.ts'
 import type { Source } from './conversation.ts'
@@ -158,20 +160,27 @@ export function Settings({ source, said, on, back, clear }: { source: Source; sa
         </div>
       </SettingsSection>
       <Facts source={source} said={said} on={on} />
-      <SettingsSection title="Connections">
-        <SettingsCard flush>
-          {CONNECTIONS.map(({ id, icon }) => (
-            <SettingsRow key={id} label={channelName(id)} icon={icon} to={`/bot/${id}`}>
-              <Text tone="muted">{now.connected[id] ? 'Connected' : 'Not connected'}</Text><Icon name="caretRight" />
-            </SettingsRow>
-          ))}
-        </SettingsCard>
-      </SettingsSection>
+      <Connections connected={now.connected} />
       {clear && <SettingsSection title="Conversation">
         <SettingsCard>
           <SettingsRow label="Delete conversation" description="Your issues stay, with the text you sent."><Button size="sm" onClick={clear}>Delete…</Button></SettingsRow>
         </SettingsCard>
       </SettingsSection>}
     </Stack>
+  )
+}
+
+function Connections({ connected }: Pick<BotNotices, 'connected'>) {
+  if (!useStore(mayConnect)) return null
+  return (
+    <SettingsSection title="Connections">
+      <SettingsCard flush>
+        {CONNECTIONS.map(({ id, icon }) => (
+          <SettingsRow key={id} label={channelName(id)} icon={icon} to={`/bot/${id}`}>
+            <Text tone="muted">{connected[id] ? 'Connected' : 'Not connected'}</Text><Icon name="caretRight" />
+          </SettingsRow>
+        ))}
+      </SettingsCard>
+    </SettingsSection>
   )
 }
