@@ -19,10 +19,23 @@ import { faultLines } from './codex-turn.mjs'
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
+function pathOf(address) {
+  try {
+    const path = decodeURIComponent(new URL(address, 'http://x').pathname)
+    return path.includes('\0') ? null : path
+  } catch {
+    return null
+  }
+}
+
 export function serveFiles() {
   let root = null
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    const path = pathOf(req.url)
+    if (path === null) {
+      res.writeHead(400)
+      return res.end('not an address')
+    }
     const truncated = path.startsWith('/truncated/')
     const file = join(root, truncated ? path.slice('/truncated'.length) : path)
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
