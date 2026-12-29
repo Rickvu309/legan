@@ -218,7 +218,7 @@ test('which agents a computer’s page and its accounts show, and how loud a mis
   const said = (id: 'codex' | 'grok', problem: string, on: Partial<Computer> = {}) => { const { tone, state } = problemState({ ...mac, ...on }, id, problem); return `${tone}: ${state}` }
   assert.deepEqual(['missing', 'unchecked', 'outdated', 'signed_out'].map(problem => said('grok', problem, linux)), ['neutral: Not installed', 'neutral: Not checked', 'pending: Needs an update', 'pending: Not signed in'])
   assert.deepEqual([said('codex', 'missing'), said('codex', 'missing', { status: 'offline' })], ['pending: Not installed', 'neutral: Not installed'])
-  assert.deepEqual([said('grok', 'missing', { os: 'Windows 11' }), said('codex', 'missing', { os: 'Windows 11' })], ['neutral: Not on Windows yet', 'pending: Not installed'])
+  assert.deepEqual([said('grok', 'missing', { os: 'Windows 11' }), said('codex', 'missing', { os: 'Windows 11' })], ['neutral: Linux only', 'pending: Not installed'])
 })
 
 test('the list of computers doesn’t call an agent ready whose sign-in can’t be used', () => {
@@ -245,7 +245,7 @@ test('a computer whose only agent has a sign-in that can’t be used is not read
   assert.deepEqual([mark([key]), mark([{ ...key, method: 'grok.com' }])], ['pending Not ready', 'pending Not ready'])
   assert.deepEqual([mark([]), mark([{ ...key, method: 'grok.com', state: 'ready' }]), mark([{ ...key, machine: 'another' }]), mark([key], [claude, grok])], ['review Online', 'review Online', 'review Online', 'review Online'])
   assert.equal(line({ agents: [grok] }, true, [key]), 'macOS 16.2, Claude Code not installed, Codex not installed, Grok Build can’t be used')
-  assert.equal(unusedSignIn(here, 'grok', [key])?.why, 'Legan uses Grok Build only with a grok.com account for now.')
+  assert.equal(unusedSignIn(here, 'grok', [key])?.why, 'Legan uses Grok Build only with a grok.com account.')
   assert.equal(unusedSignIn(here, 'grok', [{ ...key, method: 'grok.com', state: 'ready' }]), null)
   assert.equal(unusedSignIn({ ...mac, agents: [claude] }, 'claude', [{ ...key, agent: 'claude' }]), null)
 })
@@ -267,4 +267,16 @@ test('advice about a folder names the setting of the program it is about, and th
   assert.match(folderWords('claude', 'system_folder')!, /^A folder setting on that computer \(CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME\) .* If it is CLAUDE_CONFIG_DIR or CODEX_HOME, set it /)
   assert.match(folderWords('grok', 'legan_folder')!, /^LEGAN_HOME on that computer/)
   assert.deepEqual([folderWords('grok', 'own_folder'), folderWords('grok', 'system_folder'), folderWords('claude', 'signed_out')], [null, null, null])
+})
+
+test('a Mac keeps a quiet Grok Build detail and leaves it out of the list and sign-in help', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const here = { ...mac, agents: [claude, codex, { ...grok, problem: 'not_on_mac' }] }
+  const linux = { ...mac, id: 'linux', os: 'Ubuntu', agents: [grok] }
+  const quiet = { tone: 'neutral', state: 'Linux only' }
+  assert.deepEqual(problemState(here, 'grok', 'not_on_mac'), quiet)
+  assert.deepEqual(unreadyState(here, 'grok', null), quiet)
+  assert.equal(line(here, false), 'macOS 16.2, Claude Code and Codex ready')
+  assert.equal(firstShowing([here], 'grok'), undefined)
+  assert.equal(firstShowing([here, linux], 'grok'), linux)
 })

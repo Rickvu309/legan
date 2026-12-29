@@ -7,7 +7,7 @@ import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.t
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { useDates } from './dates.ts'
-import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, notHereYet, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
+import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -63,10 +63,11 @@ const run = (command: string) => <span className="pc-run"><CopyChip text={comman
 export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'status'>>, id: AgentId, through?: Account, unused?: ReturnType<typeof unusedSignIn>): Readiness {
   const { label, signIn, installUrl, install, update } = AGENTS[id]
   const agent = computer.agents?.find(a => a.id === id)
-  if (notHereYet(computer, id)) return { ok: false, text: `Legan doesn’t work with ${label} on Windows yet.` }
+  const { unsupported } = AGENTS[id].on(computer)
+  if (unsupported) return { ok: false, text: `Legan works with ${label} only on Linux.` }
   if ((!agent || agent.problem === 'missing') && !installUrl) return { ok: false, missing: true, text: <>{label} is not installed. To install it, run on that computer: {run(install)}</> }
   if (!agent || agent.problem === 'missing') return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
-  if (agent.problem && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }
+  if (agent.problem === 'signed_out' && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{installUrl ? `${label} needs an update.` : `${label} ${agent.version} is too old. Legan needs ${oldestFor(id, computer.os)} or newer.`} On that computer, run: {run(update)}</> }
   if (agent.problem === 'unchecked') return { ok: false, text: `Legan couldn’t check the sign-in of ${label}.${computer.status === 'offline' ? '' : ' It will look again.'}` }

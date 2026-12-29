@@ -16,6 +16,16 @@ const view = (changes: Partial<AgentAccount> | null, on: Partial<Computer> = {})
 const withProblem = (problem: string) => ({ agents: [{ ...computer.agents[0]!, problem }] })
 const KEY = { method: 'api_key', label: 'API key', plan: null }
 
+test('Grok Build account help distinguishes a Mac, a sandbox and an unknown problem', () => {
+  for (const [problem, state, help] of [['not_on_mac', 'Linux only', null], ['sandbox', 'Can’t start', 'fix_agent'], ['new_problem', 'Not ready', null]] as const) {
+    const on = { ...computer, agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, problem }] }
+    for (const own of [null, { ...account, agent: 'grok' as const, method: 'grok.com' }]) {
+      const shown = accountView(on, 'grok', own)
+      assert.deepEqual([shown.state, shown.help], [state, help])
+    }
+  }
+})
+
 test('each state has its word, its dot, its help and its one control', () => {
   const seen = (state: AgentAccountState, on: Partial<Computer> = {}) => {
     const v = view({ state }, on)
@@ -277,7 +287,7 @@ test('a sign-in that doesn’t say which account it is can’t be used, and an A
   const there = { ...computer, agents: [...computer.agents, grok] }
   const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'unknown' }
   const key: AgentAccount = { ...own, method: 'api_key', label: 'API key' }
-  const why = 'Legan uses Grok Build only with a grok.com account for now.'
+  const why = 'Legan uses Grok Build only with a grok.com account.'
   const seen = (one: AgentAccount, on: Partial<Computer> = {}) => { const { state, help, lines } = accountView({ ...there, ...on }, one.agent, one); return [state, help, lines] }
   assert.deepEqual(seen(key), ['Can’t be used', 'sign_in', ['API key', why]])
   assert.deepEqual(seen(own), ['Can’t be used', 'sign_in', ['grok.com account', 'Grok Build on Studio Mac doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.']])
