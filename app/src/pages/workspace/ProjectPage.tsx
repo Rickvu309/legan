@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Issue, Milestone, Project } from '../../../../shared/index.ts'
-import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, Tooltip, useCut, useHotkey } from '../../design-system/index.ts'
+import { copyWithToast, toast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, Tooltip, useCut, useHotkey } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
-import { uid, useStore } from '../../lib/store.ts'
+import { getState, uid, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -13,6 +13,7 @@ import { pageLink } from '../../lib/pageLink.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjectHistory, useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
 import { shortDate, toIso } from './kit/dates.ts'
+import { restoreMilestone } from './milestones.ts'
 import { cornersOf, dayNumber, isoOf, placeTicks } from './projectHistory.ts'
 import { PickButton } from './kit/pick.tsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.tsx'
@@ -64,6 +65,19 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
   const [date, setDate] = useState('')
   const ms = p.milestones || []
   const set = (next: Milestone[]) => setProject(p.id, { milestones: next })
+  const remove = (milestone: Milestone) => {
+    set(ms.filter(x => x.id !== milestone.id))
+    toast('Milestone removed', {
+      action: 'Undo', duration: 6000,
+      onAction: () => {
+        const project = getState().projects.find(x => x.id === p.id)
+        if (!project) return
+        const current = project.milestones ?? []
+        const restored = restoreMilestone(ms, milestone, current)
+        if (restored !== current) set(restored)
+      },
+    })
+  }
   const add = () => {
     if (name.trim()) set([...ms, { id: uid('m'), name: name.trim(), date, done: false, count: 0, total: 0 }])
     setName(''); setDate(''); setAdding(false)
@@ -81,7 +95,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
           <span className="ws-mcount">{m.total ? `${Math.round(m.count / m.total * 100)}% of ${m.total}` : ''}</span>
           <DateButton className="ws-mdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-          <button type="button" className="ws-mrm" aria-label={'Remove ' + m.name} onClick={() => set(ms.filter(x => x.id !== m.id))}><Icon name="close" /></button>
+          <button type="button" className="ws-mrm" aria-label={'Remove ' + m.name} onClick={() => remove(m)}><Icon name="close" /></button>
         </div>
       ))}
       {adding && (

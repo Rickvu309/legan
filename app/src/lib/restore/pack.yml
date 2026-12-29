@@ -1,0 +1,6 @@
+metadata:
+  purpose: Restore a removed list item beside its surviving neighbours.
+layer: platform
+public: [index.ts]
+dependencies: []
+max_public_names: 1
