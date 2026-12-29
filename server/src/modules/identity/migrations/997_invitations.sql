@@ -16,4 +16,4 @@ create unique index identity_invitations_open on identity_invitations(account_id
 create index identity_invitations_address on identity_invitations(email);
 create index identity_invitations_inviter on identity_invitations(inviter);
 create index identity_invitations_workspace on identity_invitations(account_id, id);
-create index identity_invitations_ended on identity_invitations(ended_at, id) where ended_at is not null;
+create index identity_invitations_ended on identity_invitations(coalesce(ended_at, expires_at), id);

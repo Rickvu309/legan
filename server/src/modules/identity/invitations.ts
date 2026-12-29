@@ -32,6 +32,12 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
      update identity_invitations set state = 'expired', ended_at = expires_at where id in (select id from due)`, [clock.now()],
   )).rowCount
 
+  const prune = async () => (await db.query(
+    `with old as (select id from identity_invitations where coalesce(ended_at, expires_at) < $1
+     order by coalesce(ended_at, expires_at), id limit 100 for update skip locked)
+     delete from identity_invitations where id in (select id from old)`, [new Date(clock.now().getTime() - 30 * DAY)],
+  )).rowCount
+
   let inviterName: Name = async () => null
   const openInvitations = ({ workspace, person }: Reader) => db.tx(async tx => {
     const [member] = (await tx.query<Person>('select role from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])).rows
@@ -129,7 +135,7 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
     })
 
     return {
-      send, forPerson, exportFor, expire, openInvitations,
+      send, forPerson, exportFor, expire, prune, openInvitations,
       answer: (actor: Reader, id: string, yes: boolean) => end(actor, id, yes ? 'accepted' : 'declined'),
       withdraw: (actor: Reader, id: string) => end(actor, id, 'withdrawn'),
     }
