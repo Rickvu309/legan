@@ -2380,7 +2380,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const given = new Set(run.inputs.map(f => f.path))
     for (const row of rows) {
       const handed = documentPaths(row.inputs)
+      const here = new Set([...row.result_files, ...row.inputs].map(file => file.path))
+      const isOfAnother = ({ path, textLater }: RunFile): boolean => {
+        const original = path.endsWith('.txt') ? path.slice(0, -4) : ''
+        const newer = found.get(original)
+        return (textLater || here.has(original)) && (given.has(original) || (!!newer && origins.get(newer) !== row.id))
+      }
       for (const file of [...row.result_files, ...row.inputs]) {
+        if (isOfAnother(file)) continue
         if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
         if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
         found.set(file.path, file)
