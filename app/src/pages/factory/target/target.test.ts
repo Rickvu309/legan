@@ -154,6 +154,25 @@ test('a person’s only computer is chosen when it can’t build either, so the 
   assert.deepEqual([choice, reason(alone, choice), usualTarget(alone, REPO, null)], [choose('desk', 'a-desk'), 'machine_offline', null])
 })
 
+test('after its computer was removed, Build offers another computer, or uses the one that is left', () => {
+  const GONE = { machine: 'gone', account: 'a-gone', model: null }
+  const has = computer('desk', 'Workstation', { repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [] }] })
+  const free = { 'a-desk': FINE }
+  const left = (computers: Computer[], accounts: AgentAccount[]) => facts({ computers: computers.map(({ id }) => ({ id, ...FINE, accounts: free })), accounts: free }, { computers, accounts })
+  const press = (from: Facts, saved: Choice | null) => {
+    const choice = saved ?? usualChoice(from, REPO, GONE)
+    const { blocked } = readTarget(from, REPO, choice)
+    return [choice.machine, blocked?.reason ?? 'builds', blocked?.fix.action?.does]
+  }
+  const alone = left([], [])
+  const other = left([has], [account('a-desk', 'desk')])
+  const signedOut = left([has], [])
+  for (const from of [alone, other, signedOut]) assert.deepEqual(press(from, GONE), ['gone', 'machine_revoked', 'choose_computer'])
+  assert.deepEqual(press(alone, null), [null, 'no_computers', 'add_computer'])
+  assert.deepEqual(press(other, null), ['desk', 'builds', undefined])
+  assert.deepEqual(press(signedOut, null), ['desk', 'no_accounts', 'open_computers'])
+})
+
 test('the last choice comes back, also when it can’t be used now, and what is gone from it is left out', () => {
   assert.deepEqual(usualChoice(facts({}), REPO, { ...choose('studio', 'a-desk'), model: 'sonnet' }), { ...choose('studio', 'a-desk'), model: 'sonnet' })
   assert.deepEqual(usualChoice(ONE, REPO, choose('desk', 'a-desk')), choose('desk', 'a-desk'))

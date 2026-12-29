@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, Computer, PullRequest, SpecRevision, WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../../shared/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
@@ -241,25 +242,39 @@ export const Refused: Story = { ...failed('push_refused', 'GitHub refused the pu
 
 export const Moved: Story = {
   ...failed('branch_moved', 'The branch has other commits.'),
-  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again',
+  name: 'Delivery failed: someone changed the branch, so deliver again after removing it, or build again once an account is connected',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText(/The new build needs its own review\./)).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeVisible()
-    await expect(canvas.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
+    await waitFor(() => expect(getRoute().path, 'without an account, it opens the computer').toBe('/factory/invoices/settings/computers/mach-studio'))
+    await waitFor(() => expect(canvas.getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible())
+    await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
   },
 }
 
 export const ComputerRemoved: Story = {
-  ...failed('machine_revoked', '“Studio Mac” is no longer linked to Legan.'),
-  name: 'Delivery failed: the computer was removed, so delivering again is not offered',
+  ...page('/work-order/WO-1', { setup: () => {
+    setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'machine_revoked', error: '“Studio Mac” is no longer linked to Legan.', endedAt: ago(2) } })()
+    update(s => ({
+      computers: s.computers!.map(one => ({ ...one, id: 'mach-desk', name: 'Workstation', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] })),
+      agentAccounts: [{ id: 'acc-2', machine: 'mach-desk', agent: 'claude', method: 'subscription', plan: 'Max', label: 'l…h@kestrel.example', state: 'ready', connectedAt: ago(900), checkedAt: null, expiresAt: null }],
+      workOrders: s.workOrders!.map(one => ({ ...one, target: { machine: 'mach-studio', account: 'acc-1', model: null } })),
+    }))
+  } }),
+  name: 'Delivery failed: the computer was removed, so delivering again is not offered and Build again offers another computer',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByText('Studio Mac was removed')).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'Deliver again' })).toBeNull()
-    await expect(canvas.getByText('No Claude Code or Codex account is connected yet.')).toBeVisible()
+    await expect(canvas.getByText('The computer you chose was removed from Legan.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: 'Build again' }))
-    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+    const menu = within(await screen.findByRole('menu', { name: 'Computer' }))
+    await waitFor(() => expect(menu.getByText('Workstation')).toBeVisible())
+    await expect(menu.queryByText('Studio Mac')).toBeNull()
+    await expect(getState().workAttempts, 'nothing was built').toHaveLength(1)
   },
 }
 

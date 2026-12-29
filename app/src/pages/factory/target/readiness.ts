@@ -112,7 +112,7 @@ function accountRow(asked: Asked): ReadyRow {
   const { facts, choice, state: { account, computer } } = asked
   if (!facts.accounts.length && !account) {
     const blocked = noAccounts(computer?.computer)
-    return row('account', 'fix', 'None connected', fixOf(blocked, blocked.fix.command ? 'Sign in' : 'Open Computers', choice.machine))
+    return row('account', 'fix', 'None connected', fixOf(blocked, blocked.fix.command ? 'Sign in' : 'Open Computers', computer?.computer.id ?? null))
   }
   if (!choice.account) return row('account', 'fix', 'Not chosen', { verb: 'Choose', does: 'choose_account' })
   const blocked = accountBlock(asked)

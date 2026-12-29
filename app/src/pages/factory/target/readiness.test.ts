@@ -250,6 +250,11 @@ test('a removed computer offers Choose another in the readiness list', () => {
   assert.deepEqual(rows.find(one => one.id === 'computer')?.fix, { verb: 'Choose another', does: 'choose_computer' })
 })
 
+test('with no account, Open Computers never leads to the page of a computer that was removed', () => {
+  const fix = (machine: string | null) => read({ facts: { accounts: [] }, choice: { machine, account: null, model: null } }).rows.find(one => one.id === 'account')?.fix
+  for (const [machine, opens] of [['gone', null], [null, null], ['m1', 'm1']] as const) assert.deepEqual(fix(machine), { verb: 'Open Computers', does: 'open_computers', machine: opens, at: undefined }, String(machine))
+})
+
 test('a Grok Build account can’t build yet, whatever its sign-in says, and the other agents’ accounts stay good', () => {
   const at = (more: Partial<AgentAccount>, block: WorkBlock['reason'] | null = null) => read({ computer: { agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }, block, about: 'account', facts: { accounts: [account({ agent: 'grok', method: 'grok.com', state: 'unknown', ...more })] } })
   for (const block of [null, 'machine_offline', 'account_unnamed'] as const) {
