@@ -83,14 +83,14 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     '/sync/mutations',
     takesUpTo(LIMITS.requestBytes, `Send at most ${LIMITS.requestBytes} bytes at once.`, 'request_too_large'),
     async c => {
-      const accountId = await requireAccount(c)
+      const writer = await requireReader(c)
       const raw = (await c.req.json()) as { mutations?: unknown }
       if (Array.isArray(raw?.mutations) && raw.mutations.length > LIMITS.mutationsPerBatch) {
         throw new HttpError(413, 'too_many_mutations', `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`)
       }
       const body = MutationBody.parse(raw)
       try {
-        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[])
+        const results = await ws.mutateInParts(writer, body.mutations as Mutation[])
         if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
         return c.json({ results })
       } catch (error) {
