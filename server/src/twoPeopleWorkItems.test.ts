@@ -418,3 +418,35 @@ test('an older reviewer list can stay through a title edit but must be valid whe
   assert.equal(saved?.data['title'], 'New title')
   assert.deepEqual(saved?.data['reviewers'], ['first'])
 })
+
+for (const [index, { name }] of s.ways.entries()) {
+  test(`a number already used by a readable item gives a conflict even after deletion, ${name}`, async () => {
+    const setup = await workItems()
+    const { send } = setup.ways[index]!
+    const id = 'OPS-1'
+    const make = (who: Person, title: string) => setup.change('put', 'issues', id, item({ team: 'studio', creator: who.accountId, title }), { baseRev: 0 })
+    const [first] = await send(setup.member, [make(setup.member, 'First')])
+    assert.ok(first?.status === 'applied')
+    for (const deleted of [false, true]) {
+      if (deleted) {
+        const [gone] = await send(setup.member, [setup.change('delete', 'issues', id)])
+        assert.equal(gone?.status, 'applied')
+      }
+      const record: typeof first.record = deleted ? { collection: 'issues', id, rev: 2, deleted: true, data: null } : first.record
+      for (const who of [setup.colleague, setup.owner, setup.member]) {
+        const write = make(who, 'Second')
+        assert.deepEqual(await send(who, [write]), [{ mutationId: write.mutationId, status: 'conflict', record }])
+        assert.deepEqual(await setup.stored('issues', id), deleted ? null : first.record)
+      }
+    }
+  })
+
+  test(`an old revision conflicts before a change of creator or a move to a closed team, ${name}`, async () => {
+    const { send } = s.ways[index]!
+    const id = await holds({ team: 'studio', creator: member.accountId })
+    const record = await stored('issues', id)
+    const writes = [{ creator: owner.accountId }, { team: 'quiet' }].map(data => change('patch', 'issues', id, data, { baseRev: 0 }))
+    assert.deepEqual(await send(owner, writes), writes.map(({ mutationId }) => ({ mutationId, status: 'conflict', record })))
+    assert.deepEqual(await stored('issues', id), record)
+  })
+}

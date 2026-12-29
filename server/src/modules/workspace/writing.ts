@@ -97,7 +97,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
       rule: async (m, stored) => {
-        if (stored.row?.deleted && m.op !== 'put' && (isRuled(m.collection) || isItem(m.collection))) return { refused: 'not_found' }
+        if (stored.row?.deleted && m.op !== 'put' && isRuled(m.collection)) return { refused: 'not_found' }
         if (isItem(m.collection)) return itemRule(m, stored)
         if (documents && m.collection === DOCUMENTS) return documents.rule(m, stored)
         return holdsOwnKinds(m.collection) && role !== 'Owner' && !isOwn(m, reader.person) ? { refused: 'not_found' } : { m }

@@ -390,3 +390,15 @@ for (const { name, send } of s.ways) {
     assert.deepEqual(await send(member, [write]), [{ mutationId: write.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' }])
   })
 }
+
+for (const { name, send } of s.ways) test(`a reader with an old copy gets a conflict before an edit to another person’s comment, ${name}`, async () => {
+  const id = await said({ team: 'studio' }, member.accountId)
+  const original = await stored('activity', id)
+  for (const deleted of [false, true]) {
+    if (deleted) await store('activity', id, null)
+    const record = deleted ? { collection: 'activity', id, rev: 2, deleted: true, data: null } : original
+    const write = change('patch', 'activity', id, { text: 'Changed' }, { baseRev: deleted ? 1 : 0 })
+    assert.deepEqual(await send(colleague, [write]), [{ mutationId: write.mutationId, status: 'conflict', record }])
+    assert.deepEqual(await stored('activity', id), deleted ? null : original)
+  }
+})

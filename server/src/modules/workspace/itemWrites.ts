@@ -170,6 +170,8 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     const issue = m.collection === ISSUES_COLLECTION
     if (row && (!before || !(issue ? await reads(person, before) : await open(before['issue'])))) return missing
     if (!issue && before && !absent(before['document']) && !await canReadDocument(before['document'])) return missing
+    if (row && m.baseRev !== undefined && m.baseRev !== row.rev) return { conflict: true }
+    if (row?.deleted && m.op !== 'put') return missing
     if (!issue && before && (row?.deleted || m.op === 'delete')) {
       const who = before['who']
       const removable = before['kind'] === 'comment' && who !== 'legan' && (actor.mine(who) || (actor.moderator && (who || received(before))))
