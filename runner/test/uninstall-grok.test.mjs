@@ -2,10 +2,11 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
+import { bootOf, startOf } from '../family.mjs'
 import { onlyMadeUp } from './installer.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
@@ -21,6 +22,7 @@ legan_stop_hub() { legan_say 'the hub is stopped'; }
 legan_service_of_another() { return 1; }
 legan_stop_service() { legan_say 'the service is stopped'; }
 legan_forget() { :; }
+legan_hidden_grok() { return 1; }
 `
 const ID = '0b9f1c1e-2a3b-4c5d-8e9f-0123456789ab'
 const RUN = `runs/12-${ID}`
@@ -163,6 +165,75 @@ for (const program of ['keeper.mjs', 'cli.mjs']) test(`uninstall waits for work 
   await ended
   assert.match(here.uninstall(), /gone too/)
   assert.equal(existsSync(here.at('legan')), false)
+})
+
+const HASH = 'a1b2c3d4'.repeat(4)
+const mark = first => ID.replace('0b', first)
+const noteOf = (pid, started = startOf(pid), boot = bootOf(), kind = 'check') => JSON.stringify({ kind, pid, started, boot })
+const NEVER = 2 ** 30
+
+for (const where of ['me/.legan', 'apart']) test(`uninstall takes only the notes whose process has ended, with Legan in ${where}`, UNIX, async t => {
+  const here = computer(t, where)
+  const notes = `me/.legan/grok/in-use/${HASH}`
+  const others = where === 'apart' ? [...KEPT.map(path => `me/.legan/grok/${path}`), 'me/.legan/runner.json', 'me/.legan/tasks/a.txt'] : []
+  const write = (name, text, old) => {
+    here.put(`${notes}/${name}`)
+    writeFileSync(here.at(`${notes}/${name}`), text)
+    if (old) utimesSync(here.at(`${notes}/${name}`), new Date(Date.now() - 200_000), new Date(Date.now() - 200_000))
+  }
+  here.put(...others)
+  const carrier = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000); console.log("on")'], { env: { PATH: process.env.PATH, LEGAN_KEPT: mark('2b') }, stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => carrier.kill('SIGKILL'))
+  await once(carrier.stdout, 'data')
+  const living = { [mark('1b')]: noteOf(process.pid), [mark('2b')]: noteOf(NEVER, 'gone'), [mark('3b')]: 'half', [`${mark('4b')}.half`]: '{' }
+  const foreign = ['notes.txt', mark('1b').toUpperCase()]
+  for (const [name, text] of Object.entries(living)) write(name, text)
+  for (const [first, kind] of [['ab', 'ask'], ['bb', 'run'], ['cb', 'later']]) {
+    living[mark(first)] = noteOf(process.pid, undefined, undefined, kind)
+    write(mark(first), living[mark(first)], true)
+  }
+  for (const name of foreign) write(name, 'mine', true)
+  write(mark('5b'), noteOf(NEVER, 'gone'))
+  write(mark('6b'), noteOf(process.pid, 'another start'))
+  write(mark('7b'), noteOf(process.pid, startOf(process.pid), 'another boot'))
+  write(mark('8b'), 'half', true)
+  write(`${mark('9b')}.half`, '{', true)
+  here.uninstall()
+  assert.deepEqual(readdirSync(here.at(notes)).sort(), [...Object.keys(living), ...foreign].sort())
+  here.same(...others)
+  carrier.kill('SIGKILL')
+  await once(carrier, 'exit')
+  for (const name of [mark('1b'), mark('ab'), mark('bb'), mark('cb'), mark('3b'), `${mark('4b')}.half`, ...foreign]) rmSync(here.at(`${notes}/${name}`))
+  mkdirSync(here.at(where), { recursive: true })
+  here.uninstall()
+  assert.equal(existsSync(here.at('me/.legan/grok/in-use')), false)
+  here.same(...others)
+  assert.equal(existsSync(here.at('me/.legan')), where === 'apart')
+})
+
+test('uninstall leaves a note while it can’t tell whether its program still runs', { skip: process.platform !== 'linux' && 'a Mac shows the marks of its programs' }, t => {
+  const here = computer(t, 'me/.legan')
+  const [unsure, restarted] = [mark('1b'), mark('2b')].map(name => `me/.legan/grok/in-use/${HASH}/${name}`)
+  here.put(unsure, restarted)
+  writeFileSync(here.at(unsure), noteOf(NEVER, 'gone'))
+  writeFileSync(here.at(restarted), noteOf(NEVER, 'gone', 'another boot'))
+  here.uninstall({}, 'legan_hidden_grok() { return 0; }')
+  assert.deepEqual([existsSync(here.at(unsure)), existsSync(here.at(restarted))], [true, false])
+  here.uninstall()
+  assert.equal(existsSync(here.at(unsure)), false)
+})
+
+test('uninstall follows no link to a note or to a folder of notes', UNIX, t => {
+  for (const place of ['in-use', `in-use/${HASH}`, `in-use/${HASH}/${ID}`]) {
+    const here = computer(t, 'me/.legan')
+    const [inside, own] = [`away/${HASH}/${ID}`, `away/${ID}`]
+    here.put(inside, own)
+    for (const path of [inside, own]) writeFileSync(here.at(path), noteOf(NEVER, 'gone'))
+    mkdirSync(dirname(here.at(`me/.legan/grok/${place}`)), { recursive: true })
+    symlinkSync(here.at(place.endsWith(ID) ? own : 'away'), here.at(`me/.legan/grok/${place}`))
+    here.uninstall()
+    for (const path of [inside, own]) assert.ok(existsSync(here.at(path)), place)
+  }
 })
 
 test('uninstall does not wait for the work of another Legan', UNIX, async t => {

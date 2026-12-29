@@ -564,6 +564,8 @@ legan_names() {
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
     grok) printf '%s' '^checked\.json(\.[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp)?$' ;;
     grok/runs) printf '%s' '^[0-9]+-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
+    grok/in-use) printf '%s' '^[0-9a-f]{32}$' ;;
+    grok/in-use/notes) printf '%s' '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.half)?$' ;;
     grok/conversations|grok/used) printf '%s' '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
     node/link) printf '%s' "/runtime/node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner/link) printf '%s' "/runner/$version\$" ;;
@@ -631,6 +633,77 @@ legan_grok_kept() {
     done
   done
   return 1
+}
+
+legan_boot() {
+  if [ "$LEGAN_OS" = linux ]; then cat /proc/sys/kernel/random/boot_id 2>/dev/null || true
+  else /usr/sbin/sysctl -n kern.bootsessionuuid 2>/dev/null || true
+  fi
+}
+
+legan_start_of() {
+  local said
+  if [ "$LEGAN_OS" = linux ]; then
+    said=$(cat "/proc/$1/stat" 2>/dev/null) || return 0
+    printf '%s %s' "$(legan_boot)" "$(printf '%s' "${said##*)}" | awk '{ print $20 }')"
+  else
+    env -i PATH=/bin:/usr/bin TZ=UTC LC_ALL=C /bin/ps -o lstart= -p "$1" 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true
+  fi
+}
+
+legan_hidden_grok() {
+  local one said
+  for one in /proc/[0-9]*; do
+    if [ -r "$one/environ" ]; then continue; fi
+    said=''
+    { read -r said <"$one/comm"; } 2>/dev/null || true
+    case "$said" in *grok*) return 0 ;; esac
+  done
+  return 1
+}
+
+legan_mark_is_gone() {
+  local all
+  if [ "$LEGAN_OS" = darwin ]; then
+    all=$(/bin/ps -A -Eww -o command= 2>/dev/null) || return 1
+    case " ${all//$'\n'/ } " in *" LEGAN_KEPT=$1 "*) return 1 ;; esac
+    return 0
+  fi
+  if ! printf 'a\0b\0' | grep -qzxF b 2>/dev/null; then return 1; fi
+  if [ -n "$(grep -slzxF "LEGAN_KEPT=$1" /proc/[0-9]*/environ 2>/dev/null || true)" ]; then return 1; fi
+  ! legan_hidden_grok
+}
+
+legan_note_ended() {
+  local text boot now form='^\{"kind":"([a-z]+)","pid":([0-9]+),"started":"([^"]+)","boot":"([^"]+)"\}$'
+  text=$(head -c 1000 "$1" 2>/dev/null || true)
+  if ! [[ "$text" =~ $form ]] || [[ "$1" == *.half ]]; then
+    [ -n "$(find "$1" -mmin +1 -print 2>/dev/null || true)" ]
+    return
+  fi
+  local pid="${BASH_REMATCH[2]}" started="${BASH_REMATCH[3]}" noted="${BASH_REMATCH[4]}"
+  boot=$(legan_boot)
+  if [ -z "$boot" ]; then return 1; fi
+  if [ "$boot" != "$noted" ]; then return 0; fi
+  now=$(legan_start_of "$pid")
+  if [ "$now" = "$started" ]; then return 1; fi
+  if [ -z "$now" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
+  legan_mark_is_gone "${1##*/}"
+}
+
+legan_drop_notes() {
+  local all="$HOME/.legan/grok/in-use" folder note
+  for folder in "$HOME/.legan" "$HOME/.legan/grok" "$all"; do
+    if ! legan_real_folder "$folder"; then return 0; fi
+  done
+  for folder in "$all"/*; do
+    if ! legan_real_folder "$folder" || ! legan_named "${folder##*/}" grok/in-use; then continue; fi
+    for note in "$folder"/*; do
+      if [ -f "$note" ] && [ ! -L "$note" ] && legan_named "${note##*/}" grok/in-use/notes && legan_note_ended "$note"; then rm -f "$note"; fi
+    done
+    legan_drop_empty "$folder"
+  done
+  legan_drop_empty "$all"
 }
 
 legan_still_works() {
@@ -774,7 +847,7 @@ legan_is_own() {
       done
       return 0
       ;;
-    hub/usage|grok/runs|grok/conversations|grok/used) legan_real_folder "$entry"; return ;;
+    hub/usage|grok/runs|grok/conversations|grok/used|grok/in-use) legan_real_folder "$entry"; return ;;
     runner/current) legan_own_link "$entry" runner/link; return ;;
   esac
   if legan_real_folder "$entry"; then
@@ -874,8 +947,13 @@ legan_uninstall() {
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
   for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
-  if [ "$grok" = yes ]; then
-    if legan_work_ended; then legan_drop_own grok; else grok=busy; fi
+  if [ "$grok" = yes ] || legan_real_folder "$LEGAN_HOME/grok/in-use"; then
+    if legan_work_ended; then
+      legan_drop_notes
+      legan_drop_own grok
+    else grok=busy
+    fi
+  else legan_drop_notes
   fi
   legan_drop_folders "$LEGAN_HOME" setup
   legan_drop_files "$LEGAN_HOME" .
