@@ -71,7 +71,7 @@ Without a working sandbox, no command runs at all. Claude Code can then only edi
 A check can still reach servers that run on the same computer, such as a local database. On Linux, only a command that runs with the internet can.
 </Callout>
 
-The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
+The copy holds the commit a build starts from. That is the newest commit of your default branch. An attempt after a review starts from the files you reviewed, if they are still on that computer, and its copy also holds the commit that those files were built on. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
 
 ## Your own Claude Code settings
 
