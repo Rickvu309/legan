@@ -1,20 +1,22 @@
 import { createPublicKey, verify } from 'node:crypto'
 import { isVersion } from './restart.mjs'
+import pkg from './package.json' with { type: 'json' }
 
-const pins = []
+const pins = pkg.runnerKeys ?? []
 export const pinned = pins.length > 0
 
-export function verifyList(bytes, envelope, version) {
+export function verifyList(bytes, envelope, version, trusted = pins) {
   const message = Buffer.concat([Buffer.from('legan-runner-list-v1\n'), bytes])
   const { signatures } = JSON.parse(envelope)
-  if (!Array.isArray(signatures) || !pins.some(({ key, spki }) => {
+  if (!Array.isArray(signatures) || !trusted.some(({ key, spki }) => {
     const publicKey = createPublicKey({ key: Buffer.from(spki, 'base64'), format: 'der', type: 'spki' })
     return publicKey.asymmetricKeyType === 'ed25519' && signatures.some(entry =>
       entry?.key === key && typeof entry.signature === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(entry.signature) &&
       verify(null, message, publicKey, Buffer.from(entry.signature, 'base64')))
   })) throw new Error('The release could not be confirmed.')
   const list = JSON.parse(bytes)
-  if (list.format !== 1 || !isVersion(version) || list.version !== version || !isVersion(list.node?.version) ||
+  if (list.format !== 1) throw new Error('unsupported format')
+  if (!isVersion(version) || list.version !== version || !isVersion(list.node?.version) ||
       !Array.isArray(list.files)) throw new Error('Unexpected release list.')
   const names = new Set()
   for (const { path, size, sha256 } of list.files) {

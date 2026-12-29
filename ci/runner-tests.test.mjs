@@ -15,7 +15,7 @@ test('the parts of the runner tests hold every file once, whatever the platform 
   const files = testFiles()
   assert.ok(files.length > 50)
   for (const platform of ['linux', 'win32', 'darwin']) {
-    for (const count of [1, 2, 3, 4]) {
+    for (const count of [1, 2, 3, 4, 6]) {
       const divided = parts(files, count, platform)
       assert.equal(divided.length, count)
       assert.deepEqual(divided.flat().sort(), files, `${platform} in ${count}`)

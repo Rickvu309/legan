@@ -197,4 +197,6 @@ export function inputPaths(names: readonly string[]): string[] {
   })
 }
 
+export const retryLine = (url: string): string => `\n\nTry it again: ${url}`
+
 export const withLink = (text: string, address: string): string => `${text}\n\nOpen it: ${address}`

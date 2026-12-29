@@ -69,7 +69,10 @@ export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
-const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>): Record<string, unknown> => content
+const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>, kind: Entry['kind']): Record<string, unknown> => {
+  if (kind === 'notice') delete content['to']
+  return content
+}
 
 export const entryOf = (row: EntryRow): Entry => ({
   id: row.id,
@@ -81,7 +84,7 @@ export const entryOf = (row: EntryRow): Entry => ({
   channel: row.channel,
   itemId: row.item_id,
   text: row.text,
-  content: shownIn(row.content),
+  content: shownIn(row.content, row.kind),
   reason: row.reason,
   heldBack: row.held_back,
   belongsTo: row.belongs_to,
@@ -157,10 +160,10 @@ export async function readEntries(db: Queryable, accountId: AccountId, ids: read
   return rows.map(entryOf)
 }
 
-export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null> {
+export async function byRef(db: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; key: string; itemId: string | null } | null> {
   if (!refs.length) return null
-  const { rows } = await db.query<{ id: string; itemId: string | null }>(
-    'select id, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
+  const { rows } = await db.query<{ id: string; key: string; itemId: string | null }>(
+    'select id, key, item_id as "itemId" from bot_entries where refs && $2::text[] and account_id = $1 order by at desc, seq desc limit 1',
     [accountId, refs],
   )
   return rows[0] ?? null
@@ -175,7 +178,7 @@ export const repliedTo = (entry: string, to: string): string => `coalesce(${to},
 
 export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
-  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'notice' && { to: accountId }), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
   const made = await tx.query<{ id: string }>(
     `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)

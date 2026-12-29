@@ -182,7 +182,7 @@ const samples: Partial<Record<string, ReactNode>> = {
     <PropertyRow icon={<PriorityIcon priority="high" />}>High</PropertyRow>
   </Stack>,
   Rail: <Window part="Rail" />,
-  SettingsSection: <SettingsRow label="Alerts" control={<Toggle checked />} compact />,
+  SettingsSection: <SettingsRow label="Alerts" control={<Toggle checked />} size="sm" />,
   Sidebar: <Window part="Sidebar" />,
   Timeline: <Window part="Timeline" />,
   WorkSessionItem: <WorkSessionItem title="Review" status="done" subtitle="Merged" />,

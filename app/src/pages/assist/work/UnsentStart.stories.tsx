@@ -227,6 +227,18 @@ async function waitForFirst(canvasElement: HTMLElement) {
   await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
 }
 
+export const UnsentStartStoppingEdit = unsentStory('Discard stays available while an edited start is stopping', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  await userEvent.type(box(canvasElement), 'Include the totals.{Enter}')
+  await waitFor(() => expect(server.calls).toHaveLength(2))
+  await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+  await c.findByText('Stopping…', { selector: '.ses-status *' })
+  await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
+})
+
 export const UnsentStartWaitsForFirst = unsentStory('An edited start keeps the reply while waiting for the first message', undefined, ({ canvasElement }) => waitForFirst(canvasElement))
 
 export const UnsentStartWaitUndone = unsentStory('Undo restores the reply and keeps waiting for the first message', undefined, async ({ canvasElement }) => {

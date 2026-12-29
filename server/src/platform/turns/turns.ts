@@ -1,8 +1,8 @@
 type Room = { isThere: () => boolean; take: () => void; ask: () => void }
 export type TurnOptions<Line extends string> = { line: Line; account: string; until?: number; signal?: AbortSignal; room?: Room }
 
-type LineRules = { atOnce?: number; othersFirst?: number; waiting?: number; waitingEach?: number; waitMs?: number }
-type Limits<Line extends string> = { atOnce: number; lines: Record<Line, LineRules> }
+type LineRules<Line extends string> = { atOnce?: number; othersFirst?: number; whenWaiting?: { line: Line; othersFirst: number }; waiting?: number; waitingEach?: number; waitMs?: number }
+type Limits<Line extends string> = { atOnce: number; lines: Record<Line, LineRules<NoInfer<Line>>> }
 type Entrant = { go: () => void; room: Room | undefined }
 type Waiting = Map<string, { own: Entrant[]; passedOver: number }>
 type InTurn<Line extends string> = <T>(work: (keepPlace: (until: Promise<unknown>) => void) => Promise<T>, options: TurnOptions<Line>) => Promise<T>
@@ -15,7 +15,7 @@ export function createTurns<Line extends string>(limits: () => Limits<Line>, ref
   type Entry = (typeof lines)[number]
   let working = 0
 
-  const rulesOf = ({ name }: Entry): LineRules => limits().lines[name]
+  const rulesOf = ({ name }: Entry): LineRules<Line> => limits().lines[name]
   const isFree = (line: Entry) => working < limits().atOnce && line.working < (rulesOf(line).atOnce ?? Infinity)
   const inLine = ({ waiting }: Entry) => [...waiting.values()].reduce((sum, { own }) => sum + own.length, 0)
 
@@ -60,7 +60,11 @@ export function createTurns<Line extends string>(limits: () => Limits<Line>, ref
 
   function first(): Entry | undefined {
     const ready = lines.filter(line => line.waiting.size > 0 && isFree(line))
-    return ready.findLast(line => line.passed >= (rulesOf(line).othersFirst ?? Infinity)) ?? ready[0]
+    return ready.findLast(line => {
+      const { othersFirst, whenWaiting } = rulesOf(line)
+      const longer = whenWaiting && lines.some(each => each.name === whenWaiting.line && each.waiting.size > 0)
+      return line.passed >= (longer ? whenWaiting.othersFirst : othersFirst ?? Infinity)
+    }) ?? ready[0]
   }
 
   function over(line: Entry, account: string) {
