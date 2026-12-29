@@ -20,6 +20,17 @@ const TARGET = `${SERVICE}:443`
 
 const listening = (t, server, at = { host: '127.0.0.1', port: 0 }) => new Promise(done => server.listen(at, () => { t.after(() => { server.closeAllConnections?.(); server.close() }); done(server.address().port) }))
 const saying = (t, words) => listening(t, plain(socket => { socket.on('error', () => {}); socket.end(words) }))
+const neighbours = async (t, one, other) => {
+  for (let turn = 0; turn < 50; turn += 1) {
+    const port = await saying(t, one)
+    const beside = plain(socket => { socket.on('error', () => {}); socket.end(other) })
+    if (await new Promise(done => beside.once('error', () => done(false)).listen(port + 1, '127.0.0.1', () => done(true)))) {
+      t.after(() => beside.close())
+      return [port, port + 1]
+    }
+  }
+  throw new Error('No two free ports beside each other.')
+}
 const to = port => async () => { const socket = connect(port, '127.0.0.1'); await new Promise((done, failed) => socket.once('connect', done).once('error', failed)); return socket }
 const said = async socket => { let text = ''; for await (const part of socket) text += part; return text }
 
@@ -204,7 +215,8 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
 })
 
 test('from inside the wall only the service and the ports of this run can be reached', WALL, async t => {
-  const [service, given, beside] = [await saying(t, 'the service'), await saying(t, 'the tools'), await saying(t, 'beside')]
+  const service = await saying(t, 'the service')
+  const [given, beside] = await neighbours(t, 'the tools', 'beside')
   let ended = 0
   const { run } = await walled(t, { ports: [given], reach: to(service), onSignInEnded: () => { ended += 1 } })
   const result = await run(`return { service: await out('${TARGET}'), renewal: await out('auth.x.ai:443'), other: await out('example.com:443'), past: await out('127.0.0.1:${beside}'), given: await heard(${given}), beside: await heard(${beside}), internet: await heard(443, '1.1.1.1'), early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS, proxies: Object.keys(process.env).filter(name => /proxy/i.test(name)).sort() }`)
