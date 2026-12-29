@@ -39,7 +39,17 @@ const widths = new Map<HTMLTextAreaElement, number>()
 const fittedAhead = new Set<HTMLTextAreaElement>()
 let observer: ResizeObserver | null = null
 
+function placesAround(fields: HTMLTextAreaElement[]) {
+  const places = new Map<Element, number>()
+  for (const field of fields) {
+    if (!field.style.height) continue
+    for (let at = field.parentElement; at && !places.has(at); at = at.parentElement) places.set(at, at.scrollTop)
+  }
+  return [...places].filter(([, top]) => top > 0)
+}
+
 function fit(fields: HTMLTextAreaElement[]) {
+  const places = placesAround(fields)
   const overflows = fields.map(field => field.style.overflow)
   for (const field of fields) {
     field.style.height = 'auto'
@@ -50,6 +60,7 @@ function fit(fields: HTMLTextAreaElement[]) {
     field.style.height = heights[i] + 'px'
     field.style.overflow = overflows[i]!
   })
+  for (const [at, top] of places) at.scrollTop = top
 }
 
 function fitWithNewFields(field: HTMLTextAreaElement) {
