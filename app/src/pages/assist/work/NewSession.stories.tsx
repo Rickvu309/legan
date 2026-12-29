@@ -429,12 +429,24 @@ export const WorkHomeIssueBusy: Story = {
     const input = c.getByRole('textbox', { name: 'Message Legan' })
     await expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveAttribute('placeholder', 'Draft a follow-up for ADV-84')
     await userEvent.type(input, 'Use the March list too{Enter}')
-    await expect(input).toHaveValue('Use the March list too')
-    await expect(screen.queryByText(/Send this when it finishes/)).toBeNull()
-    await expect(getRoute().path).toBe('/workbench')
-    await userEvent.clear(input)
-    await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
     await waitFor(() => expect(getRoute().path).toBe('/workbench/recipients'))
+    await waitFor(() => expect(within(canvasElement).getByDisplayValue('Use the March list too')).toBeVisible())
+    await expect(getState().composerDrafts?.['work']).toBeUndefined()
+  },
+}
+
+export const WorkHomeIssueBusyDraftKept: Story = {
+  ...WorkHomeIssueBusy,
+  name: 'Work home, a follow-up stays in New chat when the chat already has a draft',
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    saveDraft('session:recipients', 'Ask Lan first')
+    await userEvent.click(c.getByRole('radio', { name: 'Code' }))
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Use the March list too')
+    await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
+    await waitFor(() => expect(within(canvasElement).getByDisplayValue('Ask Lan first')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('This chat already has a draft, so your follow-up stays in New chat.')).toBeVisible())
+    await expect(getState().composerDrafts?.['work']).toBe('Use the March list too')
   },
 }
 
