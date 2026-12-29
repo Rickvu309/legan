@@ -4,8 +4,8 @@ const CONTENT = ['title', 'description', 'status', 'priority', 'assignee', 'labe
 const isClosed = (issue: Issue): boolean => issue.status === 'done' || issue.status === 'canceled'
 
 export function withDemoTimes(before: Issue, next: Issue, now: string): Issue {
-  const { finishedAt: _finishedAt, changedAt, ...issue } = next
-  const finishedAt = !isClosed(next) ? undefined : isClosed(before) ? before.finishedAt : now
+  const { finishedAt: sent, changedAt, ...issue } = next
+  const finishedAt = !isClosed(next) ? undefined : isClosed(before) ? before.finishedAt : sent && sent !== before.finishedAt ? sent : now
   const lastChange = CONTENT.some(field => before[field] !== next[field]) ? now : changedAt
   return { ...issue, ...(finishedAt && { finishedAt }), ...(lastChange && { changedAt: lastChange }) }
 }

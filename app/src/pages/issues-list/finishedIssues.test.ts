@@ -5,12 +5,13 @@ import type { Issue } from '../../../../shared/index.ts'
 
 const hooks = registerHooks({
   load(url, context, next) {
-    if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: "export { findsIn } from './foundations/fold.ts'; export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = [], formatDate = String, toast = () => {}" }
+    if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: "export { findsIn } from './foundations/fold.ts'; export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = [], formatDate = String, toast = (_, { onAction }) => { globalThis.undoShown = onAction }" }
     return next(url, context)
   },
 })
-const { visibleIssues } = await import('./model.ts')
+const { moveToGroup, visibleIssues } = await import('./model.ts')
 const { getState, insert, patch, update } = await import('../../lib/store.ts')
+const { seed } = await import('../../data/seed.ts')
 hooks.deregister()
 
 const issue = (id: string, more: Partial<Issue> = {}): Issue => ({ id, team: 'fin', title: id, status: 'done', priority: 'none', assignee: null, creator: null, labels: [], ...more })
@@ -53,4 +54,12 @@ test('without a server the page writes when an issue was finished and last chang
   assert.deepEqual([get('A').finishedAt, get('A').changedAt], [now, now])
   patch('issues', 'A', { status: 'todo' })
   assert.equal('finishedAt' in get('A'), false)
+})
+
+test('Undo of several reopened issues gives each the time it was finished', () => {
+  update({ ...seed(), issues: [issue('A', { finishedAt: onDay(2, 3) }), issue('B', { finishedAt: onDay(2, 5) }), issue('C')] })
+  moveToGroup(['A', 'B', 'C'], 'status', 'todo')
+  assert.deepEqual(getState().issues.map(i => i.finishedAt), [undefined, undefined, undefined])
+  ;(globalThis as unknown as { undoShown: () => void }).undoShown()
+  assert.deepEqual(getState().issues.map(i => [i.status, i.finishedAt]), [['done', onDay(2, 3)], ['done', onDay(2, 5)], ['done', new Date().toISOString()]])
 })

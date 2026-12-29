@@ -36,7 +36,7 @@ export type Issue = {
   created?: string
   createdAt?: string
   changedAt?: string
-  finishedAt?: string
+  finishedAt?: string | null
   draft?: boolean
   drafts?: IssueDraftRef[]
   reviewers?: IssueReviewer[]
