@@ -65,8 +65,8 @@ async function connected(t: TestContext) {
     const { error } = (await res.json()) as { error?: { code: string; message: string } }
     return { status: res.status, code: error?.code ?? null, text: error?.message ?? null }
   }
-  const signIn = async () => (await computers.signIns(platform.db, accountId))[0]
-  const place = async () => sourceFacts(await computers.list(accountId), await computers.signIns(platform.db, accountId)).places[0]
+  const signIn = async (agent = 'grok') => (await computers.signIns(platform.db, accountId)).find(one => one.agent === agent)
+  const place = async () => sourceFacts(await computers.list(accountId), await computers.signIns(platform.db, accountId)).places.find(({ agent }) => agent === 'grok')
   const issue = async (caller = machineId) => platform.db.tx(async tx => computers.grants.issue(tx, { run: newId('run'), owner: accountId, startedBy: accountId, caller, account: await id() }))
   const granted = async () => {
     const issued = await issue()
@@ -290,7 +290,7 @@ test('work with Codex goes on when its sign-in no longer says which account it i
   await s.poll([CODEX], program)
   await s.poll([{ ...CODEX, fingerprint: null }], program)
   assert.deepEqual(await s.ended(), [])
-  assert.equal((await s.signIn())?.refusal, null)
+  assert.equal((await s.signIn('codex'))?.refusal, null)
 })
 
 test('a sign-in that says later which account it is connects once and asks nobody, also when it was known before', async t => {
