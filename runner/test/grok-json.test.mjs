@@ -108,7 +108,7 @@ test('when the counts per model are all zero and the answer names a total, the t
 })
 
 test('every end other than the end of a turn is a failure with a sentence, also when the program exits well', () => {
-  for (const [reason, said] of [['cancelled', /stopped before it finished/], ['max_tokens', /got too long/], ['max_turn_requests', /steps/], ['refusal', /declined/], ['something_new', /something_new/]]) {
+  for (const [reason, said] of [['cancelled', /stopped before it finished/], ['max_tokens', /got too long/], ['max_turn_requests', /steps/], ['refusal', /declined/], ['something_new', /for a reason Legan doesn’t know/]]) {
     const failed = last([text('Half'), end(reason)])
     assert.equal(failed.type, 'failed', reason)
     assert.match(failed.error, said)
