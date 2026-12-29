@@ -99,3 +99,8 @@ test('a painted slide shows the words on it', () => {
   const words = (html: string) => (html.includes('data-line') ? ['My own words'] : [])
   assert.deepEqual(textLeft(deviceWith({ 'legan.drafts.documents.acct_1.1-2-3': { d: { requestId: 'r', baseRev: 1, content: { slides } } } }), 'acct_1', words).map(({ text }) => text), ['Survey\nMy own words'])
 })
+
+test('text kept under newer text of the same field is listed too', () => {
+  const composerDrafts = { 'factory:field:projects:p1:name': JSON.stringify({ mine: 'Website', base: 'Their site', under: { mine: 'Shop', base: 'Old site' } }) }
+  assert.deepEqual(textLeft(deviceWith({ 'legan.drafts.acct_1': { composerDrafts } }), 'acct_1').map(({ text }) => text), ['Website\nShop'])
+})

@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
 import { Button, DatePopover, Input, toast, usePopover } from '../../../design-system/index.ts'
-import { saveDraft } from '../../../lib/drafts.ts'
 import { todayISO } from '../../../lib/issueFields.ts'
 import { useKeptField } from '../../../lib/keptField/keptField.ts'
 import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
@@ -16,18 +15,19 @@ export function PhaseName({ phase, phases }: FieldProps) {
   const [problem, setProblem] = useState('')
   const taken = useRef('')
   const note = useId()
+  const drop = useRef(field.forget)
+  useEffect(() => { drop.current = field.forget })
   useEffect(() => () => {
     if (!taken.current) return
-    saveDraft(field.key, '')
+    drop.current()
     toast(`“${taken.current}” is taken. Not renamed.`, { tone: 'error' })
-  }, [field.key])
+  }, [])
   const forget = () => {
     field.forget()
     setProblem('')
     taken.current = ''
   }
   const save = () => {
-    if (!field.typed) return
     const name = field.text.trim()
     if (name && name !== phase.name && nameTaken(phases, phase.id, name)) {
       taken.current = name

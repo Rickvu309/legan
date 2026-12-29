@@ -280,3 +280,62 @@ test('a draft hidden after reload shows again when the saved phase name returns 
   key('row', 'Enter')
   assert.deepEqual([saved('row'), page.reviews, drafts()], ['Ship', [], {}])
 })
+
+const reviewOf = (place: Place, base: string, mine: string) => [...(place === 'name' || place === 'summary' ? ['projects', 'p', place] : ['factoryPhases', 'one', 'name']), base, mine]
+const hide = (place: Place, text = 'Ship') => {
+  type(place, text)
+  setSaved(place, 'Theirs')
+  reload()
+}
+const keeps = (text: string) => Object.values(drafts()).some(one => one.includes(text))
+
+for (const place of ALL) {
+  test(`${place}: Escape keeps a hidden draft`, () => {
+    hide(place)
+    key(place, 'Escape')
+    assert.deepEqual([saved(place), keeps('Ship')], ['Theirs', true])
+    reload()
+    leave(place)
+    assert.deepEqual([page.reviews, drafts()], [[reviewOf(place, 'Build', 'Ship')], {}])
+  })
+
+  test(`${place}: typing anew asks once about a hidden draft and saves the new text`, () => {
+    hide(place)
+    for (const text of ['N', 'Ne', 'New']) type(place, text)
+    assert.equal(shown(place), 'New')
+    leave(place)
+    assert.deepEqual([page.reviews, saved(place), drafts()], [[reviewOf(place, 'Build', 'Ship')], 'New', {}])
+  })
+
+  test(`${place}: typing anew keeps a hidden draft while nothing can be asked`, () => {
+    page.connected = false
+    hide(place)
+    type(place, 'New')
+    assert.deepEqual([shown(place), keeps('Ship')], ['New', true])
+    reload()
+    assert.deepEqual([shown(place), keeps('Ship')], ['New', true])
+    leave(place)
+    assert.deepEqual([saved(place), keeps('Ship')], ['New', true])
+    reload()
+    page.connected = true
+    leave(place)
+    assert.deepEqual([page.reviews, saved(place), drafts()], [[reviewOf(place, 'Build', 'Ship')], 'New', {}])
+  })
+
+  test(`${place}: Escape takes back only the new text while nothing can be asked`, () => {
+    page.connected = false
+    hide(place)
+    type(place, 'New')
+    key(place, 'Escape')
+    assert.deepEqual([saved(place), keeps('New'), keeps('Ship')], ['Theirs', false, true])
+  })
+}
+
+test('a hidden draft stays when the new name is taken and the field goes', () => {
+  page.connected = false
+  hide('popover')
+  type('popover', 'Launch')
+  leave('popover')
+  close()
+  assert.deepEqual([saved('popover'), keeps('Launch'), keeps('Ship'), page.toasts.map(one => one.said)], ['Theirs', false, true, ['“Launch” is taken. Not renamed.']])
+})

@@ -367,6 +367,22 @@ for (const [key, field] of [['factoryPhases', 'name'], ['projects', 'name'], ['p
     again.close()
   })
 
+  test(`${key} ${field}: the review stays when the same person saves newer text, also after a reload`, async () => {
+    const server = makeServer()
+    server.put(key, { id: 'item', [field]: 'Current' })
+    const browser = makeBrowser()
+    const page = await openPage(server, browser)
+    page.client.reviewField(key, 'item', field, 'Original', 'Mine')
+    page.change(key, 'item', { [field]: 'New' })
+    await turn()
+    assert.equal(server.get(key, 'item')?.[field], 'New')
+    page.close()
+    const again = await openPage(server, browser)
+    await turn()
+    assert.deepEqual(again.questions().map(q => [q.mine[field], q.theirs?.[field]]), [['Mine', 'New']])
+    again.close()
+  })
+
   test(`${key} ${field}: a change saved offline meets a newer value on reconnect`, async () => {
     const server = makeServer()
     server.put(key, { id: 'item', [field]: 'Original' })
