@@ -58,6 +58,10 @@ test('a notice opens the item with a button, and only failed work can be tried a
   const { rows } = await c.s.platform.db.query<{ row: string }>('select s::text as row from channels_sends s')
   assert.ok(rows.length && rows.every(({ row }) => !row.includes(failed.again.slice(0, 22))))
 
+  for (const updates of [2, 3]) {
+    await c.s.platform.db.query('update channels_telegram_bots set updates = $1', [updates])
+    assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'], `a bot registered as ${updates}`)
+  }
   await c.s.platform.db.query('update channels_telegram_bots set updates = 1')
   assert.deepEqual((await c.fails()).buttons, [OPEN], 'without presses only the link is there')
 })

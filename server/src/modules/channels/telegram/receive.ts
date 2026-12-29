@@ -105,6 +105,28 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
   return { decision: { status: chat ? 'processed' : 'accepted', reason: null, accountId, kind, continuesItemId } }
 }
 
+const wordsOf = (message: Classified): string | null => {
+  if (message.kind === 'new') return `/new ${message.text}`
+  if (message.kind === 'document') return message.isNew ? `/new ${message.text}` : message.text
+  return message.kind === 'text' || message.kind === 'reply' ? message.text : null
+}
+
+async function sayEdited(tx: Tx, platform: Platform, conversation: BotHandle, hook: Hook, m: TelegramMessage): Promise<void> {
+  const { accountId, botId } = hook
+  const words = wordsOf(classify(m, hook.username))
+  const entry = words === null ? null : await conversation.byRef(tx, accountId, [telegramRef(botId, m.chat.id, m.message_id)])
+  if (!entry) return
+  const { rows } = await tx.query<{ message: Classified | null }>(
+    `select payload->'message' as message from channels_inbound
+     where account_id = $1 and text_deleted_at is null and (id = $2 or album = (select album from channels_inbound where account_id = $1 and id = $2))
+       and payload->>'botId' = $3 and payload->>'chatId' = $4 and payload->>'messageId' = $5 limit 1`,
+    [accountId, entry.key, String(botId), String(m.chat.id), String(m.message_id)],
+  )
+  const before = rows[0]?.message ? wordsOf(rows[0].message) : null
+  if (before === null || before === words) return
+  await platform.outbox.add(tx, SAY_TOPIC, `${botId}:${m.chat.id}:edited:${m.message_id}`, { accountId, botId, chatId: m.chat.id, what: 'edited', replyTo: m.message_id } satisfies Say)
+}
+
 export class RaceLost extends Error {}
 
 export async function receiveTelegram(platform: Platform, conversation: BotHandle, hook: Hook, update: TelegramUpdate): Promise<Stored> {
@@ -136,6 +158,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)
     const result = await storeInbound(tx, conversation, { channel: 'telegram', sourceId: `${hook.botId}:${update.update_id}`, rawFileKey: null, payload, receivedAt: platform.clock.now(), album }, decision, heard && { ...heard, origin })
     if (result.stored && effect && !(await effect(tx))) throw new RaceLost('The chat was linked at the same moment.')
+    if (result.stored && update.edited && isOwner(hook, update.edited)) await sayEdited(tx, platform, conversation, hook, update.edited)
     if (result.stored && decision.accountId) {
       if (decision.status === 'processed' || (route === 'needs_claude' && decision.kind === 'text')) await conversation.hear(tx, decision.accountId, result.id, route, writtenAt)
       else if (decision.status === 'accepted') await conversation.hear(tx, decision.accountId, result.id, 'work', writtenAt)

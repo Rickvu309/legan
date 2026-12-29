@@ -36,7 +36,7 @@ export type TelegramApi = {
   setMyCommands(commands: ReadonlyArray<{ command: string; description: string }>): Promise<void>
 }
 
-export const ALLOWED_UPDATES: readonly string[] = ['message', 'callback_query']
+export const ALLOWED_UPDATES: readonly string[] = ['message', 'edited_message', 'callback_query']
 
 type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: unknown } }
 
