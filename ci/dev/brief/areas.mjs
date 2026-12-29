@@ -28,7 +28,7 @@ export const AREAS = [
     ui: true,
     read: [...APP_RULES, 'app/src/design-system/README.md#Add a part', 'app/src/design-system/README.md#Verify'],
     find: UI_FIND,
-    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: UI_PROVE,
   },
   {
@@ -37,7 +37,7 @@ export const AREAS = [
     ui: true,
     read: [...APP_RULES, 'app/src/pages/README.md#Your area', 'app/src/pages/README.md#Routes (all areas link with these)', 'ci/AGENTS.md#Proving a change'],
     find: UI_FIND,
-    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: [...UI_PROVE, 'node ci/dev.mjs remote journey <name>'],
   },
   {
@@ -53,7 +53,7 @@ export const AREAS = [
       'ci/AGENTS.md#Proving a change',
     ],
     find: ['npx ts-packwerk context server/src/modules/<name>', 'npx ts-packwerk door server/src/modules/<name>'],
-    check: ["node --test 'src/modules/<name>/**/*.test.ts' (in server/)", 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ["node --test 'src/modules/<name>/**/*.test.ts' (in server/)", 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: ['node ci/dev.mjs remote server <test file>', 'node ci/dev.mjs remote journey <name>', 'node ci/dev.mjs new migration <module> <name>'],
   },
   {
@@ -61,7 +61,7 @@ export const AREAS = [
     paths: ['ci/', '.github/'],
     read: ['ci/AGENTS.md#Landing a change', 'ci/AGENTS.md#Checks', 'ci/AGENTS.md#Boundaries'],
     find: [],
-    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: ['node ci/dev.mjs remote <lane>'],
   },
   {
@@ -69,7 +69,7 @@ export const AREAS = [
     paths: ['site/'],
     read: ['site/README.md#What it serves', 'site/README.md#Build', 'site/README.md#Check', 'ci/AGENTS.md#Boundaries', 'ci/AGENTS.md#Proving a change'],
     find: [],
-    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['node --test <changed .test.mjs>', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: ['node ci/dev.mjs remote site', 'node ci/dev.mjs remote journey <name>'],
   },
   {
@@ -77,7 +77,7 @@ export const AREAS = [
     paths: ['runner/'],
     read: ['runner/README.md#Legan runner', 'ci/AGENTS.md#Proving a change'],
     find: [],
-    check: ['bun run test (in runner/)', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['bun run test (in runner/)', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: ['node ci/dev.mjs remote runner', 'node ci/dev.mjs remote journey connect-computer'],
   },
   {
@@ -86,7 +86,7 @@ export const AREAS = [
     ui: true,
     read: ['cli/README.md#LeganDsCli'],
     find: UI_FIND,
-    check: ['bun run --cwd cli test', 'node ci/run.mjs quick', 'node ci/run.mjs changed'],
+    check: ['bun run --cwd cli test', 'node ci/run.mjs quick', 'node ci/dev.mjs remote <lane>'],
     prove: ['node ci/dev.mjs remote cli'],
   },
   {
@@ -94,7 +94,7 @@ export const AREAS = [
     paths: ['.agents/', '.claude/'],
     read: ['ci/AGENTS.md#Boundaries'],
     find: [],
-    check: ['node --test .agents/skills/<skill>/bin/*.test.mjs', 'node ci/run.mjs changed'],
+    check: ['node --test .agents/skills/<skill>/bin/*.test.mjs', 'node ci/run.mjs quick'],
     prove: [],
   },
 ]
