@@ -1,4 +1,4 @@
-import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { Channels, Standard } from './channel.ts'
@@ -6,26 +6,28 @@ import { lookAtQuiet } from './late.ts'
 import type { InboundClaim } from './queue.ts'
 import { ENDED_BY } from './steps.ts'
 
-export type Settled = { is: 'thanks' | 'stop' } | { is: 'how_far'; run: string | null }
+export type Shown = { isShown?: true }
+
+export type Settled = { is: 'thanks' | 'stop' | 'nothing_runs' } | { is: 'how_far'; run: string | null }
 
 type Message = Standard<unknown>
 
+const isShown = (file: Message['attachments'][number] & Shown): boolean => file.isShown === true
+
 const UNDER_WAY = new Set(['queued', 'running', 'stopping'])
 
-export function createShortReplies({ platform, conversation, channels, work }: { platform: Pick<Platform, 'db' | 'outbox'>; conversation: Pick<BotHandle, 'shortReply'>; channels: Channels; work: Pick<RunsHandle, 'latestForIssue' | 'going' | 'stopTogether'> }) {
-  const { db } = platform
-
+export function createShortReplies({ platform, conversation, channels, work }: { platform: Pick<Platform, 'outbox'>; conversation: Pick<BotHandle, 'shortReply'>; channels: Channels; work: Pick<RunsHandle, 'latestForIssue' | 'stopTogether'> }) {
   function meantBy(claim: InboundClaim, m: Message): ReturnType<BotHandle['shortReply']> {
     const { adapter } = channels.of(claim.channel)
-    if (claim.kind === 'step' || claim.album.length || m.attachments.length || m.tooLarge || (adapter.chats && m.origin !== 'own')) return null
+    if (claim.kind === 'step' || claim.album.length || m.attachments.some(file => !isShown(file)) || m.tooLarge || (adapter.chats && m.origin !== 'own')) return null
     if (!conversation.shortReply(m.text.split('\n').find(line => line.trim()) ?? '')) return null
     const meant = conversation.shortReply(adapter.ownWords(claim.payload))
-    return meant === 'stop' && adapter.chats ? null : meant
+    return meant === 'stop' ? (adapter.chats ? null : meant) : m.attachments.length ? null : meant
   }
 
-  async function startedOn(q: Queryable, accountId: AccountId, itemId: string, tx?: Tx): Promise<RunId[]> {
-    const { rows } = await q.query<{ run_id: string }>('select run_id from channels_runs where account_id = $1 and work_item_id = $2 order by created_at desc', [accountId, itemId])
-    const newest = await work.latestForIssue(accountId, itemId, { startedBy: accountId, ...(tx && { tx }) })
+  async function startedOn(tx: Tx, accountId: AccountId, itemId: string): Promise<RunId[]> {
+    const { rows } = await tx.query<{ run_id: string }>('select run_id from channels_runs where account_id = $1 and work_item_id = $2 order by created_at desc', [accountId, itemId])
+    const newest = await work.latestForIssue(accountId, itemId, { startedBy: accountId, tx })
     return [...new Set([...rows.map(row => row.run_id), ...(newest?.runId ? [newest.runId] : [])])] as RunId[]
   }
 
@@ -35,7 +37,7 @@ export function createShortReplies({ platform, conversation, channels, work }: {
          select id from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and run_id is null and seq < (select seq from channels_inbound where id = $3) order by seq for update)`,
       [accountId, itemId, id],
     )
-    const together = await work.stopTogether(tx, accountId, await startedOn(tx, accountId, itemId, tx), () => true)
+    const together = await work.stopTogether(tx, accountId, await startedOn(tx, accountId, itemId), () => true)
     if (!waited && !together.length) return false
     await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, together.map(({ asked }) => asked), id])
     await tx.query("update channels_inbound set outcome = coalesce(outcome, '{}') || jsonb_build_object('stopped', id) where id = $1", [id])
@@ -51,17 +53,14 @@ export function createShortReplies({ platform, conversation, channels, work }: {
     if (own?.begun) return null
     const latest = await work.latestForIssue(claim.accountId, itemId, { tx })
     if (latest?.state === 'waiting_input') return null
-    if (meant === 'stop') return (await stop(tx, claim, itemId)) ? { is: 'stop' } : null
+    if (meant === 'stop') return (await stop(tx, claim, itemId)) ? { is: 'stop' } : { is: 'nothing_runs' }
     if (meant === 'thanks') return { is: 'thanks' }
     if (UNDER_WAY.has(String(latest?.state))) return { is: 'how_far', run: latest?.runId ?? null }
     const { rowCount } = await tx.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and status <> 'failed' limit 1", [claim.accountId, itemId])
     return rowCount ? { is: 'how_far', run: null } : null
   }
 
-  async function isNoRepeat(claim: InboundClaim, m: Message, itemId: string): Promise<boolean> {
-    const meant = meantBy(claim, m)
-    return meant === 'thanks' || (meant === 'stop' && (await work.going(claim.accountId, await startedOn(db, claim.accountId, itemId))).length > 0)
-  }
+  const isNoRepeat = (claim: InboundClaim, m: Message): boolean => ['thanks', 'stop'].includes(String(meantBy(claim, m)))
 
   return { settle, isNoRepeat }
 }

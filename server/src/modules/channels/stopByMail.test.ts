@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { settleAll } from './testing/chatting.ts'
 import { mailing, MINUTE } from './testing/mailing.ts'
+import { sendEmail } from './testing/support.ts'
 
 type Mailing = Awaited<ReturnType<typeof mailing>>
 
 const OPENS = /\n\nOpen ISS-1 in Legan: \S+$/
 const STOPPED = 'Stopped ISS-1 (Hợp đồng thuê). Reply with what to do next.'
+const NOTHING = 'Nothing is running on ISS-1 (Hợp đồng thuê). Reply with what to do next.'
+const STOPS = /^stopp(?:ed|ing)$/
 
 const replyTo = (c: Mailing, item = 'ISS-1') => c.s.handle.replyAddress(c.accountId, item)
 const told = (c: Mailing) => c.mails.map(mail => mail.text.replace(OPENS, ''))
@@ -64,18 +67,60 @@ test('a mail that says stop leaves the work of another issue alone', async t => 
   assert.deepEqual((await c.computer.claim()).map(next => next.id), [])
 })
 
-test('stop with more words, and stop when nothing runs, stay requests', async t => {
+test('stop with more words stays a request', async t => {
   const c = await mailing(t)
   const run = await c.started()
-  const to = await replyTo(c)
-  await c.post('m2', 'Stop at clause 4.', { to })
+  await c.post('m2', 'Stop at clause 4.', { to: await replyTo(c) })
   assert.equal(await stateOf(c, run), 'running')
   await c.finish(run)
-  const next = await c.claimed()
-  assert.equal((await c.seen(next)).message, 'Stop at clause 4.')
-  await c.finish(next)
+  assert.equal((await c.seen(await c.claimed())).message, 'Stop at clause 4.')
+})
+
+test('stop by mail when nothing runs starts nothing and says so, each time', async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  const before = c.mails.length
+  const to = await replyTo(c)
+  await c.post('m2', 'Stop', { to })
   await c.post('m3', 'Stop', { to })
-  assert.equal((await c.seen(await c.claimed())).message, 'Stop')
+  assert.deepEqual((await c.computer.claim()).map(next => next.id), [])
+  assert.deepEqual(told(c).slice(before), [NOTHING, NOTHING])
+  await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  await c.post('m4', 'Stop', { to })
+  assert.equal(c.mails.at(-1)?.text.split('\n')[0], 'Nothing is running on one of your issues. Open Legan to see it.')
+})
+
+test('the same stop sent again by mail once the work has stopped starts nothing', async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  await c.post('m2', 'Stop', { to: await replyTo(c) })
+  await c.computer.events(run, [{ seq: 1, type: 'stopped' }])
+  await settleAll(c.s)
+  c.clock.advance(MINUTE)
+  await c.post('m3', 'Stop', { to: await replyTo(c) })
+  assert.deepEqual((await c.computer.claim()).map(next => next.id), [])
+  assert.equal(told(c).at(-1), NOTHING)
+})
+
+test('stop by mail with the logo of a signature stops the work', async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  const to = String(await replyTo(c))
+  const raw = [
+    'Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn', 'From: An <an@khachhang.vn>', `To: ${to}`, 'Subject: Re: Hợp đồng thuê', 'Message-ID: <logo@khachhang.vn>', 'MIME-Version: 1.0',
+    'Content-Type: multipart/related; boundary=b', '', '--b', 'Content-Type: text/plain; charset=utf-8', '', 'Stop\r\n\r\n-- \r\nAn\r\n[cid:logo1]',
+    '--b', 'Content-Type: image/png', 'Content-ID: <logo1>', 'Content-Disposition: inline; filename="image001.png"', 'Content-Transfer-Encoding: base64', '', 'iVBORw0KGgo=', '--b--', '',
+  ].join('\r\n')
+  await sendEmail(c.s, Buffer.from(raw), { to, from: 'an@khachhang.vn' })
+  await settleAll(c.s)
+  assert.match(await stateOf(c, run), STOPS)
+})
+
+test('stop with a file that was attached stays a request', async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  await c.post('m2', 'Stop', { to: await replyTo(c), file: 'coc.txt' })
+  assert.equal(await stateOf(c, run), 'running')
 })
 
 test('stop in answer to a question is the answer', async t => {

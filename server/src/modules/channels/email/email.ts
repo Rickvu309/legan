@@ -210,7 +210,7 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
   })
 }
 
-export type MailFiles = { files: { filename: string | null; body: Uint8Array }[]; total: number }
+export type MailFiles = { files: { filename: string | null; body: Uint8Array; isShown?: true }[]; total: number }
 
 const MAX_FILES = 20
 
@@ -218,7 +218,7 @@ export async function mailFiles(raw: Uint8Array): Promise<MailFiles> {
   const mail = await PostalMime.parse(raw, HOW)
   const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
   return {
-    files: kept.slice(0, MAX_FILES).map(({ filename, content }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content) })),
+    files: kept.slice(0, MAX_FILES).map(({ filename, content, contentId, disposition, mimeType }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content), ...(disposition === 'inline' && contentId && mimeType.startsWith('image/') && { isShown: true as const }) })),
     total: kept.length,
   }
 }

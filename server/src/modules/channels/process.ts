@@ -306,7 +306,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { tooLarge } = m
     const regular = adapter.repeats === 'always' || m.attachments.length > 0
     const repeat = !tooLarge && (regular || (continued && adapter.repliesByMessage)) ? await repeatOf(claim, m, continued, !regular) : null
-    if (repeat && !(await shortReplies.isNoRepeat(claim, m, repeat))) return finishRepeat(claim, repeat)
+    if (repeat && !shortReplies.isNoRepeat(claim, m)) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
     if (!placed || (!placed.bare && !(await db.tx(tx => isAllThere(platform, tx, claim))))) {
@@ -316,6 +316,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { itemId, joined, instead, created, bare, quiet, settled } = placed
     if (settled) {
       if (settled.is === 'how_far') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: true, blockedBy: settled.run, created, quiet: true }, notes)
+      else if (settled.is === 'nothing_runs') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created, quiet: true }, [])
       else {
         if (settled.is === 'stop') await db.tx(tx => platform.outbox.add(tx, NOTICE_TOPIC, claim.id, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created } satisfies Notice))
         await queue.finishInbound(claim, itemId)
