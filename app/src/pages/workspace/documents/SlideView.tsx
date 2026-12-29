@@ -9,7 +9,7 @@ import type { DocumentLanguage } from './documentLanguage.ts'
 import { cellItems, cellKey, cellKeyDown, cellPaste, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, isEstimate, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
 import { pastedPoints, withPoints, withoutPoints } from './slidePaste.ts'
-import { pointsMore, rowsMore, rowsOff } from './tableEdits.ts'
+import { counted, pointsMore, rowsMore, rowsOff } from './tableEdits.ts'
 import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
 const DESIGN_WIDTH = 1280
@@ -216,7 +216,7 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
     const pasted = withPoints(lines, at, from, to, points)
     write(pasted.lines)
     focus(at + points.length - 1, points.at(-1)!.length)
-    undo.current = toast(`Pasted ${points.length} points`, { replaceKey: 'dk-points-paste', action: 'Undo', onAction: () => {
+    undo.current = toast(`Pasted ${counted(points.length, 'point')}`, { replaceKey: 'dk-points-paste', action: 'Undo', onAction: () => {
       const back = withoutPoints(latest.current.text.split('\n'), at, pasted.added, was)
       if (back) latest.current.onChange!(back.join('\n'))
       else toast('These points changed again, so they stay as they are.', { replaceKey: 'dk-points-paste' })

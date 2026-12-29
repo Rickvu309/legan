@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentProps } fro
 import type { SlideTable } from '../../../../../shared/index.ts'
 import { toast, type Menu } from '../../../design-system/index.ts'
 import {
-  canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
+  canAddColumn, canAddRow, counted, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
 } from './tableEdits.ts'
 import { pastedCells, withCells, withoutCells } from './slidePaste.ts'
 import { enterAddsNoLine } from './oneLineKeys.ts'
@@ -12,8 +12,6 @@ type KeyPress = Parameters<typeof enterAddsNoLine>[0]
 
 export const cellKey = (row: number, column: number) => `${row},${column}`
 const focusCell = (slide: string | undefined, key: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`.dk-canvas-wrap [data-table="${slide}"] [data-cell="${key}"]`)?.focus())
-
-const cellsOf = (n: number) => `${n} ${n === 1 ? 'cell' : 'cells'}`
 
 let structure = 0
 let pending: ReturnType<typeof toast>
@@ -45,7 +43,7 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
       if (!cells) return false
       const { table: next, kept, cut } = withCells(table, cells, row, column)
       write(next, row, column)
-      undoable(cut ? `${cellsOf(cut)} didn’t fit` : `Pasted ${cellsOf(kept)}`,
+      undoable(cut ? `${counted(cut, 'cell')} didn’t fit` : `Pasted ${counted(kept, 'cell')}`,
         () => write(withoutCells(latest(), next, table), row, column))
       return true
     },

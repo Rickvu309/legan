@@ -42,6 +42,9 @@ test('a deleted row or column goes back with its cells into the table as it is n
 test('rows past a slide read as one row or many', () => {
   assert.equal(edits.rowsMore(1), '+1 row')
   assert.equal(edits.rowsMore(4), '+4 rows')
+  assert.deepEqual([edits.rowsMore(1200), edits.pointsMore(1200), edits.pointsMore(1)], ['+1,200 rows', '+1,200 points', '+1 point'])
+  assert.deepEqual([edits.counted(249950, 'cell'), edits.counted(1, 'cell'), edits.counted(5000, 'row')], ['249,950 cells', '1 cell', '5,000 rows'])
+  assert.deepEqual([edits.rowsOver(1200), edits.rowsMove(1200)], ['1,200 rows aren’t on this slide.', 'Move 1,200 rows to a new slide'])
   assert.equal(edits.rowsOver(1), '1 row isn’t on this slide.')
   assert.equal(edits.rowsOver(3), '3 rows aren’t on this slide.')
 })

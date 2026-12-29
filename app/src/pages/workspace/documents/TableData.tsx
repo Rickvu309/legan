@@ -2,9 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { ActionMenu, Button, Icon } from '../../../design-system/index.ts'
 import type { Slide, SlideTable } from '../../../../../shared/index.ts'
 import { columnItems, rowItems, useTableActions } from './tableActions.ts'
-import { canAddColumn, canAddRow, rowsMove, rowsOver } from './tableEdits.ts'
-
-const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+import { canAddColumn, canAddRow, counted, rowsMove, rowsOver } from './tableEdits.ts'
 
 function useFocusedCell() {
   const [at, setAt] = useState({ row: 0, column: 0 })
