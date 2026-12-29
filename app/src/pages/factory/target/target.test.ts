@@ -88,6 +88,12 @@ test('a computer whose Legan is too old for one agent names that agent, and lead
   assert.deepEqual([found.says, found.fix], ['Legan on Workstation is too old to build with Codex.', explainBlock(block('runner_outdated', 'account').block, {}).fix])
 })
 
+test('an account that the server refuses because the person never chose its agent isn’t filled in, and any other refusal shows its account', async () => {
+  const refused = (why: string) => createCalls(async <T>() => ({ chosen: null, waiting: null, refused: { reason: why, text: 'No.', machine: 'studio', account: 'a-studio' } }) as T).usualTarget(REPO)
+  assert.deepEqual(await refused('agent_not_chosen'), choose('studio', null))
+  assert.deepEqual(await refused('account_signed_out'), choose('studio', 'a-studio'))
+})
+
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
   assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)
