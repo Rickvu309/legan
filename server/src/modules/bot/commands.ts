@@ -113,7 +113,7 @@ export function createCommands({ platform, records, voice, turns, thinking, need
         await voice.say(tx, accountId, { key: `command:${message.id}`, channel: message.channel, text: known?.said ?? 'Send /pause to stop notices, /pause week to stop them for a week, or /pause off to get them again.', belongsTo: message.id, ownOnly: true })
         return
       }
-      const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId) : { turns: null, dropped: [] }
+      const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId, message.id) : { turns: null, dropped: [] }
       await outbox.add(tx, COMMAND_TOPIC, message.id, { accountId, entryId: message.id, messageKey: message.key, channel: message.channel, turns: ended, dropped } satisfies Asked)
     },
   }

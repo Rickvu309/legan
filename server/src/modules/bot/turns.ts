@@ -17,7 +17,7 @@ import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { agreeingIn, type Dropped, atHand, type Over, type Steps } from './steps.ts'
 import type { Voice } from './voice.ts'
-import { clockTime, givenIn, QUESTION_CLOSED, QUESTION_EXPIRED, withNothingStarted } from './words.ts'
+import { clockTime, decisionIn, QUESTION_CLOSED, QUESTION_EXPIRED, withNothingStarted } from './words.ts'
 
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
@@ -59,7 +59,7 @@ export type Turns = {
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId, usedWeb?: boolean | null): Promise<boolean>
   cleaner(accountId: AccountId, turnId: string, written: string): Promise<((text: string, isOpen: boolean, asks?: boolean) => string) | null>
-  close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
+  close(tx: Tx, accountId: AccountId, by?: string): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
   endStopped(accountId: AccountId): Promise<void>
@@ -124,7 +124,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by is not null for update", [accountId])
     const held = rows[0]
     if (!held) return false
-    const given = answersTo(message, held.held_by) && (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message.text) : null
+    const given = answersTo(message, held.held_by) && (await couldBeSeen(tx, held.held_by, message)) ? decisionIn(message.text) : null
     await answer(tx, accountId, held.held_by, given ?? message.id, message.at)
     await letGo(tx, accountId, message, held, given)
     return given !== null
@@ -272,14 +272,14 @@ export function createTurns({ platform, records, work, documents, names, steps, 
   async function closeQuestion(tx: Tx, accountId: AccountId, by: (question: string) => Promise<string>): Promise<{ turn: string | null; carried: string[] }> {
     const question = await openQuestion(tx, accountId)
     if (!question) return { turn: null, carried: [] }
-    await answer(tx, accountId, question.id, question.reason === 'step' ? 'no' : await by(question.id), clock.now())
+    await answer(tx, accountId, question.id, await by(question.id), clock.now())
     if (question.reason === 'step') await buttons.settle(tx, accountId, question.id, null)
     await steps.drop(tx, accountId, question.turn)
     return { turn: question.turn, carried: await atHand(tx, question.turn) }
   }
 
   async function decided(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
-    const given = givenIn(message.text)
+    const given = decisionIn(message.text)
     const question = given && await openQuestion(tx, accountId)
     if (!question || question.reason !== 'step') return false
     const pointed = !!message.belongsTo && (message.belongsTo === question.id || message.belongsTo === await idOf(tx, accountId, `turn:${question.turn}:answer`))
@@ -468,7 +468,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       }
     },
 
-    async close(tx, accountId) {
+    async close(tx, accountId, by = 'no') {
       await lockConversation(tx, accountId)
       const { rows } = await tx.query<{ id: string; held_by: string | null }>("select id, held_by from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
       for (const { id, held_by: heldBy } of rows) {
@@ -478,7 +478,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       }
       const question = await openQuestion(tx, accountId)
       if (question?.reason !== 'step') return { turns: rows.map(row => row.id), dropped: [] }
-      await answer(tx, accountId, question.id, 'no', clock.now())
+      await answer(tx, accountId, question.id, by, clock.now())
       await buttons.settle(tx, accountId, question.id, null)
       return { turns: rows.map(row => row.id), dropped: await steps.drop(tx, accountId, question.turn) }
     },

@@ -74,6 +74,14 @@ export function givenIn(text: string | null): 'yes' | 'no' | null {
   return NO.test(said) ? 'no' : YES.test(said) ? 'yes' : null
 }
 
+const ACTS = new Set(['do it', 'yes do it', 'go ahead'])
+const LEAVES = new Set(['no thanks', 'not now', 'leave it', 'leave them', 'no leave it', 'no leave them', 'để sau', 'không cần đâu'])
+
+export function decisionIn(text: string | null): 'yes' | 'no' | null {
+  const said = nfc(text ?? '').toLowerCase().split(/[\s,.!]+/).filter(Boolean).join(' ')
+  return ACTS.has(said) ? 'yes' : LEAVES.has(said) ? 'no' : givenIn(text)
+}
+
 const AGREES = /^(?:yes|yep|yeah|yup|ok|okay|sure|agreed|please do|do (?:it|that|so)|go ahead|go for it|sounds good|đồng ý|dong y|vâng|vang|dạ|ừ|ừm|được|duyệt|làm đi|sửa đi|có|co)(?![\p{L}\p{N}])/iu
 const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks thank you do it that this so go ahead for sounds good fine great perfect exactly just now all both them s with change cut fix make update edit apply the changes '
   + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ triển khai theo đó đấy lam di').split(' '))
