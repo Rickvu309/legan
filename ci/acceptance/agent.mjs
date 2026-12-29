@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { readCalls } from '../verify/core/call-log.mjs'
 
@@ -126,14 +126,22 @@ Linh calls the builder by 20 January.
   issues: [{ title: 'Call the builder about the shelves', description: 'The shelves have to stand before the opening day.', owner: 'Linh', date: '20 January' }],
 }
 
+const sameFolder = (left, right) => {
+  try {
+    return realpathSync(left) === realpathSync(right)
+  } catch {
+    return left === right
+  }
+}
+
 function markerOfFolder() {
   if (!calls) return null
-  return readCalls(calls).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
+  return readCalls(calls).find(c => sameFolder(c.cwd, process.cwd()) && c.marker)?.marker ?? null
 }
 
 function seenBefore(marker) {
   if (!calls) return 0
-  return readCalls(calls).filter(c => c.marker === marker && c.cwd === process.cwd() && c.pid !== process.pid && !c.ended).length
+  return readCalls(calls).filter(c => c.marker === marker && sameFolder(c.cwd, process.cwd()) && c.pid !== process.pid && !c.ended).length
 }
 
 function standIn(marker, prompt) {

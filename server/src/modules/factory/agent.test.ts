@@ -7,6 +7,7 @@ import { CRITERIA } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { COMMIT, MARKS, PLAN, READS, setupReading, type Marks } from './testing/reading.ts'
 
+const NOT_OPENED = 'Ready.\n\nLegan couldn’t open something you mentioned, so this work went ahead without it.'
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
 const idOf = ({ text: said }: { text: string }) => /sug_\w+/.exec(said)?.[0] ?? ''
 const stateIn = (shown: string) => /<record key="BP-1"[^>]* state="([^"]*)"/.exec(shown)?.[1]
@@ -200,23 +201,58 @@ test('a record mentioned in an answer reaches the work as one mentioned in a mes
   const near = await t.newRequirement(t.person, { requestId: 'near', title: 'Holiday calendar', body: [{ id: 'b1', type: 'p', text: 'Skip public holidays.' }] })
   const far = await t.newRequirement(t.person, { requestId: 'far', project: 'two', title: 'Secret plan' })
   const theirs = await t.newRequirement(await t.someone('binh@example.com'), { title: 'Not yours' })
+  const old = await t.newRequirement(t.person, { requestId: 'old', title: 'Old plan' })
+  assert.equal((await t.records.mutate(t.person.accountId, 'server:factory', [{ mutationId: 'factory:old-gone', collection: 'requirements', id: old.id, op: 'delete' }]))[0]?.status, 'applied')
   const prompts = []
-  for (const way of ['answer', 'message']) {
-    const asked = await t.start({ sessionId: way })
+  for (const missing of [far.id, theirs.id, old.id, 'missing', null]) for (const way of ['answer', 'message']) {
+    const sessionId = way + '-' + missing
+    const asked = await t.start({ sessionId })
     assert.equal(await t.desk.report(asked, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'question', text: 'Which days?' }]), 200)
-    const said = { requestId: `said-${way}`, sources: [near.id, far.id, theirs.id] }
-    const sent = await t.call(t.person, 'POST', way === 'answer' ? `/runs/${asked.id}/answer` : '/runs', way === 'answer' ? { ...said, text: 'See the calendar' } : { ...said, sessionId: way, message: 'See the calendar', agent: 'claude', model: 'haiku', machineId: t.desk.machineId, projectId: 'portal', factory: { record: t.requirementId } })
+    const said = { requestId: `said-${sessionId}`, sources: missing ? [near.id, missing] : [near.id] }
+    const sent = await t.call(t.person, 'POST', way === 'answer' ? `/runs/${asked.id}/answer` : '/runs', way === 'answer' ? { ...said, text: 'See the calendar' } : { ...said, sessionId, message: 'See the calendar', agent: 'claude', model: 'haiku', machineId: t.desk.machineId, projectId: 'portal', factory: { record: t.requirementId } })
     assert.equal(sent.status, 200)
     const [spec] = await t.desk.claim([], CLOSES)
     assert.ok(spec)
     assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+    assert.equal((await t.runs.get(t.person.accountId, spec.id))?.text, missing ? NOT_OPENED : 'Ready.')
     prompts.push(spec.prompt)
   }
   const [answered = '', messaged] = prompts
   assert.equal(answered, messaged)
   assert.match(answered, new RegExp(`The person mentioned this record\\.\\n<record key="${near.key}" kind="requirement" title="Holiday calendar"[^>]*>[^<]*Skip public holidays\\.[^<]*</record>`))
   assert.equal(answered.match(/Skip public holidays/g)?.length, 1)
-  assert.doesNotMatch(answered, /Secret plan|Not yours/)
+  assert.doesNotMatch(answered, /Secret plan|Not yours|Old plan/)
+  assert.equal(new Set(prompts).size, 1)
+})
+
+test('a chat says once that something was not opened, also for the open record, and never for what the work was given', async () => {
+  const t = await setupAgent()
+  await t.sync(t.person, { mutationId: 'project-two', collection: 'projects', id: 'two', op: 'put', data: { id: 'two', name: 'Two' } })
+  const near = await t.newRequirement(t.person, { requestId: 'near', title: 'Holiday calendar' })
+  const far = await t.newRequirement(t.person, { requestId: 'far', project: 'two', title: 'Secret plan' })
+  const old = await t.newRequirement(t.person, { requestId: 'old', title: 'Old plan' })
+  const long = []
+  for (const n of [1, 2, 3]) long.push(await t.newRequirement(t.person, { requestId: `long-${n}`, title: `Long ${n}`, body: Array.from({ length: 40 }, (_, i) => ({ id: `b${i}`, type: 'p', text: 'word '.repeat(150) })) }))
+  assert.equal((await t.records.mutate(t.person.accountId, 'server:factory', [{ mutationId: 'factory:old-gone', collection: 'requirements', id: old.id, op: 'delete' }]))[0]?.status, 'applied')
+  assert.equal((await t.sync(t.person, { mutationId: 'memo', collection: 'documents', id: 'doc-memo', op: 'put', data: { title: 'Memo', body: [{ id: 'b1', type: 'p', text: 'Nine o’clock.' }] } }))?.status, 'applied')
+  const said = async (sessionId: string, record: string | null, sources: string[] = []) => {
+    const spec = await t.start({ sessionId, sources, factory: { record } })
+    assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+    return { prompt: spec.prompt, text: (await t.runs.get(t.person.accountId, spec.id))?.text }
+  }
+  const both = await said('both', t.requirementId, [near.id, 'doc-memo'])
+  assert.equal(both.text, 'Ready.')
+  assert.match(both.prompt, /The person mentioned this record\.\n<record [^>]*title="Holiday calendar"/)
+  assert.match(both.prompt, /Nine o’clock/)
+  assert.equal((await said('no-record', null)).text, 'Ready.')
+  const cut = await said('cut', t.requirementId, long.map(one => one.id))
+  assert.match(cut.prompt, /Left out, because this message would get too long/)
+  assert.equal(cut.text, 'Ready.')
+  const [gone, elsewhere] = [await said('gone', old.id), await said('elsewhere', far.id)]
+  assert.deepEqual([gone.text, elsewhere.text], [NOT_OPENED, NOT_OPENED])
+  assert.equal(gone.prompt, elsewhere.prompt)
+  assert.doesNotMatch(gone.prompt, /Old plan|Secret plan/)
+  assert.equal((await said('two-gone', old.id, [far.id, 'missing', near.id])).text, NOT_OPENED)
 })
 
 test('a suggested work order can’t wait for one in another project', async () => {

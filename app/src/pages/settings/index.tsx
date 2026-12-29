@@ -258,11 +258,14 @@ function Settings({ params, query, path }: RouteProps) {
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
+  const { PageBoundary } = actions
+  const at = path + '?' + new URLSearchParams(query).toString()
+  const body = <Body key={at} section={section} id={id} query={query} />
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
-        <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
+        {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
       </Panel>
     </Frame>
   )
