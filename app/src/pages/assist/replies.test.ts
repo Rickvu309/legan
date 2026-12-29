@@ -6,7 +6,6 @@ import { saveDraft } from '../../lib/drafts.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras, pickedSources } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
-import { moveFiles } from '../../lib/uploads/keptList.ts'
 import { runAfter } from './saveBeforeRun.ts'
 import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, moveToReply, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
@@ -716,7 +715,10 @@ const typed = () => {
   keepExtras('work', { sources: ['doc_1'], addedByHand: ['doc_1'] })
   saveDraft(filesKey('work'), JSON.stringify([{ key: 'file_1', fileId: 'file_1', name: 'March.csv', state: 'ready' }]))
 }
-const opens = () => moveToReply(ID, 'work', to => moveFiles(filesKey('work'), filesKey(to)))
+const opens = () => moveToReply(ID, 'work', to => {
+  saveDraft(filesKey(to), getState().composerDrafts[filesKey('work')] ?? '')
+  saveDraft(filesKey('work'), '')
+})
 const holding = (key: 'work' | typeof KEY) => {
   const drafts = getState().composerDrafts
   return [drafts[key] ?? '', extrasOf(key).sources, extrasOf(key).addedByHand ?? [], savedFiles(drafts[filesKey(key)] ?? '').map(file => file.name)]
