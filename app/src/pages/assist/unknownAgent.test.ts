@@ -157,6 +157,9 @@ test('why a run went to an agent this page doesn’t know names that agent in ev
       ['default_agent', 'No account was set for issues, chats and tools, so Legan chose Quill.'],
     ] as const) assert.deepEqual(whyOf(ranFor(reason), { name: 'Laptop' }), { what: 'Quill, t•••@k•••.com on Laptop.', why }, how)
   })
+  await arrives({ before: BEFORE, now: [computer(LAPTOP)] }, how => {
+    assert.deepEqual(whyOf(ranFor('continues'), { name: 'Laptop' }), { what: 'Another agent, t•••@k•••.com on Laptop.', why: 'It continued earlier work, so it kept another agent.' }, how)
+  })
 })
 
 test('a conversation offers no choice of model for an agent this page doesn’t know', () => {

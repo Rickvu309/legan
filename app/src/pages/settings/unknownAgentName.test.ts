@@ -20,8 +20,8 @@ test('an agent the page doesn’t know has a name for any id, and the known ones
     assert.equal(AGENT_NAME[id as AgentId], 'Another agent', id)
     assert.deepEqual(AGENTS[id as AgentId].models, [], id)
   }
-  assert.deepEqual(AGENT_IDS, ['claude', 'codex'])
-  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].label, AGENT_NAME[id]]), [['Claude Code', 'Claude Code'], ['Codex', 'Codex']])
+  assert.deepEqual(AGENT_IDS, ['claude', 'codex', 'grok'])
+  assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].label, AGENT_NAME[id]]), [['Claude Code', 'Claude Code'], ['Codex', 'Codex'], ['Grok Build', 'Grok Build']])
 })
 
 test('a sentence without the agent’s name says another agent in small letters', () => {
@@ -51,7 +51,7 @@ test('an agent the page doesn’t know is called by the name its computer sent',
   for (const [name, says, usual] of [['Quill', 'Quill', 'Quill default'], ['', 'Another agent', 'Another agent’s default']] as const) await arrives({ before: records(LAPTOP), now: records(seen(name)) }, how => {
     assert.deepEqual([AGENTS[QUILL].label, AGENT_NAME[QUILL]], [says, says], how)
     assert.equal(modelName('default', QUILL), usual, how)
-    assert.deepEqual(Object.keys(workTarget(setting('claude'), getState().computers).target.agents), ['claude', 'codex'], how)
+    assert.deepEqual(Object.keys(workTarget(setting('claude'), getState().computers).target.agents), ['claude', 'codex', 'grok'], how)
   })
 })
 
