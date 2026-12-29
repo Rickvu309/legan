@@ -114,8 +114,8 @@ const put = (data: Record<string, unknown>) => ({ op: 'put', data }) as const
 const remove = { op: 'delete' } as const
 const empty = { issues: false, projects: false }
 
-function teamWrite(by: Parameters<typeof teamDecision>[0], stored: Parameters<typeof teamDecision>[1], change: Parameters<typeof teamDecision>[2], holds = empty) {
-  return teamDecision(by, stored, change, holds)
+function teamWrite(by: Parameters<typeof teamDecision>[0], stored: Parameters<typeof teamDecision>[2], change: Parameters<typeof teamDecision>[3], holds = empty, id = 'studio') {
+  return teamDecision(by, id, stored, change, holds)
 }
 
 function projectWrite(by: Parameters<typeof projectDecision>[0], stored: Parameters<typeof projectDecision>[1], change: Parameters<typeof projectDecision>[2], places: Parameters<typeof projectDecision>[3], holds = { issues: false }) {
@@ -754,4 +754,40 @@ test('a view under the stored id of the Owner or without an owner belongs to the
   const alone = { workspace: me, person: me, role: 'Owner', sole: true } as const
   for (const change of [patch({ owner: other }), put(view)]) assert.deepEqual(viewWrite(alone, view, change, false), allowed(change.data))
   assert.deepEqual(viewWrite(alone, view, remove, false), allowed({}))
+})
+
+const inIt = { ...open, members: [other, me] }
+
+for (const word of ['Only me', 'Only you', 'Restricted', 'Workspace']) {
+  test(`no new team has the id “${word}”, which says who something is shared with`, () => {
+    for (const role of ['Owner', 'Admin', 'Member'] as const) assert.deepEqual(teamWrite(actor(role), null, put(inIt), empty, word), refused)
+    for (const role of ['Guest', null] as const) assert.deepEqual(teamWrite(actor(role), null, put(inIt), empty, word), missing)
+  })
+}
+
+test('a word of sharing is no new team’s id in other upper and lower case or with spaces around it', () => {
+  for (const id of ['workspace', 'WORKSPACE', 'only Me', 'ONLY YOU', 'restricted', ' Workspace', 'Only me ', '\tworkspace\n', '\u00a0Restricted']) {
+    assert.deepEqual(teamWrite(actor('Owner'), null, put(inIt), empty, id), refused, JSON.stringify(id))
+  }
+})
+
+test('an ordinary id makes a new team, also when it only holds a word of sharing', () => {
+  for (const id of ['studio', 'team', 'private', 'only-me', 'workspace-2', 'workspaces', 'my workspace', 'me']) {
+    for (const role of ['Owner', 'Admin', 'Member'] as const) assert.deepEqual(teamWrite(actor(role), null, put(inIt), empty, id), allowed(inIt), id)
+  }
+})
+
+test('a team that has a word of sharing as its id is changed and deleted like any other', () => {
+  for (const id of ['Workspace', 'only me']) {
+    const by = actor('Admin')
+    assert.deepEqual(teamWrite(by, open, patch({ name: 'New' }), empty, id), allowed({ name: 'New', access: 'open' }))
+    assert.deepEqual(teamWrite(by, open, put({ ...open, name: 'New' }), empty, id), allowed({ ...open, name: 'New' }))
+    assert.deepEqual(teamWrite(by, open, remove, empty, id), allowed({}))
+    assert.deepEqual(teamWrite(actor('Member'), open, patch({ members: [other, me] }), empty, id), allowed({ members: [other, me], access: 'open' }))
+  }
+})
+
+test('an Owner alone creates a team under any id', () => {
+  const alone = { workspace: me, person: me, role: 'Owner', sole: true } as const
+  assert.deepEqual(teamWrite(alone, null, put(inIt), empty, 'Workspace'), allowed(inIt))
 })

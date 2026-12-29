@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { PersonRole } from '../../../../shared/index.ts'
 import type { Reader } from './index.ts'
 import { personIn, placesOf, projectPlace, soleOwner } from './reading.ts'
+import { isSharingWord } from './sharingWords.ts'
 import { teamAccessWrite, teamPlace } from './teamAccess.ts'
 
 type Data = Readonly<Record<string, unknown>>
@@ -62,10 +63,11 @@ export function profileWrite(actor: Actor, person: string, stored: Data | null, 
   return change.op !== 'delete' && changesOnly(omit(stored, ['teams']), omit(after(stored, change, sent), ['teams']), PROFILE) ? allowed(sent) : forbidden
 }
 
-export function teamWrite(actor: Actor, stored: Data | null, change: Change, holds: { issues: boolean; projects: boolean }): Decision<Data> {
+export function teamWrite(actor: Actor, id: string, stored: Data | null, change: Change, holds: { issues: boolean; projects: boolean }): Decision<Data> {
   const { workspace, person, role } = actor
   if (soleOwner(actor)) return allowed(sentIn(change))
   if (!role || role === 'Guest' || (!stored && change.op !== 'put')) return missing
+  if (!stored && isSharingWord(id)) return forbidden
   const before = named(workspace, teamPlace(stored))
   const isOpen = before?.access === 'open'
   const isInside = !!before && isIn(person, before)
