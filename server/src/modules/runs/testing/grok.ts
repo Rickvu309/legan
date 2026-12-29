@@ -50,9 +50,11 @@ export async function outcomeOf(s: Pick<Bench, 'run'>, asked: Promise<RunView>):
   }
 }
 
+const COMMAND = /\bRun (?:grok update|~\/\.legan\/bin\/legan account login grok) there\b/
+
 export function saysPlainly(sentence: string | null): asserts sentence is string {
   assert.match(sentence ?? '', /^[\p{Lu}“][^]{15,}\.$/u, 'the person reads a whole sentence')
-  assert.doesNotMatch(sentence ?? '', /undefined|null|\bgrok\b/, 'the sentence uses the name people know')
+  assert.doesNotMatch((sentence ?? '').replace(COMMAND, ''), /undefined|null|\bgrok\b/, 'the sentence uses the name people know')
 }
 
 export const beatWithGrok = async (s: Pick<Bench, 'poll'>, on: Paired, running: string[] = [], more: object = {}) =>
