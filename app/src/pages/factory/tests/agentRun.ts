@@ -34,12 +34,12 @@ export function askOf(run: TestRun, cases: Cases, results: Results): Ask | null 
 
 type Built = Pick<WorkAttempt, 'repository' | 'target'>
 
-export function cantRun(facts: Facts, { repository, target: { machine, machineName } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>): string | null {
+export function cantRun(facts: Facts, { repository, target: { machine } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>): string | null {
   if (stageIs(order.stage, 'beingBuilt')) return `${order.key} is being built. Wait for that build to end.`
   if (facts.failed) return explain('unchecked').says
   if (!facts.answer) return 'Legan is still checking your computers.'
   const computer = computerOptions(facts, repository).find(one => one.computer.id === machine)
-  if (!computer) return `${machineName} isn’t in Legan anymore. The agent tests an attempt only on the computer that built it.`
+  if (!computer) return null
   if (computer.blocked) return computer.blocked.says
   const accounts = accountOptions(facts, machine).filter(({ account }) => account.machine === machine && account.agent === 'claude')
   if (accounts.some(one => !one.blocked)) return null
