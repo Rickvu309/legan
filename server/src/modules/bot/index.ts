@@ -61,6 +61,7 @@ export type BotHandle = {
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
+  say(tx: Tx, accountId: AccountId, key: string, text: string): Promise<void>
   look(): Promise<number>
   retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
@@ -202,6 +203,11 @@ export const bot: Module<BotHandle> = {
         const command = commandIn(message.text ?? '')
         if (!command) await facts.hear(tx, accountId, message, writtenAt)
         else await commands.run(tx, accountId, command, { ...message, key })
+      },
+      async say(tx, accountId, key, text) {
+        const { rows } = await tx.query<{ id: string; channel: string }>("select id, channel from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const message = rows[0]
+        if (message) await voice.say(tx, accountId, { key: `said:${message.id}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
       },
       look: turns.look,
       retryLink: notices.retryLink,

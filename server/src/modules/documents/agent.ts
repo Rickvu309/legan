@@ -18,6 +18,7 @@ import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type St
 import type { Behind } from './origins.ts'
 import { documentScope } from './visibility.ts'
 import { readProposals } from './proposals.ts'
+import type { MadeFile, PageCheck } from './pages.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate, type KnownValues } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
@@ -341,7 +342,7 @@ export type AgentWork = {
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
-export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind, known: (accountId: AccountId) => Promise<KnownValues>): AgentWork {
+export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind, known: (accountId: AccountId) => Promise<KnownValues>, pageCheck: PageCheck): AgentWork {
   const { db, clock, log } = platform
 
   const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
@@ -538,7 +539,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
-    const listed = await listsOf(accountId, run)
+    const listed = await listsOf(accountId, run, before && read.ok ? { ...before, content: read.content } : null)
     const outside = (await runs.wroteOutside(accountId, run.id)) || (read.ok && (await store.outside(accountId, read.content)))
     const behind = await behindRun(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
@@ -575,13 +576,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return pairs.filter(input => generated.has(input.fileId)).map(input => input.path.slice(0, -4))
   }
 
-  const listsOf = async (accountId: AccountId, run: RunView): Promise<{ checks: VersionChecks | null; proposals: ProposedIssue[] | null }> => {
+  const listsOf = async (accountId: AccountId, run: EndedRun, made: MadeFile | null): Promise<{ checks: VersionChecks | null; proposals: ProposedIssue[] | null }> => {
     if (!run.tool) return { checks: null, proposals: null }
     const opened = run.toolFile ? await stored.open(accountId, run.toolFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= CHECKS_FILE_BYTES
     if (!readable) opened?.stream.destroy()
     const bytes = readable ? new Uint8Array(await buffer(opened.stream)) : null
-    return { checks: readChecks(bytes, await textCopies(accountId, run)), proposals: run.issueId && toolOf(run.tool)?.proposes ? readProposals(bytes) : null }
+    const tool = toolOf(run.tool)
+    const checks = await pageCheck(accountId, run, tool, made, readChecks(bytes, await textCopies(accountId, run)))
+    return { checks, proposals: run.issueId && tool?.proposes ? readProposals(bytes) : null }
   }
 
   type Made = { key: string; slot: Slot; base: boolean }
@@ -603,8 +606,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
     const behind = await behindRun(accountId, run.id)
-    const listed = await listsOf(accountId, run)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
+    const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
+    const title = records.fittedTitle(written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled'))
+    const listed = await listsOf(accountId, run, read.ok ? { kind, data: { ...chosen }, title, content: withoutTitle(read.content, title) } : null)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
     const documentId = `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`
@@ -617,8 +622,6 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read, made.slot)
       else {
-        const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
-        const title = records.fittedTitle(written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled'))
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
         const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
@@ -739,7 +742,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const read: typeof saved = saved.ok && !same && holdsNothing(saved.content) ? { ok: false, problems: [problem(name, 'is empty')] } : saved
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
-    const listed = await listsOf(accountId, run)
+    const listed = await listsOf(accountId, run, previous && saved.ok && !same ? { ...previous, content: saved.content } : null)
     const shown = read.ok && (await store.outside(accountId, read.content))
     await lockedWithConversation(accountId, run, documentId, async tx => {
       if (await store.remembered(tx, accountId, key)) return
