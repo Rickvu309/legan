@@ -88,6 +88,20 @@ test('a team nobody can read is closed until the owner mends it and joins', asyn
   assert.deepEqual(await sync(owner).changes(continuation, 9), { resync: true })
 })
 
+test('a document in a project of a private team opens when the person joins the team and closes when the team closes', async t => {
+  const { owner, member, write, sync } = await setup(t)
+  await write(['put', 'teams', 't', { access: 'invite', members: ['mv'] }], ['put', 'projects', 'p', { team: 't', members: [member] }])
+  await write(['put', 'documents', 'd', { owner, visibility: 'Studio', project: 'p' }])
+  const seen = async () => (await sync(member).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id)
+  assert.deepEqual(await seen(), [])
+  for (const [change, shown] of [[{ members: ['mv', member] }, ['d']], [{ members: ['mv'] }, []], [{ access: 'open' }, ['d']], [{ access: 'invite' }, []]] as const) {
+    const { continuation } = (await sync(member).snapshot())!
+    await write(['patch', 'teams', 't', change])
+    assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+    assert.deepEqual(await seen(), shown)
+  }
+})
+
 test('a project whose members nobody can read keeps its team', async t => {
   const { owner, admin, guest, write, sync } = await setup(t)
   await write(['put', 'teams', 'open', { members: [] }], ['put', 'teams', 'closed', { access: 'invite', members: [] }])

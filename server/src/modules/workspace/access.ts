@@ -14,14 +14,11 @@ function placeRole(doc: DocumentPlace, person: string, places: Places): DocAcces
   const project = doc.project ? places.projects.get(doc.project) : undefined
   if (doc.project && !project) return null
   if (project && project.team === undefined && visibility === 'Workspace') return null
-  if (project?.members.includes(person)) return 'Can edit'
   const teamId = project ? project.team : doc.team
-  if (teamId) {
-    const team = places.teams.get(teamId)
-    if (!team) return null
-    const shared = team.access === 'open' ? places.role !== 'Guest' : team.members.includes(person)
-    return shared ? 'Can edit' : null
-  }
+  const team = teamId ? places.teams.get(teamId) : undefined
+  if (team && team.access !== 'open') return team.members.includes(person) ? 'Can edit' : null
+  if (project?.members.includes(person)) return 'Can edit'
+  if (teamId) return team && places.role !== 'Guest' ? 'Can edit' : null
   return !project && doc.visibility === 'Workspace' && places.role !== 'Guest' ? 'Can view' : null
 }
 

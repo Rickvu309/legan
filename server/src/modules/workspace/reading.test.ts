@@ -63,15 +63,17 @@ test('the stored id of the owner and their account id name one person, and nobod
     await tx.query(`insert into workspace_records values
       ($1,'teams','board',jsonb_build_object('access','private','members',jsonb_build_array($2::text)),false),
       ($1,'teams','others',jsonb_build_object('access','private','members',jsonb_build_array($3::text)),false),
-      ($1,'projects','launch',jsonb_build_object('team','others','members',jsonb_build_array($2::text)),false)`, [workspace, stored, another])
+      ($1,'projects','launch',jsonb_build_object('team',null,'members',jsonb_build_array($2::text)),false),
+      ($1,'projects','inner',jsonb_build_object('team','others','members',jsonb_build_array($2::text)),false)`, [workspace, stored, another])
     const docs = [
       { owner: stored, draft: true },
       { owner: another, visibility: 'Restricted', access: [{ person: stored, role: 'Can view' }] },
       { owner: another, visibility: 'Restricted', access: [{ person: stored, role: 'Owner' }] },
       { owner: another, visibility: 'Board', team: 'board' },
       { owner: another, visibility: 'Launch', project: 'launch' },
+      { owner: another, visibility: 'Inner', project: 'inner' },
     ]
-    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit'], docs.map(() => null)]
+    const [open, closed] = [['Owner', 'Can view', 'Owner', 'Can edit', 'Can edit', null], docs.map(() => null)]
     assert.deepEqual(await roles(tx, docs), isOwner ? { owner: open, admin: closed, member: closed } : { owner: closed, admin: open, member: open }, stored)
   }
 }))
@@ -139,7 +141,8 @@ test('document places use live team and project ids within the workspace', t => 
   assert.equal(documentRole({ project: 'joined' }), null)
   assert.equal(documentRole({ team: 'open' }), null)
   assert.equal(documentRole({ project: 'shared', visibility: 'Studio' }), 'Can edit')
-  assert.equal(documentRole({ project: 'joined', visibility: 'Studio' }), 'Can edit')
+  assert.equal(documentRole({ project: 'joined', visibility: 'Studio' }), null)
+  assert.equal(documentRole({ project: 'joined', visibility: 'Studio', access: [{ person, role: 'Can view' }] }), 'Can view')
   for (const team of ['closed', 'removed', 'other', 'invalid']) assert.equal(documentRole({ team, visibility: 'Studio' }), null)
   for (const doc of [null, [], { team: 'open', visibility: 'Studio', project: false }, { team: 'open', visibility: 'Studio', draft: 0 }, { team: 'open', visibility: 'Studio', access: [null] }, { visibility: 'Workspace', team: '' }]) {
     assert.equal(documentRole(doc), null)
