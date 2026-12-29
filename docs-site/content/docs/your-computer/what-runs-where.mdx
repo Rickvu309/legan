@@ -15,7 +15,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 | **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub or a teammate's | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
-## What stays on your computer
+## What Legan doesn't send to its server
 
 - **The rest of your files.** For documents and chats, the runner only sends files from the task's own folder in `.legan/tasks`. For a build, it sends the changes and the logs of your checks, not a copy of your repository.
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about your accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).

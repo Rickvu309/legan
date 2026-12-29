@@ -135,7 +135,7 @@ export function ComputerAccounts({ computer }: DetailProps) {
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
     <>
-      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
+      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
         {own.length > 0 && <AllOn accounts={accounts!} />}
         <SettingsCard flush>
           {own.length === 0

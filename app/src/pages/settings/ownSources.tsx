@@ -58,7 +58,7 @@ export function OwnSources({ computer }: { computer: Computer }) {
   const addresses = useAddresses(computer.id, own.length ? JSON.stringify([computer.status, own.map(({ id, host, source }) => [id, host, source])]) : '')
   if (!own.length) return null
   const paid = own.some(source => source.kind === 'key')
-  const says = `${paid ? 'The keys stay on this computer. Legan can’t show what an address costs you, and an address that keeps no cache costs the full price every turn. ' : ''}Searching the web may not work. Whoever runs an address can read what the work sends to it.`
+  const says = `${paid ? 'The keys are kept on this computer. Legan can’t show what an address costs you, and an address that keeps no cache costs the full price every turn. ' : ''}Searching the web may not work. Whoever runs an address can read what the work sends to it.`
   return (
     <DetailSection computer={computer} title="AI addresses you added" description={says}>
       <SettingsCard flush>
