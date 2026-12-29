@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, Computer, ThisComputer } from '../../../../../shared/index.ts'
 import { workTarget } from '../../../lib/agent/computer.ts'
-import { sendReason, unreadyAgent } from './sendReason.ts'
+import { saidOnPage, sendReason, unreadyAgent } from './sendReason.ts'
 
 const STUDIO = { id: 'studio', name: 'Studio Mac', status: 'online' }
 const THINKPAD = { id: 'thinkpad', name: 'ThinkPad', status: 'offline' }
@@ -113,4 +113,42 @@ test('nothing is said about the agent while it is ready, while nobody knows, or 
   assert.equal(beforeSend(ready, { waiting: { text: 'Waiting for “Studio Mac”.' }, refused: null }), null)
   assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: null }), null)
   assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: { reason: 'not_held', text: 'Choose Claude Code for this work, then run it again.' } }), null)
+})
+
+const onStudio = (computer: Computer, will: Pick<Parameters<typeof unreadyAgent>[1], 'waiting' | 'refused'>) =>
+  sendReason({ remote: true, chosen: computer, computers: [computer, OTHER], will: { ...will, unready: beforeSend(computer, will) } })
+
+test('a new chat for an agent that isn’t ready on the computer says that, and Send opens the agents that are', () => {
+  assert.deepEqual(onStudio(studio([CLAUDE_THERE]), { waiting: null, refused: CODEX_GONE }), { text: 'Codex isn’t installed on “Studio Mac”.', action: 'agent', blocked: true, agents: true })
+  assert.deepEqual(onStudio(studio([CLAUDE_THERE, CODEX_SIGNED_OUT]), { waiting: null, refused: CODEX_GONE }), { text: 'Codex isn’t ready on “Studio Mac”.', action: 'agent', blocked: true, agents: true })
+  assert.deepEqual(onStudio(studio([CLAUDE_THERE, CODEX_SIGNED_OUT]), { waiting: CODEX_WAITS, refused: null }), { text: CODEX_WAITS.text, blocked: false, agents: true })
+})
+
+test('a new chat on a computer where no agent is ready says why and sends the person to another computer', () => {
+  assert.deepEqual(onStudio(studio([]), { waiting: null, refused: CODEX_GONE }), { text: 'Codex isn’t installed on “Studio Mac”.', action: 'choose', blocked: true })
+})
+
+test('an agent that is still being checked there keeps the server’s words', () => {
+  const checked = studio([CLAUDE_THERE, { ...CODEX_SIGNED_OUT, problem: 'unchecked' }])
+  assert.equal(onStudio(checked, { waiting: null, refused: CODEX_GONE })?.text, CODEX_GONE.text)
+})
+
+test('a file that is uploading is said on the file and not on the page', () => {
+  const files = [{ state: 'uploading' }]
+  assert.equal(saidOnPage(hosted({ files }), { files }), null)
+  assert.equal(saidOnPage(hosted({ files, chosen: THINKPAD, computers: [THINKPAD] }), { files }), 'Your computer is offline. Wake it, or start Legan on it again.')
+})
+
+test('the page says why Send is held, and stays quiet when Send opens the chat that is running', () => {
+  const issue = { id: 'ADV-84' }
+  const held = [
+    { chosen: null, computers: [] },
+    { chosen: THINKPAD, computers: [THINKPAD, STUDIO] },
+    { files: [{ state: 'failed' }] },
+    { will: { waiting: null, refused: CODEX_GONE } },
+    { will: { waiting: CODEX_WAITS, refused: null } },
+  ]
+  for (const work of held) assert.equal(saidOnPage(hosted(work), work), hosted(work)!.text)
+  assert.equal(saidOnPage(hosted({ busy: true, issue }), { busy: true }), null)
+  assert.equal(saidOnPage(hosted({})), null)
 })
