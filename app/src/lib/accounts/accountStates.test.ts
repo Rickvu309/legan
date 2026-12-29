@@ -312,3 +312,26 @@ test('an account of Claude Code or Codex that Legan can’t check says so, whate
   const [grok, old] = [{ id: 'grok', name: 'Grok Build', version: '1.0.99', model: null }, { problem: 'outdated' }]
   assert.equal(accountView({ ...computer, agents: [{ ...grok, ...old }] }, 'grok', { ...account, agent: 'grok', method: 'grok.com', state: 'unknown' }).state, 'Needs an update')
 })
+
+test('the computer explains when Grok Build needs a personal sign-in', () => {
+  const there = { ...computer, agents: [...computer.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }
+  const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', state: 'unknown' }
+  const why = (one: AgentAccount) => accountView(there, one.agent, one).why
+  const unnamed = 'Grok Build on Studio Mac doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.'
+  assert.equal(why(own), unnamed)
+  assert.equal(why(Object.assign({}, own, { whose: 'other' })), unnamed)
+  for (const agent of BOTH) assert.equal(why({ ...own, agent, whose: 'team' }), null)
+  for (const whose of ['team', 'organization'] as const) assert.equal(why({ ...own, whose }), 'Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet. Sign in with your own account, or choose another agent.')
+  assert.equal(why({ ...own, whose: 'unclear' }), 'Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization. Sign in again with your own account, or choose another agent.')
+})
+
+test('one Grok Build sign-in on two computers names both in the account list', () => {
+  const agents = [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }]
+  const computers = [LAPTOP, DESKTOP].map(one => ({ ...one, agents }))
+  const line = (whose: NonNullable<AgentAccount['whose']>) => {
+    const accounts = computers.map(({ id }) => held(id, { machine: id, agent: 'grok', method: 'grok.com', label: 'grok.com account', source: 'grok/mark/one', state: 'unknown', whose }))
+    return sourcesOf(computers, accounts)[0]?.lines[1]
+  }
+  for (const whose of ['team', 'organization'] as const) assert.equal(line(whose), 'Grok Build on Laptop and Desktop is signed in as a team or an organization. Legan doesn’t support that yet. Sign in there with your own account, or choose another agent.')
+  assert.equal(line('unclear'), 'Legan can’t tell if Grok Build on Laptop and Desktop is signed in with your own account, or as a team or an organization. Sign in there again with your own account, or choose another agent.')
+})

@@ -280,3 +280,14 @@ test('a Mac keeps a quiet Grok Build detail and leaves it out of the list and si
   assert.equal(firstShowing([here], 'grok'), undefined)
   assert.equal(firstShowing([here, linux], 'grok'), linux)
 })
+
+test('the computer list names the computer whose Grok Build sign-in needs attention', () => {
+  const here = { ...mac, name: 'Laptop', agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }
+  const own: AgentAccount = { ...account, machine: here.id, agent: 'grok', method: 'grok.com', state: 'unknown' }
+  for (const one of [own, Object.assign({}, own, { whose: 'other' })]) {
+    assert.equal(unusedSignIn(here, 'grok', [one])?.why, 'Grok Build on Laptop doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.')
+  }
+  const why = (whose: NonNullable<AgentAccount['whose']>) => unusedSignIn(here, 'grok', [{ ...own, whose }])?.why
+  assert.equal(why('team'), 'Grok Build on Laptop is signed in as a team or an organization. Legan doesn’t support that yet. Sign in there with your own account, or choose another agent.')
+  assert.equal(why('unclear'), 'Legan can’t tell if Grok Build on Laptop is signed in with your own account, or as a team or an organization. Sign in there again with your own account, or choose another agent.')
+})
