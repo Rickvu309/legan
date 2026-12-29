@@ -67,6 +67,33 @@ test('on a computer with both programs, a block on an account leads to the row o
   }
 })
 
+test('a sandbox that can’t start names an agent that needs it, never Claude Code, which builds without', () => {
+  const says = (agent?: AgentAccount['agent']) => explainBlock(block('sandbox_unavailable', 'computer').block, { computer: 'Studio Mac', ...(agent && { agent }) }).says
+  for (const agent of [undefined, 'claude', 'codex'] as const) assert.equal(says(agent), 'Studio Mac can’t start its sandbox, and Legan never runs Codex without one.', agent)
+})
+
+test('an account that can’t build there, or can’t be lent, says so and leads to another account', () => {
+  const action = { does: 'choose_account', label: 'Choose account' }
+  for (const [reason, says, text] of [
+    ['agent_not_for_builds', 'Codex can’t build on Workstation yet.', 'Choose an account of another agent.'],
+    ['account_not_lent', 'Legan can’t lend a Codex account to another computer yet.', 'Choose another account.'],
+  ] as const) {
+    const found = explainBlock({ reason: reason as WorkBlock['reason'], about: 'account', text: 'The server’s words.' }, { computer: 'Studio Mac', accountComputer: 'Workstation', agent: 'codex' })
+    assert.deepEqual([found.reason, found.says, found.fix], [reason, says, { text, action }])
+  }
+})
+
+test('a computer whose Legan is too old for one agent names that agent, and leads to its update', () => {
+  const found = explainBlock({ reason: 'runner_outdated_for_agent' as WorkBlock['reason'], about: 'account', text: 'The server’s words.' }, { computer: 'Studio Mac', accountComputer: 'Workstation', agent: 'codex' })
+  assert.deepEqual([found.says, found.fix], ['Legan on Workstation is too old to build with Codex.', explainBlock(block('runner_outdated', 'account').block, {}).fix])
+})
+
+test('an account that the server refuses because the person never chose its agent isn’t filled in, and any other refusal shows its account', async () => {
+  const refused = (why: string) => createCalls(async <T>() => ({ chosen: null, waiting: null, refused: { reason: why, text: 'No.', machine: 'studio', account: 'a-studio' } }) as T).usualTarget(REPO)
+  assert.deepEqual(await refused('agent_not_chosen'), choose('studio', null))
+  assert.deepEqual(await refused('account_signed_out'), choose('studio', 'a-studio'))
+})
+
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
   const unanswered = { ...facts({}), answer: null }
   assert.equal(usualTarget(unanswered, REPO, choose('studio', 'a-studio')), null)

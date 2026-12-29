@@ -1905,6 +1905,8 @@ export const NewOutsideWork: Story = {
   ...fileWork(true),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: outsideLabel() })).toBeVisible()
+    await expect(canvasElement).toHaveTextContent(`${outsideLabel()} for this work, then send it.`)
+    await expect(canvasElement).not.toHaveTextContent('run it again')
   },
 }
 
@@ -1913,9 +1915,9 @@ export const NewOutsideWorkPaid: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: outsideLabel() })).toBeVisible()
-    const cost = canvas.getByText('Charged per use')
+    const cost = canvas.getByText('Charged per use.')
     await expect(cost).toBeVisible()
-    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key`)
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
   },
 }
 
@@ -1970,7 +1972,7 @@ export const NewOutsideWorkWithoutAccount: Story = {
 export const NewOutsideWorkAt360: Story = {
   ...inFrame('pages--new-outside-work-paid', 360, 'Choose an account on a phone'),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use'))
+    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use.'))
     const col = doc.querySelector('.as-hero-col')!
     await expect(col.scrollWidth).toBeLessThanOrEqual(col.clientWidth)
   },

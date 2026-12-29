@@ -854,9 +854,9 @@ const outsideFile = (paid: boolean) => story(paid ? 'Issue, the cost is shown be
   const button = { name: `Run with ${name}` }
   const retry = await waitFor(() => refusedForm().getByRole('button', button))
   if (paid) {
-    const cost = refusedForm().getByText('Charged per use')
+    const cost = refusedForm().getByText('Charged per use.')
     await expect(cost).toBeVisible()
-    await expect(cost.parentElement).toHaveTextContent(`${name}, API key`)
+    await expect(cost.parentElement).toHaveTextContent(`${name}, API key. Charged per use.`)
     return
   }
   await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('button', button)).toBeVisible())

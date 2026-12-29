@@ -1256,10 +1256,10 @@ const isList = (chosen: Chosen | undefined): chosen is readonly string[] => chos
 
 type EndedRun = Pick<RunRow, 'id' | 'state' | 'stop_requested_at' | 'chosen' | 'started_by' | 'issue_id'>
 
-function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources'>, before: EndedRun | undefined): string[] {
+function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources' | 'kind'>, before: EndedRun | undefined): string[] {
   if (!before || input.previous || isList(input.chosen) || !canContinue(before, input.replyToRun)) return []
   if (before.started_by !== input.startedBy || before.issue_id !== input.issueId || input.quoted?.length) return []
-  return (before.chosen ?? []).filter(id => !input.sources.includes(id))
+  return (before.chosen ?? []).filter(id => input.kind === 'message' || !input.sources.includes(id))
 }
 
 type WaitingRow = RunRow & { given: string[] | null; quote: QuoteSource[] | null }
@@ -2443,7 +2443,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const left = leftByFailed(input, earlier.at(-1)).filter(doc => !input.replyToRun || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
+    const left = leftByFailed(input, earlier.at(-1)).filter(doc => (!input.replyToRun && !input.sources.includes(doc)) || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
     const isLeft = left.length > 0 && ![...(await originsOf(accountId, input.inputs)).values()].some(file => file.outside)
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
