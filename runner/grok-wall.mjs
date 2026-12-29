@@ -36,7 +36,7 @@ const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=
 n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+1)); [ $n -lt ${TRIES} ] || exit 1; sleep 0.02; done
 `
 
-export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, reach }, { contained = sandbox.contained, state } = {}) {
+export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
@@ -47,7 +47,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   if (!kept.every(path => existsSync(path))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
-  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, reach })
+  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
     const at = MAC ? door.port : INNER
     const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')

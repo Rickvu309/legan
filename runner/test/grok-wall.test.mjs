@@ -8,7 +8,7 @@ import { connect, createServer as plain } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { SERVICE, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
+import { HOSTS, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
 import { grokWallProblem, openGrokWall } from '../grok-wall.mjs'
 import { macProfile, sandboxProblem } from '../sandbox.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -17,6 +17,7 @@ import { eventually, withEnv } from './harness.mjs'
 const LINUX = { skip: process.platform !== 'linux' && 'the socket in a folder is for Linux' }
 const missing = process.platform === 'linux' ? await sandboxProblem() : 'Legan starts Grok Build on Linux only for now'
 const WALL = { skip: missing ? `needs a sandbox: ${missing.slice(0, 60)}` : false }
+const [SERVICE] = HOSTS
 const TARGET = `${SERVICE}:443`
 
 const listening = (t, server, at = { host: '127.0.0.1', port: 0 }) => new Promise(done => server.listen(at, () => { t.after(() => { server.closeAllConnections?.(); server.close() }); done(server.address().port) }))
@@ -65,6 +66,13 @@ test('the way out of a run leads to the service of Grok Build on its one port, a
   assert.deepEqual(asked, [SERVICE])
   const plainly = await new Promise((done, failed) => request({ socketPath: join(folder, 'door'), path: `http://${SERVICE}/` }, done).once('error', failed).end())
   assert.equal(plainly.statusCode, 403)
+})
+
+test('who asks for the names a run wanted gets each name and nothing else', LINUX, async t => {
+  const names = []
+  const { ask } = await doorOf(t, { onAsked: (...words) => names.push(words), reach: to(await saying(t, 'x')) })
+  for (const target of [TARGET, 'example.com:443', 'example.com:80', 'auth.x.ai:443']) await ask(target)
+  assert.deepEqual(names, [[SERVICE], ['example.com'], ['example.com'], ['auth.x.ai']])
 })
 
 test('the first refused call to renew the sign-in is told once, without a word about it, and never after the end', LINUX, async t => {
