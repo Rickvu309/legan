@@ -19,7 +19,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pendingStarts, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
@@ -679,6 +679,7 @@ function useCommentShown(page: RefObject<HTMLElement | null>, feed: FeedItem[], 
 function Activity({ issue, feed: saved, subscribed, onSub, page, comment, stepping = false }: ActivityProps) {
   const id = issue.id
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
+  const starts = useStore(pendingStarts)
   useEffect(() => { for (const one of allSessions) if (one.issue === id && isUnread(one)) markSeen(one.id) }, [allSessions, id])
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
@@ -698,7 +699,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
     if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
-  const threads = useMemo(() => threadSessions(feed, allSessions), [feed, allSessions])
+  const threads = useMemo(() => threadSessions(feed, allSessions, starts), [feed, allSessions, starts])
   const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
   useCommentShown(page, feed, comment, !stepping)
   const day = new Date().toDateString()

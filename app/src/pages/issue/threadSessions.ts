@@ -16,7 +16,11 @@ function shortenedFrom(body: string, question: string): boolean {
 
 type Question = { comment: ActivityItem; text: string }
 
-export function threadSessions(feed: ActivityItem[], sessions: Pick<AgentSession, 'id' | 'activities' | 'creator'>[]) {
+function pendingMessage(input: unknown) {
+  return input && typeof input === 'object' && 'message' in input && typeof input.message === 'string' ? input.message : undefined
+}
+
+export function threadSessions(feed: ActivityItem[], sessions: Pick<AgentSession, 'id' | 'activities' | 'creator'>[], pending: Record<string, { input?: unknown }> = {}) {
   const byId = new Map(sessions.map(session => [session.id, session]))
   const of: Record<string, Thread> = {}, started = new Set<string>()
   const questions: Question[] = []
@@ -28,7 +32,7 @@ export function threadSessions(feed: ActivityItem[], sessions: Pick<AgentSession
     }
     if (item.kind !== 'session' || !item.session || started.has(item.session)) continue
     const session = byId.get(item.session)
-    const prompt = session?.activities.find(a => a.type === 'prompt')?.body
+    const prompt = session?.activities.find(a => a.type === 'prompt')?.body ?? pendingMessage(pending[item.session]?.input)
     if (!prompt) continue
     const available = ({ comment }: Question) => !of[comment.id] && (!session?.creator || !comment.who || comment.who === session.creator)
     const match = questions.findLast(q => available(q) && q.text === prompt)

@@ -70,3 +70,18 @@ test('a shortened first question stays under the full comment', () => {
   assert.equal(threads.of['a']?.id, 'one')
   assert.equal(threads.of['a']?.skipFirstPrompt, true)
 })
+
+for (const [how, message, skip] of [
+  ['on its way', 'Draft it', true],
+  ['refused', 'Draft it', true],
+  ['refused after a reply', 'Draft it\n\nKeep it brief', false],
+] as const) {
+  test(`a start ${how} stands under the comment that asked for it`, () => {
+    const feed = [ask('a', '@legan Draft it'), ask('b', '@legan Another question'), entry('one')]
+    const pending = { one: { input: { message }, error: how === 'on its way' ? null : 'Not ready' } }
+    const threads = threadSessions(feed, [], pending)
+    assert.equal(threads.of['a']?.id, 'one')
+    assert.equal(threads.of['a']?.skipFirstPrompt, skip)
+    assert.deepEqual([...threads.started], ['one'])
+  })
+}
