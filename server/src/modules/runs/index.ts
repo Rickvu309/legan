@@ -85,6 +85,7 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
+type LatestOptions = { tx?: Tx } & ({ startedBy?: AccountId; ownOnly?: false } | { startedBy: AccountId; ownOnly: true })
 type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (documentId: string) => Promise<boolean> }
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
@@ -139,7 +140,7 @@ export type RunsHandle = {
   startedIn(provider: StartedIn): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
-  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null>
+  latestForIssue(accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
@@ -549,7 +550,7 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null> => {
+    const latestForIssue = async (accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
@@ -560,10 +561,10 @@ export const runs: Module<RunsHandle> = {
         const at = last?.startedAt ?? String(s.data?.['createdAt'] ?? '')
         return { sessionId: s.id, runId: last?.id ?? null, state: last?.state ?? null, at }
       })
-      const own = options?.startedBy && choices.length > 1 ? await store.ownRuns(accountId, options.startedBy, choices.flatMap(c => c.runId ? [c.runId] : []), options.tx) : null
+      const own = options?.startedBy && (options.ownOnly || choices.length > 1) ? await store.ownRuns(accountId, options.startedBy, choices.flatMap(c => c.runId ? [c.runId] : []), options.tx) : null
       let best: (LatestRun & { at: string }) | null = null
       for (const choice of choices) {
-        if (own?.size && (!choice.runId || !own.has(choice.runId))) continue
+        if (own && (options?.ownOnly || own.size) && (!choice.runId || !own.has(choice.runId))) continue
         if (!best || choice.at > best.at) best = choice
       }
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }

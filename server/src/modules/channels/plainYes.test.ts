@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { markRun } from '../runs/testing/chosen.ts'
+import { account } from './testing/support.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { talking } from './testing/talking.ts'
 
@@ -205,3 +207,74 @@ test('the same call made twice gives one piece of work, compared with the place 
   assert.match(second ?? '', /^Noted already\. If your answer ends with a question, nothing starts\./)
   assert.deepEqual(await c.placed(), [['ISS-2', [OFFICE]]])
 })
+
+async function sessions(t: TestContext, owner: string, question: boolean) {
+  const c = await withShopWork(t)
+  const [first] = c.first
+  assert.ok(first)
+  const mine = owner === 'owner' || owner === 'implicit owner'
+  const other = account()
+  const ask = async (run: RunSpec) => {
+    await c.computer.ask(run, 'All of it?')
+    await c.settle()
+    c.platform.clock.advance(1000)
+  }
+  if (question && (mine || owner === 'colleague alone')) await ask(first)
+  else await c.end(c.first)
+  if (owner === 'implicit owner') await markRun(c.platform.db, first.id, { startedBy: null })
+  if (owner === 'colleague alone') await markRun(c.platform.db, first.id, { startedBy: other })
+  if (mine) await c.runs.linkDocument(c.accountId, first.sessionId, SHOP)
+  let latest = first
+  if (owner !== 'colleague alone') {
+    await c.runs.start(c.accountId, { sessionId: mine ? 'other' : first.sessionId, issueId: 'ISS-1', message: 'Check the dates' })
+    const [run] = await c.work()
+    assert.ok(run)
+    latest = run
+    if (question && !mine) await ask(run)
+    else await c.end([run])
+    await markRun(c.platform.db, run.id, { startedBy: other })
+  }
+  await c.runs.linkDocument(c.accountId, latest.sessionId, OFFICE)
+  return { ...c, mine, latest }
+}
+
+for (const owner of ['owner', 'implicit owner', 'shared session', 'colleague alone']) {
+  test(`a plain yes stays on the issue with an open question (${owner})`, async t => {
+    const c = await sessions(t, owner, true)
+    if (owner === 'colleague alone') {
+      assert.equal((await c.runs.latestForIssue(c.accountId, 'ISS-1', { startedBy: c.accountId }))?.runId, c.latest.id)
+      assert.equal(await c.runs.latestForIssue(c.accountId, 'ISS-1', { startedBy: c.accountId, ownOnly: true }), null)
+    }
+    if (c.mine) assert.equal((await c.runs.latestForIssue(c.accountId, 'ISS-1', { startedBy: account() }))?.runId, c.latest.id)
+    await c.ask({ text: 'It waits for you.', question: 'Should I go on?' })
+    await c.write(YES)
+    const turn = await c.turn()
+    assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids.slice(-1) }), KEPT)
+    await turn.done()
+    const said = await c.settle()
+    if (c.mine) assert.deepEqual((await c.placed()).map(([issue]) => issue), ['ISS-1'])
+    else {
+      assert.match(said.join(' '), /only the person who started this work can answer/)
+      assert.deepEqual(await c.work(), [])
+      assert.equal((await c.items()).length, 1)
+    }
+  })
+
+  test(`the sender's session supplies the issue's documents and other documents still count for conflicts (${owner})`, async t => {
+    const c = await sessions(t, owner, false)
+    if (!c.mine) {
+      await c.write('Edit Shop rules')
+      const edit = await c.turn()
+      assert.match(await edit.use('continue_work', { item: 'ISS-1', messages: edit.ids, change: SHOP }), /That item has another document/)
+      await edit.done()
+      await c.settle()
+    }
+    await c.write(c.mine ? 'Read Shop rules and tell me the date' : 'Read Office rules and tell me the date')
+    const turn = await c.turn()
+    const args = { item: 'ISS-1', messages: turn.ids }
+    assert.match(await turn.use('continue_work', { ...args, change: 'none' }), c.mine ? /goes along, if/ : /goes along to read, if/)
+    await turn.done()
+    await c.settle()
+    await c.end(await c.work())
+  })
+}

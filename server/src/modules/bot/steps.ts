@@ -362,7 +362,8 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const agreed = await documentsIn(records, tx, accountId, [{ text, opened }])
       return agreed.length > 0 && agreed.length === meant.length && belong(tx, accountId, agreed, item)
     }
-    return (await isNamed(all)) ?? (await work.latestForIssue(accountId, item, { tx }))?.state === 'waiting_input'
+    return (await isNamed(all)) ?? ((await work.latestForIssue(accountId, item, { tx }))?.state === 'waiting_input'
+      || (await work.latestForIssue(accountId, item, { tx, startedBy: accountId, ownOnly: true }))?.state === 'waiting_input')
   }
 
   async function refusal(tx: Tx, accountId: AccountId, step: Step): Promise<string | null> {
@@ -413,19 +414,23 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     return id && ids.length === 1 ? usableDocument(tx, accountId, id) : null
   }
 
-  async function ownDocuments(tx: Tx, accountId: AccountId, item: string | null): Promise<string[]> {
-    if (!item) return []
+  async function ownDocuments(tx: Tx, accountId: AccountId, item: string | null) {
+    if (!item) return { mine: [], all: [] }
     const primary = (await records.issue(accountId, item, { tx }))?.document
+    const own = await work.latestForIssue(accountId, item, { tx, startedBy: accountId, ownOnly: true })
     const latest = await work.latestForIssue(accountId, item, { tx })
-    const session = latest && await work.session(accountId, latest.sessionId, { tx })
-    return known(tx, accountId, 'documents', [...(primary ? [primary] : []), ...(session?.documentIds ?? [])])
+    const session = own && await work.session(accountId, own.sessionId, { tx })
+    const ids = new Set([...(primary ? [primary] : []), ...(session?.documentIds ?? [])])
+    const other = latest && latest.sessionId !== own?.sessionId ? await work.session(accountId, latest.sessionId, { tx }) : null
+    const all = await known(tx, accountId, 'documents', [...ids, ...(other?.documentIds ?? [])])
+    return { mine: all.filter(id => ids.has(id)), all }
   }
 
   async function goesAlong(tx: Tx, accountId: AccountId, item: string | null, entries: string[], id: string): Promise<{ isNamed: boolean; isOwn: boolean; title: string | null } | null> {
-    const own = await ownDocuments(tx, accountId, item)
+    const { mine, all } = await ownDocuments(tx, accountId, item)
     const doc = await documentNamed(tx, accountId, entries)
-    if (doc?.id === id && own.every(other => other === id)) return { isNamed: true, isOwn: own.includes(id), title: doc.title }
-    if (!own.includes(id)) return null
+    if (doc?.id === id && all.every(other => other === id)) return { isNamed: true, isOwn: mine.includes(id), title: doc.title }
+    if (!mine.includes(id)) return null
     const [one] = await readableDocuments({ records, documents: written }, tx, accountId, [id], { tx })
     return { isNamed: false, isOwn: true, title: one && !one.outside ? safeTitle(one.doc.title) : null }
   }
@@ -433,8 +438,8 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
   async function whyLeft(tx: Tx, accountId: AccountId, item: string | null, id: string): Promise<string> {
     const started = 'I started the work without the document you named,'
     if (!(await usableDocument(tx, accountId, id))) return `${started} because I can’t use it now. It may be deleted, too long or not shared with Legan.`
-    const own = await ownDocuments(tx, accountId, item)
-    return `${started} ${own.some(other => other !== id) ? 'because its issue has another document now. The one you named stays as it is.' : 'so it stays as it is. To have it changed, send that request again on its own.'}`
+    const { all } = await ownDocuments(tx, accountId, item)
+    return `${started} ${all.some(other => other !== id) ? 'because its issue has another document now. The one you named stays as it is.' : 'so it stays as it is. To have it changed, send that request again on its own.'}`
   }
 
   async function actionOf(tx: Tx, accountId: AccountId, step: Step): Promise<{ action: string; shown: string[]; isLost: boolean }> {
@@ -492,7 +497,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
           const reading = hasQuote || proposals.length ? [] : taken.filter(({ reads }) => reads)
           const doc = reading.length ? await documentNamed(tx, accountId, reading.flatMap(({ entries }) => entries)) : null
           const item = reading.find(({ item_id: id }) => id)?.item_id ?? null
-          return { sources: doc && !(await ownDocuments(tx, accountId, item)).includes(doc.id) ? [...sources, doc.id] : sources, chosen, tooLong }
+          return { sources: doc && !(await ownDocuments(tx, accountId, item)).mine.includes(doc.id) ? [...sources, doc.id] : sources, chosen, tooLong }
         }
         const named = new Set<string>()
         const own = new Set<string>()
@@ -536,9 +541,9 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       const place = isTied && !(await isAbout(tx, accountId, { text: last.text ?? '', opened: last.opened }, item)) ? null : item
       const isAllSaid = !!last?.why && !elsewhere.length && await askedForAll(tx, accountId, last.turn)
-      const own = given ? await ownDocuments(tx, accountId, place) : []
-      const isOwn = !!given && (given === place || own.includes(given))
-      const others = own.some(other => other !== given)
+      const { mine, all } = given ? await ownDocuments(tx, accountId, place) : { mine: [], all: [] }
+      const isOwn = !!given && (given === place || mine.includes(given))
+      const others = all.some(other => other !== given)
       const isNamed = !!given && given !== 'none' && (await documentNamed(tx, accountId, wanted))?.id === given
       const change = given && (!isNamed || (isOwn && others)) ? 'none' : given
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
@@ -579,7 +584,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       if (!proposal || isAllSaid) {
         const read = changes === null ? await documentNamed(tx, accountId, wanted) : null
-        const along = read ? `“${read.title}” goes along${(await ownDocuments(tx, accountId, place)).includes(read.id) ? '' : ' to read'}, if Legan can still use it when the work starts. ` : changes === null ? 'No named document goes along, so don’t say that one does. ' : ''
+        const along = read ? `“${read.title}” goes along${(await ownDocuments(tx, accountId, place)).mine.includes(read.id) ? '' : ' to read'}, if Legan can still use it when the work starts. ` : changes === null ? 'No named document goes along, so don’t say that one does. ' : ''
         return `Noted. ${along}${alone}`
       }
       if (handed) return `Noted, and what you proposed goes with it. ${alone}`
