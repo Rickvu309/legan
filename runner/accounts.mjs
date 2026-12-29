@@ -307,18 +307,18 @@ function signInDiffers(sent, seen) {
 
 const signedOut = agent => ({ reason: 'account_signed_out', error: `${AGENTS[agent].name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` })
 const signedInElse = agent => ({ reason: 'account_changed', error: `${AGENTS[agent].name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` })
-const GROK_UNNAMED = 'Legan can’t tell which account Grok Build uses on this computer, so Legan didn’t start this work.'
+const GROK_UNNAMED = 'Legan can’t tell which account Grok Build uses on this computer, so this work didn’t start.'
 const GROK_NEXT = {
   busy: 'Another check of its sign-in is still running. Try again in a few minutes.',
-  silent: 'Check this computer’s connection to xAI, then try again. If it stays like this, xAI or your company may have switched off the answer Legan needs.',
-  elsewhere: `Its sign-in isn’t in the file where Legan looks for changes. Sign in again there: ${ANYWHERE} account login grok`,
+  silent: 'Check this computer’s connection to the internet, then try again. If it stays like this, xAI or your company may have switched off the answer Legan needs.',
+  elsewhere: `Its sign-in isn’t in the usual place. Sign in again on this computer: ${ANYWHERE} account login grok`,
 }
 const grokUnnamed = why => ({ reason: 'account_unnamed', error: `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
-const grokChanged = ({ mark }) => ({ reason: 'account_changed', error: mark
-  ? 'The Grok Build account on this computer changed while Legan worked, so Legan ended this work. Choose the account you want in Legan (Router), then start it again.'
-  : 'The Grok Build account on this computer changed while Legan worked, and Legan can’t tell which one it is now, so Legan ended this work. Check the sign-in on that computer, then start it again.' })
+const grokChanged = ({ mark }) => mark
+  ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
+  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
 
 export function grokSignInProblem(sent, seen) {
   if (seen.state === 'out') return grokKeyHere() ? { reason: 'account_signed_out', error: `${GROK_KEY}, so this work did not start. To sign in, run this on that computer: ${ANYWHERE} account login grok` } : signedOut('grok')
