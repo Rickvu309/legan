@@ -48,14 +48,14 @@ const testing = async b => {
   return { ...TESTS, commit: tested }
 }
 
-for (const install of [undefined, 'mkdir -p deps']) test(`[expected red] a test job whose runner was killed leaves no copy after the next start (${install ? 'with' : 'without'} an install command)`, UNIX, async t => {
+for (const install of [undefined, 'mkdir -p deps']) test(`a test job keeps its copy after its runner is killed and restarted (${install ? 'with' : 'without'} an install command)`, UNIX, async t => {
   const b = await killed(t, { install, prompt: waits, work: testing })
   assert.deepEqual(b.copy(), COPY)
   const before = ownFacts(b.home.readRepos()[0].path)
   b.start()
   assert.equal((await b.last(b.task)).reason, 'runner_restarted')
   assert.deepEqual(ownFacts(b.home.readRepos()[0].path), before, 'the repository of the person stays as it was')
-  assert.deepEqual(b.copy(), [])
+  assert.deepEqual(b.copy(), COPY)
 })
 
 test('a build keeps its copy after a restart', UNIX, async t => {

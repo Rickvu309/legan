@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, renameSync, symlinkSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { readPlan } from '../tests.mjs'
+import { readPlan, testAttempt } from '../tests.mjs'
 import { TOKENS, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, ownFacts, run } from './git-fixture.mjs'
 import { eventually, withEnv } from './harness.mjs'
@@ -10,7 +10,8 @@ import { eventually, withEnv } from './harness.mjs'
 const files = { '.gitignore': 'deps/\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
 const FIXED = { 'src/sum.js': 'export const sum = (a, b) => a + b\n' }
 const KEY = 'sk-ant-api03-planted-key-of-this-test-0000000000'
-const said = commands => `done(${JSON.stringify(['Chosen.', '```legan', JSON.stringify({ commands: commands.map((one, i) => ({ n: i + 1, expected: 'It holds.', why: '', ...(typeof one === 'string' ? { command: one } : one) })) }), '```'].join('\n'))})`
+const planOf = commands => ['Chosen.', '```legan', JSON.stringify({ commands: commands.map((one, i) => ({ n: i + 1, expected: 'It holds.', why: '', ...(typeof one === 'string' ? { command: one } : one) })) }), '```'].join('\n')
+const said = commands => `done(${JSON.stringify(planOf(commands))})`
 
 async function testing(t, { change = FIXED, ...options } = {}) {
   const b = await builder(t, { files, ...options })
@@ -265,6 +266,7 @@ test('an end that holds nothing to keep fails without naming a place, and nothin
   assert.equal(existsSync(join(b.home.home, 'unsent')), false)
 })
 
+const runId = n => `run_${String(n).padStart(26, '0')}`
 const copyParts = dir => ['code', 'git', 'home', 'tmp'].filter(name => existsSync(join(dir, name)))
 const copies = work => existsSync(work) ? readdirSync(work).map(name => join(work, name)).filter(dir => copyParts(dir).length) : []
 const marker = (dir, label) => join(dir, 'code', label)
@@ -286,14 +288,14 @@ for (const install of [undefined, 'mkdir -p deps']) {
     assert.deepEqual(copies(b.home.work), [])
   })
 
-  for (const ending of ['done', 'failed', 'stopped']) test(`[expected red] a test job releases its copy when it ends (${ending}, ${mode})`, UNIX, async t => {
+  for (const ending of ['done', 'failed', 'stopped']) test(`a test job keeps only the Git data needed by the order (${ending}, ${mode})`, UNIX, async t => {
     const b = await testing(t, { install })
     const before = ownFacts(b.folder)
     const gate = join(b.dir, 'finish')
     const prompt = ending === 'failed'
       ? `fs.writeFileSync('mark', 'mark'); const timer = setInterval(() => { if (fs.existsSync(${JSON.stringify(gate)})) { clearInterval(timer); done('No plan.') } }, 25)`
       : said([`echo mark > mark; until test -f '${gate}'; do sleep 0.1; done`])
-    const task = b.ask(prompt)
+    const task = b.ask(prompt, {}, { id: runId(1) })
     const dir = await runningCopy(b, 'mark')
     if (ending === 'stopped') b.backend.askStop(task.id)
     else writeFileSync(gate, '')
@@ -302,12 +304,13 @@ for (const install of [undefined, 'mkdir -p deps']) {
     if (ending === 'failed') assert.equal(last.reason, 'report_unreadable')
     if (ending === 'done') assert.deepEqual(b.events(task, 'testResult').map(({ result }) => short(result)), [['c1', 0, null]])
     assert.deepEqual(ownFacts(b.folder), before)
-    assert.deepEqual(copyParts(dir), [])
+    assert.deepEqual(copyParts(dir), install ? ['git'] : [])
+    assert.equal(existsSync(dir), !!install)
   })
 
-  test(`[expected red] simultaneous test jobs of one order release only their own copies (${mode})`, UNIX, async t => {
+  test(`simultaneous test jobs of one order release only their own copies (${mode})`, UNIX, async t => {
     const b = await testing(t, { install })
-    const launch = label => b.ask(said([`echo ${label} > ${label}; sleep 60`]), { testRun: label }, { folder: label })
+    const launch = label => b.ask(said([`echo ${label} > ${label}; sleep 60`]), { testRun: label }, { folder: label, id: runId(label === 'first' ? 1 : 2) })
     const first = launch('first')
     const one = await runningCopy(b, 'first')
     const second = launch('second')
@@ -319,6 +322,113 @@ for (const install of [undefined, 'mkdir -p deps']) {
     const released = copyParts(two)
     b.backend.askStop(first.id)
     assert.equal((await b.last(first)).type, 'stopped')
-    assert.deepEqual([released, copyParts(one)], [[], []])
+    const expected = install ? ['git'] : []
+    assert.deepEqual([released, copyParts(one)], [expected, expected])
+    assert.deepEqual([existsSync(one), existsSync(two)], [!!install, !!install])
   })
 }
+
+async function finishWith(t, change, id = runId(1)) {
+  const b = await testing(t)
+  const gate = join(b.dir, 'finish')
+  const task = b.ask(said([`echo mark > mark; until test -f '${gate}'; do sleep 0.1; done`]), {}, { id })
+  const dir = await runningCopy(b, 'mark')
+  change(b, dir)
+  writeFileSync(gate, '')
+  const last = await b.last(task)
+  assert.equal(last.type, 'done')
+  assert.deepEqual(b.events(task, 'testResult').map(({ result }) => short(result)), [['c1', 0, null]])
+  return { ...b, dir }
+}
+
+test('links in a test copy leave the linked content in place with the permissions of the usual sweep', UNIX, async t => {
+  const { dir, folder } = await finishWith(t, (b, path) => {
+    const file = join(b.folder, 'shared')
+    writeFileSync(file, 'same', { mode: 0o400 })
+    writeFileSync(join(b.folder, 'separate'), 'own', { mode: 0o400 })
+    symlinkSync(b.folder, marker(path, 'source'))
+    linkSync(file, marker(path, 'shared'))
+  })
+  assert.equal(readFileSync(join(folder, 'separate'), 'utf8'), 'own')
+  assert.equal(lstatSync(join(folder, 'separate')).mode & 0o777, 0o400)
+  assert.equal(readFileSync(join(folder, 'shared'), 'utf8'), 'same')
+  assert.equal(lstatSync(join(folder, 'shared')).mode & 0o777, 0o600)
+  assert.equal(existsSync(dir), false)
+})
+
+for (const replacement of ['link', 'directory']) test(`a test job leaves a replacement ${replacement} alone`, UNIX, async t => {
+  const { dir, folder, lines } = await finishWith(t, (b, path) => {
+    renameSync(path, join(b.folder, 'original'))
+    if (replacement === 'link') symlinkSync(b.folder, path)
+    else mkdirSync(path)
+    writeFileSync(join(path, 'other'), 'other')
+  })
+  assert.equal(readFileSync(join(dir, 'other'), 'utf8'), 'other')
+  assert.equal(lstatSync(dir).isSymbolicLink(), replacement === 'link')
+  assert.equal(readFileSync(marker(join(folder, 'original'), 'mark'), 'utf8'), 'mark\n')
+  assert.equal(lines.filter(line => line.includes('kept the test folder')).length, 1)
+})
+
+test('a test job keeps a folder without a run name', UNIX, async t => {
+  const { dir, lines } = await finishWith(t, () => {}, 'other')
+  assert.equal(existsSync(dir), true)
+  assert.equal(lines.filter(line => line.includes('kept the test folder')).length, 1)
+})
+
+test('a test job keeps its result when the work folder is read only', { skip: UNIX.skip || process.getuid() === 0 }, async t => {
+  let work
+  t.after(() => { if (work) chmodSync(work, 0o700) })
+  const { dir, lines } = await finishWith(t, b => {
+    work = b.home.work
+    chmodSync(work, 0o500)
+  })
+  assert.equal(existsSync(dir), true)
+  assert.equal(lines.filter(line => line.includes('kept the test folder')).length, 1)
+})
+
+for (const state of ['still running', 'unknown']) test(`the test copy stays when the agent's process status is ${state}`, UNIX, async t => {
+  const b = await testing(t)
+  const lines = []
+  const job = { action: 'test', order: 'wo1', key: 'WO-1', attempt: 1, repository: b.key, commit: b.tested, cases: ['c1'] }
+  const attempt = testAttempt(job, {
+    id: runId(1), home: b.home, repo: b.home.readRepos()[0], signal: new AbortController().signal, limitMs: 20000, contained: plainly.contained,
+    agent: 'claude', prompt: 'Test', agentEnded: () => null, emit() {}, onAgent() {}, onSpent() {}, onDone() {}, saved: async () => {}, log: line => lines.push(line),
+    runAgent: async ({ onLine }) => {
+      if (state === 'unknown') throw new Error('No status')
+      onLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: planOf(['true']) }))
+      return { code: 0, stderr: '', left: 1 }
+    },
+  })
+  if (state === 'unknown') await assert.rejects(attempt, /No status/)
+  else assert.equal((await attempt).type, 'done')
+  assert.equal(copyParts(join(b.home.work, runId(1))).length, 4)
+  assert.equal(lines.filter(line => /kept the test folder|could not be ended/.test(line)).length, 1)
+})
+
+for (const when of ['at checkout', 'before the second command']) test(`a problem preparing a test copy ${when} keeps the folder and the job’s result`, UNIX, async t => {
+  let failNext = when === 'at checkout'
+  const contained = (command, place) => {
+    if (failNext) {
+      failNext = false
+      return plainly.contained('echo "Preparation stopped" >&2; exit 1', place)
+    }
+    if (command === 'echo first') failNext = true
+    return plainly.contained(command, place)
+  }
+  const b = await testing(t, { sandbox: { ...plainly, contained } })
+  const task = b.ask(said(['echo first', 'echo second', 'exit 4']), { cases: ['first', 'second', 'third'] }, { id: runId(1) })
+  const last = await b.last(task)
+  const results = b.events(task, 'testResult').map(({ result }) => short(result))
+  if (when === 'at checkout') {
+    assert.equal(last.type, 'failed')
+    assert.match(last.error, /Preparation stopped/)
+    assert.deepEqual(results, [])
+  } else {
+    assert.equal(last.type, 'done')
+    assert.deepEqual(results[0], ['first', 0, null])
+    assert.match(results[1][2], /prepare a fresh copy.*Preparation stopped/)
+    assert.deepEqual(results[2], ['third', 4, null])
+  }
+  assert.equal(copyParts(join(b.home.work, task.id)).length, 4)
+  assert.equal(b.lines.filter(line => line.includes('kept the test folder')).length, 1)
+})
