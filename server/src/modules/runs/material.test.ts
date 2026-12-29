@@ -713,7 +713,7 @@ test('a conversation that never read the work before gets its material', async (
   assert.equal((await s.end(FAILED, { sessionId: SESSION })).resumeSessionId, SESSION)
   await s.start(2)
   const { prompt, resumeSessionId } = await s.take()
-  assert.deepEqual([resumeSessionId, times(prompt), prompt.split('Yes, but keep the title').length - 1], [SESSION, 1, 1])
+  assert.deepEqual([resumeSessionId, times(prompt), prompt.split('Yes, but keep the title').length - 1], [SESSION, 1, 2])
 })
 
 test('work whose conversation is gone starts afresh with the material of the work before it, once', async () => {

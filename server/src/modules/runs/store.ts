@@ -1467,7 +1467,8 @@ function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) 
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
 
-const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false))"
+const LATE_BEGAN = "coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false)"
+const BEGAN = `claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or ${LATE_BEGAN})`
 const NEVER_BEGAN = "coalesce((late->>'seq')::int = 1 and late->'end'->>'type' in ('failed', 'stopped'), false)"
 
 type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
@@ -1639,10 +1640,11 @@ async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
+const hasRead = (stopped: string) => `exists (select 1 from runs_events e where e.run_id = runs_runs.id and (e.type not in ('started', 'failed', 'stopped') or (e.type = 'stopped' and runs_runs.agent = any(${stopped}))))`
+
 export async function runsRead(tx: Tx, accountId: AccountId, sessionId: string, agentSessionId: string): Promise<Pick<RunRow, 'id' | 'prompt'>[]> {
   const { rows } = await tx.query<Pick<RunRow, 'id' | 'prompt'>>(
-    `select id, prompt from runs_runs r where account_id = $1 and session_id = $2 and agent_session_id = $3
-       and exists (select 1 from runs_events e where e.run_id = r.id and (e.type not in ('started', 'failed', 'stopped') or (e.type = 'stopped' and r.agent = any($4)))) order by n desc`,
+    `select id, prompt from runs_runs where account_id = $1 and session_id = $2 and agent_session_id = $3 and ${hasRead('$4')} order by n desc`,
     [accountId, sessionId, agentSessionId, READ_BEFORE_STOP],
   )
   return rows
@@ -2056,8 +2058,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return !!rowCount
   }
 
-  async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+  async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false, tx }: { last?: RunId | null; afresh?: boolean; tx?: Tx } = {}) {
+    const { rows } = await (tx ?? db).query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2297,18 +2299,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return behind.length > 0 ? (await refusedFor(accountId, behind.flat().map(id => ({ id, at: clock.now() })))) ?? NOT_SHARED : null
   }
 
-  async function groundlessOf(accountId: AccountId, earlier: Earlier): Promise<ReadonlySet<string>> {
+  async function groundlessOf(accountId: AccountId, earlier: Earlier, within?: Tx): Promise<ReadonlySet<string>> {
     const ask = rules.standing
     const agreements = [...new Set(earlier.flatMap(run => agreementOf(run) ?? []))]
     if (!ask || !agreements.length) return new Set()
-    return db.tx(async tx => {
+    const look = async (tx: Tx): Promise<ReadonlySet<string>> => {
       const stand = (ids: readonly RunId[]) => ask(tx, accountId, ids.map(id => ({ id, agreed: true })))
       if (await stand(agreements)) return new Set()
       if (agreements.length === 1) return basedOn(earlier, new Set(agreements))
       const gone = new Set<RunId>()
       for (const id of agreements) if (!(await stand([id]))) gone.add(id)
       return basedOn(earlier, gone)
-    })
+    }
+    return within ? look(within) : db.tx(look)
   }
 
   async function gather(accountId: AccountId, input: About) {
@@ -2435,22 +2438,29 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return messages.length && rules.deletedMessages ? rules.deletedMessages(tx, account, messages) : new Set()
   }
 
-  async function stoppedWords(tx: Tx, row: RunRow): Promise<PromptMessage[]> {
-    const { rows } = await tx.query<Attempt & { elsewhere: boolean }>(
+  async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean } | null> {
+    const { rows } = await tx.query<Attempt & { read: boolean }>(
       `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began,
-         state = 'lost' and agent_session_id is null and coalesce(late->>'session', resume_session_id) is distinct from $4 as elsewhere from runs_runs
+         coalesce(agent_session_id = $4 and ${hasRead('$5')}, false) or (${LATE_BEGAN} and coalesce(late->>'session', agent_session_id, resume_session_id) is not distinct from $4) as read from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
-      [row.account_id, row.session_id, row.repeats ?? row.id, row.resume_session_id],
+      [row.account_id, row.session_id, row.id, row.resume_session_id, READ_BEFORE_STOP],
     )
-    const stopped = rows.slice(rows.findLastIndex(run => run.began && !run.elsewhere) + 1)
-    if (!stopped.length) return []
-    const deleted = await deletedBefore(tx, row.account_id, stopped)
-    const keep = new Set<string>(stopped.filter(run => !deleted.has(run.id)).map(run => run.id))
-    const { earlier } = await saidBefore(tx, row.account_id, { sessionId: row.session_id, ask: true, message: row.message, quoted: null }, {
-      attempts: rows, without: row.without, groundless: new Set(), clean: null, notes: new Map(),
-      include: activity => activity.type === 'prompt' && !!activity.runId && keep.has(activity.runId),
+    const place = new Map<string, number>(rows.map((run, i) => [run.id, i]))
+    const read = rows.filter(run => run.read)
+    const answered = new Set<string>(read.map(run => run.repeats ?? run.id))
+    const told = [...answered].reduce((last, id) => Math.max(last, place.get(id) ?? -1), -1)
+    const missed = rows.slice(told + 1, row.repeats ? place.get(row.repeats) : undefined).filter(run => !run.read)
+    if (!missed.length) return null
+    const deleted = await deletedBefore(tx, row.account_id, missed.filter(run => !run.began))
+    const keep = new Set<string>(missed.flatMap(run => (deleted.has(run.id) ? [] : run.id)))
+    const began = missed.some(run => run.began)
+    const history = began ? (await runsBefore(row.account_id, row.session_id, { last: row.id, tx })).slice(0, -1) : []
+    const said = await saidBefore(tx, row.account_id, { sessionId: row.session_id, ask: true, message: row.message, quoted: null }, {
+      attempts: rows, without: row.without, groundless: await groundlessOf(row.account_id, history, tx),
+      clean: began && outsideRules.on ? cleanRuns(history) : null, notes: new Map(history.map(run => [run.id, run.note])),
+      include: activity => !!activity.runId && keep.has(activity.runId) && !(activity.type === 'prompt' && answered.has(activity.runId)),
     })
-    return earlier
+    return { messages: said.earlier, groundless: said.groundless, since: began && read.length > 0 }
   }
 
   async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
@@ -2458,8 +2468,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (proposed) row.prompt = withoutGoingOn(row.prompt, row.message)
     if (row.resume_session_id) {
       if (files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
-      const words = await stoppedWords(tx, row)
-      if (words.length) row.prompt = withEarlierMessages(row.prompt, words, row.message, proposed)
+      const missed = await missedBefore(tx, row)
+      if (missed && (missed.messages.length || missed.groundless)) row.prompt = withEarlierMessages(row.prompt, missed.messages, row.message, { ...missed, proposed })
     }
     if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)

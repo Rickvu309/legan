@@ -270,7 +270,10 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
   return { block: block + ending + (atEnd ? '' : '\n\n'), count: kept.length }
 }
 
-function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>): string | null {
+const SO_FAR = 'This conversation so far, oldest first. The request to answer now comes after it.'
+const SINCE = 'This came in this conversation since your last turn, oldest first. “You:” marks the answers given here, also those of another agent. The request to answer now comes after it.'
+
+function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>, heading = SO_FAR): string | null {
   if (!messages.length && !groundless) return null
   const kept: string[] = []
   let left = block ? EARLIER_CHARS - block.length - 300 - count * (PLACEHOLDER.length + 1) : EARLIER_CHARS
@@ -290,21 +293,21 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number, { b
   }
   const missing = messages.length - kept.length
   return [
-    'This conversation so far, oldest first. The request to answer now comes after it.',
+    heading,
     missing > 0 && `(${missing} older ${missing === 1 ? 'message is' : 'messages are'} left out.)`,
     groundless > 0 && groundlessLine(groundless),
     ...kept,
   ].filter(Boolean).join('\n')
 }
 
-export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, proposed = false): string {
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, { groundless = 0, since = false, proposed = false }: { groundless?: number; since?: boolean; proposed?: boolean } = {}): string {
   const atEnd = !!message && prompt.endsWith('\n\n' + message)
   const parts = cancellations(messages, atEnd, message, proposed)
   if (parts.block && atEnd) prompt = prompt.slice(0, -message.length) + parts.block + message
   const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
   const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')
   const start = prompt.startsWith(PROMPT_BREAK + OMITTED + '\n\n', head.length) ? PROMPT_BREAK + OMITTED + '\n\n' : PROMPT_BREAK
-  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0, parts)}\n\n${atEnd ? '' : parts.block}`)
+  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, groundless, parts, since ? SINCE : SO_FAR)}\n\n${atEnd ? '' : parts.block}`)
 }
 
 const within = (spans: readonly Span[], from: number, to: number): Span[] =>
