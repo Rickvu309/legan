@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeGrok } from './fake-agents.mjs'
-import { CACHED, alive, eventually, gated, setup, types } from './harness.mjs'
+import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, types, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -68,13 +71,12 @@ test('a run reads its file, writes a document, and reports text, steps, thinking
 })
 
 test('the program gets the environment made for it, not the one of the runner', UNIX, async t => {
-  process.env.LEGAN_TEST_OWN = 'x'
-  t.after(() => { delete process.env.LEGAN_TEST_OWN })
   const { dir, start, run } = await withGrok(t)
+  withEnv(t, { LEGAN_TEST_OWN: 'x', XAI_API_KEY: 'made-up-key', GROK_MODELS_BASE_URL: 'http://127.0.0.1:9' })
   start()
   await run({ prompt: 'Write', folder: 'g2' })
   const { env } = calls(dir, 'grok')[0]
-  assert.deepEqual([env.includes('LEGAN_TEST_OWN'), env.includes('GROK_HOME')], [false, true])
+  assert.deepEqual(['LEGAN_TEST_OWN', 'XAI_API_KEY', 'GROK_MODELS_BASE_URL', 'GROK_HOME'].map(name => env.includes(name)), [false, false, false, true])
 })
 
 test('the web is open only when the work has it', UNIX, async t => {
@@ -129,6 +131,58 @@ test('a stop ends the program and is reported as stopped after it has closed, al
     await backend.settled(run.id)
     assert.deepEqual([run.status, running, types(backend.events(run.id)).at(-1), run.uploads], ['stopped', false, 'stopped', []], prompt)
   }
+})
+
+function programs(t, { home, commands }) {
+  return () => {
+    const child = spawn(process.execPath, [fileURLToPath(new URL('../cli.mjs', import.meta.url)), 'start'], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, LEGAN_GROK: commands.grok }, stdio: 'ignore' })
+    t.after(() => child.kill('SIGKILL'))
+    return child
+  }
+}
+
+test('a run whose runner and keeper are both killed is ended by the next runner before anything is said or started', UNIX, async t => {
+  const ctx = await withGrok(t)
+  const { dir, home, backend } = ctx
+  const cli = programs(t, ctx)
+  const first = cli()
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[wait]', folder: 'left' })
+  await backend.until(() => types(backend.events(run.id)).includes('started'), WIDE, 'the start')
+  await eventually(() => home.readState().runs[run.id]?.kept, 'the program in the saved state')
+  const [{ pid }] = calls(dir, 'grok')
+  t.after(() => alive(pid) && process.kill(pid, 'SIGKILL'))
+  const keeper = home.readState().runs[run.id].kept.pid
+  process.kill(keeper, 'SIGSTOP')
+  first.kill('SIGKILL')
+  await once(first, 'exit')
+  process.kill(keeper, 'SIGKILL')
+  await eventually(() => !alive(keeper), 'the keeper to end')
+  assert.ok(alive(pid), 'the program is still there')
+  cli()
+  await backend.settled(run.id)
+  assert.deepEqual([backend.events(run.id).at(-1).reason, alive(pid), calls(dir, 'grok').length], ['runner_restarted', false, 1])
+})
+
+test('a run whose runner is killed ends with it, is reported and not started again, and its conversation goes on afterwards', UNIX, async t => {
+  const ctx = await withGrok(t)
+  const { dir, home, backend } = ctx
+  const cli = programs(t, ctx)
+  const first = cli()
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: '[wait]', folder: 'killed' })
+  await backend.until(() => types(backend.events(run.id)).includes('started'), WIDE, 'the start')
+  await eventually(() => home.readState().runs[run.id]?.kept, 'the program in the saved state')
+  const [{ pid }] = calls(dir, 'grok')
+  first.kill('SIGKILL')
+  await once(first, 'exit')
+  await eventually(() => !alive(pid), 'the program to end with its runner')
+  cli()
+  await backend.settled(run.id)
+  const events = backend.events(run.id)
+  assert.deepEqual(events.map(event => event.seq), events.map((_, at) => at + 1))
+  assert.deepEqual([events.at(-1).type, events.at(-1).reason, calls(dir, 'grok').length], ['failed', 'runner_restarted', 1])
+  const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'go on', folder: 'killed', resumeSessionId: backend.events(run.id)[0].sessionId })
+  await backend.settled(next.id)
+  assert.equal(next.status, 'done')
 })
 
 test('every end that is not a finished answer is a failure with a sentence, and sends no file', UNIX, async t => {
