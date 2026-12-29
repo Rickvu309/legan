@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { settleAll } from './testing/chatting.ts'
-import { mailing, MINUTE } from './testing/mailing.ts'
+import { idOf, mailing, MINUTE } from './testing/mailing.ts'
 import { sendEmail } from './testing/support.ts'
 
 type Mailing = Awaited<ReturnType<typeof mailing>>
@@ -186,4 +186,44 @@ test('stop by mail ends work that was asked for in Telegram, and Telegram hears 
   assert.deepEqual((await c.computer.claim()).map(run => run.id), [])
   assert.equal(told(c).at(-1), 'Stopped ISS-1 (Soạn hợp đồng thuê). Reply with what to do next.')
   assert.match(JSON.stringify(c.s.telegramCalls), /The work on ISS-1 .* was stopped\./)
+})
+
+const remove = (c: Mailing) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', collection: 'issues', id: 'ISS-1', op: 'delete' }])
+const live = async (c: Mailing) => (await c.s.records.list(c.accountId, 'issues')).filter(item => !item.deleted).map(item => item.id)
+const GONE = 'Nothing is running there. The issue was deleted.'
+
+for (const [what, mail] of [
+  ['Legan’s mail', async (c: Mailing) => ({ to: await replyTo(c) })],
+  ['the person’s own mail', async () => ({ answers: idOf('m1') })],
+] as const) test(`stop in answer to ${what} about an issue that was deleted starts nothing, makes no issue and says so once`, async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  const how = await mail(c)
+  await remove(c)
+  const before = c.mails.length
+  await c.post('m2', 'Stop', how)
+  await settleAll(c.s)
+  assert.deepEqual(c.mails.slice(before).map(one => [one.to, one.text]), [['an@khachhang.vn', GONE]])
+  assert.deepEqual([await live(c), await c.computer.claim()], [[], []])
+})
+
+test('stop in answer to a deleted issue whose work still runs stops that work', async t => {
+  const c = await mailing(t)
+  const run = await c.started()
+  const to = await replyTo(c)
+  await remove(c)
+  await settleAll(c.s)
+  const before = c.mails.length
+  await c.post('m2', 'Stop', { to })
+  assert.match(await stateOf(c, run), STOPS)
+  await c.computer.events(run, [{ seq: 1, type: 'stopped' }])
+  await settleAll(c.s)
+  assert.deepEqual(c.mails.slice(before).map(one => one.text), [GONE])
+  assert.deepEqual([await live(c), await c.computer.claim()], [[], []])
+})
+
+test('stop in a new mail that answers nothing stays a new request', async t => {
+  const c = await mailing(t)
+  await c.post('m1', 'Stop', { subject: 'Stop' })
+  assert.deepEqual(await live(c), ['ISS-1'])
 })

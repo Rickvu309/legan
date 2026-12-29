@@ -233,17 +233,19 @@ export function createProcessor({ platform, conversation, records, stored, work,
 
   type Placed = { itemId: string; joined: Joined | null; instead: string | null; created: boolean; bare: boolean; quiet: boolean; hasWordsBeside: boolean; settled: Settled | null }
 
-  async function place(claim: InboundClaim, message: Message, continued: string | null, attached: Attached[], tx: Tx): Promise<Placed | null> {
+  async function place(claim: InboundClaim, message: Message, continued: string | null, attached: Attached[], tx: Tx): Promise<Placed | 'stopped' | null> {
     const { adapter, descriptor } = channels.of(claim.channel)
     let m = message
     let itemId = continued
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null
     let beside: Placement['beside']
+    let answered = claim.continuesItemId
     if (!itemId) {
       const placed = await adapter.continues(claim, m, tx)
       itemId = placed.continues && (await liveIssue(claim.accountId, placed.continues, tx)) ? placed.continues : null
       instead = placed.instead
+      answered ??= placed.continues
       if (itemId) joined = adapter.chats ? 'newest' : 'reply'
       beside = placed.beside
       if (beside === 'work') m = { ...m, bare: false }
@@ -252,6 +254,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const there = await isAllThere(platform, tx, claim, beside === 'question' ? itemId : null)
     if (!there) return null
     await tx.query('set local lock_timeout to default')
+    if (!itemId && answered && (await shortReplies.stopDeleted(tx, claim, m, answered))) return 'stopped'
     const retry = claim.attempt > 1 || claim.after !== undefined
     if (retry) await tx.query(
       `select 1 from channels_threads where account_id = $1
@@ -309,6 +312,10 @@ export function createProcessor({ platform, conversation, records, stored, work,
     if (repeat && !shortReplies.isNoRepeat(claim, m)) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
+    if (placed === 'stopped') {
+      await queue.finishInbound(claim, null)
+      return
+    }
     if (!placed || (!placed.bare && !(await db.tx(tx => isAllThere(platform, tx, claim))))) {
       log.info('channels.taken_up_again', { inboundId: claim.id, accountId: claim.accountId })
       return

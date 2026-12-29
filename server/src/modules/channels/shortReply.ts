@@ -5,6 +5,7 @@ import type { Channels, Standard } from './channel.ts'
 import { lookAtQuiet } from './late.ts'
 import type { InboundClaim } from './queue.ts'
 import { ENDED_BY } from './steps.ts'
+import { ISSUE_DELETED_TOPIC, type AboutMessage } from './tell.ts'
 
 export type Shown = { isShown?: true }
 
@@ -45,6 +46,13 @@ export function createShortReplies({ platform, conversation, channels, work }: {
     return true
   }
 
+  async function stopDeleted(tx: Tx, claim: InboundClaim, m: Message, itemId: string): Promise<boolean> {
+    if (meantBy(claim, m) !== 'stop') return false
+    await stop(tx, claim, itemId)
+    await platform.outbox.add(tx, ISSUE_DELETED_TOPIC, claim.id, { accountId: claim.accountId, inboundId: claim.id } satisfies AboutMessage)
+    return true
+  }
+
   async function settle(tx: Tx, claim: InboundClaim, m: Message, itemId: string): Promise<Settled | null> {
     const meant = meantBy(claim, m)
     if (!meant) return null
@@ -62,5 +70,5 @@ export function createShortReplies({ platform, conversation, channels, work }: {
 
   const isNoRepeat = (claim: InboundClaim, m: Message): boolean => ['thanks', 'stop'].includes(String(meantBy(claim, m)))
 
-  return { settle, isNoRepeat }
+  return { settle, stopDeleted, isNoRepeat }
 }

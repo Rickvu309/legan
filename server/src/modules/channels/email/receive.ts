@@ -3,7 +3,7 @@ import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
-import { NOT_TAKEN_TOPIC, TELL_TOPIC, type NotTaken, type Tell } from '../tell.ts'
+import { NOT_TAKEN_TOPIC, TELL_TOPIC, type AboutMessage, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
 import { readMail } from './large.ts'
@@ -60,7 +60,7 @@ function tellOwner(platform: Platform, accountId: AccountId, address: string, no
          and payload#>>'{parsed,from,address}' is not null and jsonb_array_length(coalesce(payload#>'{parsed,automatic}', '[]')) = 0`,
       [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), inboundId],
     )
-    if (rows.length < STRANGERS_A_DAY && !rows.some(row => row.address === address)) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies NotTaken)
+    if (rows.length < STRANGERS_A_DAY && !rows.some(row => row.address === address)) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies AboutMessage)
   }
 }
 

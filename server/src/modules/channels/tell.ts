@@ -8,10 +8,11 @@ import { recordOnce } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
 export const NOT_TAKEN_TOPIC = 'channels.not_taken'
+export const ISSUE_DELETED_TOPIC = 'channels.issue_deleted'
 
 export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' }
 
-export type NotTaken = { accountId: AccountId; inboundId: InboundId }
+export type AboutMessage = { accountId: AccountId; inboundId: InboundId }
 
 export function tellPeople(platform: Platform, channels: Channels, conversation: BotHandle): void {
   const { db, clock, log } = platform
@@ -19,7 +20,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
 
   const sender = createSender(platform, conversation, channels)
 
-  platform.outbox.on<NotTaken>(NOT_TAKEN_TOPIC, async ({ payload: { accountId, inboundId } }) => {
+  platform.outbox.on<AboutMessage>(NOT_TAKEN_TOPIC, async ({ payload: { accountId, inboundId } }) => {
     const { rows } = await db.query<{ from: string | null }>("select payload#>>'{parsed,from,address}' as \"from\" from channels_inbound where id = $1 and account_id = $2 and text_deleted_at is null", [inboundId, accountId])
     const from = rows[0]?.from
     if (!from) return
@@ -33,8 +34,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     log.info('channels.told', { inboundId, what: 'not_taken', result, accountId })
   })
 
-  platform.outbox.on<Tell>(TELL_TOPIC, async message => {
-    const { accountId, inboundId, what } = message.payload
+  async function tell({ accountId, inboundId, what }: AboutMessage & { what: Tell['what'] | 'issue_deleted' }): Promise<void> {
     const { rows } = await db.query<{ channel: string; payload: unknown }>(
       'select channel, payload from channels_inbound where account_id = $2 and (id = $1 or joined_to = $1) and text_deleted_at is null order by (id = $1) desc, seq',
       [inboundId, accountId],
@@ -47,11 +47,15 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
       failed: `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`,
       limit: `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`,
       answers_notice: `This mail only tells you what is waiting, so I started nothing. To start work, send a new mail to task@${taskEmailDomain}, or write to me in Legan.`,
+      issue_deleted: 'Nothing is running there. The issue was deleted.',
     }[what]
     const key = tellKey(inboundId, what)
     const recorded = await recordOnce(platform, conversation, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() }, inboundId)
     if (!recorded) return
     await adapter.tell({ accountId, payload: first.payload, key }, text)
     log.info('channels.told', { inboundId, what, accountId })
-  })
+  }
+
+  platform.outbox.on<Tell>(TELL_TOPIC, ({ payload }) => tell(payload))
+  platform.outbox.on<AboutMessage>(ISSUE_DELETED_TOPIC, ({ payload }) => tell({ ...payload, what: 'issue_deleted' }))
 }

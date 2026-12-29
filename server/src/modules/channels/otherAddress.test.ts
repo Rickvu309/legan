@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { MailMessage } from '../../platform/index.ts'
-import { NOT_TAKEN_TOPIC, TELL_TOPIC, type NotTaken } from './tell.ts'
+import { NOT_TAKEN_TOPIC, TELL_TOPIC, type AboutMessage } from './tell.ts'
 import { settleAll, texts } from './testing/chatting.ts'
 import { arrives, DAY, mailing, MINUTE } from './testing/mailing.ts'
 import { runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -102,7 +102,7 @@ test('a server from before does not take what is told about an unknown address',
   await c.started()
   await arrives(c.s, 'm2', 'Thêm mục tiền cọc.', { from: OTHER, to: await c.s.handle.replyAddress(c.accountId, 'ISS-1') })
   assert.deepEqual(await c.s.platform.outbox.waiting([TELL_TOPIC]), [])
-  assert.deepEqual((await c.s.platform.outbox.waiting<NotTaken>([NOT_TAKEN_TOPIC])).map(one => one.accountId), [c.accountId])
+  assert.deepEqual((await c.s.platform.outbox.waiting<AboutMessage>([NOT_TAKEN_TOPIC])).map(one => one.accountId), [c.accountId])
 })
 
 test('an automatic reply first does not keep a later reply from being told', async t => {
