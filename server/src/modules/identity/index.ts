@@ -29,6 +29,7 @@ export type IdentityHandle = {
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role'] }[]>
+  holdAccount(tx: Tx, person: AccountId): Promise<boolean>
   advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
@@ -607,6 +608,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     async membersIn(tx, workspace) {
       return (await tx.query<{ person: AccountId; role: Membership['role'] }>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
+    },
+    async holdAccount(tx, person) {
+      return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
     },
     async advanceReaders(tx, workspace, people) {
       await tx.query(

@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 import { projectFiles, readsFor } from './policy.ts'
-import { readingIn, soleOwner } from './reading.ts'
+import { documentRolesIn, readingIn, soleOwner } from './reading.ts'
 
 type MembershipIn = Parameters<typeof readingIn>[2]
 type Scope = Reader & { role: NonNullable<Awaited<ReturnType<MembershipIn>>>['role'] }
@@ -81,4 +83,23 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
 export async function visibleIn(tx: Tx, reader: Reader, membershipIn: MembershipIn, rows: WorkspaceRecord[], sourcesIn?: SourcesIn): Promise<WorkspaceRecord[]> {
   const gate = await gateIn(tx, reader, membershipIn, sourcesIn)
   return gate ? (await gate.filter(rows)).map(item => item.record) : []
+}
+
+export type Sources = { ids: readonly string[]; project: string | null }
+
+export async function sourcesOpenIn(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, place: unknown, { ids, project }: Sources): Promise<boolean> {
+  const { rows } = await tx.query<WorkspaceRecord>(
+    `select collection, id, case when collection = 'projects' then data else '{}'::jsonb end as data, 1 as rev, false as deleted
+     from workspace_records where account_id = $1 and not deleted
+     and ((collection in ('issues', 'documents') and id = any($2::text[])) or (collection = 'projects' and id = $3))`,
+    [workspace, ids, project],
+  )
+  const isThere = (id: string, isProject: boolean) => rows.some(row => row.id === id && (row.collection === 'projects') === isProject)
+  if (!ids.every(id => isThere(id, false)) || (project !== null && !isThere(project, true))) return false
+  const roleIn = await documentRolesIn(tx, workspace)
+  for (const { person, role } of await people.membersIn(tx, workspace)) {
+    const reader = { workspace, person }
+    if (roleIn(reader, role)(place) && !isDeepStrictEqual(await visibleIn(tx, reader, people.membershipIn, rows), rows)) return false
+  }
+  return true
 }

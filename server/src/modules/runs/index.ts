@@ -10,7 +10,8 @@ import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
-import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
+import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
+import { filesBehind, runReader } from './reader.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
@@ -112,6 +113,8 @@ export type RunsHandle = {
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
+  filesBehind(tx: Tx, accountId: AccountId, runId: RunId): Promise<FileId[]>
+  askedBy(tx: Tx, accountId: AccountId, runId: RunId): Promise<Reader | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -580,6 +583,8 @@ export const runs: Module<RunsHandle> = {
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
+      filesBehind: (tx, accountId, runId) => filesBehind(tx, accountId, runId),
+      askedBy: (tx, accountId, runId) => runReader(tx, accountId, runId),
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,

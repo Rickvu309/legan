@@ -16,7 +16,7 @@ import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
-import { documentScope } from './visibility.ts'
+import { documentScope, type Scope } from './visibility.ts'
 import { readProposals } from './proposals.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate, type KnownValues } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
@@ -491,8 +491,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       return work(tx)
     })
 
-  const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string) => {
-    const issue = await liveIssue(accountId, run.issueId, { tx })
+  const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string, isClosed = false) => {
+    const issue = isClosed ? null : await liveIssue(accountId, run.issueId, { tx })
     if (issue && !(await liveDoc(accountId, issue.document, { tx }))) {
       await records.setIssueDocument(accountId, 'server:documents', { mutationId: `documents:${run.id}:link`, id: issue.id, document: documentId }, { tx })
     }
@@ -598,6 +598,29 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return chosenTemplate(records, accountId, readable ? new Uint8Array(await buffer(opened.stream)) : null, picked, await known(accountId))
   }
 
+  type Place = Pick<Scope, 'visibility'> & Record<'project' | 'team', string | null | undefined>
+  type Placed = { place: Partial<Place> & { owner: string | null }; isClosed: boolean }
+
+  const drawsOnFiles = async (tx: Tx, accountId: AccountId, run: EndedRun): Promise<boolean> => {
+    const files = await runs.filesBehind(tx, accountId, run.id)
+    const exported = new Set((await stored.origins(accountId, files, { tx })).flatMap(({ id, source }) => (source === 'export' ? [id] : [])))
+    return files.some(id => !exported.has(id))
+  }
+
+  const placeOf = async (tx: Tx, accountId: AccountId, run: EndedRun, issue: Issue | null, place: Place): Promise<Placed | 'erased'> => {
+    const asker = await runs.askedBy(tx, accountId, run.id)
+    const made = asker && await records.madeFor(tx, asker, place, async () => {
+      const ids = await runs.givenTo(accountId, run.id, { tx })
+      const isGone = (await records.closedRefs(accountId, ids.map(id => ({ id, at: new Date(run.createdAt) })), { tx })).length > 0
+      return isGone || await drawsOnFiles(tx, accountId, run) ? null : { ids, project: typeof place.project === 'string' ? place.project : null }
+    })
+    if (made === 'erased') return made
+    if (made) return { place: { owner: made.owner, ...(made.keepsPlace ? place : { project: null, team: null, visibility: 'Only you' }) }, isClosed: !made.keepsPlace }
+    const owner = issue?.assignee || issue?.creator || null
+    const { project, team } = place
+    return { place: { owner, ...(place.visibility === 'Only you' && !owner ? { project, team } : place) }, isClosed: false }
+  }
+
   const create = async (accountId: AccountId, run: EndedRun, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
     const found = await resultFor(accountId, run, kind, null)
     if (!kind || !found) return { outcome: 'ignored', why: 'no_file' }
@@ -616,16 +639,20 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, made.key)
       if (first) return first
+      const placed = read.ok ? await placeOf(tx, accountId, run, issue, { project: projectId, team, ...scope }) : null
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read, made.slot)
-      else {
+      else if (!placed || placed === 'erased') {
+        if (kind === 'deck') await decks.kept(tx, accountId, run.id)
+        result = DROPPED
+      } else {
         const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
         const title = records.fittedTitle(written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled'))
         const content = withoutTitle(read.content, title)
-        const owner = issue?.assignee || issue?.creator || null
         const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
         const copiedFor = behind.filter(id => id !== about)
-        const place = { issue: about, ...(copiedFor.length && { copiedFor }), project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
+        const { owner, ...where } = placed.place
+        const place = { issue: about, ...(copiedFor.length && { copiedFor }), ...where, ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
           ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
@@ -634,8 +661,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
         const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, ...listed, outside })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
-        await link(tx, accountId, run, documentId)
-        await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
+        await link(tx, accountId, run, documentId, placed.isClosed)
+        const told = placed.isClosed ? `Legan made a ${noun(kind)} for this work item. Only the person who asked can open it.` : `Legan made the ${noun(kind)} ${quote(title)} for this work item.`
+        await activity(tx, accountId, run, `${told}${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
         if (kind === 'deck') await decks.kept(tx, accountId, run.id)
         result = { outcome: 'created', document: documentId, version: version.n }
       }

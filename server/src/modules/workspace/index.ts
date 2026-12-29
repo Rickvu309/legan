@@ -7,8 +7,10 @@ import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPla
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
+import { soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
+import { sourcesOpenIn, type Sources } from './visible.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
@@ -113,6 +115,7 @@ export type WorkspaceHandle = {
   past(reader: AccountId | Reader, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   changedByOthers(accountId: AccountId, origin: ServerOrigin, collection: string, id: string, fields: readonly string[], options?: Options): Promise<ReadonlySet<string>>
+  madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -215,6 +218,16 @@ export const workspace: Module<WorkspaceHandle> = {
         : pastFor(platform.db, signedIn, reader, collection, id, fields, options),
       trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       changedByOthers: (accountId, origin, collection, id, fields, { tx } = {}) => readChangedByOthers(tx ?? platform.db, accountId, origin, collection, id, fields),
+      async madeFor(tx, asker, place, sources) {
+        const { workspace: accountId, person } = asker
+        await lockForWrite(tx, accountId)
+        const member = await signedIn.membershipIn(tx, asker)
+        if (person === accountId && member && soleOwner(member)) return null
+        if (!(await signedIn.holdAccount(tx, person))) return 'erased'
+        const owner = storedPerson(accountId, person)
+        const given = member && await sources()
+        return { owner, keepsPlace: !!given && await sourcesOpenIn(tx, accountId, signedIn, { ...place, owner }, given) }
+      },
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
