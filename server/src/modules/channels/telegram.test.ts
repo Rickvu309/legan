@@ -375,7 +375,7 @@ test('updates that are not messages are ignored, and an unreadable body is answe
   assert.deepEqual(await res.json(), { ok: true })
 })
 
-const ARMED = 'Send your request in the next message and Legan starts a new task.'
+const ARMED = 'Send your request in the next message and Legan starts a new issue.'
 const armedReplies = (s: Setup) => sends(s).filter(c => c.body['text'] === ARMED)
 
 async function linkedOwner(s: Setup) {
