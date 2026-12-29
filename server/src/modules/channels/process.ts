@@ -26,10 +26,11 @@ export type Joined = 'reply' | 'newest'
 
 export type Notice = { again?: string; accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; tooLarge?: true; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle' | 'shortReply'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle' | 'isOn' | 'shortReply'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
 type Message = Standard<unknown>
 
+const TO_EARLIER = 'To add it to an earlier issue, reply to a message about that issue.'
 const READABLE = /\.(?:pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp)$/i
 
 const cameAs = (m: Message): NonNullable<Notice['came']> => [
@@ -283,6 +284,13 @@ export function createProcessor({ platform, conversation, records, stored, work,
     return !!length && length === asSent.length
   }
 
+  async function couldJoinEarlier(claim: InboundClaim, m: Message, { itemId, created, bare, quiet, instead }: Placed): Promise<boolean> {
+    const { adapter } = channels.of(claim.channel)
+    const { chatId } = adapter.columns(m.thread)
+    if (!created || (bare && quiet) || instead || claim.kind === 'step' || !m.attachments.length || chatId === null || !adapter.repliesByMessage || !conversation.isOn(claim.accountId)) return false
+    return (await recentThreadsInChat(db, claim.accountId, claim.channel, chatId)).some(id => id !== itemId)
+  }
+
   return async function processClaim(claim: InboundClaim): Promise<void> {
     const { adapter } = channels.of(claim.channel)
     const prior = adapter.answers && claim.kind === 'reply' && claim.continuesItemId ? await work.newestOn(claim.accountId, claim.continuesItemId, claim.accountId) : null
@@ -318,7 +326,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const { run, busy, blockedBy, isPrivate, alone, again } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, ...(again && { again }), busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: !tooLarge && (quiet || alone === true) }), ...(tooLarge && { tooLarge: true }), ...(isPrivate && { isPrivate }) }
     const isGoingOn = tooLarge && !created && ['queued', 'running'].includes(String((await work.latestForIssue(claim.accountId, itemId))?.state))
-    await finish(claim, notice, tooLarge ? [...notes, whyTooLarge(tooLarge, placed.hasWordsBeside ? '' : isGoingOn ? 'Nothing new has started.' : 'Nothing has started.')] : notes)
+    await finish(claim, notice, tooLarge ? [...notes, whyTooLarge(tooLarge, placed.hasWordsBeside ? '' : isGoingOn ? 'Nothing new has started.' : 'Nothing has started.')] : (await couldJoinEarlier(claim, m, placed)) ? [...notes, TO_EARLIER] : notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }
 }
