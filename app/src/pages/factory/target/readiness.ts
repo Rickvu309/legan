@@ -1,4 +1,5 @@
 import type { AgentAccount, Computer, MachineRepository } from '../../../../../shared/index.ts'
+import { accountView } from '../../../lib/accounts/accountStates.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
 import { isHubSource } from '../../../lib/hubs/hubs.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
@@ -82,9 +83,21 @@ const ITS_COMPUTER: ReadonlySet<TargetReason> = new Set(['account_unknown', 'acc
 
 const IN_STATE: Record<AgentAccount['state'], TargetReason | null> = { ready: null, unknown: null, signed_out: 'account_signed_out', expired: 'account_expired', changed: 'account_changed', disconnected: 'account_disconnected' }
 
+const WITHOUT_NAME: ReadonlySet<TargetReason> = new Set(['account_unknown', 'account_unnamed'])
+
+function unnamedBlock(account: AgentAccount, home: Computer): Blocked | null {
+  const { situation, why } = accountView(home, account.agent, account)
+  if (situation !== 'unnamed' || !why) return null
+  const says = account.method === 'api_key' ? why : `${AGENTS[account.agent].label} on ${home.name} doesn’t say which account it uses, so Legan can’t build with it. Check the sign-in there, or choose another account.`
+  return { reason: 'account_unnamed', says, short: says, fix: { text: '', action: { does: 'choose_account', label: 'Choose another account' } } }
+}
+
 function accountBlock({ state: { account, computer } }: Asked): Blocked | null {
   if (!account?.computer) return explain('account_removed')
   const { blocked, computer: home, account: { agent, state } } = account
+  const itsComputer = !!blocked && home.id === computer?.computer.id && !!computer.blocked && ITS_COMPUTER.has(blocked.reason)
+  const unnamed = !blocked || itsComputer || WITHOUT_NAME.has(blocked.reason) ? unnamedBlock(account.account, home) : null
+  if (unnamed) return unnamed
   if (!blocked || !computer?.blocked || home.id !== computer.computer.id || !ITS_COMPUTER.has(blocked.reason)) return blocked
   const reason = IN_STATE[state]
   return reason && explain(reason, { accountComputer: home.name, agent, os: home.os })
@@ -102,7 +115,7 @@ function accountRow(asked: Asked): ReadyRow {
   const hub = isHubSource(account?.account.source) ? account.account.label : null
   if (hub && (!blocked || SANDBOX.has(blocked.reason))) return row('account', 'good', `${agent}, through ${hub}`)
   if (!blocked || SANDBOX.has(blocked.reason)) return row('account', 'good', `${agent} signed in${home && home.id !== computer?.computer.id ? ` on ${home.name}` : ''}`)
-  const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, 'How to fix']
+  const [value, verb] = ON_ACCOUNT[blocked.reason]?.(agent, home?.name ?? 'Its computer') ?? [blocked.short, blocked.reason === 'account_unnamed' && blocked.fix.action ? 'Choose another' : 'How to fix']
   return row('account', 'fix', value, blocked.reason === 'account_removed' ? { verb, does: 'choose_account' } : HUB.has(blocked.reason) ? { verb, text: `${blocked.says} ${blocked.fix.text}`, machine: choice.machine } : fixOf(blocked, verb, account?.account.machine ?? null))
 }
 
