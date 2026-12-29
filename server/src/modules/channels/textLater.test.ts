@@ -102,3 +102,46 @@ test('an app message has its earlier copy without a channel entry', async t => {
   const [next] = await computer.claim()
   assert.deepEqual(next?.inputs.map(file => file.path), ['inputs/report.docx', 'inputs/report.docx.txt'])
 })
+
+for (const tries of [2, 3]) for (const remove of ['never', 'before reading', 'after reading', 'while queued']) test(`a text read after try ${tries} of a mail goes along only while its message remains (deleted ${remove})`, async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  const { open } = s.platform.files
+  const busy = t.mock.method(s.platform.files, 'open', (key: string) => key.includes('file_') ? new Readable({ read() { this.destroy(new Error('Busy')) } }) : open.call(s.platform.files, key))
+  await sendEmail(s, fixture('1-new-request.eml'))
+  await settleAll(s)
+  let [run] = await computer.claim()
+  for (let done = 1; done < tries; done += 1) {
+    assert.ok(run)
+    assert.equal((await computer.events(run, [{ seq: 1, type: 'failed', error: 'No network' }])).status, 200)
+    await settleAll(s)
+    await s.runs.rerun(accountId, run.id)
+    ;[run] = await computer.claim()
+  }
+  assert.ok(run)
+  assert.equal(run.inputs.length, 1)
+  busy.mock.restore()
+  await computer.finish(run, 'Ready')
+  await settleAll(s)
+  const entry = (await history(s, headers)).find(e => e.author === 'person')
+  assert.ok(entry)
+  const forget = async () => {
+    assert.ok((await s.app.request('/api/bot/entries/' + entry.id, { method: 'DELETE', headers })).ok)
+    await settleAll(s)
+  }
+  if (remove === 'before reading') await forget()
+  s.platform.clock.advance(60_000)
+  await s.files.text(accountId, run.inputs[0]!.fileId as FileId)
+  if (remove === 'after reading') await forget()
+  const view = await s.runs.get(accountId, run.id)
+  assert.ok(view)
+  await s.runs.start(accountId, { sessionId: view.sessionId, issueId: view.issueId, message: 'Continue' })
+  if (remove === 'while queued') await forget()
+  const next = (await computer.claim())[0] ?? (await computer.claim())[0]
+  assert.ok(next)
+  const path = run.inputs[0]!.path
+  assert.deepEqual(next.inputs.map(file => file.path), remove === 'never' ? [path, path + '.txt'] : [])
+  assert.equal(next.prompt.includes(path), remove === 'never')
+})

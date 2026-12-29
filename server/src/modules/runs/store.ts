@@ -2441,15 +2441,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
     }
     const files = [...found.values()].slice(0, MOVED_FILES)
-    const { deletedMessages } = rules
-    if (!deletedMessages) return files
+    if (!rules.deletedMessages) return files
     const source = (file: RunFile) => file.textFrom ?? origins.get(file)!
     const candidates = files.filter(file => file.textLater || (!file.project && notRead(file)))
     if (!candidates.length) return files
     const reading = await stored.firstRead(run.accountId, candidates.filter(notRead).map(file => file.fileId), tx)
     const check = candidates.filter(file => !reading.has(file.fileId))
     if (!check.length) return files
-    const deleted = await deletedMessages(tx, run.accountId, [...new Set(check.map(source))])
+    const deleted = await deletedOf(tx, run.accountId, check.map(source))
     return files.filter(file => !deleted.has(source(file)) || (!file.textLater && !notRead(file)))
   }
 
@@ -2471,13 +2470,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function retainedTexts(tx: Tx, accountId: AccountId, files: readonly RunFile[]): Promise<RunFile[]> {
     const from = [...new Set(files.flatMap(file => file.textFrom ?? []))]
-    const deleted = await rules.deletedMessages?.(tx, accountId, from)
-    return stillThere(tx, accountId, files.filter(file => file.textFrom && !deleted?.has(file.textFrom)))
+    const deleted = await deletedOf(tx, accountId, from)
+    return stillThere(tx, accountId, files.filter(file => file.textFrom && !deleted.has(file.textFrom)))
   }
 
-  async function deletedBefore(tx: Tx, account: AccountId, runs: readonly Pick<RunRow, 'id'>[]): Promise<ReadonlySet<string>> {
-    const messages = runs.map(run => run.id)
-    return messages.length && rules.deletedMessages ? rules.deletedMessages(tx, account, messages) : new Set()
+  const deletedBefore = (tx: Tx, account: AccountId, runs: readonly Pick<RunRow, 'id'>[]): Promise<ReadonlySet<string>> => deletedOf(tx, account, runs.map(run => run.id))
+
+  async function deletedOf(tx: Tx, account: AccountId, runs: readonly RunId[]): Promise<ReadonlySet<string>> {
+    if (!runs.length || !rules.deletedMessages) return new Set()
+    const { rows } = await tx.query<{ id: RunId; first: RunId }>('select id, coalesce(repeats, id) as first from runs_runs where account_id = $1 and id = any($2)', [account, [...new Set(runs)]])
+    const deleted = await rules.deletedMessages(tx, account, [...new Set(rows.map(run => run.first))])
+    return new Set(rows.flatMap(run => (deleted.has(run.first) ? [run.id] : [])))
   }
 
   async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean; told: string[] } | null> {
