@@ -575,6 +575,11 @@ function inNewer(session: AgentSession, start: Start): boolean {
 function tendKept(): void {
   const state = getState() as AppState | undefined
   if (!state) return
+  for (const [id, waiting] of Object.entries<Start>(state.pendingWork ?? {})) {
+    const session = sessionById(state, id)
+    const replied = waiting.tried?.some(attempt => attempt.added)
+    if (session && !replied && (waiting.sent || waiting.error) && caughtUp(session, waiting)) clearPending(id)
+  }
   for (const [id, kept] of Object.entries(pendingStarts(state))) {
     const session = kept.tried && sessionById(state, id)
     if (session && inNewer(session, kept)) {
@@ -668,11 +673,17 @@ function toolTaken({ issueId, requestId, tool }: SentTool): void {
 
 type ToolAsk = { ask: string; files: unknown[]; sources: string[]; tool: WorkTool; touched: Touched | null }
 
-function startToolAgain([id, start]: [string, Start], next: StartInput): string {
+const isBuild = ({ message, tool }: { message?: string | null | undefined; tool?: WorkTool | null | undefined }): boolean => !message && !tool
+
+function startAgain([id, start]: [string, Start], next: StartInput): string {
   const before = inputOf(start)
-  const same = sameWork(before, next)
-  const input = same ? before : next
+  const samePlace = before.agent === next.agent && before.model === next.model && before.machineId === next.machineId
+  const clicked: StartInput = before.pick?.chosen && next.pick ? { ...next, pick: { ...next.pick, chosen: true } } : next
+  const asked = samePlace && sameWork({ pick: before.pick }, { pick: clicked.pick }) ? clicked : next
+  const same = samePlace && sameWork(before, asked)
+  const input = same ? before : asked
   const tried = same ? start.tried : [...(start.tried ?? []), { requestId: before.requestId, added: null }]
+  if (same && tried?.length) { markSent(input.requestId); dropStop(id, input.requestId) }
   if (getState().stoppedWork?.[id]) update(restartStart(id, now()))
   setPending(id, () => ({ input, at: now(), error: null, ...(tried && { tried }) }))
   toolSent(input)
@@ -698,7 +709,7 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     delegate(issue, existing.id)
     return existing.id
   }
-  const held = tool && issue ? heldStart(s, issue.id) : null
+  const held = issue && (tool || isBuild({ message: ask, tool })) ? heldStart(s, issue.id, start => isBuild(inputOf(start)) || (!!tool && !!inputOf(start).tool)) : null
   const id = held?.[0] ?? uid('ses')
   const title = issue ? issue.title : titleOf(ask)
   const pick = startPick(touched)
@@ -715,7 +726,7 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     pickUsed(NEW_WORK)
     update(({ workView: { runWith: _used, ...workView } }) => ({ workView }))
   }
-  if (held) return startToolAgain(held, input)
+  if (held) return startAgain(held, input)
   setPending(id, () => ({ input, at: now(), error: null }))
   toolSent(input)
   if (issue) delegate(issue, id)
