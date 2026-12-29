@@ -24,7 +24,7 @@ jobs:
       - run: bun install --frozen-lockfile --cwd server
       - working-directory: server
         run: |
-          NODE_ENV=production bun build src/modules/files/extract-process.ts --target=node --format=esm --splitting --external unpdf --external jszip --outdir=src/modules/files --entry-naming='[name].built.js' --chunk-naming='[name]-[hash].built.js'
+          NODE_ENV=production bun build src/modules/files/extract-process.ts --target=node --format=esm --splitting --external unpdf --external yauzl --outdir=src/modules/files --entry-naming='[name].built.js' --chunk-naming='[name]-[hash].built.js'
           one() {
             head -1 /proc/stat > before; s=$(date +%s%N)
             env "$@" node scripts/test.mjs --shard ${{ matrix.part }}/8 > out.txt 2>&1 && code=0 || code=$?
