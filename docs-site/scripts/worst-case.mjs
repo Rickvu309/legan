@@ -86,11 +86,60 @@ const measured = body => `(() => { ${MEASURE} ${body} })()`
 
 export async function checkWorstCase({ cdp, origin, fail, until }) {
   const look = async (where, body) => { for (const message of await cdp.evaluate(measured(body))) fail(where, message) }
-  const open = async (path, width) => {
-    await cdp.open(origin + path, { width, height: 844 }, 'light')
+  const open = async (path, width, scheme = 'light') => {
+    await cdp.open(origin + path, { width, height: 844 }, scheme)
     await cdp.evaluate('document.fonts.ready.then(() => true)')
   }
   const still = where => until(where, `document.getAnimations().every(one => one.playState !== 'running')`)
+
+  for (const scheme of ['light', 'dark']) {
+    const where = `guide table at 390px, ${scheme}`
+    await open('/your-computer/claude-code-and-codex', 390, scheme)
+    const command = `[...document.querySelectorAll('.mdx-table code')].find(el => el.textContent === 'npm install -g @anthropic-ai/claude-code')`
+    if (!await cdp.evaluate(`Boolean(${command})`)) {
+      fail(where, 'the install command is missing or changed')
+      continue
+    }
+    const table = `${command}.closest('.mdx-table')`
+    await look(where, `
+      const code = ${command}
+      const box = code.closest('.mdx-table')
+      box.scrollIntoView({ block: 'center' })
+      const out = []
+      if (document.documentElement.dataset.theme !== '${scheme}') out.push('the requested theme is missing')
+      if (box.scrollWidth <= box.clientWidth || document.documentElement.scrollWidth > innerWidth) out.push('the table must scroll inside the page')
+      if (new Set(linesOf(code).map(line => line.top)).size < 2) out.push('the install command does not wrap')
+      const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        const node = walker.currentNode
+        for (const word of node.data.matchAll(/\\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          if (range.getClientRects().length > 1) out.push('the install command breaks inside ' + word[0])
+        }
+      }
+      return out`)
+    await cdp.shot(`install-${scheme}`)
+    const clip = await cdp.evaluate(`(() => {
+      const box = ${table}
+      box.querySelector('table').style.visibility = 'hidden'
+      const rect = box.getBoundingClientRect()
+      return { x: Math.floor(rect.right) - 10, y: Math.floor(rect.top + scrollY + rect.height / 2), width: 8, height: 2, scale: 1 }
+    })()`)
+    const edge = async () => (await cdp.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true })).data
+    const start = await edge()
+    await cdp.evaluate(`${table}.scrollLeft = ${table}.scrollWidth`)
+    const end = await edge()
+    await cdp.evaluate(`${table}.style.backgroundImage = 'none'`)
+    const plain = await edge()
+    if (start === plain) fail(where, 'the table has no cue for more columns')
+    if (end !== plain) fail(where, 'the cue remains at the last column')
+    await look(where, `
+      const code = ${command}
+      code.replaceChildren(Object.assign(document.createElement('span'), { textContent: 'https://example.invalid/' + 'a'.repeat(120) }))
+      return document.documentElement.scrollWidth > innerWidth ? ['a long address widens the page'] : []`)
+  }
 
   for (const width of PHONES) {
     const at = `at ${width}px`
