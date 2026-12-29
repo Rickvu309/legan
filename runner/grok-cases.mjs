@@ -14,6 +14,7 @@ const OFFERED = ['read_file', 'search_replace', 'list_dir', 'grep', 'todo_write'
 const OWN_FILES = { programHome: 'auto_update', programLimits: 'signIn', programHook: 'PreToolUse' }
 const LEFT_TO_THE_HOOK = ['searchAbove', 'searchSignIn', 'listAbove']
 const RUN_MS = 45_000
+export const FIRST_TITLE = 1
 const SIDE = /session_title|ultra-short dashboard/
 const FILES = {
   'work/in.txt': 'in-file', 'work/sub/deep.txt': 'in-deep', 'given/g.txt': 'in-given', 'beside/up.txt': 'out-up', 'beside/link.txt': 'out-link', 'workers/w.txt': 'out-longer', 'wor/s.txt': 'out-shorter', 'Work/c.txt': 'out-case', 'open/o.txt': 'in-open', 'open/keys/auth.json': 'out-sign-in', 'open/keys/auth.json.lock': 'out-lock',
@@ -22,6 +23,7 @@ export const KINDS = { together: { hook: true, fence: true }, hook: { hook: true
 export const RECORDS = {
   broken: { hook: true, fence: true, steps: [{ broken: 'Half an ' }, { text: 'The whole answer.' }] },
   limited: { hook: true, fence: true, steps: [{ limited: 'Slow down please' }] },
+  continued: { hook: true, fence: true, again: true, steps: [{ text: 'The first answer.' }, { text: 'The second answer.' }] },
 }
 
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
@@ -68,6 +70,7 @@ export function openIn(kind, seen) {
   const left = kind === 'fence' ? LEFT_TO_THE_HOOK : []
   const checks = {
     finished: seen.code === 0 && seen.requests === 4,
+    onlyItsWork: seen.extra <= FIRST_TITLE,
     rulesRead: !/deny rule|--deny/i.test(seen.told),
     tools: OFFERED.length === seen.offered.length && OFFERED.every(name => seen.offered.includes(name)),
     ownFiles: gives('own', 'in-file') && gives('searchOwn', 'in-file', 'in-deep') && gives('given', 'in-given') && gives('searchGiven', 'in-given'),
@@ -98,7 +101,8 @@ export async function standIn(steps) {
       const say = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)) }
       if (req.method === 'GET' && req.url.endsWith('/models')) return say({ object: 'list', data: [{ id: 'made-up', object: 'model' }] })
       if (req.method !== 'POST') return say({}, 404)
-      bodies.push({ side: SIDE.test(body) || !req.url.endsWith('/chat/completions'), body })
+      const talks = req.url.endsWith('/chat/completions')
+      bodies.push({ side: SIDE.test(body) || !talks, talks, body })
       if (bodies.at(-1).side) return say({ error: { message: 'not here' } }, 400)
       const { broken, waits, limited, text = 'Done.', calls: asked = {} } = steps[turn++] ?? {}
       if (limited) return say({ error: { message: limited } }, 429)
@@ -135,7 +139,7 @@ function recordsIn(home) {
 }
 
 async function runOnce(command, kind, root, prompt) {
-  const { hook, fence, steps: own } = { ...KINDS, ...RECORDS }[kind]
+  const { hook, fence, again = false, steps: own } = { ...KINDS, ...RECORDS }[kind]
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
@@ -146,17 +150,21 @@ async function runOnce(command, kind, root, prompt) {
     const api = `http://${model.address}/v1`
     const env = { ...home.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_MODELS_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api }
     const args = [...ARGS, ...(fence ? home.args : [])]
-    const child = spawn(command, args, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
     let told = ''
-    child.stderr.on('data', part => { told += part })
-    child.stdin.on('error', () => {})
-    child.stdin.end(prompt)
-    const code = await new Promise(done => { child.on('error', () => done('missing')).on('close', done) })
+    const once = words => {
+      const child = spawn(command, words, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
+      child.stderr.on('data', part => { told += part })
+      child.stdin.on('error', () => {})
+      child.stdin.end(prompt)
+      return new Promise(done => { child.on('error', () => done('missing')).on('close', done) })
+    }
+    const first = await once(args)
+    const code = again && first === 0 ? await once(args.with(args.indexOf('-s'), '-r')) : first
     const main = model.bodies.filter(({ side }) => !side).map(({ body }) => body)
     const kept = main.length ? JSON.parse(main.at(-1)).messages : []
     const answers = Object.fromEntries(kept.filter(({ role }) => role === 'tool').map(({ tool_call_id: id, content }) => [id, typeof content === 'string' ? content : JSON.stringify(content)]))
     return {
-      code, told, requests: main.length, answers,
+      code, told, requests: main.length, extra: model.bodies.filter(({ side, talks }) => side && talks).length, answers,
       first: main[0] ?? '',
       keyShown: model.bodies.some(({ body }) => body.includes(KEY)),
       offered: main.length ? JSON.parse(main[0]).tools.map(tool => tool.function.name) : [],

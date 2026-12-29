@@ -63,6 +63,7 @@ test('a run of Grok Build gets a home of Legan’s own and an environment built 
   assert.deepEqual([env.GROK_EXTERNAL_OTEL, Object.keys(env).filter(name => name.startsWith('OTEL_'))], ['0', []])
   for (const vendor of ['CLAUDE', 'CURSOR']) for (const part of ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS']) assert.equal(env[`GROK_${vendor}_${part}_ENABLED`], '0')
   assert.deepEqual([env.GROK_DISABLE_AUTOUPDATER, env.GROK_TELEMETRY_ENABLED, env.GROK_TELEMETRY_TRACE_UPLOAD, env.GROK_FEEDBACK_ENABLED, env.GROK_WORKFLOWS], ['1', '0', '0', '0', '0'])
+  assert.deepEqual([env.GROK_TURN_SUMMARY, env.GROK_TITLE_REFRESH, env.GROK_SESSION_RECAP], ['0', '0', '0'])
   const config = readFileSync(join(env.GROK_HOME, 'config.toml'), 'utf8')
   for (const part of ['compat.claude', 'compat.cursor', 'compat.codex']) assert.ok(config.includes(`[${part}]\n`), part)
   assert.match(config, /\nrate_limit_retry_threshold = 1\n/)
