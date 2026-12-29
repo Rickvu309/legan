@@ -81,6 +81,4 @@ export function overlapOf(phases: readonly FactoryPhase[], phase: FactoryPhase):
   return phases.find((one, i) => one !== phase && !!one.start && !!one.end && one.start <= end && start <= one.end && (one.start < start || (one.start === start && i < at))) ?? null
 }
 
-
-export const nameTaken = (phases: readonly FactoryPhase[], id: string, name: string): boolean =>
-  phases.some(one => one.id !== id && one.name.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase())
+export { nameTaken } from '../../../lib/phaseNames/phaseNames.ts'

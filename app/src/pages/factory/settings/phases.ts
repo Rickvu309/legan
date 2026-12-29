@@ -140,10 +140,7 @@ export function scheduleText(phases: readonly FactoryPhase[], today: string): st
   return next ? `No phase today. ${next.name} starts ${dayText(next.start, today)}.` : 'No phase today.'
 }
 
-const plain = (name: string): string => name.trim().toLocaleLowerCase()
-
-export const nameTaken = (phases: readonly FactoryPhase[], id: string, name: string): boolean =>
-  phases.some(one => one.id !== id && !one.archivedAt && plain(one.name) === plain(name))
+export { nameTaken } from '../../../lib/phaseNames/phaseNames.ts'
 
 export function deliveredCounts(orders: readonly Pick<WorkOrder, 'phase' | 'stage'>[]): Map<string, string> {
   const inPhase = Map.groupBy(orders.filter(one => one.phase && one.stage !== 'canceled'), one => one.phase!)

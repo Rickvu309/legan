@@ -117,3 +117,9 @@ test('a name is taken in any case, but not by an archived phase', () => {
   assert.equal(nameTaken([named('a', 'Beta')], 'a', 'beta'), false)
   assert.equal(nameTaken([named('a', 'Beta', '2027-01-01')], 'b', 'Beta'), false)
 })
+
+test('reviewing a phase name checks only other active phases in the same project', () => {
+  const other = { ...TWO, project: 'elsewhere' }
+  assert.equal(nameTaken([ONE, other], ONE.id, TWO.name), false)
+  assert.equal(nameTaken([ONE, other, { ...THREE, name: TWO.name }], ONE.id, TWO.name), true)
+})
