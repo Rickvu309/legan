@@ -1,0 +1,37 @@
+:root, body.docs { color-scheme: light; background: white; color: black; min-height: 0; overflow: visible; }
+body.docs > :not(.docs-layout, .docs-main), .docs-layout > :not(.docs-main), .docs-pager, .docs-actions,
+.docs-heading-link::after, .mdx-tabs-list, .mdx-accordion-chev, .cblock-copy, .mdx-external, .cards-arrow,
+dialog::backdrop { display: none !important; }
+
+.docs-layout, .docs-layout .docs-main, .docs-article { display: block; max-width: none; padding: 0; }
+.docs-article { overflow-wrap: anywhere; }
+.docs-article, .docs-article * {
+  transition: none !important;
+  background: transparent !important;
+  color: black !important;
+  box-shadow: none !important;
+  text-decoration-color: currentColor !important;
+}
+.docs-article li::marker { color: black; }
+.docs-page-head, .docs-heading, .mdx-tab-panel::before, .mdx-accordion-trigger, .cblock-head { break-after: avoid; }
+.docs-article tr, .docs-article figure { break-inside: avoid; }
+.docs-article img { max-width: 100%; max-height: 90vh; object-fit: contain; }
+.docs-article .mdx-link-external { padding-inline-end: 0; }
+.mdx-link-external::after, .cards-item.is-external::after { content: " (" attr(href) ")"; grid-column: 1 / -1; overflow-wrap: anywhere; }
+
+.mdx-tabs .mdx-tab-panel { display: block !important; }
+.mdx-tab-panel::before { content: attr(data-value); display: block; font-weight: bold; margin-bottom: 6pt; }
+.mdx-accordion-panel .collapse { display: block; opacity: 1; transition: none; }
+.mdx-accordion-panel .collapse > div { overflow: visible; }
+
+.docs-article .mdx-table { overflow: visible; }
+.docs-article .mdx-table table { table-layout: fixed; min-width: 0; }
+.docs-article .mdx-table :is(th, td) { min-width: 0; padding: 4pt; border: 1px solid #aaa; }
+.docs-article .mdx-table .mdx-inline-code > span { white-space: normal; }
+
+.docs-article .mdx-code { overflow: visible; border: 1px solid #aaa; }
+.docs-article .mdx-code .cblock-head { height: auto; padding: 4pt; }
+.docs-article .mdx-code .cblock-file { white-space: normal; overflow: visible; }
+.docs-article .mdx-code .cblock-pre { overflow: visible; padding: 6pt 0; }
+.docs-article .mdx-code .cblock-code { min-width: 0; }
+.docs-article .mdx-code .cblock-line { white-space: pre-wrap; overflow-wrap: anywhere; }
