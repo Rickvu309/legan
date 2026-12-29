@@ -7,4 +7,5 @@ dependencies:
   - app/src/lib
   - app/src/lib/docs
   - app/src/lib/remote#auth
+  - app/src/lib/workspaceRules
 max_public_names: 3

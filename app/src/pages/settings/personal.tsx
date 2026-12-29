@@ -7,6 +7,7 @@ import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAv
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
+import { nameProblem, slugProblem } from '../../lib/workspaceRules/index.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
@@ -240,12 +241,12 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
         <SettingsCard>
           <SettingsRow label="Logo" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
           <SettingsRow label="Name" control={
-            <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
+            <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={nameProblem}
               onCommit={renameWorkspace} />
           } />
           <SettingsRow label="URL" control={
             <TextField value={ws.slug} label="Workspace URL" prefix={`${shownHost()}/`} normalize={v => v.trim().toLowerCase()}
-              validate={v => !/^[a-z0-9-]{3,}$/.test(v) ? 'Use 3 or more lowercase letters, numbers or hyphens' : ''}
+              validate={slugProblem}
               onCommit={moveWorkspace} />
           } />
         </SettingsCard>
