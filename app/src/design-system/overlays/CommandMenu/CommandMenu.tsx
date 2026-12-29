@@ -7,6 +7,7 @@ import { VirtualList, type VirtualListPosition } from '../../layout/VirtualList/
 import { composing } from '../../hooks/composing.ts'
 import { useCutTip } from '../../hooks/useCut.ts'
 import { CutText, Tooltip } from '../Tooltip/Tooltip.tsx'
+import { chooseRow, placeOf, type ChosenRow } from '../chosenRow.ts'
 import { useLayer } from '../layers.ts'
 import { useInstant } from '../modality.ts'
 import { findCommands, startAt } from './command/search.ts'
@@ -43,26 +44,6 @@ interface CommandGroup {
 
 const itemKey = (item: CommandItem) => item.id ?? item.label
 
-interface ChosenRow {
-  key: string
-  nth: number
-  of: number
-  byKey: boolean
-}
-
-const rowsNamed = (rows: CommandItem[], key: string) => rows.flatMap((it, i) => itemKey(it) === key ? [i] : [])
-
-function chooseRow(rows: CommandItem[], i: number, byKey: boolean): ChosenRow {
-  const key = itemKey(rows[i]!)
-  const named = rowsNamed(rows, key)
-  return { key, nth: named.indexOf(i), of: named.length, byKey }
-}
-
-function placeOf(rows: CommandItem[], row: ChosenRow) {
-  const named = rowsNamed(rows, row.key)
-  return named.length === row.of ? named[row.nth]! : -1
-}
-
 function groupItems(list: CommandItem[]) {
   const groups: CommandGroup[] = []
   for (const it of list) {
@@ -98,7 +79,7 @@ export interface CommandMenuProps {
 export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', fallback, inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
-  const [chosen, setChosen] = useState<ChosenRow | null>(null)
+  const [chosen, setChosen] = useState<ChosenRow & { byKey: boolean } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -116,9 +97,10 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const level = page ? page.children! : items
   const groups = useMemo(() => groupItems(filter ? findCommands(level, q.trim()) : level), [level, q, filter])
   const flat = useMemo(() => groups.flatMap(g => g.items), [groups])
+  const keys = useMemo(() => flat.map(itemKey), [flat])
   const windowed = useMemo(() => flat.length > VirtualList.threshold && flat.every(it => !it.group && it.content == null), [flat])
   const start = filter ? startAt(flat, q.trim()) : 0
-  const active = chosen ? placeOf(flat, chosen) : start
+  const active = chosen ? placeOf(keys, chosen) : start
   const byKey = !!chosen?.byKey
   const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
@@ -160,8 +142,8 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       if (!flat.length) return setChosen(null)
       const step = e.key === 'ArrowDown' ? 1 : -1
       setChosen(row => {
-        const at = row ? placeOf(flat, row) : start
-        return chooseRow(flat, at < 0 && step < 0 ? flat.length - 1 : (at + step + flat.length) % flat.length, true)
+        const at = row ? placeOf(keys, row) : start
+        return { ...chooseRow(keys, at < 0 && step < 0 ? flat.length - 1 : (at + step + flat.length) % flat.length), byKey: true }
       })
     } else if (e.key === 'Enter') {
       e.preventDefault()
@@ -182,7 +164,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const option = (it: CommandItem, i: number, position?: VirtualListPosition) => (
     <div {...position} key={itemKey(it)} id={optionId(i)} role="option" aria-selected={i === active}
       className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
-      onMouseMove={() => { if (!chosen || i !== active) setChosen(chooseRow(flat, i, false)) }}
+      onMouseMove={() => { if (!chosen || i !== active) setChosen({ ...chooseRow(keys, i), byKey: false }) }}
       onMouseDown={e => e.preventDefault()}
       onClick={() => run(it)}>
       <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
