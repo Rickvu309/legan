@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { systemClock } from './clock.ts'
 import { loadConfig, Secret, type Config } from './config.ts'
-import { createDb, type Db, type Queryable } from './db.ts'
+import { createDb, type Db, type Queryable, type Tx } from './db.ts'
 import { diskFileStore } from './files.ts'
 import { parseId, type AccountId } from './ids.ts'
 import { createLog } from './log.ts'
@@ -17,9 +17,10 @@ import { createOutbox } from './outbox.ts'
 type Rules = NonNullable<ModuleHandle['erase']>
 type Step = { table: string; where: string; owned: boolean }
 type FileRule = NonNullable<Rules['files']> & { where: string }
-type Plan = { steps: Step[]; signIn: string; addresses: string; locks: string[]; files: FileRule[] }
+type EmptyRule = NonNullable<Rules['empties']>[number]
+type Plan = { steps: Step[]; empties: EmptyRule[]; signIn: string; addresses: string; locks: string[]; files: FileRule[] }
 
-export type Found = { rows: Record<string, number>; rawMails: number }
+export type Found = { rows: Record<string, number>; rawMails: number; emptied?: Record<string, number> }
 type Told = { tell?: (note: string) => void; step?: (name: string) => void }
 export type EraseOptions = Told & { settleMs?: number; stopMs?: number; found?: Found }
 
@@ -27,6 +28,9 @@ const MAX_PASSES = 5
 const SETTLE_MS = 10_000
 const STOP_MS = 30_000
 const CLOSE_MS = 10_000
+const LOOKS = 5
+const LOOK_AGAIN_MS = 200
+const LOOKING_MS = 1_000
 const LIMITS = { work: 'erasing an account', queryMs: 600_000, lockMs: 60_000 }
 const REHEARSAL_DATABASE = 'legan_erase_rehearsal'
 const WHO = 'with erasing(id, addresses) as (select $1::text, $2::text[])'
@@ -43,6 +47,8 @@ export const keptTables = (handles: readonly ModuleHandle[]): string[] => rulesO
 
 const unknownTable = (table: string) =>
   `Table ${table} has no account_id column, so say in the erase rules of its module's index.ts how to find an account's rows (rows) or why it holds nothing of an account (keeps).`
+
+const staysIn = (step: Step | undefined): string => (step ? `(${step.where}) is not true` : 'true')
 
 async function planOf(db: Queryable, handles: readonly ModuleHandle[]): Promise<Plan> {
   const rules = rulesOf(handles)
@@ -69,14 +75,16 @@ async function planOf(db: Queryable, handles: readonly ModuleHandle[]): Promise<
     .filter(({ name, owned }) => owned || rows.has(name))
     .map(({ name, owned }) => ({ table: name, owned, where: [...(owned ? [OWN] : []), ...(rows.has(name) ? [`(${rows.get(name)})`] : [])].join(' or ') }))
     .toSorted((a, b) => depth(a.table) - depth(b.table) || Number(rows.has(b.table)) - Number(rows.has(a.table)))
+  const stepOf = (table: string) => steps.find(one => one.table === table)
   const whereOf = (table: string) => {
-    const step = steps.find(one => one.table === table)
+    const step = stepOf(table)
     if (!step) throw new Error(`The erase rules read files from ${table}, which is not erased.`)
     return step.where
   }
   const signIn = rules.flatMap(rule => rule.signIn ?? []).join(' union ')
   return {
     steps,
+    empties: rules.flatMap(rule => rule.empties ?? []).map(rule => ({ ...rule, where: `(${rule.where}) and ${staysIn(stepOf(rule.table))}` })),
     signIn,
     addresses: [signIn, ...rules.map(rule => rule.addresses)].filter(Boolean).join(' union '),
     locks: [...rules.flatMap(rule => rule.lockFirst ?? []), ...rules.toReversed().flatMap(rule => rule.lock ?? [])],
@@ -116,6 +124,33 @@ async function removeFiles(db: Db, files: Platform['files'], plan: Plan, who: re
   }
 }
 
+const countIn = async (db: Queryable, { table, where }: Pick<Step, 'table' | 'where'>, who: readonly unknown[]): Promise<number> =>
+  (await db.query<{ n: number }>(`${WHO} select count(*)::int as n from ${table} where ${where}`, who)).rows[0]?.n ?? 0
+
+async function holdsAll(tx: Tx, empties: readonly EmptyRule[], who: readonly unknown[]): Promise<boolean> {
+  for (const rule of empties) {
+    const held = await tx.query(`${WHO} select 1 from ${rule.table} where ${rule.where} for no key update skip locked`, who)
+    if (held.rowCount !== await countIn(tx, rule, who)) return false
+  }
+  return true
+}
+
+export async function emptyRows(tx: Tx, { empties }: Pick<Plan, 'empties'>, who: readonly unknown[]): Promise<boolean> {
+  if (!empties.length) return true
+  const endsAt = performance.now() + LOOKING_MS
+  await tx.query('savepoint emptying')
+  for (let look = 1; !(await holdsAll(tx, empties, who)); look++) {
+    await tx.query('rollback to savepoint emptying')
+    if (look === LOOKS || performance.now() >= endsAt) return false
+    await sleep(LOOK_AGAIN_MS)
+  }
+  for (const { table, where, set } of empties) {
+    const columns = Object.keys(set).map((column, i) => `${column} = $${who.length + i + 1}`)
+    await tx.query(`${WHO} update ${table} set ${columns.join(', ')} where ${where}`, [...who, ...Object.values(set)])
+  }
+  return true
+}
+
 async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<Array<{ rule: FileRule; key: string }>> {
   return db.tx(async tx => {
     for (const lock of plan.locks) await tx.query(`${WHO} ${lock}`, who)
@@ -129,7 +164,8 @@ async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<
   })
 }
 
-const totalOf = (found: Found): number => Object.values(found.rows).reduce((sum, n) => sum + n, 0)
+const sumOf = (counts: Record<string, number> = {}): number => Object.values(counts).reduce((sum, n) => sum + n, 0)
+const totalOf = (found: Found): number => sumOf(found.rows) + sumOf(found.emptied)
 
 export async function countAccount({ db }: Pick<Platform, 'db'>, handles: readonly ModuleHandle[], accountId: AccountId): Promise<Found> {
   return db.tx(async tx => {
@@ -137,11 +173,16 @@ export async function countAccount({ db }: Pick<Platform, 'db'>, handles: readon
     const plan = await planOf(tx, handles)
     const who = [accountId, await addressesOf(tx, plan, accountId)]
     const rows: Record<string, number> = {}
-    for (const { table, where } of plan.steps) {
-      const n = (await tx.query<{ n: number }>(`${WHO} select count(*)::int as n from ${table} where ${where}`, who)).rows[0]?.n ?? 0
-      if (n) rows[table] = n
+    for (const step of plan.steps) {
+      const n = await countIn(tx, step, who)
+      if (n) rows[step.table] = n
     }
-    return { rows, rawMails: await countFiles(tx, plan, who) }
+    const emptied: Record<string, number> = {}
+    for (const rule of plan.empties) {
+      const n = await countIn(tx, rule, who)
+      if (n) emptied[rule.table] = (emptied[rule.table] ?? 0) + n
+    }
+    return { rows, rawMails: await countFiles(tx, plan, who), ...(sumOf(emptied) > 0 && { emptied }) }
   })
 }
 
@@ -187,7 +228,7 @@ export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'lo
     if (pass === MAX_PASSES) throw new Error(`Something still writes for this account after ${MAX_PASSES} passes. Run the erase again.`)
   }
   await files.removeFolder(accountId)
-  platform.log.info('account.erased', { accountId, rows: totalOf(found), rawMails: found.rawMails })
+  platform.log.info('account.erased', { accountId, rows: sumOf(found.rows), rawMails: found.rawMails, ...(found.emptied && { emptied: sumOf(found.emptied) }) })
   return found
 }
 
@@ -221,6 +262,22 @@ function wronglyDeleted(before: Census, after: Census, found: Found): string[] {
       ...[...before.shares].flatMap(([other, share]) => lost(share, after.shares.get(other))),
     ]),
   ].toSorted()
+}
+
+async function rowsThatStay(db: Queryable, plan: Plan, who: readonly unknown[], as: 'they are' | 'emptied'): Promise<Map<string, string>> {
+  const states = new Map<string, string>()
+  for (const table of new Set(plan.empties.map(rule => rule.table))) {
+    const rules = as === 'emptied' ? plan.empties.filter(rule => rule.table === table) : []
+    const row = rules.reduce((before, { where }, i) =>
+      `case when (${where}) and strpos(${table}::text, (select id from erasing)) > 0 then jsonb_populate_record(${before}, $${who.length + i + 1}::jsonb) else ${before} end`, table)
+    const { rows } = await db.query<{ state: string }>(
+      `${WHO} select count(*) || ' ' || coalesce(md5(string_agg(one, '' order by one)), '') as state
+       from (select md5(to_jsonb(${row})::text) as one from ${table} where ${staysIn(plan.steps.find(step => step.table === table))}) kept`,
+      [...who, ...rules.map(rule => JSON.stringify(rule.set))],
+    )
+    states.set(table, rows[0]?.state ?? '')
+  }
+  return states
 }
 
 async function otherAccounts(db: Queryable, { signIn }: Plan, accountId: AccountId): Promise<AccountId[]> {
@@ -257,10 +314,15 @@ async function answerOf(platform: Platform, modules: readonly Module[], mode: Mo
   step('counting the rows of other accounts')
   const others = await otherAccounts(platform.db, plan, accountId)
   const before = await censusOf(platform.db, plan, accountId, others)
+  const who = [accountId, await addressesOf(platform.db, plan, accountId)]
+  const expected = await rowsThatStay(platform.db, plan, who, 'emptied')
   await eraseAccount(platform, handles, accountId, { settleMs: 0, stopMs: 0, found, step })
   step('comparing the rows of other accounts')
   const wrong = wronglyDeleted(before, await censusOf(platform.db, plan, accountId, others), found)
   if (wrong.length) throw new Error(`The rehearsal deleted rows that are not this account's in ${wrong.join(', ')}. Correct the erase rule of the module that owns the table.`)
+  const kept = await rowsThatStay(platform.db, plan, who, 'they are')
+  const changed = [...expected].flatMap(([table, state]) => (kept.get(table) === state ? [] : [table])).toSorted()
+  if (changed.length) throw new Error(`The rehearsal changed more than the values to empty in ${changed.join(', ')}. Correct the erase rule of the module that owns the table.`)
   return { outcome: 'erased', ...found }
 }
 

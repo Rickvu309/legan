@@ -37,6 +37,7 @@ export type ModuleHandle = {
     lock?: string
     files?: { table: string; column: string; lock(tx: Tx, key: string): Promise<unknown> }
     rows?: Readonly<Record<string, string>>
+    empties?: readonly { table: string; where: string; set: Readonly<Record<string, string | null>> }[]
     keeps?: Readonly<Record<string, string>>
   }
 }
