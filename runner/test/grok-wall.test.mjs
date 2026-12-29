@@ -1,0 +1,237 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, request } from 'node:http'
+import { connect, createServer as plain } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { SERVICE, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
+import { grokWallProblem, openGrokWall } from '../grok-wall.mjs'
+import { macProfile, sandboxProblem } from '../sandbox.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { eventually, withEnv } from './harness.mjs'
+
+const LINUX = { skip: process.platform !== 'linux' && 'the socket in a folder is for Linux' }
+const missing = process.platform === 'linux' ? await sandboxProblem() : 'Legan starts Grok Build on Linux only for now'
+const WALL = { skip: missing ? `needs a sandbox: ${missing.slice(0, 60)}` : false }
+const TARGET = `${SERVICE}:443`
+
+const listening = (t, server, at = { host: '127.0.0.1', port: 0 }) => new Promise(done => server.listen(at, () => { t.after(() => { server.closeAllConnections?.(); server.close() }); done(server.address().port) }))
+const saying = (t, words) => listening(t, plain(socket => { socket.on('error', () => {}); socket.end(words) }))
+const to = port => async () => { const socket = connect(port, '127.0.0.1'); await new Promise((done, failed) => socket.once('connect', done).once('error', failed)); return socket }
+const said = async socket => { let text = ''; for await (const part of socket) text += part; return text }
+
+function folderOf(t, name = 'legan-grok-wall-') {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), name)))
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  return folder
+}
+
+const asking = (folder, target, name = 'door') => new Promise((done, failed) => {
+  const asked = request({ socketPath: join(folder, name), method: 'CONNECT', path: target, agent: false })
+  asked.once('connect', ({ statusCode }, socket) => done({ status: statusCode, socket }))
+  asked.once('error', failed)
+  asked.end()
+})
+
+async function doorOf(t, options = {}) {
+  const folder = folderOf(t)
+  const door = await openGrokDoor({ folder, env: {}, ...options })
+  t.after(door.close)
+  return { ...door, folder, ask: target => asking(folder, target) }
+}
+
+test('the way out of a run leads to the service of Grok Build on its one port, and to nothing else', LINUX, async t => {
+  const port = await saying(t, 'the service')
+  const asked = []
+  const { ask, folder } = await doorOf(t, { reach: host => { asked.push(host); return to(port)() } })
+  const { status, socket } = await ask(TARGET)
+  assert.deepEqual([status, await said(socket)], [200, 'the service'])
+  for (const other of [`${SERVICE}:80`, `${SERVICE}:4430`, `${SERVICE}.:443`, `x.${SERVICE}:443`, `x${SERVICE}:443`, `${SERVICE}.example:443`, 'grok.com:443', 'example.com:443', `127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, '10.0.0.1:443', '1.1.1.1:443', SERVICE]) assert.equal((await ask(other)).status, 403, other)
+  assert.deepEqual(asked, [SERVICE])
+  const plainly = await new Promise((done, failed) => request({ socketPath: join(folder, 'door'), path: `http://${SERVICE}/` }, done).once('error', failed).end())
+  assert.equal(plainly.statusCode, 403)
+})
+
+test('the first refused call to renew the sign-in is told once, without a word about it, and never after the end', LINUX, async t => {
+  const told = []
+  const { ask, close } = await doorOf(t, { onSignInEnded: (...words) => told.push(words), reach: async () => { throw new Error('no') } })
+  for (const other of ['example.com:443', 'auth.x.ai.example:443', 'x.auth.x.ai:443', TARGET]) await ask(other)
+  assert.deepEqual(told, [])
+  for (let turn = 0; turn < 3; turn += 1) assert.equal((await ask('auth.x.ai:443')).status, 403)
+  assert.deepEqual(told, [[]])
+  close()
+  const late = []
+  const second = await doorOf(t, { onSignInEnded: () => late.push(1) })
+  second.close()
+  await assert.rejects(second.ask('auth.x.ai:443'))
+  assert.deepEqual(late, [])
+})
+
+test('a name that leads to an address of this computer or its network is refused', LINUX, async t => {
+  for (const address of ['127.0.0.1', '10.1.2.3', '100.64.0.1', '169.254.1.1', '172.16.0.1', '192.168.1.1', '0.0.0.0', '224.0.0.1', '::1', '::', '::ffff:127.0.0.1', 'fe80::1', 'fd00::1', '2002:7f00:1::', '64:ff9b::7f00:1', 'x']) assert.equal(onInternet(address), false, address)
+  for (const address of ['1.1.1.1', '172.32.0.1', '2606:4700::1111']) assert.equal(onInternet(address), true, address)
+  for (const found of [[], [{ address: '127.0.0.1' }], [{ address: '1.1.1.1' }, { address: '192.168.1.1' }]]) {
+    const { ask, trouble } = await doorOf(t, { resolve: async () => found })
+    assert.equal((await ask(TARGET)).status, 502)
+    assert.match(trouble(), /Check the connection, then try again/)
+  }
+})
+
+test('where the person’s computer uses a proxy, the way out goes through it, and a proxy that refuses is named', LINUX, async t => {
+  const service = await saying(t, 'through theirs')
+  const seen = []
+  let open = true
+  const theirs = createServer()
+  theirs.on('connect', async ({ url, headers }, socket) => {
+    socket.on('error', () => {})
+    seen.push([url, headers['proxy-authorization']])
+    if (!open) return socket.end('HTTP/1.1 407 No\r\n\r\n')
+    const on = await to(service)()
+    socket.write('HTTP/1.1 200 yes\r\n\r\n')
+    on.pipe(socket)
+  })
+  const port = await listening(t, theirs)
+  const { ask, trouble } = await doorOf(t, { env: { HTTPS_PROXY: `http://made%20up:word@127.0.0.1:${port}` }, resolve: () => assert.fail('their proxy looks the name up') })
+  const { status, socket } = await ask(TARGET)
+  assert.deepEqual([status, await said(socket), trouble()], [200, 'through theirs', null])
+  open = false
+  assert.equal((await ask(TARGET)).status, 502)
+  assert.match(trouble(), /through the proxy that this computer is set to use/)
+  const sign = `Basic ${Buffer.from('made up:word').toString('base64')}`
+  assert.deepEqual(seen, [[TARGET, sign], [TARGET, sign]])
+  assert.equal((await ask('example.com:443')).status, 403)
+  assert.equal(seen.length, 2)
+})
+
+test('the settings for a proxy are read as other programs read them, and a kind Legan can’t use says so', () => {
+  assert.equal(proxyFor(SERVICE, {}), null)
+  assert.equal(proxyFor(SERVICE, { https_proxy: 'proxy.example:3128' }).host, 'proxy.example:3128')
+  assert.equal(proxyFor(SERVICE, { ALL_PROXY: 'http://proxy.example:3128' }).host, 'proxy.example:3128')
+  for (const around of ['*', SERVICE, '.grok.com', 'example.com, grok.com']) assert.equal(proxyFor(SERVICE, { HTTPS_PROXY: 'http://proxy.example:3128', NO_PROXY: around }), null, around)
+  assert.throws(() => proxyFor(SERVICE, { ALL_PROXY: 'socks5://proxy.example:1080' }), ({ message, reason }) => reason === 'sandbox_unavailable' && /Set HTTPS_PROXY/.test(message) && !message.includes('proxy.example'))
+})
+
+test('two runs have a way out each, and one that ended takes only its own along', LINUX, async t => {
+  const port = await listening(t, plain(socket => socket.on('error', () => {})))
+  const [one, two] = [await doorOf(t, { reach: to(port) }), await doorOf(t, { reach: to(port) })]
+  const [held, other] = [await one.ask(TARGET), await two.ask(TARGET)]
+  one.close()
+  await new Promise(done => { held.socket.once('close', done).on('error', () => {}).resume() })
+  await assert.rejects(one.ask(TARGET))
+  assert.equal(other.socket.destroyed, false)
+  assert.equal((await two.ask(TARGET)).status, 200)
+})
+
+test('the way out is gone when the runner is killed', LINUX, async t => {
+  const folder = folderOf(t)
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `const { openGrokDoor } = await import(${JSON.stringify(new URL('../grok-door.mjs', import.meta.url).href)}); await openGrokDoor({ folder: ${JSON.stringify(folder)}, env: {} }); console.log('open'); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => child.kill('SIGKILL'))
+  await new Promise(done => child.stdout.once('data', done))
+  assert.equal((await asking(folder, 'example.com:443')).status, 403)
+  child.kill('SIGKILL')
+  await new Promise(done => child.once('exit', done))
+  await assert.rejects(asking(folder, 'example.com:443'))
+})
+
+test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async t => {
+  const ready = async () => null
+  assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /Mac yet\. Choose another agent/)
+  assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready }), null)
+  const state = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
+  const { error, reason } = await grokWallProblem(state)
+  assert.equal(reason, 'sandbox_unavailable')
+  assert.match(error, /only inside the safety sandbox.*It is not there\. Run .* status/)
+  await assert.rejects(openGrokWall({}, { state, contained: () => assert.fail('nothing starts') }), { reason: 'sandbox_unavailable' })
+})
+
+test('on a Mac a run may reach only the ports it was given, and the places it keeps are read-only', () => {
+  const place = { folder: '/work', temp: '/t', ownHome: '/h', reads: [], writes: ['/home'], hidden: [], online: false }
+  const lines = macProfile({ ...place, kept: ['/home/config.toml'], ports: [4001, 4002] }).split('\n')
+  assert.deepEqual(lines.filter(line => line.includes('localhost')), ['(allow network-outbound (remote ip "localhost:4001"))', '(allow network-outbound (remote ip "localhost:4002"))'])
+  assert.ok(lines.indexOf('(deny file-write* (subpath "/home/config.toml"))') > lines.findIndex(line => line.startsWith('(allow file-write*')))
+  assert.match(macProfile(place), /remote ip "localhost:\*"/)
+})
+
+const PROGRAM = `const fs = require('node:fs'), net = require('node:net'), http = require('node:http')
+const tried = what => { try { return what() ?? 'yes' } catch { return 'no' } }
+const heard = (port, host = '127.0.0.1') => new Promise(done => { let text = ''; net.connect(port, host).on('data', part => text += part).on('close', () => done(text || 'nothing')).on('error', () => done('no')) })
+const out = target => new Promise(done => { const { hostname, port } = new URL(process.env.HTTPS_PROXY); http.request({ host: hostname, port, method: 'CONNECT', path: target }).on('connect', (response, socket) => { let text = ''; socket.on('data', part => text += part).on('error', () => {}).on('close', () => done(response.statusCode + ' ' + text)) }).on('error', () => done('no')).end() })
+let prompt = ''
+process.stdin.on('data', part => prompt += part).on('end', async () => { console.log(JSON.stringify(await eval('(async () => {' + prompt + '})()'))) })`
+
+async function walled(t, more = {}) {
+  const dir = folderOf(t)
+  const at = path => join(dir, path)
+  for (const path of ['work', 'legan/run/home', 'legan/run/tmp', 'legan/run/hooks', 'me/.grok', 'bin']) mkdirSync(at(path), { recursive: true, mode: 0o700 })
+  for (const path of ['work/a.txt', 'legan/run/config.toml', 'legan/run/limits.json', 'legan/run/hooks/legan.json', 'legan/other.txt', 'me/.grok/auth.json', 'me/.grok/other.txt', 'me/secret.txt']) writeFileSync(at(path), path)
+  withEnv(t, { HOME: at('me'), LEGAN_HOME: at('legan') })
+  const program = fakeAgent(at('bin'), 'grok', PROGRAM)
+  const home = at('legan/run')
+  const env = { PATH: '/usr/bin:/bin', HOME: join(home, 'home'), TMPDIR: join(home, 'tmp'), GROK_HOME: home, GROK_AUTH_PATH: at('me/.grok/auth.json') }
+  const open = (options = {}, inside) => openGrokWall({ file: program, args: ['--deny', "Read(it's * $HOME)"], env, folder: at('work'), home, temp: join(home, 'tmp'), ...more, ...options }, inside)
+  const run = async (script, options) => {
+    const wall = await open(options)
+    t.after(wall.close)
+    const { file, args, cwd, env: given } = wall.start
+    const child = spawn(file, args, { cwd, env: given, stdio: 'pipe' })
+    child.stdin.end(script)
+    const [text, wrong] = await Promise.all([said(child.stdout), said(child.stderr)])
+    wall.close()
+    assert.ok(text, wrong)
+    return JSON.parse(text)
+  }
+  return { at, home, env, open, run }
+}
+
+test('inside the wall Grok Build has its folder and its home, and can’t change its limits or see other files', WALL, async t => {
+  const { at, home, run } = await walled(t)
+  const paths = ['config.toml', 'limits.json', 'hooks/legan.json'].map(name => join(home, name))
+  const result = await run(`
+    const [own, closed] = [${JSON.stringify([at('work/a.txt'), paths[0], at('me/.grok/auth.json')])}, ${JSON.stringify([at('me/secret.txt'), at('me/.grok/other.txt'), at('legan/other.txt')])}].map(all => all.map(path => tried(() => { fs.readFileSync(path) })))
+    const write = path => tried(() => { fs.writeFileSync(path, 'changed') })
+    const replace = path => tried(() => { fs.writeFileSync(path + '.new', 'changed'); fs.renameSync(path + '.new', path) })
+    const kept = ${JSON.stringify(paths)}
+    return { cwd: process.cwd(), args: process.argv.slice(2), own, closed, kept: [...kept.map(write), ...kept.slice(0, 2).map(replace), ...kept.map(path => tried(() => { fs.rmSync(path) })), tried(() => { fs.renameSync(${JSON.stringify(join(home, 'hooks'))}, ${JSON.stringify(join(home, 'old'))}) })],
+      sign: [write(${JSON.stringify(at('me/.grok/auth.json'))}), replace(${JSON.stringify(at('me/.grok/auth.json'))})], made: [write('b.txt'), write(${JSON.stringify(join(home, 'sessions.txt'))}), write(process.env.TMPDIR + '/c')] }`)
+  assert.deepEqual({ ...result, kept: [...new Set(result.kept)] }, { cwd: at('work'), args: ['--deny', "Read(it's * $HOME)"], own: ['yes', 'yes', 'yes'], closed: ['no', 'no', 'no'], kept: ['no'], sign: ['no', 'no'], made: ['yes', 'yes', 'yes'] })
+  assert.equal(readFileSync(at('work/b.txt'), 'utf8'), 'changed')
+  assert.equal(await run(`return fs.readFileSync(process.env.GROK_AUTH_PATH, 'utf8')`), 'me/.grok/auth.json')
+  assert.equal(readFileSync(at('me/.grok/auth.json'), 'utf8'), 'me/.grok/auth.json')
+  assert.ok(!existsSync(at('me/.grok/auth.json.new')))
+})
+
+test('from inside the wall only the service and the ports of this run can be reached', WALL, async t => {
+  const [service, given, beside] = [await saying(t, 'the service'), await saying(t, 'the tools'), await saying(t, 'beside')]
+  let ended = 0
+  const { run } = await walled(t, { ports: [given], reach: to(service), onSignInEnded: () => { ended += 1 } })
+  const result = await run(`return { service: await out('${TARGET}'), renewal: await out('auth.x.ai:443'), other: await out('example.com:443'), past: await out('127.0.0.1:${beside}'), given: await heard(${given}), beside: await heard(${beside}), internet: await heard(443, '1.1.1.1'), early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS, proxies: Object.keys(process.env).filter(name => /proxy/i.test(name)).sort() }`)
+  assert.deepEqual(result, { service: '200 the service', renewal: '403 ', other: '403 ', past: '403 ', given: 'the tools', beside: 'no', internet: 'no', early: '0', proxies: ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'] })
+  assert.equal(ended, 1)
+  assert.equal(await run(`return heard(${given})`, { ports: [] }), 'no')
+})
+
+test('a stop reaches Grok Build inside the wall, and nothing of the wall stays', WALL, async t => {
+  const { at, open } = await walled(t)
+  const wall = await open()
+  t.after(wall.close)
+  const { file, args, cwd, env } = wall.start
+  const child = spawn(file, args, { cwd, env, stdio: 'pipe', detached: true })
+  child.stdin.end(`fs.writeFileSync('on.txt', 'on'); setInterval(() => {}, 1000); await new Promise(() => {})`)
+  await eventually(() => existsSync(at('work/on.txt')), 'the program')
+  const over = new Promise(done => child.once('close', done))
+  process.kill(-child.pid, 'SIGINT')
+  await over
+  wall.close()
+  await assert.rejects(asking(join(at('legan/run'), 'tmp'), TARGET))
+})
+
+test('without the settings Legan made, or with a program that isn’t there, nothing starts', WALL, async t => {
+  const { home, open } = await walled(t)
+  await assert.rejects(open({ file: '/no/such/grok' }), /isn’t installed/)
+  await assert.rejects(open({ ports: [80] }), /port/)
+  rmSync(join(home, 'limits.json'))
+  await assert.rejects(open(), { reason: 'sandbox_unavailable', message: /settings that Legan made for this work are missing/ })
+})
