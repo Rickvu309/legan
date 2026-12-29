@@ -14,6 +14,7 @@ const APART = 4
 const CLOSE = 2.2
 const SLACK = 0.15
 const EVEN = 0.5
+const MOST = 100
 
 function rowOf({ items, whole }: Line): Row | null {
   if (!whole) return null
@@ -42,7 +43,7 @@ function rowOf({ items, whole }: Line): Row | null {
     y ??= base
     size = Math.max(size, tall)
   }
-  return y === null ? null : { groups, y, size }
+  return y === null || groups.length > MOST ? null : { groups, y, size }
 }
 
 function spreadEvenly(groups: readonly Group[]): boolean {

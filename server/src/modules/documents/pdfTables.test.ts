@@ -64,3 +64,18 @@ test('a line that is not clear stays as it was inside a table that is', async ()
     [[60, '07/01'], [160, 'Chair'], [300, '400']],
   ]), ['Date\tWhat was bought\tIn\tOut', '05/01\tRent\t\t3,500', '06/01 Desk 900', '07/01\tChair\t400'])
 })
+
+const cells = (count: number, y: number) => Array.from({ length: count }, (_, n) => ({ x: n * 100 + (n % 3) * 7, y, text: 'ab' }))
+const wide = (count: number, ...rows: number[]) => Buffer.from(Buffer.from(drawn([[{ x: 60, y: 800, text: 'The lease ends in December.' }], rows.flatMap(y => cells(count, y))])).toString('latin1').replace('0 0 595 842', '0 0 99999999 842'), 'latin1')
+const cellsRead = async (count: number) => (await linesOf(wide(count, 700, 682))).map(({ text }) => text.split('\t').length)
+
+test('a line of more than 100 cells is no table, and one of 100 is', async () => {
+  assert.deepEqual(await cellsRead(100), [1, 100, 100])
+  assert.deepEqual(await cellsRead(101), [1, 1, 1])
+})
+
+test('a page with one very long line costs a PDF none of its text', async () => {
+  const [first, long, ...more] = await linesOf(wide(130_000, 700))
+  assert.deepEqual([first?.text, more.length], ['The lease ends in December.', 0])
+  assert.ok(long?.text.startsWith('ab ab'), long?.text.slice(0, 40))
+})
