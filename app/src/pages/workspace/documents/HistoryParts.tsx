@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useState } from 'react'
 import type { MouseEvent, ReactNode, RefObject } from 'react'
 import type { Block as DocBlock } from '../../../../../shared/index.ts'
 import { Dialog, Icon, IconButton, Toggle, reduced } from '../../../design-system/index.ts'
@@ -44,8 +44,8 @@ type TableBlock = Extract<DocBlock, { type: 'table' }>
 
 function TableText({ block, was }: { block: TableBlock; was?: TableBlock | undefined }) {
   const numeric = numericColumns(block.rows), runs = cellRuns(block)
-  const rows = was ? diffTables(was.rows, block.rows)
-    : block.rows.map((row, r) => row.map((text, column) => ({ kind: 'same' as const, row: r, column, text, parts: [] })))
+  const rows = useMemo(() => was ? diffTables(was.rows, block.rows)
+    : block.rows.map((row, r) => row.map((text, column) => ({ kind: 'same' as const, row: r, column, text, parts: [] }))), [was, block])
   return (
     <div className="ws-vh-table-scroll table-fade" role="group" aria-label="Table" tabIndex={0}>
       <table className="ws-vh-table"><tbody>{rows.map((row, r) => (
