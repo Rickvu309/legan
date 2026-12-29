@@ -2628,6 +2628,23 @@ export const DeckLayoutOfChartUndone: Story = {
     await waitFor(() => expect(slide()).toEqual({ ...before, title: before.title + ' by far' }))
   },
 }
+export const DeckPastePastTable: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'table', title: 'Costs', table: { columns: Array.from({ length: 49 }, (_, i) => `C${i + 1}`), rows: [Array.from({ length: 49 }, () => '1')] } }) }), name: 'Deck, cells past the largest table are told, and the panel says how much a table holds',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const holds = 'A table holds up to 5,000 rows and 50 columns.'
+    await userEvent.click(await c.findByRole('textbox', { name: 'Row 1, C49' }))
+    await expect(c.queryByText(holds)).toBeNull()
+    await userEvent.paste('a\tb\tc')
+    await waitFor(() => expect(screen.getByText('1 cell didn’t fit')).toBeVisible())
+    await expect(c.getByText(holds)).toBeVisible()
+    await expect(c.getByText('50 columns, 1 row')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Add column' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().table!.columns).toHaveLength(49))
+    await expect(c.queryByText(holds)).toBeNull()
+  },
+}
 
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'

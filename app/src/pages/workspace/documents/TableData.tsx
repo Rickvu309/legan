@@ -52,6 +52,7 @@ export function TableData({ slide, onChange, onMove, over = 0 }: Props) {
           <Button kind="ghost" size="sm">{columnName}<Icon name="caretDown" /></Button>
         </ActionMenu>
       </div>
+      {(!canAddRow(table) || !canAddColumn(table)) && <p className="dk-data-hint">A table holds up to 5,000 rows and 50 columns.</p>}
       <div className="dk-data-overrow">
         <p className="dk-data-over" role="status">{over > 0 ? rowsOver(over) : ''}</p>
         {over > 0 && <Button kind="secondary" size="sm" onClick={onMove}>{rowsMove(over)}</Button>}

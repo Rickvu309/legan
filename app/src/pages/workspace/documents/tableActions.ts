@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentProps } fro
 import type { SlideTable } from '../../../../../shared/index.ts'
 import { toast, type Menu } from '../../../design-system/index.ts'
 import {
-  TABLE_COLUMNS, TABLE_ROWS, canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
+  canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
 } from './tableEdits.ts'
 import { pastedCells, withCells, withoutCells } from './slidePaste.ts'
 import { enterAddsNoLine } from './oneLineKeys.ts'
@@ -45,7 +45,7 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
       if (!cells) return false
       const { table: next, kept, cut } = withCells(table, cells, row, column)
       write(next, row, column)
-      undoable(cut ? `Pasted ${cellsOf(kept)}. ${cellsOf(cut)} didn’t fit: a table holds up to ${TABLE_ROWS} rows and ${TABLE_COLUMNS} columns.` : `Pasted ${cellsOf(kept)}`,
+      undoable(cut ? `${cellsOf(cut)} didn’t fit` : `Pasted ${cellsOf(kept)}`,
         () => write(withoutCells(latest(), next, table), row, column))
       return true
     },
