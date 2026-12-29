@@ -4,7 +4,7 @@ import { testSignIn } from '../identity/index.ts'
 import { readiness } from './computers.ts'
 import { chat, CLAUDE, CODEX } from './testing/chat.ts'
 
-const GROK_BUILD = { id: 'grok', name: 'Grok Build', version: '1.0.0', model: null }
+const GROK_BUILD = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
 const DAY = 24 * 60 * 60_000
 const seen = (agents: (typeof CODEX & { problem?: string })[], over: object = {}) =>
   ({ name: 'Office Mac', os: 'Ubuntu 24.04', status: 'online' as const, lastSeenAt: '2026-12-16T10:00:00.000Z', pausedAt: null, agents, ...over })

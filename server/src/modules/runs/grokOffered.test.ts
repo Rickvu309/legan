@@ -125,7 +125,7 @@ for (const router of [true, false]) for (const { id: usual, other, name } of PRO
     await staysWithUsual(id)
     const { state, queuedReason } = await s.run(id)
     assert.equal(state, 'queued')
-    assert.match(queuedReason ?? '', /^Grok Build is ready on “?Desk”?\. Choose it as your default agent to use it for this work\.$/)
+    assert.equal(queuedReason, 'Grok Build is ready on “Desk”. Choose it as your default agent, then send this again.')
     await goesOnceChosen()
   })
 }

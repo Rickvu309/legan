@@ -6,15 +6,17 @@ import { AGENTS, account, bench, REPO, type Paired } from './router.ts'
 
 const NAME: string = 'grok'
 export const GROK = NAME as AgentId
-export const GROK_BUILD = { id: GROK, name: 'Grok Build', version: '1.0.0', model: null }
+export const GROK_BUILD = { id: GROK, name: 'Grok Build', version: '1.0.121', model: null }
 export const WITH_GROK = [...AGENTS, GROK_BUILD]
-export const grokAccount = () => account(GROK, null, { method: 'api_key', fingerprint: null })
+export const grokAccount = () => account(GROK, null, { method: 'grok.com', fingerprint: 'b'.repeat(64) })
 
 type Bench = Awaited<ReturnType<typeof bench>>
 
+const untilTheMigration = (db: Db) => db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
+
 export async function grokBench(options: Parameters<typeof bench>[0] = {}) {
   const s = await bench(options)
-  await s.platform.db.query('alter table runs_runs drop constraint if exists runs_runs_agent_check')
+  await untilTheMigration(s.platform.db)
   return s
 }
 

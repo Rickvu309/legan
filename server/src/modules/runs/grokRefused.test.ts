@@ -57,18 +57,18 @@ for (const router of [true, false]) {
     saysPlainly(error)
   })
 
-  test(`${name}: a chat is refused for Grok Build when it is sent, and Claude Code doesn’t get it`, async () => {
+  test(`${name}: the Bot’s conversation is refused for Grok Build when it is sent, and Claude Code doesn’t get it`, async () => {
     const s = await grokBench({ router })
     const desk = await s.computer('Desk')
     await beatWithGrok(s, desk)
     const { state, sentence } = await outcomeOf(s, s.start({ mode: 'chat', ...(router ? { pick: { agent: GROK } } : { agent: GROK }) }))
-    assert.ok(['refused', 'failed'].includes(state), `the chat is ${state}`)
+    assert.ok(['refused', 'failed'].includes(state), `the turn is ${state}`)
     saysPlainly(sentence)
     assert.match(sentence, /Grok Build/)
     assert.ok((await agentsStored(s.platform.db)).every(agent => agent === GROK))
   })
 
-  test(`${name}: a waiting chat ends with a sentence when a computer with Grok Build asks for work`, async () => {
+  test(`${name}: a waiting turn of the Bot’s conversation ends with a sentence when a computer with Grok Build asks for work`, async () => {
     const s = await grokBench({ router })
     const desk = await s.computer('Desk')
     const run = await s.start({ mode: 'chat' })
@@ -109,7 +109,7 @@ for (const router of [true, false]) {
     const s = await grokBench({ router })
     const proxy = { proxy: { address: '100.64.0.9:47810', name: null } }
     const studio = await s.computer('Studio')
-    const lend = () => s.poll(studio, [account('claude', MARK)], [], undefined, proxy)
+    const lend = () => s.poll(studio, [account('claude', MARK), grokAccount()], [], WITH_GROK, proxy)
     await lend()
     const laptop = await s.pair(s.person.accountId, 'Laptop')
     await beatWithGrok(s, laptop)
@@ -120,12 +120,14 @@ for (const router of [true, false]) {
     assert.deepEqual((await beatWithGrok(s, laptop)).map(({ id, work }) => [id, work && 'proxy' in work && work.proxy?.machine]), [[usual.id, studio.machineId]], 'the same build is lent an account for Claude Code')
     const run = await lent(2)
     await asGrok(s.platform.db, run.id)
+    await s.platform.db.query("update runs_runs set work = work || jsonb_build_object('account', $2::text) where id = $1", [run.id, (await s.keyOf(studio, GROK)).id])
     await lend()
     assert.deepEqual((await beatWithGrok(s, laptop, [usual.id])).map(({ id, agent }) => [id, agent]), [])
     const { state, error, agent, queuedReason } = await s.run(run.id)
     assert.deepEqual([state, agent], ['failed', GROK], `it waits: ${queuedReason}`)
     saysPlainly(error)
     assert.match(error, /Grok Build/)
+    assert.doesNotMatch(error, /too old|proxy on/, 'nothing the person does there would help')
   })
 }
 
@@ -138,6 +140,7 @@ test('a build is refused for Grok Build when it is to use the account of another
   assert.ok(['refused', 'failed'].includes(state), `the build is ${state}`)
   saysPlainly(sentence)
   assert.match(sentence, /Grok Build/)
+  assert.doesNotMatch(sentence, /too old|proxy on/, 'nothing the person does there would help')
   assert.ok((await agentsStored(s.platform.db)).every(agent => agent === GROK))
 })
 

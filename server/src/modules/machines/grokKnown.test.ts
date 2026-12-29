@@ -11,8 +11,8 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } fro
 const GROK = 'grok'
 const KNOWN = ['claude', 'codex', GROK]
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347' }
-const GROK_BUILD = { id: GROK, name: 'Grok Build', version: '1.0.0' }
-const ACCOUNT = { agent: GROK, method: 'api_key', plan: null, label: 'API key', fingerprint: null, mark: null, address: null, expiresAt: null }
+const GROK_BUILD = { id: GROK, name: 'Grok Build', version: '1.0.121' }
+const ACCOUNT = { agent: GROK, method: 'grok.com', plan: null, label: 'm•••@e•••.com', fingerprint: 'b'.repeat(64), mark: null, address: null, expiresAt: null }
 
 type Answer = { commands: unknown[]; agents?: string[] }
 
@@ -43,7 +43,8 @@ async function connected(t: TestContext) {
   }
   const agentsShown = async () => (await computers.get(accountId, machineId))?.agents.map(({ id }) => id)
   const accountsShown = async () => (await records.snapshot(accountId)).records.flatMap(({ collection, data }) => (collection === 'agentAccounts' && data ? [data as Omit<AgentAccount, 'id'>] : []))
-  return { platform, poll, agentsShown, accountsShown }
+  const grokShown = async () => (await accountsShown()).filter(one => String(one.agent) === GROK)
+  return { platform, poll, agentsShown, accountsShown, grokShown }
 }
 
 test('a computer that holds an agent back hears at once which agents Legan knows', async t => {
@@ -73,30 +74,33 @@ test('what a computer says it holds back never breaks its poll', async t => {
   for (const agentsHeld of ['grok', null, 7, [7], ['x'.repeat(200)], Array.from({ length: 50 }, (_, i) => `agent-${i}`)]) assert.deepEqual((await s.poll({ agentsHeld })).answer.commands, [])
 })
 
-for (const [method, account, label] of [
-  ['grok.com', { ...ACCOUNT, method: 'grok.com', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64) }, 'm•••@e•••.com'],
-  ['api_key', ACCOUNT, 'API key'],
-] as const) test(`a computer that reports Grok Build is shown with it and with its account by ${method}`, async t => {
+test('a computer that reports Grok Build is shown with it and with its account by grok.com', async t => {
   const s = await connected(t)
-  await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [account] })
+  await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [ACCOUNT] })
   assert.deepEqual(await s.agentsShown(), ['claude', GROK])
-  const shown = (await s.accountsShown()).filter(one => String(one.agent) === GROK)
-  assert.deepEqual(shown.map(one => [one.method, one.label, one.state]), [[method, label, 'ready']])
+  assert.deepEqual((await s.grokShown()).map(one => [one.method, one.label, one.state]), [['grok.com', 'm•••@e•••.com', 'ready']])
 })
 
-test('a sign-in of Grok Build that its computer can’t check is shown as one Legan can’t read, and is not called signed out', async t => {
+for (const [method, label] of [['grok.com', 'grok.com account'], ['api_key', 'API key']] as const) test(`a sign-in of Grok Build by ${method} that doesn’t tell whose it is, is shown and is never called ready`, async t => {
   const s = await connected(t)
-  const shown = async () => (await s.accountsShown()).filter(one => String(one.agent) === GROK)
+  await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [{ ...ACCOUNT, method, label: null, fingerprint: null }] })
+  const [shown, ...more] = await s.grokShown()
+  assert.deepEqual([shown?.method, shown?.label, more.length], [method, label, 0])
+  assert.notEqual(shown?.state, 'ready')
+})
+
+test('a sign-in of Grok Build that its computer can’t check is shown as one Legan can’t read, and is called neither ready nor signed out', async t => {
+  const s = await connected(t)
   await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [] })
-  assert.deepEqual((await shown()).map(one => [one.method, one.label]), [[UNREAD, 'Account Legan can’t read']])
-  assert.notEqual((await shown())[0]?.state, 'signed_out')
+  const [unread, ...more] = await s.grokShown()
+  assert.deepEqual([unread?.method, unread?.label, more.length], [UNREAD, 'Account Legan can’t read', 0])
+  assert.ok(!['ready', 'signed_out'].includes(String(unread?.state)), `it is called ${unread?.state}`)
   await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [ACCOUNT] })
-  assert.deepEqual((await shown()).map(one => [one.method, one.state]), [['api_key', 'ready']])
+  assert.deepEqual((await s.grokShown()).map(one => [one.method, one.state]), [['grok.com', 'ready']])
   await s.poll({ agents: [CLAUDE, GROK_BUILD], accounts: [] })
-  assert.equal((await shown()).length, 1)
-  assert.notEqual((await shown())[0]?.state, 'signed_out')
+  assert.deepEqual((await s.grokShown()).map(one => one.state === 'signed_out'), [false])
   await s.poll({ agents: [CLAUDE, { ...GROK_BUILD, problem: 'signed_out' }], accounts: [] })
-  assert.deepEqual((await shown()).map(one => one.state), ['signed_out'])
+  assert.deepEqual((await s.grokShown()).map(one => one.state), ['signed_out'])
 })
 
 test('a server that doesn’t know an agent takes the poll that names it, shows the others as before and keeps no account, address or limit of it', async t => {
