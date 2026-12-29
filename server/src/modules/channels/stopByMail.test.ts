@@ -190,7 +190,7 @@ test('stop by mail ends work that was asked for in Telegram, and Telegram hears 
 
 const remove = (c: Mailing) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', collection: 'issues', id: 'ISS-1', op: 'delete' }])
 const live = async (c: Mailing) => (await c.s.records.list(c.accountId, 'issues')).filter(item => !item.deleted).map(item => item.id)
-const GONE = 'Nothing is running there. The issue was deleted.'
+const GONE = 'The issue was deleted. Legan stops any work you started there.'
 
 for (const [what, mail] of [
   ['Legan’s mail', async (c: Mailing) => ({ to: await replyTo(c) })],
