@@ -73,10 +73,13 @@ test('a sandbox that can’t start names an agent that needs it, never Claude Co
 })
 
 test('an account that can’t build there, or can’t be lent, says so and leads to another account', () => {
-  const other = { text: 'Choose another account.', action: { does: 'choose_account', label: 'Choose account' } }
-  for (const [reason, says] of [['agent_not_for_builds', 'Codex can’t build on Workstation yet.'], ['account_not_lent', 'Legan can’t lend a Codex account to another computer yet.']] as const) {
+  const action = { does: 'choose_account', label: 'Choose account' }
+  for (const [reason, says, text] of [
+    ['agent_not_for_builds', 'Codex can’t build on Workstation yet.', 'Choose an account of another agent.'],
+    ['account_not_lent', 'Legan can’t lend a Codex account to another computer yet.', 'Choose another account.'],
+  ] as const) {
     const found = explainBlock({ reason: reason as WorkBlock['reason'], about: 'account', text: 'The server’s words.' }, { computer: 'Studio Mac', accountComputer: 'Workstation', agent: 'codex' })
-    assert.deepEqual([found.reason, found.says, found.fix], [reason, says, other])
+    assert.deepEqual([found.reason, found.says, found.fix], [reason, says, { text, action }])
   }
 })
 

@@ -125,6 +125,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
     const both = [choice.machine, state.account?.account.machine].flatMap(id => id ? `computer:${id}` : [])
+    if (at === 'default-agent') return navigate(computersPath(order.project, '', at))
     if (at === 'both') return navigate(computersPath(order.project, '', both.join(' ') || 'computer'))
     navigate(machine ? computersPath(order.project, machine, at) : computersPath(order.project, '', 'computer'))
   }
