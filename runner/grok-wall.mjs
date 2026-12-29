@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
@@ -8,7 +8,8 @@ import * as sandbox from './sandbox.mjs'
 const SHOWN_ON_MAC = false
 const MAC = process.platform === 'darwin'
 const MADE = ['config.toml', 'limits.json', 'hooks']
-const WRITABLE = ['home', 'tmp', 'sessions', 'logs']
+const WRITABLE = ['home', 'tmp', 'sessions']
+const LOCK = 'managed_config.lock'
 const INNER = 18080
 const TRIES = 200
 const PROXIES = /^(?:https?|all|no)_proxy$/i
@@ -52,9 +53,10 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
   if (!MADE.every(name => existsSync(join(home, name)))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
-  const writes = WRITABLE.map(name => join(landing(home), name))
+  const writes = [...WRITABLE, LOCK].map(name => join(landing(home), name))
   for (const path of writes) {
-    mkdirSync(path, { recursive: true, mode: 0o700 })
+    if (!path.endsWith(LOCK)) mkdirSync(path, { recursive: true, mode: 0o700 })
+    else if (!lstatSync(path, { throwIfNoEntry: false })) writeFileSync(path, '', { mode: 0o600, flag: 'wx' })
     if (landing(path) !== path) throw problem(`${NOT_STARTED} ${path} is a link. Remove it and start the work again.`, 'computer_folder')
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
