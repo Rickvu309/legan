@@ -1,4 +1,4 @@
-import type { Computer as SharedComputer, SameComputer, ComputerAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
+import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
@@ -7,7 +7,9 @@ import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand' | 'sameAs'>> & Pick<SharedComputer, 'notTaken' | 'updateCommand' | 'sameAs'>
+export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null }
+
+export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'notTaken' | 'updateCommand' | 'sameAs'>
 
 export type ComputerRow = {
   name: string
@@ -26,6 +28,9 @@ export type ComputerRow = {
 }
 
 export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
+
+export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] =>
+  agents.flatMap(({ version, ...agent }) => (version === null ? [] : [{ ...agent, version }]))
 
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
@@ -91,7 +96,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const row = rows[0]
     if (!row) return
     const asked = row.same_as && !row.revoked_at ? await sameAs(tx, machineId, row.same_as) : null
-    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), ...(asked && { sameAs: asked }) }
+    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents), ...(asked && { sameAs: asked }) }
     if (same(row.shown, next)) return
     const isTurning = row.shown?.status !== next?.status
     if (isTurning) await holdLater(tx, machineId)

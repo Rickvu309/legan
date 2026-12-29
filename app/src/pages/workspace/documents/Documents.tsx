@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPr
 import type { DeletedDocument, Doc, DocumentSort, HomeDocumentView } from '../../../../../shared/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import {
-  copyWithToast, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
+  copyWithToast, findsIn, Avatar, Badge, Button, Checkbox, Collapse, DisplayPopover, DocumentCardGrid, EmptyChord, EmptyState, FilterMenu,
   ActionMenu, Icon, IconButton, Menu, Collection, ColumnHeader, Panel, Popover, SelectionBar, VirtualList, registerIcons, toast, useHotkey, usePopover,
 } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
@@ -143,7 +143,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const ownerFor = useMemo(() => (d: Pick<Doc, 'owner' | 'createdBy'>) => ownerIdOf(d) === LEGAN.id ? LEGAN : (d.owner ? peopleById.get(d.owner) : undefined), [peopleById])
   const { rows, context, sections } = useMemo(() => {
     const inView = tab === 'recent' && !viewed ? base.filter(d => !viewedLast(d)) : base
-    const matched = filters.length ? filterDocuments(inView, filters, fields) : inView
+    const matched = filters.length ? filterDocuments(inView, filters, fields, findsIn) : inView
     const { rows, context } = filters.length && parents ? withParents(matched, inView) : { rows: matched, context: new Set() }
 
     const getters = {
@@ -165,7 +165,7 @@ export function Documents({ query, path }: DocumentsProps) {
   let rowIndex = 2
   const firstRow = sections.map(s => { if (s.id) rowIndex++; const first = rowIndex; rowIndex += s.items.length; return first })
   const tracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => COLUMNS[c].track), list.end + 'px'].join(' ')
-  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(() => 'auto'), '8px'].join(' ')
+  const narrowTracks = (cols: ColumnId[]) => ['40px', 'minmax(0, 1fr)', ...cols.map(c => (c === 'owner' ? 'fit-content(180px)' : 'auto')), '8px'].join(' ')
 
   useEffect(() => {
     setSelected(new Set())

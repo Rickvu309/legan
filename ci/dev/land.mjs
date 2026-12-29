@@ -75,8 +75,8 @@ const branchOf = git => {
   return branch
 }
 
-const runChanged = (io, root) => new Promise(done => {
-  const child = spawn(process.execPath, ['ci/run.mjs', 'changed'], { cwd: root, env: io.env, stdio: ['ignore', 'pipe', 'pipe'] })
+const runQuick = (io, root) => new Promise(done => {
+  const child = spawn(process.execPath, ['ci/run.mjs', 'quick'], { cwd: root, env: io.env, stdio: ['ignore', 'pipe', 'pipe'] })
   let rest = ''
   const forward = chunk => {
     const lines = (rest + chunk).split('\n')
@@ -165,9 +165,9 @@ async function land(values, io) {
     if (!checked.ok) throw new Stop(1, `Not checked: ${checked.why}. Run node ci/dev.mjs land without --checked.`)
     io.out(`check   run ${values.checked} already passed on these files`)
   } else {
-    io.out('check   node ci/run.mjs changed')
-    const problem = await runChanged(io, root)
-    if (problem) throw new Stop(1, `node ci/run.mjs changed ${problem}, so nothing was pushed. Fix it and run land again.`)
+    io.out('check   node ci/run.mjs quick')
+    const problem = await runQuick(io, root)
+    if (problem) throw new Stop(1, `node ci/run.mjs quick ${problem}, so nothing was pushed. Fix it and run land again.`)
   }
   const now = git('rev-parse', 'HEAD').stdout.trim()
   const tip = git('rev-parse', '--verify', '-q', `refs/heads/${branch}`).stdout.trim()

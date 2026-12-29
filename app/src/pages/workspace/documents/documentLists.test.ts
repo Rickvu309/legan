@@ -4,6 +4,8 @@ import type { Doc, DocumentFilter } from '../../../../../shared/index.ts'
 import { canLinkFromHome, documentLocationChange, documentSections, documentsForTab } from './documentState.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter, withParents } from './documentFilters.ts'
 
+const findsIn = (query: string) => (text: string) => text.toLowerCase().includes(query.toLowerCase())
+
 const documents: Doc[] = [
   { id: 'intro', title: 'About us', owner: 'a', visibility: 'Workspace' },
   { id: 'manual', title: 'Manual', owner: 'b', visibility: 'Workspace', access: [] },
@@ -55,13 +57,23 @@ test('document filters combine fields, allow multiple owners and support exclusi
   filters = toggleDocumentFilter(filters, 'scope', 'Workspace')
   filters = toggleDocumentFilter(filters, 'owner', 'b')
   const workspace = documentsForTab(state, 'workspace')
-  const apply = (selected: DocumentFilter[]) => ids(filterDocuments(workspace, selected, fields))
+  const apply = (selected: DocumentFilter[]) => ids(filterDocuments(workspace, selected, fields, findsIn))
   assert.deepEqual(apply(filters), ['intro', 'manual'])
   filters = toggleDocumentFilter(filters, 'owner', 'a')
   assert.deepEqual(apply(filters), ['manual'])
   assert.deepEqual(apply([{ ...filters[0]!, exclude: true }]), ['intro'])
   assert.deepEqual(apply([{ id: 'title', values: ['  MAN '] }]), ['manual'])
   assert.deepEqual(apply(toggleDocumentFilter(filters, 'owner', 'b')), ['intro', 'manual'])
+})
+
+test('a title filter asks the given search for the trimmed words, and an empty one keeps every document', () => {
+  const pages = [{ id: 'lease', title: 'Lease' }, { id: 'fees', title: 'Fees' }]
+  const asked: string[] = []
+  const search = (query: string) => { asked.push(query); return (text: string) => text === 'Fees' }
+  const found = (text: string) => ids(filterDocuments(pages, [{ id: 'title', values: [text] }], [], search))
+  assert.deepEqual(found(' phi '), ['fees'])
+  assert.deepEqual(new Set(asked), new Set(['phi']))
+  assert.deepEqual(found('  '), ['lease', 'fees'])
 })
 
 test('a date filter matches either the created or the updated day, and matching pages keep their parents', () => {
@@ -72,10 +84,10 @@ test('a date filter matches either the created or the updated day, and matching 
     { id: 'other', title: 'Other', created: 'Earlier', updated: 'Earlier' },
   ]
   const fields = [{ id: 'date', read: (d: typeof pages[number]) => ['created:' + d.created, 'updated:' + d.updated] }]
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['updated:Today'] }], fields)), ['policy'])
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['created:Today', 'updated:Today'] }], fields)), ['handbook', 'policy'])
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'unknown', values: ['x'] }], fields)), ids(pages))
-  const { rows, context } = withParents(filterDocuments(pages, [{ id: 'title', values: ['form'] }], fields), pages)
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['updated:Today'] }], fields, findsIn)), ['policy'])
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['created:Today', 'updated:Today'] }], fields, findsIn)), ['handbook', 'policy'])
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'unknown', values: ['x'] }], fields, findsIn)), ids(pages))
+  const { rows, context } = withParents(filterDocuments(pages, [{ id: 'title', values: ['form'] }], fields, findsIn), pages)
   assert.deepEqual(ids(rows), ['handbook', 'policy', 'form'])
   assert.deepEqual([...context], ['policy', 'handbook'])
 })
