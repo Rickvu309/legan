@@ -9,6 +9,7 @@ import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { isUnread } from '../../../lib/agent/agentSession.ts'
 import { available } from '../../../lib/available.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
 import { chatCount, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
@@ -154,7 +155,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   const arrived = useArrived(list.groups.map(g => g.id))
   const navRef = useRef(null)
   useFlip(navRef, [orderOf(list, closed)], { skipOnKey: true })
-  const unread = sessions.filter(isUnread)
+  const unread = sessions.filter(one => isUnread(one) && isOwnChat(one))
   const inDone = holds(list.done, selectedId)
   const inRunning = holds(list.running, selectedId)
   const placed = inDone || inRunning || holds(list.loose, selectedId) || list.groups.some(g => holds(g.items, selectedId))
