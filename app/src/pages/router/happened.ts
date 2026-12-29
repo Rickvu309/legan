@@ -4,7 +4,7 @@ import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { spentText } from './jobTokens.ts'
 import { jobTitle } from './jobs.ts'
 
-export type Past = { run: string; title: string; state: string; at: string; says: string; to: string | null }
+export type Past = { run: string; title: string; state: string; at: string; says: string; to: string | null; stops: boolean }
 
 type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'choice' | 'work' | 'queuedReason' | 'createdAt' | 'tokens' | 'agentSessionId' | 'endedAt' | 'stopRequested'>
 
@@ -39,11 +39,12 @@ export function happened({ runs, sessions, computers, factory, since = null }: F
     const place = placeOf(run.machine, places)
     const { what, why } = whyOf(run, place)
     const status = places.list.find(one => one.id === run.machine)?.status
-    const stops = place && place !== 'removed' && stopsWhenBack(run, { ...place, ...(status && { status }) })
+    const whenBack = place && place !== 'removed' && stopsWhenBack(run, { ...place, ...(status && { status }) })
     const open = work?.key ? factory && `/work-order/${work.key}` : titles.has(session) && choice?.kind !== 'thread' && `/workbench/${session}`
     return {
       run: id, title: titleOf(run, titles.get(session)), state: STATES[state] ?? 'Unknown state', at: createdAt, to: open || null,
-      says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [stops, what, why, spentText(run, since)].filter(Boolean).join(' '),
+      stops: !work && !!open && (state === 'running' || state === 'queued'),
+      says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [whenBack, what, why, spentText(run, since)].filter(Boolean).join(' '),
     }
   })
 }

@@ -5,7 +5,7 @@ import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
-import { navigate } from '../../lib/router.ts'
+import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { factoryOn } from '../../lib/available.ts'
@@ -32,16 +32,20 @@ actions.sidebars['router'] = RouterSidebar
 
 const NONE: never[] = []
 
-const stop = ({ run, title }: Job) => confirmDialog({
+const stop = ({ run, title }: Pick<Job, 'run' | 'title'>) => confirmDialog({
   title: `Stop “${title}”?`, body: 'Work that isn’t finished, such as an answer, a document or a deck, may not be saved.', tone: 'danger', confirm: 'Stop job',
   onConfirm: () => api().runs.stop(run).catch((error: ApiError) => {
-    throw new Error(error.network ? 'Legan can’t be reached right now, so this job still runs. Try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
+    throw new Error(error.network ? 'Legan couldn’t confirm the stop. Check the job and try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
   }),
 })
 
+const StopButton = ({ job }: { job: Pick<Job, 'run' | 'title'> }) => (
+  <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={() => stop(job)}>Stop</Button>
+)
+
 const JobRow = ({ job }: { job: Job }) => (
   <SettingsRow className="pc-row" label={job.title} description={job.says}>
-    {job.stops && <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={() => stop(job)}>Stop</Button>}
+    {job.stops && <StopButton job={job} />}
   </SettingsRow>
 )
 
@@ -65,11 +69,14 @@ function stayInList({ currentTarget }: MouseEvent<HTMLElement>) {
   })
 }
 
-const PastRow = ({ job: { title, state, at, says, to }, time }: { job: Past; time: (text: string) => string }) => {
+const PastRow = ({ job: { run, title, state, at, says, to, stops }, time }: { job: Past; time: (text: string) => string }) => {
   const when = recentText(at) ?? time(whenText(at))
+  const description = `${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`
+  const label = stops && to ? <a href={hrefTo(to)}>{title}</a> : title
   return (
-    <SettingsRow className="pc-row pc-past" label={title} description={`${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`} {...(to && { to })}>
+    <SettingsRow className="pc-row pc-past" label={label} description={description} {...(!stops && to && { to })}>
       <span className="pc-state">{state}</span>
+      {stops && <StopButton job={{ run, title }} />}
     </SettingsRow>
   )
 }
