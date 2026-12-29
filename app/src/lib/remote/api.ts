@@ -347,6 +347,9 @@ export function createApi({
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
       restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      allowWeb: async (documentId: string, allowed: boolean, seen: number) => {
+        await request('POST', `/documents/${segment(documentId)}/web`, { json: { requestId: newRequestId('web'), allowed, seen } })
+      },
       answerProposal: async (documentId: string, n: number, proposalId: string, decision: 'accept' | 'decline' | 'reopen', person: string) => (await request<{ proposal: ProposedIssue }>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/proposals/${segment(proposalId)}`, { json: { decision, person } })).proposal,
       editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,

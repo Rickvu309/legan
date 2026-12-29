@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -1683,6 +1683,20 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
+class AnswerEnded extends Error {}
+
+type Place = Pick<RunRow, 'issue_id' | 'document_id' | 'project_id'>
+
+function webFor(now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined, isOutside: WorkspaceHandle['isOutside']): unknown {
+  const data = record?.data
+  if (!data || now.issue_id) return data?.['web']
+  const isOnlyAbout = [...earlier, now].every(run => !run.issue_id && run.document_id === record.id && (!run.project_id || run.project_id === data['project']))
+  return isOnlyAbout && !data['issue'] && isOutside(data) ? data['web'] : null
+}
+
+const isAllowedInNewChat = (record: WorkspaceRecord | null | undefined, isOutside: WorkspaceHandle['isOutside']): boolean =>
+  !!webFor({ issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record, isOutside)
+
 async function retryRun(once: () => Promise<RunView | null>): Promise<RunView> {
   for (let tries = 0; tries < QUEUE_TRIES; tries++) {
     const run = await once()
@@ -2246,12 +2260,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const deleted = new Set(chat || !missing.length ? [] : await records.known(accountId, missing))
     const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue: read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data }
+    const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
+    const answerOf = (record: WorkspaceRecord | null | undefined) => webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
+    const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
   }
 
-  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
+  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
     const marked = await markedOf(accountId, { quoted, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
-    return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!issue?.['web'] }) }
+    return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: !!answer }) }
   }
 
   async function quotedPages(accountId: AccountId, from: readonly QuoteSource[]) {
@@ -2332,7 +2349,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pages.outside)
     if (rewrite && (rewrite.outside || reach.mode === 'outside')) {
       reach.mode = 'outside'
-      reach.web = rewrite.web && !!issue?.['web']
+      reach.web = rewrite.web && !!gathered.answer
     }
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
@@ -2387,7 +2404,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         instructions,
         context: added?.context ?? null,
         ...(factory && { limit: FACTORY_CHARS }),
-        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null } : null,
+        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
       })
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
@@ -2521,12 +2538,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         return view(first)
       }
       await showNew(tx, inserted, asking, context.document !== null)
-      if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue)) await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
+      const holder = input.issueId ?? input.documentId
+      if (reach.mode === 'outside' && reach.web && holder && !gathered.answerOf(await records.get(accountId, input.issueId ? 'issues' : 'documents', holder, { tx }))) throw new AnswerEnded()
+      if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue) && !records.isOutside((await records.get(accountId, 'issues', input.issueId, { tx }))?.data ?? {})) {
+        await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
+      }
       await notice(tx, inserted, 'inbox-start')
       if (refusesOutside(inserted)) await endWithoutRunner(tx, inserted, NOT_HELD)
       else await wake.notify(tx, accountId)
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
+    }).catch((error: unknown) => {
+      if (error instanceof AnswerEnded) return null
+      throw error
     })
   }
 
@@ -3779,8 +3803,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (left.rewrites.some(change => change.row.id === row.id)) return true
     if (row.turn || row.work || row.factory) return endForIssue(tx, row, await closedInSession(tx, row))
     const account = row.account_id
-    const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
-      `select id, issue_id, document_id, given, created_at, inputs, sources, quote from runs_runs
+    const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'project_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
+      `select id, issue_id, document_id, project_id, given, created_at, inputs, sources, quote from runs_runs
        where account_id = $1 and session_id = $2 and n <= (select n from runs_runs where id = $3) order by n`,
       [account, row.session_id, row.id],
     )
@@ -3830,8 +3854,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const marked = row.mode === 'work' && await stored.marked(tx, account, active.flatMap(run => run.inputs.map(file => file.fileId)))
     const outside = (row.mode ?? 'outside') === 'outside' || marked
-    const web = row.web && (!outside || (!!row.issue_id && now.web.has(row.issue_id)))
-    if (!removed.size && without === row.without && !marked && web === row.web) {
+    const isAllowed = async () => row.issue_id ? now.web.has(row.issue_id)
+      : !!row.document_id && !!webFor(row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
+    const web = row.web && (!outside || await isAllowed())
+    const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
+    if (!removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
     }
