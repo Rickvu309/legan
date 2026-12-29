@@ -61,8 +61,8 @@ async function copy(who: Person, agents?: string) {
   return { ...((await response.json()) as Snapshot & { closed?: string[] }), tag: response.headers.get('etag') ?? '' }
 }
 
-async function stream(who: Person, after: number, more = '') {
-  const response = await app.request(`/api/sync/stream?after=${after}&agents=${PAGE}${more}`, { headers: who.headers })
+async function stream(who: Person, from: number, more = '') {
+  const response = await app.request(`/api/sync/stream?after=${from}&agents=${PAGE}${more}`, { headers: who.headers })
   const body = response.body!.pipeThrough(new TextDecoderStream()).getReader()
   let text = ''
   while (!/event: (?:ready|resync)\n/.test(text)) {

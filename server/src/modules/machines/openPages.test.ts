@@ -4,10 +4,12 @@ import type { Computer, PlansLeft, WorkTargets } from '../../../../shared/index.
 import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Snapshot } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const signIn = (agent: string, mark: string) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'xai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: mark.repeat(64), address: null, expiresAt: null })
+
+const ids = (computer: Computer | undefined) => computer?.agents.map(({ id }) => id)
 
 test('the page’s own calls leave out an agent from the moment it closes to the person, and bring it back when it opens', async t => {
   let handle: MachinesHandle | undefined
@@ -39,21 +41,22 @@ test('the page’s own calls leave out an agent from the moment it closes to the
     assert.equal(response.status, 200, path)
     return (await response.json()) as T
   }
-  const ids = (computer: Computer | undefined) => computer?.agents.map(({ id }) => id)
+  const { records } = (await (await app.request('/api/sync/snapshot', { headers: { ...headers, 'x-legan-agents': 'claude,codex,grok' } })).json()) as Snapshot
+  const agentOf = new Map(records.filter(({ collection }) => collection === 'agentAccounts').map(({ id, data }) => [id, data?.['agent']]))
   const seen = async () => [
     ids((await call<{ computers: Computer[] }>('')).computers[0]),
     ids((await call<{ computer: Computer }>(`/${machineId}/paused`, { paused: false })).computer),
     ids((await call<{ computer: Computer }>(`/${machineId}/at-once`, { atOnce: 2 })).computer),
-    [...new Set(JSON.stringify(await call<WorkTargets>('/targets')).match(/"(?:claude|grok)"/g))].map(id => JSON.parse(id) as string).toSorted(),
+    Object.keys((await call<WorkTargets>('/targets')).accounts).map(id => agentOf.get(id)).toSorted(),
     (await call<PlansLeft>('/left')).plans.map(({ source }) => source.split('/')[0]),
   ]
   const all = ['claude', 'grok']
-  assert.deepEqual((await seen()).slice(0, 3), [all, all, all])
+  assert.deepEqual((await seen()).slice(0, 4), [all, all, all, all])
   const { openAgents } = platform.config
   platform.config.openAgents = async () => agent => agent !== 'grok'
   assert.deepEqual(await seen(), [['claude'], ['claude'], ['claude'], ['claude'], ['claude']])
   platform.config.openAgents = async () => agent => agent !== 'claude'
   assert.deepEqual((await seen()).at(-1), [])
   platform.config.openAgents = openAgents
-  assert.deepEqual((await seen()).slice(0, 3), [all, all, all])
+  assert.deepEqual((await seen()).slice(0, 4), [all, all, all, all])
 })

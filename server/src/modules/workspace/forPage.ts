@@ -40,12 +40,14 @@ const SHOWN: Record<string, (data: Data, page: PageAgents, id: string) => Data |
   settings: settingsFor,
 }
 
-export function recordFor<R extends Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>>(record: R, page: PageAgents): R | null {
-  const shown = record.data && Object.hasOwn(SHOWN, record.collection) && SHOWN[record.collection]?.(record.data, page, record.id)
+const ON_A_COMPUTER = new Set(['computers', 'agentAccounts', 'aiSources'])
+
+export function recordFor<R extends Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>>(record: R, page: PageAgents, open = page): R | null {
+  const shown = record.data && Object.hasOwn(SHOWN, record.collection) && SHOWN[record.collection]?.(record.data, ON_A_COMPUTER.has(record.collection) ? open : page, record.id)
   return shown === null && record.data ? null : { ...record, ...(shown && { data: shown }) }
 }
 
-export const changeFor = (change: Change, page: PageAgents): Change => recordFor(change, page) ?? { ...change, op: 'delete', data: null, deleted: true }
+export const changeFor = (change: Change, page: PageAgents, open: PageAgents): Change => recordFor(change, page, open) ?? { ...change, op: 'delete', data: null, deleted: true }
 
 const outcomeFor = <O extends Outcome>(outcome: O, page: PageAgents): O => ('record' in outcome && outcome.record ? { ...outcome, record: recordFor(outcome.record, page) } : outcome)
 

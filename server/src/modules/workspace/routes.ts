@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
-import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { pageAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { changeFor, recordFor, resultFor } from './forPage.ts'
 import { dayIn, readHistory } from './history.ts'
@@ -52,27 +52,35 @@ function matchesEtag(header: string, target: string, legacy: number | null): boo
   })
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection'>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection, openAgents }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection' | 'openAgents'>) {
+  async function openTo(page: PageAgents, reader: Parameters<IdentityHandle['openAgents']>[0]) {
+    const isOpen = page.key === null ? () => true : await openAgents(reader)
+    return { open: page.open(isOpen), closed: page.closed(isOpen) }
+  }
+
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
     const page = pageAgents(c)
-    const byNumber = person === accountId && (page.key === null || page.sameCopy)
+    const { open, closed } = await openTo(page, { workspace: accountId, person })
+    const sameCopy = page.sameCopy && (c.req.header('x-legan-copy-closed') ?? '') === closed.join()
+    const copyKey = closed.length ? `${page.key}/${closed.join()}` : page.key
+    const byNumber = person === accountId && (page.key === null || sameCopy)
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
     const after = byNumber && afterParam ? cursor(afterParam) : null
     c.header('cache-control', 'no-store')
     if (key && (byNumber || !afterParam) && (ifNoneMatch || after !== null)) {
       const seq = await readLatestSeq(platform.db, accountId, person)
-      const etag = etagOf(key, accountId, person, seq, page.key)
+      const etag = etagOf(key, accountId, person, seq, copyKey)
       const sameByNumber = byNumber && (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)))
-      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (page.sameCopy || (await readAgentsNamed(platform.db, accountId, person)).every(page.shows)))) {
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (sameCopy || (await readAgentsNamed(platform.db, accountId, person)).every(page.shows)))) {
         return c.body(null, 304, { etag })
       }
     }
     const snapshot = await ws.snapshot(accountId, person)
-    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq, page.key))
-    return c.json({ ...snapshot, records: snapshot.records.flatMap(record => recordFor(record, page) ?? []) })
+    if (key) c.header('etag', etagOf(key, accountId, person, snapshot.seq, copyKey))
+    return c.json({ ...snapshot, records: snapshot.records.flatMap(record => recordFor(record, page, open) ?? []), ...(closed.length > 0 && { closed }) })
   })
 
   app.get('/sync/project-history', async c => {
@@ -115,8 +123,10 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
     const page = pageAgents(c)
+    const { open, closed } = await openTo(page, { workspace: accountId, person })
+    if ((c.req.query('closed') ?? closed.join()) !== closed.join()) return new Response('event: resync\ndata: {}\n\n', { status: 200, headers: STREAM_HEADERS })
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person, change => changeFor(change, page))
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), person, change => changeFor(change, page, open))
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }

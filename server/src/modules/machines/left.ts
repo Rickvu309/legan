@@ -1,8 +1,9 @@
+import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AgentId, DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
 import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
-import type { AccountId } from '../../platform/index.ts'
-import { pageAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import type { AccountId, Env } from '../../platform/index.ts'
+import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
 import { PLAN_SIGN_INS, sourceKey } from './sources.ts'
@@ -37,7 +38,7 @@ type Row = SignIn & { source: string; window_name: string; used: number; resets_
 
 const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
 
-export function createLeft({ platform, requireAccount }: PartContext): Part {
+export function createLeft({ platform, requireAccount }: PartContext, pageFor: (c: Context<Env>, accountId: AccountId) => Promise<PageAgents>): Part {
   const { db, clock } = platform
 
   async function list(accountId: AccountId, page: PageAgents): Promise<PlansLeft> {
@@ -81,7 +82,10 @@ export function createLeft({ platform, requireAccount }: PartContext): Part {
       )
     },
     routes(app) {
-      app.get('/machines/left', async c => c.json(await list(await requireAccount(c), pageAgents(c))))
+      app.get('/machines/left', async c => {
+        const accountId = await requireAccount(c)
+        return c.json(await list(accountId, await pageFor(c, accountId)))
+      })
     },
   }
 }

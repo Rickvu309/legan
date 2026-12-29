@@ -182,6 +182,11 @@ export const machines: Module<MachinesHandle> = {
       requireMachine,
       computer: (accountId, machineId) => store.get(accountId, machineId),
     }
+    const pageFor = async (c: Context<Env>, accountId: AccountId): Promise<PageAgents> => {
+      const page = pageAgents(c)
+      return page.key === null ? page : page.open(await accounts.openAgents({ workspace: accountId, person: accountId }))
+    }
+
     const signIns = createAccounts(context)
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
@@ -190,7 +195,7 @@ export const machines: Module<MachinesHandle> = {
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, networks.part, addressing.part, connecting.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, pageFor), permits.part, networks.part, addressing.part, connecting.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -459,12 +464,12 @@ export const machines: Module<MachinesHandle> = {
         app.post('/machines/pairing', async c => c.json(await store.createPairingCode(await accounts.requireAccount(c))))
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
-          const page = pageAgents(c)
+          const page = await pageFor(c, accountId)
           return c.json({ computers: (await myComputers(accountId)).map(computer => forPage(computer, page)), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
-          const page = pageAgents(c)
+          const page = await pageFor(c, accountId)
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([myComputers(accountId), records.list(accountId, 'agentAccounts')])
           const hubsOfMine = (await hubPlaces.places(platform.db, accountId, computers)).filter(({ owner }) => owner === accountId)
@@ -484,7 +489,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, pageAgents(c)) })
+          return c.json({ computer: forPage(computer, await pageFor(c, accountId)) })
         })
         app.post('/machines/:id/same', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -507,7 +512,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer, pageAgents(c)) })
+          return c.json({ computer: forPage(computer, await pageFor(c, accountId)) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())
