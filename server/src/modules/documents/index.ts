@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
@@ -87,8 +88,6 @@ function versionParam(c: Context<Env>): number {
   return n
 }
 
-const shown = <V extends VersionSummary>(version: V, isAlone: boolean): V => (isAlone ? version : { ...version, run: null, checks: null })
-
 const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, until) => {
   const { held, back } = holdPictures(previous as DocumentBody)
   const asked = heldPictures(markdown, held)
@@ -123,7 +122,7 @@ export const documents: Module<DocumentsHandle> = {
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const pictures = createPictures(stored)
-    const store = createStore(platform, records, wroteOutside, behind, pictures)
+    const store = createStore(platform, records, wroteOutside, behind, pictures, stored)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -135,8 +134,13 @@ export const documents: Module<DocumentsHandle> = {
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
-    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
-    const editSlides = createSlideEdits(platform.db, store, engine)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind, accounts)
+    const editSlides = createSlideEdits(platform.db, store, engine, records)
+    const writer = async (c: Context<Env>, id: string) => {
+      const reader = await accounts.requireReader(c)
+      await store.checkWriter(reader, id)
+      return reader
+    }
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const opened = <T>(reader: Reader, id: string, read: (tx: Tx, live: WorkspaceRecord | null, isAlone: boolean) => Promise<T>): Promise<T> => platform.db.tx(async tx => {
       await tx.query('set transaction isolation level repeatable read, read only')
@@ -146,6 +150,17 @@ export const documents: Module<DocumentsHandle> = {
       if (!live && !isAlone) throw notFound()
       return read(tx, live, isAlone)
     })
+    const shown = async (tx: Tx, reader: Reader, alone: boolean, versions: VersionSummary[]) => {
+      const ids = alone ? [] : versions.flatMap(version => version.proposals?.flatMap(({ decision }) => decision?.kind === 'accepted' ? [decision.issue] : []) ?? [])
+      const issues = ids.length ? await records.openIssues(tx, reader, ids) : new Set<string>()
+      return <V extends VersionSummary>(version: V): V => {
+        if (alone) return version
+        const visible = version.proposals?.filter(({ decision }) => decision?.kind !== 'accepted' || issues.has(decision.issue))
+        return { ...version, run: null, checks: null, proposals: visible?.length ? visible : null }
+      }
+    }
+    const saved = <T extends { version: VersionSummary }>(reader: Reader, id: string, result: T) =>
+      opened(reader, id, async (tx, _live, alone) => ({ ...result, version: (await shown(tx, reader, alone, [result.version]))(result.version) }))
     const stillOpen = (reader: Reader, id: string) => opened(reader, id, async () => {})
     const hasVersionPicture: DocumentsHandle['hasVersionPicture'] = async (reader, id, n, fileId) => {
       const version = await opened(reader, id, tx => store.versions.one(tx, reader.workspace, id, n)).catch((error: unknown) => {
@@ -178,10 +193,10 @@ export const documents: Module<DocumentsHandle> = {
       ...handle,
       routes(app) {
         app.post('/documents/:id/save', takesUpTo(MAX_SAVE_BODY, 'This document is too large to save. Split it into two documents.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const body = saveBody.parse(await c.req.json())
-          return c.json(await store.save(accountId, id, accountId, body))
+          const reader = await writer(c, id)
+          const result = await store.save(reader, id, saveBody.parse(await c.req.json()))
+          return c.json(await saved(reader, id, result))
         })
         app.get('/documents/:id/versions', async c => {
           const reader = await accounts.requireReader(c)
@@ -189,7 +204,7 @@ export const documents: Module<DocumentsHandle> = {
           const versions = await opened(reader, id, async (tx, live, isAlone) => {
             const listed = await store.versions.list(tx, reader.workspace, id)
             if (!listed.length && !live) throw notFound()
-            return listed.map(version => shown(version, isAlone))
+            return listed.map(await shown(tx, reader, isAlone, listed))
           })
           return c.json({ versions })
         })
@@ -198,10 +213,36 @@ export const documents: Module<DocumentsHandle> = {
           const [id, n] = [documentParam(c), versionParam(c)]
           const version = await opened(reader, id, async (tx, _live, isAlone) => {
             const found = await store.versions.one(tx, reader.workspace, id, n)
-            return found && shown(found, isAlone)
+            return found && (await shown(tx, reader, isAlone, [found]))(found)
           })
           if (!version) throw notFound()
           return c.json({ version })
+        })
+        app.get('/documents/:id/versions/:n/files/:file', async c => {
+          const reader = await accounts.requireReader(c)
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const file = parseId('file', c.req.param('file'))
+          if (!file || !await hasVersionPicture(reader, id, n, file)) throw notFound()
+          const picture = await stored.open(reader.workspace, file)
+          if (!picture) throw notFound()
+          const { meta, stream } = picture
+          try {
+            await stillOpen(reader, id)
+            if (!await hasVersionPicture(reader, id, n, file)) throw notFound()
+            return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+              headers: {
+                'content-type': meta.contentType,
+                'content-length': String(meta.size),
+                'content-disposition': contentDisposition(meta.name).replace(/"[^"]*"/, name => name.replace(/[;%]/g, '_')),
+                'x-content-type-options': 'nosniff',
+                'content-security-policy': "default-src 'none'; sandbox",
+                'cache-control': 'private, no-store',
+              },
+            })
+          } catch (error) {
+            stream.destroy()
+            throw error
+          }
         })
         app.get('/documents/:id/slides', async c => {
           const reader = await accounts.requireReader(c)
@@ -214,10 +255,12 @@ export const documents: Module<DocumentsHandle> = {
           return c.json(slides)
         })
         app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
-          return c.json({ status, deck: await slidesOf(accountId, doc) })
+          const reader = await writer(c, id)
+          const { status, doc } = await editSlides(reader, id, slideEditBody.parse(await c.req.json()))
+          const deck = await slidesOf(reader.workspace, doc)
+          await stillOpen(reader, id)
+          return c.json({ status, deck })
         })
         app.get('/documents/:id/versions/:n/slides', async c => {
           const reader = await accounts.requireReader(c)
@@ -231,16 +274,17 @@ export const documents: Module<DocumentsHandle> = {
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
+          const reader = await writer(c, id)
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
-          return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+          return c.json(await saved(reader, id, await store.restore(reader, id, n, body.requestId)))
         })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const id = documentParam(c)
+          const reader = await writer(c, id)
           const given = answerBody.parse(await c.req.json())
-          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
+          return c.json({ proposal: await proposals.answer(reader, id, versionParam(c), c.req.param('proposal'), given) })
         })
         app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

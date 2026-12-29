@@ -81,6 +81,7 @@
   "POST /api/documents/:id/save": ["signed-in", "the saved document", "office"],
   "GET /api/documents/:id/versions": ["signed-in", "versions of a document", "office"],
   "GET /api/documents/:id/versions/:n": ["signed-in", "one version with its text", "office"],
+  "GET /api/documents/:id/versions/:n/files/:file": ["signed-in", "a picture in this version", "office"],
   "GET /api/documents/:id/versions/:n/slides": ["signed-in", "slides of a version", "office"],
   "POST /api/documents/:id/versions/:n/restore": ["signed-in", "the restored document", "office"],
   "POST /api/documents/:id/versions/:n/proposals/:proposal": ["signed-in", "a proposal", "office"],

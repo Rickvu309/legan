@@ -1,6 +1,7 @@
 import { addAbortSignal, type Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
-import { HttpError, parseId, type AccountId, type FileId } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type FileId, type Tx } from '../../platform/index.ts'
+import type { Reader } from '../workspace/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { KEPT_PICTURES_MS, LIMITS, PICTURE_LIMITS } from './limits.ts'
 import type { Block, DocumentBody } from './model.ts'
@@ -40,6 +41,18 @@ const refusal = (size: Unmeasured) => (size === null ? wrongType() : size === 'l
 
 const isPicture = (block: Block): block is Picture => block.type === 'picture'
 const picturesIn = (content: VersionContent): Picture[] => ('body' in content ? content.body.filter(isPicture) : [])
+
+export async function checkPictures(tx: Tx, files: FilesHandle, reader: Reader, next: VersionContent, had: VersionContent) {
+  const kept = new Set(picturesIn(had).map(block => block.file))
+  const added = new Set<FileId>()
+  for (const { file } of picturesIn(next)) {
+    if (kept.has(file)) continue
+    const id = parseId('file', file)
+    if (!id) throw unknown()
+    added.add(id)
+  }
+  if (added.size && (await files.openIn(tx, reader, [...added])).size !== added.size) throw unknown()
+}
 
 async function headOf(stream: Readable): Promise<Measured | Unmeasured> {
   let head: Buffer = Buffer.alloc(0)

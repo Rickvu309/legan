@@ -1,4 +1,4 @@
-import type { DataOf } from '../../../../shared/index.ts'
+import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { noteLinked, type LinkedFiles } from './attaching.ts'
@@ -11,10 +11,10 @@ import { ownId, plainId } from './own.ts'
 import { replayKey } from './replay.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
-import { soleOwner, storedPerson } from './reading.ts'
+import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -82,6 +82,11 @@ type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
+  replayKey(reader: Reader, id: string): string
+  canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
+  openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
+  storedPerson(reader: Reader): string
+  documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
   mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
@@ -160,6 +165,27 @@ export const workspace: Module<WorkspaceHandle> = {
     }
     const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
+      replayKey: (reader, id) => replayKey(reader, id).key,
+      async canReadProposedIssue(tx, reader, data) {
+        const member = await signedIn.membershipIn(tx, reader)
+        if (!member) return false
+        if (member.role === 'Owner') return true
+        const roles = await placeRolesIn(tx, reader.workspace)
+        return roles(reader, member.role).answerFor(ISSUES_COLLECTION, data) === true
+      },
+      async openIssues(tx, reader, ids) {
+        const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })
+        const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
+        return new Set(visible.map(row => row.id))
+      },
+      storedPerson: reader => storedPerson(reader.workspace, reader.person),
+      async documentWriter(tx, reader, id, phase) {
+        if (phase === 'write') await lockForWrite(tx, reader.workspace)
+        const reading = await readingIn(tx, reader, signedIn.membershipIn)
+        if (phase === 'check' && soleOwner(reading)) return 'Owner'
+        const doc = await readOne(tx, reader.workspace, 'documents', id)
+        return doc?.data ? reading.documentRole(doc.data) : null
+      },
       mutate: async (writer, origin, mutations, options = {}) => {
         const accountId = typeof writer === 'string' ? writer : writer.workspace
         const onDeleted = async (tx: Tx, issues: readonly { id: string; isPrivate: boolean }[]) => {
