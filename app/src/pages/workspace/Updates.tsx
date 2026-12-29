@@ -1,4 +1,4 @@
-import { commentKey } from './activityDrafts.ts'
+import { commentKey, openUpdate, receiveUpdate, remainingDraft, savedUpdate, updateDetails, updateKey } from './activityDrafts.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
 import { HealthBadge, Avatar, Button, confirmDialog, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
@@ -20,8 +20,6 @@ type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unkno
 type BulletLine = { id: string; text: string }
 
 type FocusRequest = { id: string; pos: 'start' | 'end' }
-
-type UpdateForm = { health: string; by: string | null; author?: string; lines: BulletLine[]; links: UpdateLink[] }
 
 type UpdatesRecord = Pick<Project, 'name' | 'health' | 'start' | 'counts' | 'activity'> & { comments?: ActivityNote[] }
 
@@ -153,7 +151,7 @@ function AddLink({ target, kind, links, onAdd }: { target: string; kind: string;
   )
 }
 
-function HealthPill({ value, onChange }: { value: string; onChange: (health: string) => void }) {
+function HealthPill({ value, onChange }: { value: string; onChange: (health: HealthLabel) => void }) {
   const id = HEALTH.find(h => h.id === value)?.health || 'on-track'
   return (
     <PickButton className={'ws-hpill is-' + id} width={160} label="Health" items={HEALTH.map(h => ({
@@ -210,31 +208,50 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
   const me = useStore(s => s.session.me)
   const draft = useStore(s => s.drafts?.[target])
   const coll = kind === 'project' ? 'projects' : 'initiatives'
-  const linesOf = (texts: readonly string[] = []): BulletLine[] => (texts.length ? texts : ['']).map(text => ({ id: uid('l'), text }))
-  const blank = (): UpdateForm => ({ health: record.health || 'On track', by: null, lines: linesOf(), links: [] })
   const [comment, setComment] = useDraft(commentKey(kind, target))
-  const [mode, setMode] = useState(draft || compose === 'update' ? 'update' : 'comment')
-  const [u, setU] = useState<UpdateForm>(() => (draft ? { health: draft.health, by: draft.by, author: draft.author, lines: linesOf(draft.lines), links: draft.links } : blank()))
+  const [saved, save] = useDraft(updateKey(kind, target))
+  const [current, setEditor] = useState(() => openUpdate(saved, draft))
+  const editor = receiveUpdate(current, draft)
+  if (editor !== current) setEditor(editor)
+  const u = editor.form
+  const { health, author } = updateDetails(u, record.health, me)
+  const hasUpdate = !!draft || (editor.touched && !!saved)
+  const [mode, setMode] = useState(compose === 'comment' ? 'comment' : hasUpdate || compose === 'update' ? 'update' : 'comment')
+  const setU = (form: typeof u) => {
+    const next = { ...editor, form, touched: true }
+    const text = savedUpdate(next)
+    setEditor(next)
+    if (text !== saved) save(text)
+  }
   const commentRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (!compose) return
     if (compose === 'comment') commentRef.current?.focus()
     navigate(getRoute().path + '?tab=' + (kind === 'project' ? 'activity' : 'updates'), { replace: true })
   }, [compose, kind])
-  const discard = () => { setU(blank()); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
+  const discard = () => {
+    const remaining = remainingDraft(editor, draft)
+    setEditor(openUpdate('', remaining))
+    if (saved) save('')
+    if (draft && !remaining) update(s => {
+      if (s.drafts[target] !== draft) return {}
+      const drafts = { ...s.drafts }
+      delete drafts[target]
+      return { drafts }
+    })
+  }
   const askToDiscard = (e: MouseEvent<HTMLButtonElement>) => {
     if (![...u.lines.map(l => l.text), ...(draft?.lines ?? [])].some(text => text.trim()) && !u.links.length && !draft?.links.length) return discard()
     const composer = e.currentTarget.closest('.ws-composer')
     void confirmDialog({ title: 'Discard this draft?', body: 'This can’t be undone.', confirm: 'Discard draft', tone: 'danger', onConfirm: discard })
       .then(sure => { if (sure) composer?.querySelector<HTMLElement>('[role=textbox]')?.focus() })
   }
-  const author = u.author || me
   const pct = kind === 'project' ? pctOf(record.counts) : null
   const post = () => {
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
-    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health: u.health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
-    patch(coll, target, { health: u.health as HealthLabel })
+    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
+    patch(coll, target, { health })
     addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
     discard()
     toast('Update posted')
@@ -251,8 +268,8 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
     <section className={'ws-composer wx-' + mode} aria-label={mode === 'comment' ? 'New comment' : 'New update'}>
       <header>
         <SegmentedControl variant="pills" className="ws-cmode" label="Write" value={mode} onChange={setMode}
-          options={[{ id: 'comment', label: mode !== 'comment' && comment.trim() ? 'Comment (draft)' : 'Comment' }, { id: 'update', label: 'Update' }]} />
-        {mode === 'update' && <HealthPill value={u.health} onChange={h => setU({ ...u, health: h })} />}
+          options={[{ id: 'comment', label: mode !== 'comment' && comment.trim() ? 'Comment (draft)' : 'Comment' }, { id: 'update', label: mode !== 'update' && hasUpdate ? 'Update (draft)' : 'Update' }]} />
+        {mode === 'update' && <HealthPill value={health} onChange={h => setU({ ...u, health: h })} />}
         {mode === 'update' && u.by === 'legan' && <span className="wx-by"><Icon name="vessel" size={16} />Drafted by Legan</span>}
       </header>
       {mode === 'comment' ? (
@@ -268,7 +285,7 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
       <footer>
         {mode === 'update' && <Button size="sm" className="ws-writewith" icon="agent" onClick={writeWithLegan}>Write with Legan</Button>}
         <span className="ws-cacts">
-          {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={askToDiscard} />}
+          {mode === 'update' && hasUpdate && <IconButton icon="trash" size="sm" label="Discard draft" onClick={askToDiscard} />}
           {mode === 'update' && <AddLink target={target} kind={kind} links={u.links} onAdd={l => setU({ ...u, links: [...u.links, l] })} />}
           {mode === 'comment'
             ? <Button size="sm" onClick={send}>Comment</Button>

@@ -755,7 +755,7 @@ function addresses() {
 }
 
 const OF_THE_FACTORY = { 'factory:edit:requirements:REQ-1': edit('Mine'), 'factory:new:work:p': '{"title":"New"}', 'factory:comment:requirement:REQ-1': 'A comment', 'factory:reply:c-1': 'A reply', 'factory:review:a-1': '{"text":"x"}', 'factory:result:run:case': '{"note":"x"}', 'attempt:a-1:answer': 'Yes', 'factory:p': 'Ask', 'factory:p:sources': 'd-1', 'factory:p:files:unsent': '[]', 'factory:p:extras:unsent': '{"quote":null}', 'factory-chat:p': 'To the agents' }
-const OF_TASK = { 'activity:comment:project:p': 'First', work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
+const OF_TASK = { 'activity:update:initiative:i': '{"version":2,"by":null,"author":null,"lines":["First"],"links":[],"health":"On track"}', 'activity:comment:project:p': 'First', work: 'A message', bot: 'Hi', 'bot:msg-1': '{"text":"x"}', 'session:s-1': 'A reply', 'comment:ENG-1': 'Hello', 'reply:c-2': 'Me too', 'start:s-2': '{}', 'something:new': 'Nobody knows this key' }
 
 test('the frame and the app agree on which keys are the Factory’s', () => {
   assert.ok(page.includes(`  const REST = '${REST}'\n  const OWNERS = ${JSON.stringify(OWNERS)}\n`))

@@ -1,3 +1,4 @@
+import { readUpdate } from '../activity/index.ts'
 import { keysOf } from './device.ts'
 import type { Data } from './records.ts'
 import { ASIDE, FORMAT, KEPT_PREFIX, documentPlaces, isData, isKept, readDrafts, readPlace } from './stored.ts'
@@ -19,6 +20,7 @@ const parsed = (text: string): unknown => {
 }
 
 function draftText(id: string, text: string, words: Words): string {
+  if (id.startsWith('activity:update:')) return readUpdate(text)?.lines.join('\n') ?? ''
   if (!FORM.test(id)) return text
   const lines = linesOf(parsed(text), words)
   return (FILES.test(id) || id.startsWith('start:') ? [...new Set(lines)] : lines).join('\n') || text

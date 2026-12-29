@@ -86,6 +86,8 @@ async function fill(browser: Browser, page: Page, app: App): Promise<string[]> {
 
   saveDraft('work', word('newchat'))
   saveDraft('comment:ENG-1', word('comment'))
+  saveDraft('activity:comment:project:p', word('activitycomment'))
+  saveDraft('activity:update:initiative:i', JSON.stringify({ version: 2, by: null, author: null, health: 'At risk', lines: [word('activityupdate')], links: [] }))
   saveDraft('reply:c-9', word('replytocomment'))
   saveDraft('comment:ENG-1:tool', JSON.stringify({ id: 'tool', values: { ask: word('toolinput') } }))
   saveDraft('bot', word('bot'))

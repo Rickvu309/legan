@@ -1,3 +1,4 @@
+import { textLeft } from './leftText.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VALID, draftedOn, hasAside, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
@@ -526,4 +527,28 @@ test('a project comment from another address keeps both paragraphs', () => {
   })
   putBack(storage, 'acct_1')
   assert.equal(saved(storage).composerDrafts[id], 'First\n\nSecond')
+})
+
+test('an unfinished update and a comment on the same project are listed separately at logout', () => {
+  const storage = memoryStorage()
+  const store = memoryStore()
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  const id = 'activity:update:project:p'
+  const comment = { 'activity:comment:project:p': 'Ready?' }
+  const update = JSON.stringify({ version: 2, by: null, author: null, lines: ['Yes', 'Next week'], health: 'On track', links: [{ type: 'doc', id: 'd' }] })
+  store.update({ composerDrafts: { ...comment, [id]: update, 'activity:update:initiative:p': '{' } })
+  assert.deepEqual(namedDrafts(storedDrafts(storage, 'acct_1')).map(item => item.id), [...Object.keys(comment), id])
+  assert.deepEqual(textLeft(storage, 'acct_1').map(item => item.text), ['Ready?', 'Yes\nNext week'])
+  assert.deepEqual(draftedOn(id), ['projects', 'p'])
+  assert.deepEqual(draftedOn('activity:update:initiative:p'), ['initiatives', 'p'])
+  store.update({ composerDrafts: comment })
+  stop()
+  assert.deepEqual(saved(storage).composerDrafts, comment)
+})
+
+test('logout counts a linked update but no health choice on its own', () => {
+  const fields = { version: 2, by: null, author: null, health: 'At risk', lines: [''], links: [] }
+  const id = 'activity:update:project:p'
+  const composerDrafts = { [id]: JSON.stringify({ ...fields, links: [{ type: 'doc', id: 'd' }] }), 'activity:update:project:q': JSON.stringify(fields) }
+  assert.deepEqual(namedDrafts({ composerDrafts }).map(item => item.id), [id])
 })
