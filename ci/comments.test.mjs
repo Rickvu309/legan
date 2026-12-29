@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 const envWithoutGitHookVars = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_') && k !== 'CI' && k !== 'GITHUB_ACTIONS' && k !== 'CI_ARTIFACTS_DIR'))
 
-function check(files) {
+function check(files, extraEnv = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-comments-'))
   try {
     execFileSync('git', ['init', '-q'], { cwd: dir, env: envWithoutGitHookVars })
     for (const [name, src] of Object.entries(files)) writeFileSync(join(dir, name), src)
-    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env: envWithoutGitHookVars, encoding: 'utf8' })
+    const r = spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env: { ...envWithoutGitHookVars, ...extraEnv }, encoding: 'utf8' })
     return { status: r.status, lines: r.stdout.trim().split('\n') }
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -83,4 +83,32 @@ test('comment and import offsets survive subsequent reads of the parser buffer',
   specifiers('y.ts', "export * from './longer'")
   assert.deepEqual(comments, [{ start: src.indexOf('/*'), end: src.length }])
   assert.deepEqual(imports, [{ start: src.indexOf("'./x'"), value: './x' }])
+})
+
+test('reuses local scan cache when LEGAN_REUSE_SCANS=1 and still catches newly added comments', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-comments-cache-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir, env: envWithoutGitHookVars })
+    writeFileSync(join(dir, 'a.ts'), 'export const a = 1\n')
+    const run = () => spawnSync(process.execPath, [join(import.meta.dirname, 'comments.mjs')], { cwd: dir, env: { ...envWithoutGitHookVars, LEGAN_REUSE_SCANS: '1' }, encoding: 'utf8' })
+    assert.equal(run().status, 0)
+    assert.equal(existsSync(join(dir, '.git/legan-comments.json')), true)
+    assert.equal(run().status, 0)
+    writeFileSync(join(dir, 'a.ts'), 'export const a = 1\n// added\n')
+    const failed = run()
+    assert.equal(failed.status, 1)
+    assert.match(failed.stdout, /a\.ts:2\s+\/\/ added/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('emits GitHub Actions inline annotations only when GITHUB_ACTIONS=true', () => {
+  const local = check({ 'a.ts': 'export const a = 1\n// bad\n' })
+  assert.equal(local.status, 1)
+  assert.ok(!local.lines.some(l => l.startsWith('::error ')))
+
+  const gha = check({ 'a.ts': 'export const a = 1\n// bad\n' }, { GITHUB_ACTIONS: 'true' })
+  assert.equal(gha.status, 1)
+  assert.ok(gha.lines.includes('::error file=a.ts,line=2,title=comments::Comment not allowed: // bad'))
 })

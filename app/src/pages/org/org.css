@@ -129,8 +129,10 @@
 .oview-name { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
 .oview-name > .ico { flex: none; margin-top: 4px; color: var(--muted); }
 .oview-text { display: flex; flex-direction: column; min-width: 0; }
-.oview-text b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 24px; color: var(--heading); }
-.oview-text > span { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 16px; color: var(--muted); min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
+.oview-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 24px; color: var(--heading); }
+.oview-title > b { display: flex; min-width: 0; font-weight: inherit; }
+.oview-title > .ico { flex: none; }
+.oview-about { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 16px; color: var(--muted); min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .oview-star { color: var(--favorite); }
 .org-views .dtable-td:last-child { color: var(--heading); }
 .org-automations .dtable-td { height: 58px; font-weight: var(--weight-regular); }

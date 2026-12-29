@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findRecords, searchElsewhere, searchProject, type FoundRecord } from './records.ts'
+import { findRecords, searchElsewhere, searchProject, withKey, type FoundRecord } from './records.ts'
 
 const PLAIN = { recent: [], commands: [], shortcuts: [], inside: true, results: null }
 
@@ -18,6 +18,22 @@ test('a key is found however it is typed, and the whole key comes first', () => 
   for (const q of ['REQ-1', 'req1', 'req 1', 'Req-1 ']) assert.equal(keys(q)[0], 'REQ-1', q)
   assert.deepEqual(keys('wo 1'), ['WO-1', 'WO-11'])
   assert.deepEqual(keys('req1'), ['REQ-1', 'REQ-10'])
+})
+
+test('a typed hyphen counts in a key with digits before it, and without one both readings match', () => {
+  const quarters = ['Q4-12', 'Q41-2', 'Q4-1'].map(key => record(key, 'Report'))
+  const matching = (q: string) => findRecords({ ...PLAIN, project: null, records: quarters }, q).flatMap(one => one.whole ? [one.record.key] : [])
+  for (const q of ['Q4-12', 'q4-12', ' q4 - 12 ']) assert.deepEqual(matching(q), ['Q4-12'], q)
+  for (const q of ['q412', 'Q4 12']) assert.deepEqual(matching(q), ['Q4-12', 'Q41-2'], q)
+  for (const q of ['', 'q4', 'q4-']) assert.deepEqual(matching(q), [], q)
+})
+
+test('a key typed without its hyphen finds every issue it can mean, and nothing typed finds none', () => {
+  const issues = [{ id: 'A1-1' }, { id: 'A1-11' }, { id: 'A11-1' }]
+  const ids = (q: string) => withKey(issues, q).map(issue => issue.id)
+  assert.deepEqual(ids('a111'), ['A1-11', 'A11-1'])
+  assert.deepEqual(ids('A11-1'), ['A11-1'])
+  for (const q of ['', '  ']) assert.deepEqual(ids(q), [], q)
 })
 
 test('Vietnamese matches with and without accents', () => {

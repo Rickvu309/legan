@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { PaintedChart } from '../../../../../shared/index.ts'
+import type { PaintedChart, SlideEdit } from '../../../../../shared/index.ts'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
 import { amountStyle, numberFrom, numberText } from './rowEdits.ts'
 import { EditNotice } from './EditNotice.tsx'
@@ -13,8 +13,12 @@ const valueOf = (text: string, locale: string) => (text.trim() ? numberFrom(text
 
 const wrong = (text: string, locale: string) => !!text.trim() && numberFrom(text, locale) === null
 
+export interface ChartEntry extends OpenEdit {
+  edit: Extract<SlideEdit, { kind: 'chart' }>
+}
+
 type Props = {
-  entry: OpenEdit
+  entry: ChartEntry
   edits: SlideEdits
   chart: PaintedChart | undefined
   locale: string
@@ -25,8 +29,7 @@ type Props = {
 export function PaintedChartData({ entry, edits, chart, locale: shownLocale, hidden, onFocusLeft }: Props) {
   const id = useId()
   const panel = useRef<HTMLElement>(null)
-  const { node } = entry.edit
-  const start = entry.edit.kind === 'chart' ? entry.edit.series : []
+  const { node, series: start } = entry.edit
   const [locale] = useState(shownLocale)
   const [categories] = useState(chart?.categories ?? [])
   const [cells, setCells] = useState(() => cellsOf(start, locale))
@@ -42,7 +45,6 @@ export function PaintedChartData({ entry, edits, chart, locale: shownLocale, hid
   const write = (row: number, column: number, text: string) => {
     const next = cells.map((values, s) => (s === column ? values.map((v, i) => (i === row ? text : v)) : values))
     setCells(next)
-    if (entry.edit.kind !== 'chart') return
     const bad = next.some(values => values.some(v => wrong(v, locale)))
     edits.write(node, bad ? null : { ...entry.edit, series: start.map((s, c) => ({ ...s, values: next[c]!.map(v => valueOf(v, locale)) })) })
   }
@@ -86,7 +88,7 @@ export function PaintedChartData({ entry, edits, chart, locale: shownLocale, hid
                 {start.map((s, c) => (
                   <td key={c}>
                     <Input size="sm" inputMode="decimal" autoComplete="off" data-at={`${row},${c}`} value={cells[c]?.[row] ?? ''} readOnly={saving} invalid={wrong(cells[c]?.[row] ?? '', locale)}
-                      aria-label={start.length > 1 || s.name ? `${category}, ${s.name || `series ${c + 1}`}` : category} onChange={e => write(row, c, e.target.value)} onBlur={() => tidy(row, c)} />
+                      aria-label={`${category.trim() || `Point ${row + 1}`}${start.length > 1 || s.name ? `, ${s.name || `series ${c + 1}`}` : ''}`} onChange={e => write(row, c, e.target.value)} onBlur={() => tidy(row, c)} />
                   </td>
                 ))}
               </tr>

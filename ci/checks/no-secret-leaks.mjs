@@ -12,6 +12,8 @@ const ROOTS = ['server/src', 'runner']
 const CODE = /\.(?:ts|mjs|js)$/
 const SKIP = /(?:\.test\.|\/test\/|\/install\/)/
 const SENSITIVE = /^(?:downloadUrl|presignedUrl|signedUrl|uploadUrl|accessToken|refreshToken|idToken|sessionToken|deviceToken|apiKey|secretKey|clientSecret|privateKey|password|passwd|setCookie|authorization)$/i
+const HAS_SENSITIVE = /(?:downloadUrl|presignedUrl|signedUrl|uploadUrl|accessToken|refreshToken|idToken|sessionToken|deviceToken|apiKey|secretKey|clientSecret|privateKey|password|passwd|setCookie|authorization)|\\u/i
+const HAS_LOG_OR_ERROR = /(?:Error\b|\b(?:console|log)\b|\\u)/
 const REDACTORS = new Set(['redact', 'plain', 'hiding', 'shortened', 'mask', 'sha256', 'hash'])
 
 function lineOf(source, offset) {
@@ -77,6 +79,7 @@ function isLogOrError(node) {
 
 export function scanSource(file, source) {
   if (!CODE.test(file) || SKIP.test(file)) return []
+  if (!HAS_SENSITIVE.test(source) || !HAS_LOG_OR_ERROR.test(source)) return []
   const parsed = parseSync(file, source, { lang: file.endsWith('.ts') ? 'ts' : 'js' })
   const problems = []
   walk(parsed.program, node => {
@@ -94,7 +97,7 @@ export function scanSource(file, source) {
 
 export function check({ root, cache }) {
   const scan = cache?.wrap(import.meta.filename, scanSource) ?? scanSource
-  const listed = execFileSync('git', ['ls-files', '--', ...ROOTS], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  const listed = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...ROOTS], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean))].sort()
   const problems = []
   for (const file of listed) {
     if (!CODE.test(file) || SKIP.test(file)) continue

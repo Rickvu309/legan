@@ -100,6 +100,8 @@ const MOST_NAMES = 5
 
 export const namesOf = (names: readonly string[]): string =>
   names.length > MOST_NAMES ? `${names.slice(0, MOST_NAMES).join(', ')} and ${names.length - MOST_NAMES} more` : names.join(', ')
+export const namesInSentence = (names: readonly string[]): string =>
+  names.length > MOST_NAMES ? namesOf(names) : new Intl.ListFormat('en-GB').format(names)
 
 const NAME_WITHIN = 300
 const FOR_ME = '(?: (?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị))?'

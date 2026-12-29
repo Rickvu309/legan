@@ -11,6 +11,7 @@ import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
 import { ComputersPlace, ON_WINDOWS, SAME_COMPUTER, computerLine, computerMark } from './computerFacts.ts'
+import { defaultAgents } from './workRoutes.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
@@ -94,7 +95,7 @@ function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
       <SettingsCard flush>
         <SettingsRow label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
-            options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label }))}
+            options={defaultAgents(c.agent)}
             onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
         </SettingsRow>
         {AGENT_IDS.map(id => <ModelRow key={id} c={target} id={id} off={off} list={list} />)}

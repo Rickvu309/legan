@@ -1,5 +1,4 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
-import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
 import { presentEntry } from './entries.ts'
@@ -16,8 +15,6 @@ const PAIR_FAILURE_LIMIT = 10
 const PAIR_FAILURE_WINDOW_MS = days.pairingFailureMinutes * 60_000
 const AT_ONCE = 2
 const TOKEN_PREFIX = 'lgn_'
-
-export type ComputerAgent = SharedComputer['agents'][number]
 
 export type Computer = Shown & { id: MachineId; owner: AccountId }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Channels } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { useStore } from '../../lib/store.ts'
@@ -12,7 +12,7 @@ import {
 import { useDates } from './dates.ts'
 import { triageTeam } from '../../lib/triage.ts'
 import { available } from '../../lib/available.ts'
-import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, RemoteEmail, RemoteTelegram, useRemoteChannelCards } from './remoteChannelPages.tsx'
+import { ChannelsStatus as RemoteChannelsStatus, ConfirmSentence, HeldNote, RemoteEmail, RemoteTelegram, askRemoveSender, useRemoteChannelCards } from './remoteChannelPages.tsx'
 import { confirmParts } from './remoteChannels.ts'
 import './channels.css'
 
@@ -98,6 +98,7 @@ function Held({ kind }: { kind: 'email' }) {
 
 function DemoEmail() {
   const ch = useStore(s => s.channels.email)
+  const add = useRef<HTMLButtonElement>(null)
   const connected = ch.status === 'connected'
   const status = connected
     ? <><span className="s-live" />Connected</>
@@ -121,13 +122,13 @@ function DemoEmail() {
           </SettingsRow>
         </Requests>
         <SettingsSection className="s-section" title="Allowed senders" description="Add only your own addresses. Work from these runs on your AI plan. A new address works after you send one email from it."
-          actions={<Button size="sm" icon="plus" onClick={openAddSender}>Add</Button>}>
+          actions={<Button ref={add} size="sm" icon="plus" onClick={openAddSender}>Add</Button>}>
           {ch.allowedSenders.length + (ch.pendingSenders?.length ?? 0) > 0 && (
             <SettingsCard flush>
               {[...ch.allowedSenders, ...(ch.pendingSenders ?? [])].map(a => (
                 <SettingsRow key={a} label={breakable(a)} description={ch.allowedSenders.includes(a) ? undefined : <ConfirmSentence {...confirmParts(ch.address)} />}>
                   <RowMenu label={`Actions for ${a}`} items={[
-                    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => { removeSender(a); toast(`${a} removed`) } },
+                    { id: 'remove', label: 'Remove sender', icon: 'trash', danger: true, onSelect: () => void askRemoveSender(a, () => { removeSender(a); toast('Sender removed') }, () => add.current) },
                   ]} />
                 </SettingsRow>
               ))}

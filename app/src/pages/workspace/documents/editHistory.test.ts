@@ -127,3 +127,18 @@ test('a key in a line reads the text from before the typing only once, at the st
   typed(history, first, 'xyz', 'xyzz')
   assert.equal(reads, 0)
 })
+
+test('a number typed in a chart is one step, and another cell or a pause starts the next', () => {
+  let time = 0
+  type Chart = { id: string; chartKind: string; rows: string[][] }
+  const history = createEditHistory<Chart>(() => time)
+  const chart = (...cells: string[]): Chart[] => [{ id: 'c', chartKind: 'column', rows: [['', 'Plan', 'Real'], ['Q1', ...cells]] }]
+  const steps = [chart('7', ''), chart('', ''), chart('1', ''), chart('12', ''), chart('12', '5')]
+  steps.slice(1).forEach((after, i) => history.note(steps[i]!, after))
+  time += TYPING_PAUSE_MS
+  const last = chart('12', '56')
+  history.note(steps[4]!, last)
+  const undone = [last]
+  while (history.canUndo) undone.push(history.undo(undone.at(-1)!)!.blocks)
+  assert.deepEqual(undone.map(([block]) => block!.rows[1]!.slice(1)), [['12', '56'], ['12', '5'], ['12', ''], ['7', '']])
+})

@@ -6,6 +6,8 @@ export const isNew = ({ evidence, said }: Pick<WorkAttempt, 'evidence' | 'said'>
 
 export const pathsOf = (files: readonly ChangedFile[]): ReadonlySet<string> => new Set(files.flatMap(({ path, from }) => from ? [path, from] : [path]))
 
+export const oldNames = (files: readonly ChangedFile[]): ReadonlyMap<string, string> => new Map(files.flatMap(({ path, from }) => from ? [[path, from] as const] : []))
+
 export const besideFile = ({ path, words = '' }: SaidPlace): string => (words.startsWith(path) ? words.slice(path.length) : words).replace(/^[\s:#>›,]+/, '')
 
 export function unexplained(said: WorkSaid | undefined, files: readonly ChangedFile[]): ReadonlySet<string> {

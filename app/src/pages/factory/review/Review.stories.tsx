@@ -487,3 +487,26 @@ export const Accepted: Story = {
     await expect(await decision.findByRole('textbox', { name: 'What should change?' })).toBeVisible()
   },
 }
+
+export const Replaced: Story = {
+  ...page('/work-order/WO-7/review', {
+    beforeEach: online,
+    setup: () => `${showReview({
+      attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'accepted')], order: { stage: 'failed' },
+    })}?attempt=1`,
+  }),
+  name: 'An acceptance that a later build replaced, the page of the next story',
+}
+
+export const ReplacedNarrow: Story = {
+  ...inFrame('pages-factory-review--replaced', 360, 'Review at 360 px'),
+  name: 'When you accepted an attempt can be read whole at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--replaced', found => found.querySelector('.fac-rv-decided-head b'))
+    const bar = doc.querySelector('.fac-rv-bar')!
+    const said = bar.querySelector('.fac-rv-decided-head b')!
+    await expect(said).toHaveTextContent(/^You accepted this attempt before it was built again, .*\d/)
+    await expect(said.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
+    await expect(bar.scrollWidth, 'the bar doesn’t scroll sideways').toBeLessThanOrEqual(bar.clientWidth)
+  },
+}

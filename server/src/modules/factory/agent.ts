@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
+import { can } from '../../platform/agents/agentList.ts'
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
@@ -215,7 +216,7 @@ export function createAgentLane(factory: Factory): Lane {
 
   runs.tools(async (tx, run) => {
     if (!run.factory || !run.projectId || (await off(tx, run.accountId))) return null
-    if (run.agent !== 'claude' || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
+    if (!can(run.agent, 'factoryChat') || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
     const token = `fact_${randomBytes(32).toString('base64url')}`
     await tx.query(
       `insert into factory_agent_runs (run_id, account_id, session_id, project, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)

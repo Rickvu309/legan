@@ -87,7 +87,7 @@ type FactoryAgent = {
 
 type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
 
-type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me'> }
+type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me' | 'alone'> }
 
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'work' | 'models'

@@ -111,8 +111,8 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
   }
-  const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
-  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session.me)
+  const linkable = state.documents.filter(doc => documentRole(doc, state.session))
+  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session)
   const dropLink = (link: string) => setD(o => ({ ...o, links: o.links.filter(l => l !== link) }))
   const toggleLink = (id: string) => setD(o => ({ ...o, links: o.links.some(l => documentOf(l)?.id === id) ? o.links.filter(l => documentOf(l)?.id !== id) : [...o.links, id] }))
 
@@ -314,8 +314,8 @@ function IssueMenus({ f }: { f: Form }) {
   return (
     <>
       {pop?.kind === 'team' && (
-        <Menu anchor={pop.el} onClose={shut} width={'fit-content' as unknown as number} className="ni-team-menu"
-          items={teamList.map(t => ({ id: t.id, label: <>{t.name} <span className="ni-team-key">{t.key}</span></>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
+        <Menu anchor={pop.el} onClose={shut} width={200}
+          items={teamList.map(t => ({ id: t.id, label: <span className="ni-team"><span className="ni-team-name">{t.name}</span> <span className="ni-team-key">{t.key}</span></span>, searchText: t.name, icon: t.icon || 'isCTeam', radio: true, checked: t.id === d.team,
             onSelect: () => setD(o => ({ ...o, team: t.id, project: projects.find(p => p.id === o.project)?.team === t.id ? o.project : null })) }))} />
       )}
       {pop?.kind === 'status' && <StatusMenu anchor={pop.el} onClose={shut} value={d.status} onPick={v => set('status', v)} />}

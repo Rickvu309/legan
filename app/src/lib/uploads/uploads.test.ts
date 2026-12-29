@@ -3,7 +3,7 @@ import { afterEach, test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MAX_FILE } from '../files/files.ts'
-import { api } from '../remote/index.ts'
+import { ApiError, api } from '../remote/index.ts'
 import { useUploads } from './uploads.ts'
 
 type Uploads = ReturnType<typeof useUploads>
@@ -47,4 +47,12 @@ test('a file of exactly 50 MB is sent, and one that fits takes the place of the 
   add([sized('film.pdf', 50 * 1024 * 1024)])
   await new Promise(done => setTimeout(done, 0))
   assert.deepEqual([listed(), sent], [[['film.pdf', 'ready']], ['film.pdf']])
+})
+
+test('an upload that is refused without a sentence says that the upload failed', async () => {
+  const { add, listed } = picks()
+  files.upload = async () => { throw new ApiError({ code: 'http_500', message: 'Something went wrong on our side. Try again.', status: 500 }) }
+  add([sized('plan.pdf', 4)])
+  await new Promise(done => setTimeout(done, 0))
+  assert.deepEqual(listed(), [['plan.pdf', 'failed', 'The upload failed.']])
 })

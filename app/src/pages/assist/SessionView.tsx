@@ -34,7 +34,7 @@ import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, isFina
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
-import { draftOf, plainLabel } from './resultDraft.ts'
+import { draftOf, plainLabel, resultLine } from './resultDraft.ts'
 import type { ResultDraft } from './resultDraft.ts'
 import { ToolsFold, WorkedFor } from './chat.tsx'
 import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
@@ -172,7 +172,13 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const waiting = useWaiting(session)
   const checking = useCheckingOn(last)
   const said = useRunSaid({ session: session.id, run: last, waiting, checking })
-  const savingStatus = useSavingStatus(last, made)
+  const records = useStore(s => s.agentRuns)
+  const result = (run: Run | null | undefined) => {
+    if (run?.state !== 'done' || !(run.saving || run.notKept)) return ''
+    const files = records?.find(record => record.id === run.id)?.files ?? []
+    return resultLine(made.byRun.get(run.id) ?? [], files, !!run.saving, draftOf(session.activities, run.id, null)?.kind === 'deck')
+  }
+  const savingStatus = useSavingStatus(last, made, result(last))
   const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
@@ -237,11 +243,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !(folded && (a.type === 'error' || a.signal)))
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
+        const line = result(run)
         const after: ReactElement[] = [
           ...(run && made.byRun.get(run.id) || []).map((item, n) => <ResultCard key={'doc:' + item.id} item={item} open={run!.id === openRun && item.id === openDocument} onOpen={onOpenDocument}
             again={n === 0 && run === last && run.state === 'done' && !asked ? () => runAgain(session.id) : null} refused={n === 0 && run === last && run.state === 'done' ? refused : null} className={draft?.run === run!.id ? '' : landed(run!.id + ':' + item.id)} />),
-          ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
-          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" line={NOT_SAVED} />] : []),
+          ...(line && run?.saving ? [<SavingTurn key="doc:saving" line={line} run={run} draft={draft?.run === run.id && !made.byRun.get(run.id)?.some(item => item.kind === draft.kind) ? draft : null} documents={sessionDocumentIds(session)} />] : []),
+          ...(line && !run?.saving ? [<NotKeptTurn key="doc:saving" line={line} />] : []),
           ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
@@ -713,11 +720,8 @@ function useRunDocuments(session: Session): Made {
 
 const madeKeys = (made: Made) => new Set([...made.loose.map(item => 'loose:' + item.id), ...[...made.byRun].flatMap(([run, items]) => items.map(item => run + ':' + item.id))])
 
-const isSaving = (run: Run | null | undefined, made: Made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
-const isNotKept = (run: Run | null | undefined, made: Made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isWithoutDocument = (run: Run | null | undefined, made: Made) => !!run?.noDocument && !run.saving && !run.notKept && run.state === 'done' && !made.byRun.get(run.id)?.length
-const savingLine = (computer: string | null) => computer ? waitingForComputer(computer) : 'Saving the result…'
-const NOT_SAVED = 'The result wasn’t saved as a document.'
+const savingLine = (computer: string | null, line: string) => computer ? waitingForComputer(computer) : line
 const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -725,8 +729,8 @@ function useSavingOn(run: Run | null | undefined) {
   return useCheckingOn(run ? { ...run, state: 'running' } : null)
 }
 
-function SavingTurn({ run, draft, documents }: { run: Run | null; draft: ResultDraft | null; documents: readonly string[] }) {
-  return <DraftCard draft={draft} documents={documents} saving={savingLine(useSavingOn(run))} />
+function SavingTurn({ run, draft, documents, line }: { line: string; run: Run | null; draft: ResultDraft | null; documents: readonly string[] }) {
+  return <DraftCard draft={draft} documents={documents} saving={savingLine(useSavingOn(run), line)} />
 }
 
 function NotKeptTurn({ line }: { line: string }) {
@@ -737,14 +741,11 @@ function NotKeptTurn({ line }: { line: string }) {
   )
 }
 
-function useSavingStatus(last: Run | undefined, made: Made) {
+function useSavingStatus(last: Run | undefined, made: Made, line: string) {
   const watched = useRef<string | null>(null)
-  const saving = isSaving(last, made)
-  const notKept = isNotKept(last, made)
-  const computer = useSavingOn(saving ? last : null)
-  useEffect(() => { if (saving || notKept) watched.current = last!.id })
-  if (saving) return savingLine(computer)
-  if (notKept) return NOT_SAVED
+  const computer = useSavingOn(line && last?.saving ? last : null)
+  useEffect(() => { if (line && last) watched.current = last.id })
+  if (line) return savingLine(computer, line)
   if (isWithoutDocument(last, made)) return NO_DOCUMENT
   const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
   return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''

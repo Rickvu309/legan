@@ -1,5 +1,5 @@
 import type { AgentRun, AgentSession, Computer } from '../../../../shared/index.ts'
-import { AGENTS } from '../../lib/agent/computer.ts'
+import { AGENTS, said } from '../../lib/agent/computer.ts'
 
 export type Job = { run: string; title: string; says: string; stops: boolean }
 
@@ -9,7 +9,7 @@ function saysOf({ state, agent, work }: Run, computer: Pick<Computer, 'name' | '
   if (computer.status !== 'online') return `Waiting for ${computer.name} to come back.`
   if (state === 'stopping') return 'Stopping…'
   if (work?.action === 'checks') return 'Running the checks, with no agent.'
-  return work?.action === 'deliver' ? 'Opening the pull request.' : `Running with ${AGENTS[agent].label}.`
+  return work?.action === 'deliver' ? 'Opening the pull request.' : said(`Running with ${AGENTS[agent].label}.`)
 }
 
 export const jobTitle = ({ choice, work }: Pick<AgentRun, 'choice' | 'work'>, session: string | undefined, otherwise = 'Untitled job'): string =>

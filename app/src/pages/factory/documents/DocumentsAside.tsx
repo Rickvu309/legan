@@ -21,7 +21,7 @@ export function DocumentsAside({ project, current }: { project: Project; current
   const docOf = (id: string) => getState().documents.find(one => one.id === id)
   const canEdit = (id: string) => {
     const doc = docOf(id)
-    return !!doc && !['Can view', null, undefined].includes(documentRole(doc, getState().session.me))
+    return !!doc && !['Can view', null, undefined].includes(documentRole(doc, getState().session))
   }
   const canMove = (move: Move) => canEdit(move.id) && canNest(project, move, getState().documents)
   const rename = (id: string, typed: string) => {
