@@ -18,7 +18,7 @@ const SOURCES = {
   code: { file: `${IDENTITY}/index.ts`, pattern: /\bSIGN_IN_TTL = (\d+) \* MINUTE\b/g, unit: 'minute' },
   codeRecord: { file: `${IDENTITY}/index.ts`, pattern: /delete from identity_sign_ins where .*- (?:(\d+) \* )?DAY\)/g, unit: 'day' },
   buildFolder: { file: 'runner/runner.mjs', pattern: /\bkeepWorkMs = (\d+) \* 24 \* 60 \* 60 \* 1000\b/g, unit: 'day' },
-  grokHistory: { file: 'runner/grok-home.mjs', pattern: /^export const UNUSED_DAYS = (\d+)$/gm, unit: 'day', waits: 'LEG-936' },
+  grokHistory: { file: 'runner/grok-home.mjs', pattern: /^export const UNUSED_DAYS = (\d+)$/gm, unit: 'day' },
   buildAddress: { file: 'server/src/modules/machines/grants.ts', pattern: /^const KEEP_MS = (\d+) \* 24 \* 60 \* 60_000$/gm, unit: 'day' },
   botAnswer: { file: 'server/src/platform/days.json', name: 'deliveredMessageDays', unit: 'day' },
   finishedStep: { file: 'server/src/platform/days.json', name: 'deliveredMessageDays', unit: 'day' },
