@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type Keybo
 import type { TableBlock } from '../../../../../shared/index.ts'
 import { Button, Input } from '../../../design-system/index.ts'
 import { amountStyle, numberFrom, numberText, withRow } from './rowEdits.ts'
+import { NOT_A_NUMBER } from './slideEdits.ts'
 import './ReportChart.css'
 
 const COLORS = ['var(--accent-dot)', 'var(--pending)', 'var(--status)', 'var(--status-triage)']
@@ -74,12 +75,13 @@ const Plot = memo(function Plot({ kind, rows, locale }: PlotProps) {
 
 const GAP = '–'
 
-type AmountProps = { cell: string; at: string; label: string; locale: string; onWrite: (at: string, cell: string) => void }
+type AmountProps = { cell: string; at: string; label: string; locale: string; onWrite: (at: string, cell: string) => void; onInvalid: () => () => void }
 
-const Amount = memo(function Amount({ cell, at, label, locale, onWrite }: AmountProps) {
+const Amount = memo(function Amount({ cell, at, label, locale, onWrite, onInvalid }: AmountProps) {
   const [typed, setTyped] = useState<{ text: string; cell: string } | null>(null)
   const text = typed?.cell === cell ? typed.text : null
   const wrong = !!text?.trim() && numberFrom(text, locale) === null
+  useLayoutEffect(() => wrong ? onInvalid() : undefined, [wrong, onInvalid])
   const change = (next: string) => {
     const value = numberFrom(next, locale)
     const written = value !== null ? String(value) : next.trim() ? cell : ''
@@ -103,6 +105,11 @@ export function ReportChart({ block, locale, readOnly, changed, onRows, onRemove
   const [head = [], ...body] = rows
   const names = head.slice(1).map((name, i) => name || (head.length > 2 ? `Series ${i + 1}` : 'Value'))
   const latest = useRef({ rows, onRows })
+  const [invalid, setInvalid] = useState(0)
+  const [onInvalid] = useState(() => () => {
+    setInvalid(count => count + 1)
+    return () => setInvalid(count => count - 1)
+  })
   useLayoutEffect(() => { latest.current = { rows, onRows } })
   const [write] = useState(() => (at: string, cell: string) => {
     const now = latest.current
@@ -120,11 +127,12 @@ export function ReportChart({ block, locale, readOnly, changed, onRows, onRemove
           <thead><tr><td />{names.map((name, i) => <th key={i} scope="col">{name}</th>)}</tr></thead>
           <tbody>{body.map((row, r) => (
             <tr key={r}><th scope="row">{row[0]}</th>{row.slice(1).map((cell, c) => (
-              <td key={c}>{readOnly ? shownIn(cell, locale) || GAP : <Amount cell={cell} at={`${r + 1},${c + 1}`} label={`${row[0]}, ${names[c]}`} locale={locale} onWrite={write} />}</td>
+              <td key={c}>{readOnly ? shownIn(cell, locale) || GAP : <Amount cell={cell} at={`${r + 1},${c + 1}`} label={`${row[0]}, ${names[c]}`} locale={locale} onWrite={write} onInvalid={onInvalid} />}</td>
             ))}</tr>
           ))}</tbody>
         </table>
       </div>
+      {invalid > 0 && <div role="alert" className="rc-error">{NOT_A_NUMBER}</div>}
       {!readOnly && <div className="ed-table-tools"><Button size="sm" kind="ghost" onClick={onRemove}>Remove chart</Button></div>}
     </div>
   )
