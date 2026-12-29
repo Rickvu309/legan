@@ -126,6 +126,8 @@ export function project(key: SyncedKey, value: unknown): Map<string, Entry> {
   return out
 }
 
+const EMPTY: Partial<Record<SyncedKey, Data>> = { agentSessions: { activities: [], runs: [] } }
+
 export function assemble(key: SyncedKey, entries: readonly Entry[], current: unknown): unknown {
   const kind = SYNCED[key]
   if (kind === 'value') return entries.find(e => e.collection === VALUES)?.data['value']
@@ -159,7 +161,13 @@ export function assemble(key: SyncedKey, entries: readonly Entry[], current: unk
   }
   const ids = entries.find(e => e.collection === ORDER)?.data['ids']
   const order: string[] = Array.isArray(ids) ? (ids as string[]) : []
-  const items = new Map(entries.filter(e => e.collection === key).map(e => [e.id, e.data['id'] === undefined ? { id: e.id, ...e.data } : e.data]))
+  const empty = Object.entries(EMPTY[key] ?? {})
+  const whole = ({ id, data }: Entry): Data => {
+    const absent = empty.filter(([field]) => data[field] === undefined)
+    if (data['id'] !== undefined && !absent.length) return data
+    return { id, ...data, ...Object.fromEntries(absent) }
+  }
+  const items = new Map(entries.filter(e => e.collection === key).map(e => [e.id, whole(e)]))
   const known = new Map((Array.isArray(current) ? (current as unknown[]) : []).filter(isData).filter(x => x['id'] !== undefined).map(x => [String(x['id']), x]))
   const reuse = (id: string, data: Data): Data => {
     const was = known.get(id)

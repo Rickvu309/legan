@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ORDER, SYNCED, VALUES } from './keys.ts'
-import { changes, isSyncedKey } from './records.ts'
+import { assemble, changes, isSyncedKey } from './records.ts'
 
 test('the first occurrence of each id determines the record and its order in every collection', () => {
   const a = { id: 'a', title: 'First' }
@@ -139,4 +139,16 @@ test('map diffs for activity and drafts match full projection', () => {
   assert.deepEqual(changes('drafts', prevDrafts, { a: prevDrafts.a }), [
     { op: 'delete', collection: 'drafts', id: 'b' },
   ])
+})
+
+test('a conversation that comes without its steps gets an empty list, keeps its identity and is never sent back', () => {
+  const colleague = { collection: 'agentSessions', id: 'ses-1', data: { issue: 'ISS-1', createdAt: '2027-01-13T09:00:00.000Z', runs: [{ id: 'r1', state: 'done' }] } }
+  const own = { collection: 'agentSessions', id: 'ses-2', data: { title: 'Mine', activities: [{ id: 'a1' }], runs: [] } }
+  const shown = assemble('agentSessions', [colleague, own], []) as { id: string; activities: unknown[] }[]
+  assert.deepEqual(shown.map(({ id, activities }) => [id, activities.length]), [['ses-1', 0], ['ses-2', 1]])
+  const again = assemble('agentSessions', [structuredClone(colleague), structuredClone(own)], shown) as unknown[]
+  assert.ok(again.every((one, i) => one === shown[i]))
+  assert.deepEqual(changes('agentSessions', shown, again), [])
+  assert.equal('activities' in colleague.data, false)
+  assert.deepEqual(assemble('issues', [{ collection: 'issues', id: 'ISS-1', data: { title: 'One' } }], []), [{ id: 'ISS-1', title: 'One' }])
 })

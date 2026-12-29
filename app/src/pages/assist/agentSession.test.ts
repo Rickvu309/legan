@@ -492,3 +492,19 @@ test('the live status names a suggestion that failed without saying it was saved
   ])
   assert.equal(statusLine(session), 'The suggestion “Quiet hours” wasn’t saved.')
 })
+
+test('a colleague’s conversation says how its last run stands, without its steps, its title or its agent', () => {
+  const at = (state: RunState, more: object = {}) => ({ id: 'ses-9', issue: null, document: null, project: null, createdAt: NOW, activities: [], runs: [{ id: 'r9', state, startedAt: NOW, endedAt: NOW, ...more }] }) as unknown as AgentSession
+  const states: [RunState, ReturnType<typeof sessionState>][] = [['queued', 'pending'], ['running', 'active'], ['done', 'complete'], ['failed', 'error'], ['stopped', 'stopped'], ['waiting_input', 'awaitingInput'], ['lost', 'lost']]
+  for (const [state, shown] of states) {
+    assert.equal(sessionState(at(state)), shown, state)
+    assert.doesNotMatch(statusLine(at(state)), /undefined/, state)
+    assert.equal(isUnread(at(state)), false, state)
+  }
+  assert.equal(sessionState(at('stopped', { interrupted: true })), 'interrupted')
+  assert.equal(statusLine(at('done')), STATE_LABEL.complete)
+  const mixed = { ...at('failed'), activities: [{ id: 'a1', at: NOW, type: 'response', runId: 'r1', body: 'Mine' }] } as unknown as AgentSession
+  assert.deepEqual([sessionState(mixed), statusLine(mixed)], ['error', STATE_LABEL.error])
+  const [item] = workList({ sessions: [at('done')] }).loose
+  assert.deepEqual([item?.title, item?.status], ['Untitled chat', 'done'])
+})
