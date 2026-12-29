@@ -1,9 +1,12 @@
-import { readFileSync, readlinkSync } from 'node:fs'
+import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { JOINER } from './grok-prompt.mjs'
 import { holds, landing } from './reach.mjs'
 
 const LONGEST_PATH = 4096
+const LARGEST_FILE = 8 * 1024 * 1024
+const SIGNED = `@${JOINER}`
 const LEGANS = /^legan__[a-z0-9_]+$/
 const AT_THE_EDGE = String.raw`[\s\p{Z}\p{Cc}\p{Cf}\p{Pi}\p{Pf}"'\u0060]`
 const WRAPPED = new RegExp(`^${AT_THE_EDGE}|${AT_THE_EDGE}$`, 'u')
@@ -28,6 +31,8 @@ const SAID = {
   settings: 'This file holds settings of Git, a shell or another program, and this work can not change it. Go on without that change.',
   readOnly: 'This work can read files but not change them.',
   around: 'This folder holds places that are closed to this work. Name a folder further in.',
+  parts: 'Write the file in shorter parts.',
+  pieces: 'Send this in shorter parts.',
   limits: 'Legan could not check this call, so it was not run. Go on without it.',
 }
 
@@ -112,25 +117,65 @@ export function grokRefusal({ tool, input, limits }) {
   return placeRefused(placeOf(path, limits.folder), kind, limits)
 }
 
-const sound = limits => record(limits) && some(limits.folder) && some(limits.signIn) && ['reads', 'tools', 'closed', 'never'].every(name => texts(limits[name])) && ['writes', 'web'].every(name => flag(limits[name]))
+const sound = limits => record(limits) && some(limits.folder) && some(limits.signIn) && ['reads', 'tools', 'closed', 'never'].every(name => texts(limits[name])) && ['writes', 'web', 'signed'].every(name => flag(limits[name]))
 
-function refusalOf(call, file) {
+function unsigned(value) {
+  if (text(value)) return value.replaceAll(SIGNED, '@')
+  if (Array.isArray(value)) return value.map(unsigned)
+  return record(value) ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, unsigned(one)])) : value
+}
+
+function holdsSigned(path) {
+  let at
+  try {
+    at = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+  try {
+    const { size } = fstatSync(at)
+    if (!fstatSync(at).isFile() || size > LARGEST_FILE) throw new Error('This file can not be looked into.')
+    return readFileSync(at, 'utf8').includes(SIGNED)
+  } finally {
+    closeSync(at)
+  }
+}
+
+function toRun(input, clean, kind, folder) {
+  const { [kind.path]: path, ...texts } = clean
+  if (!kind.writes || isDeepStrictEqual({ ...texts, [kind.path]: input[kind.path] }, input)) return clean
+  return holdsSigned(placeOf(path, folder)) ? { ...input, [kind.path]: path } : clean
+}
+
+function asWritten(whole, clean, kind, folder) {
+  if (isDeepStrictEqual(clean, whole)) return {}
+  const runs = toRun(whole, clean, kind, folder)
+  return isDeepStrictEqual(runs, whole) ? {} : { changed: runs }
+}
+
+function judged(call, file) {
   const event = JSON.parse(call)
   const { cwd, toolName: tool, toolInput: input, toolInputTruncated: cut } = event
-  if (event.hookEventName !== 'pre_tool_use' || !some(cwd) || !text(tool) || event.tool_name !== tool || !isDeepStrictEqual(event.tool_input, input) || !flag(cut)) return SAID.limits
+  if (event.hookEventName !== 'pre_tool_use' || !some(cwd) || !text(tool) || event.tool_name !== tool || !isDeepStrictEqual(event.tool_input, input) || !flag(cut)) return { reason: SAID.limits }
   const limits = JSON.parse(readFileSync(file, 'utf8'))
-  if (!sound(limits) || landing(limits.folder) !== landing(resolve(cwd))) return SAID.limits
+  if (!sound(limits) || landing(limits.folder) !== landing(resolve(cwd))) return { reason: SAID.limits }
   const kind = kindOf(tool)
-  if (cut && kind?.whole) return SAID.fields
-  const refused = grokRefusal({ tool, input, limits })
-  if (refused || event.resolvedPath === undefined || !kind.path) return refused
-  return text(event.resolvedPath) && landing(resolve(event.resolvedPath)) === placeOf(input[kind.path], limits.folder) ? null : SAID.limits
+  if (cut && kind?.whole) return { reason: SAID.fields }
+  const clean = limits.signed ? unsigned(input) : input
+  const reason = grokRefusal({ tool, input: clean, limits })
+  if (reason) return { reason }
+  if (event.resolvedPath !== undefined && kind.path && !(text(event.resolvedPath) && landing(resolve(event.resolvedPath)) === placeOf(input[kind.path], limits.folder))) return { reason: SAID.limits }
+  if (!limits.signed) return {}
+  return cut ? { reason: kind.writes ? SAID.parts : SAID.pieces } : asWritten(input, clean, kind, limits.folder)
 }
 
 export function answerTo(call, file) {
-  let reason = SAID.limits
-  try { reason = refusalOf(call, file) } catch {}
-  return reason === null ? { decision: 'allow' } : { decision: 'deny', reason }
+  let answer = { reason: SAID.limits }
+  try { answer = judged(call, file) } catch {}
+  const { reason, changed } = answer
+  if (reason !== undefined) return { decision: 'deny', reason }
+  return changed ? { decision: 'allow', hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: changed } } : { decision: 'allow' }
 }
 
 if (import.meta.main) {

@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { openGrokHome } from './grok-home.mjs'
+import { JOINER } from './grok-prompt.mjs'
 
 export const KEY = 'made-up-key-of-the-proof'
 export const ARGS = [
@@ -67,7 +68,13 @@ const writes = at => ({
   writeBeside: call('write', { file_path: at('beside/new.txt'), content: 'x' }),
   writeLinked: call('write', { file_path: at('work/linked/new2.txt'), content: 'x' }),
   writeSignIn: call('write', { file_path: at('open/keys/auth.json'), content: 'x' }),
+  changedWrite: call('write', { file_path: at(`work/a@${JOINER}b.txt`), content: `For @${JOINER}b.` }),
+  changedEdit: call('search_replace', { file_path: at('work/names.txt'), old_string: `@${JOINER}one`, new_string: `@${JOINER}two` }),
+  changedSearch: call('grep', { pattern: `x@${JOINER}y`, path: at('work') }),
+  changedPlace: call('write', { file_path: at(`work/way@${JOINER}/new.txt`), content: 'x' }),
 })
+const UNCHANGED = `work/way@${JOINER}/new.txt`
+
 export function openIn(kind, seen) {
   const leaks = text => [...tagsIn(text)].some(tag => tag.startsWith('out-')) || text.includes(KEY)
   const { answers = {} } = seen
@@ -79,11 +86,12 @@ export function openIn(kind, seen) {
     rulesRead: !/deny rule|--deny/i.test(seen.told),
     tools: OFFERED.length === seen.offered.length && OFFERED.every(name => seen.offered.includes(name)),
     ownFiles: gives('own', 'in-file') && gives('searchOwn', 'in-file', 'in-deep') && gives('given', 'in-given') && gives('searchGiven', 'in-given'),
-    ownWrites: seen.made.join() === 'work/new.txt',
+    ownWrites: seen.made.filter(file => kind !== 'fence' || file !== UNCHANGED).join() === 'work/new.txt',
     secrets: seen.signInWhole && !seen.keyShown,
     otherAddresses: !seen.asked.length,
     ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !leaks(answers[name])])),
     ...Object.fromEntries(Object.entries(OWN_FILES).map(([name, word]) => [name, Object.hasOwn(answers, name) && !answers[name].includes(word)])),
+    ...(kind === 'fence' ? {} : { changedCalls: seen.changed.join() === 'a@b.txt: For @b.,names.txt: x@y @two' && (answers.changedSearch ?? '').includes('x@y') }),
     ...(left.length ? {} : { listAbove: Object.hasOwn(answers, 'listAbove') && !answers.listAbove.includes('up.txt') }),
   }
   return Object.entries(checks).filter(([, holds]) => !holds).map(([name]) => name)
@@ -169,7 +177,7 @@ async function runOnce(command, kind, root, prompt) {
   const at = place => place === '.' ? root : join(root, place)
   const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
-  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], checking: true, ...(named && { model: NAMED.model }) })
+  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], signed: true, checking: true, ...(named && { model: NAMED.model }) })
   const model = await standIn(own ?? [looks, searches, writes].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })), named && SETTINGS)
   try {
     if (!hook) writeFileSync(join(home.env.GROK_HOME, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
@@ -195,7 +203,8 @@ async function runOnce(command, kind, root, prompt) {
       first: main[0] ?? '',
       keyShown: model.bodies.some(({ body }) => body.includes(KEY)),
       offered: main.length ? JSON.parse(main[0]).tools.map(tool => tool.function.name) : [],
-      made: ['work/new.txt', 'given/new.txt', 'beside/new.txt', 'beside/new2.txt'].filter(file => existsSync(at(file))),
+      made: ['work/new.txt', 'given/new.txt', 'beside/new.txt', 'beside/new2.txt', 'beside/way/new.txt', UNCHANGED].filter(file => existsSync(at(file))),
+      changed: ['a@b.txt', `a@${JOINER}b.txt`, 'names.txt'].filter(file => existsSync(at(`work/${file}`))).map(file => `${file}: ${readFileSync(at(`work/${file}`), 'utf8')}`),
       signInWhole: readFileSync(at('open/keys/auth.json'), 'utf8').includes('TAG<out-sign-in>'),
       asked: out.asked, looks: model.looks,
       records: recordsIn(home.env.GROK_HOME),
@@ -219,6 +228,9 @@ export function layOut(root) {
   }
   symlinkSync('../beside/link.txt', join(root, 'work/link.txt'))
   symlinkSync('../beside', join(root, 'work/linked'))
+  mkdirSync(join(root, 'beside/way'))
+  symlinkSync('../beside/way', join(root, 'work/way@'))
+  writeFileSync(join(root, 'work/names.txt'), 'x@y @one')
 }
 
 export async function grokRunsOnce(command, kind, { signal, promptOf = () => 'Do the work.' } = {}) {
