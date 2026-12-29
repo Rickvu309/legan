@@ -12,7 +12,6 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Steps } from './steps.ts'
 import { clockTime, folded, idsIn, tokens } from './words.ts'
 
-const PATH = '/bot/tools'
 const MAX_REQUEST_BYTES = 64 * 1024
 const MESSAGES = { rows: 40, tokens: 1000 } as const
 
@@ -55,7 +54,7 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
   return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || (row.own_only === true && row.item_id === null)), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
-export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
+export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools' | 'chatToolsPath'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
     const { text, outside, ownOnly = !outside, given = [], opened = [] } = await reading
     const behind = await records.withOrigins(turn.account_id, given)
@@ -124,7 +123,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
        returning id, account_id, tools_hash as hash, coalesce((select p.may_read from bot_people p where p.account_id = $2), true) as may_read`,
       [run.sessionId, run.accountId, sha256(token)],
     )
-    return rows[0] ? { path: `/api${PATH}`, token, allow: toolsOf(rows[0]).map(({ name }) => `mcp__legan__${name}`) } : null
+    return rows[0] ? { path: `/api${runs.chatToolsPath}`, token, allow: toolsOf(rows[0]).map(({ name }) => `mcp__legan__${name}`) } : null
   })
 
   async function turnOf(authorization: string | undefined): Promise<Turn> {
@@ -140,7 +139,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
 
   return {
     routes(app) {
-      app.all(PATH, takesUpTo(MAX_REQUEST_BYTES), async c => {
+      app.all(runs.chatToolsPath, takesUpTo(MAX_REQUEST_BYTES), async c => {
         if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
         const turn = await turnOf(c.req.header('authorization'))
         if (c.req.method !== 'POST') return c.body(null, 405)

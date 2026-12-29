@@ -1,5 +1,7 @@
 import type { ListedAgent } from '../../../../shared/index.ts'
 
+export const CHAT_TOOLS_PATH = '/bot/tools'
+
 const WRITTEN = 'the tools whose names start with mcp__legan__'
 
 export const toolsNamedFor = (rules: string, prefix: string | null): string =>
@@ -29,10 +31,10 @@ export function searchRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 'sea
   return toolPrefix === null ? rule : rule.replaceAll('mcp__legan__', () => toolPrefix)
 }
 
-export function namedToolsRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 'searchesTools' | 'toolPrefix'>, example: string): string | null {
+export function namedToolsRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 'searchesTools' | 'toolPrefix'>, example: string, limit?: number): string | null {
   if (!searchesTools) return null
   const prefix = toolPrefix ?? 'mcp__legan__'
-  return `You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}${example}. Search for ${prefix} once before you decide that you don’t have them.`
+  return `You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}${example}. Search for ${prefix} once${limit === undefined ? '' : ` with limit set to ${limit}`} before you decide that you don’t have them.`
 }
 
 export const suggestsInFactory = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.includes('mcp__legan__suggest_record')

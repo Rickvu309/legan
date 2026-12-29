@@ -33,7 +33,7 @@ import { agentFor, defaultAgent, defaultComputer, movedRoutes, savedFor, setting
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
-import { afterSearch, buildsSlides, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
+import { afterSearch, buildsSlides, CHAT_TOOLS_PATH, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -872,6 +872,11 @@ const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, t
 
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
   const agent = listedAgent(row.agent)
+  if (!row.read && tools?.path === `/api${CHAT_TOOLS_PATH}`) {
+    const example = tools.allow[0]?.replace(/^mcp__legan__/, '')
+    const rule = agent && example && namedToolsRule(agent, example, 20)
+    return rule ? `${rule}\n${row.prompt}` : row.prompt
+  }
   const end = row.prompt.indexOf(PROMPT_BREAK)
   if (end < 0) return row.prompt
   const slides = agent?.can.slideTools ? agent : null

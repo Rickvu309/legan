@@ -77,6 +77,7 @@ import { tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
+import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -124,6 +125,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  chatToolsPath: string
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   handed(provider: Handed): void
@@ -641,6 +643,7 @@ export const runs: Module<RunsHandle> = {
       tools(provider) {
         rules.tools.push(provider)
       },
+      chatToolsPath: CHAT_TOOLS_PATH,
       chatTools(provider) {
         rules.chatTools.push(provider)
       },

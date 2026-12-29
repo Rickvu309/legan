@@ -82,3 +82,22 @@ test('the Factory’s tools bring the search rule to an agent that searches, whe
   Object.assign(AGENTS.grok.can, { slideTools: true })
   assert.equal(given('grok', factory).split(rule).length, 2)
 })
+
+const BOT_RULE = 'You find the tools named here through your tool search. There their names start with legan__, such as legan__find_work. Search for legan__ once with limit set to 20 before you decide that you don’t have them.'
+const bot = { ...other, path: '/api/bot/tools' }
+
+for (const agent of ['claude', 'codex'] as const) test(`the Bot’s words for ${agent} stay the same with either grant`, () => {
+  for (const allow of [bot.allow, ['mcp__legan__start_work']]) {
+    const prompt = 'Find the work.\n\n---\n\n' + BOT_RULE
+    assert.equal(promptOf({ ...ROW, check_rules: null, slides_check: null, agent, prompt }, LATEST_RUNNER_VERSION, { ...bot, allow }), prompt)
+  }
+})
+
+test('the Bot gives the search rule before the whole conversation, even when a message contains the rule or a separator', () => {
+  for (const prompt of ['Find the work.', `What does this mean?\n\n---\n\n${BOT_RULE}`]) {
+    const row = { ...ROW, check_rules: null, slides_check: null, agent: 'grok' as const, prompt }
+    assert.equal(promptOf(row, null, bot), `${BOT_RULE}\n${prompt}`)
+    assert.equal(promptOf(row, null, { ...bot, allow: [] }), prompt)
+    assert.equal(promptOf(row, null, other), prompt)
+  }
+})
