@@ -30,7 +30,8 @@ export const ProjectPage: Story = {
   ...page('/project/q1-launch'), name: 'Project page shows its Add and Remove buttons',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const list = within(await c.findByRole('region', { name: 'Milestones' }))
+    const region = await c.findByRole('region', { name: 'Milestones' })
+    const list = within(region)
     for (const add of canvasElement.querySelectorAll<HTMLElement>('.ws-psec-head > button[aria-label^="Add"]')) await seen(add)
     const { name } = milestones()[0]!
     const remove = list.getByRole('button', { name: 'Remove ' + name })
@@ -40,6 +41,7 @@ export const ProjectPage: Story = {
     await expect(document.elementFromPoint(box.left - 3, box.top - 5)?.closest('button'), 'the button takes a tap just beside its cross').toBe(remove)
     await userEvent.click(remove)
     await waitFor(() => expect(milestones().map(m => m.name)).not.toContain(name))
+    for (let up: HTMLElement | null = region; up; up = up.parentElement) up.scrollTop = 0
   },
 }
 
