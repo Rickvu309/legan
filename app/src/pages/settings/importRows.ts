@@ -7,14 +7,15 @@ type Column = ImportField | 'Skip column'
 type Match = { id: string; key?: string; name?: string; email?: string }
 type MatchField = keyof Match
 
-export function parseCsv(input: string | Uint8Array): string[][] {
+export function readCsv(input: string | Uint8Array): { rows: string[][]; spreadsheetRows: number[] } {
   const text = typeof input === 'string' ? input : decodeImport(input)
-  const out: string[][] = []
+  const out: string[][] = [], spreadsheetRows: number[] = []
   let separator: string | undefined
-  let row: string[] = [], cur = '', q = false
+  let row: string[] = [], cur = '', q = false, at = 0
   const finishRow = () => {
     row.push(cur)
-    if (row.some(cell => cell.trim())) out.push(row)
+    at++
+    if (row.some(cell => cell.trim())) { out.push(row); spreadsheetRows.push(at) }
     else if (!out.length) separator = undefined
     row = []
     cur = ''
@@ -34,7 +35,7 @@ export function parseCsv(input: string | Uint8Array): string[][] {
   }
   if (q) throw new Error("A quoted value is missing its closing quote")
   finishRow()
-  return out
+  return { rows: out, spreadsheetRows }
 }
 
 function guess(header: string): Column {
@@ -77,9 +78,9 @@ function creationTime(value: string): string | null {
   return Number.isFinite(at.getTime()) ? at.toISOString() : null
 }
 
-type MapContext<T extends Match> = { people: readonly Match[]; teams: readonly T[]; defaultTeam?: T | undefined }
+type MapContext<T extends Match> = { people: readonly Match[]; teams: readonly T[]; defaultTeam?: T | undefined; spreadsheetRows?: readonly number[] | undefined }
 
-export function mapRows<T extends Match>(rows: readonly (readonly string[])[], columns: readonly string[], { people, teams, defaultTeam }: MapContext<T>): { ready: ImportRow[]; skipped: ImportSkippedRow[]; undated: number } {
+export function mapRows<T extends Match>(rows: readonly (readonly string[])[], columns: readonly string[], { people, teams, defaultTeam, spreadsheetRows }: MapContext<T>): { ready: ImportRow[]; skipped: ImportSkippedRow[]; undated: number } {
   const ready: ImportRow[] = [], skipped: ImportSkippedRow[] = []
   let undated = 0
   rows.forEach((cells, i) => {
@@ -91,7 +92,7 @@ export function mapRows<T extends Match>(rows: readonly (readonly string[])[], c
     const createdAt = creationTime(created)
     const priority = normalize(read('Priority')) || 'none'
     const item: ImportRow = {
-      row: i + 1, title: read('Title'), description: read('Description'),
+      row: spreadsheetRows?.[i] ?? i + 2, title: read('Title'), description: read('Description'),
       team: team?.id, assignee: owner?.id ?? null, dueDate: date || null, ...(createdAt && { createdAt }),
       priority: priority === 'no priority' ? 'none' : priority,
     }

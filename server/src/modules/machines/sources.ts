@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { needsCommand } from '../../platform/updates/updates.ts'
 import { isBehind, MARKS_FROM } from './install.ts'
 import type { Computer } from './store.ts'
 
@@ -37,9 +38,16 @@ export const computerState = (computer: Computer): SourceComputer['state'] => (c
 export const uncheckedAt = (computer: Computer, agent: AgentId): Pick<SourcePlace, 'unchecked'> =>
   computer.agents.some(({ id, problem }) => id === agent && problem === 'unchecked') ? { unchecked: true } : {}
 
+export const commandAt = (computer: Computer): Pick<SourcePlace, 'needsCommand'> => (needsCommand(computer) ? { needsCommand: true } : {})
+
 const checkingAt = (computer: Computer): Pick<SourceComputer, 'checking'> => {
   const checking = AGENT_IDS.filter(agent => uncheckedAt(computer, agent).unchecked)
   return checking.length ? { checking } : {}
+}
+
+const signedOutAt = (computer: Computer): Pick<SourceComputer, 'signedOut'> => {
+  const signedOut = AGENT_IDS.filter(agent => computer.agents.some(({ id, problem }) => id === agent && problem === 'signed_out'))
+  return signedOut.length ? { signedOut } : {}
 }
 
 export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'>, refusal: WorkFailure | null): SourceState {
@@ -55,7 +63,7 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
 
 export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
   return {
-    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c) })),
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
     places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
       const { id, version, agent, label, on } = signIn
       const state = placeState(computer, signIn, signIn.refusal)
@@ -63,7 +71,7 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
       const unnamed = signIn.unnamed && signIn.refusal === 'account_unnamed' && state === 'agent_not_ready' && { unnamed: signIn.unnamed }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), shares: !!computer.proxy }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...unnamed, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: !!computer.proxy }
     })),
   }
 }

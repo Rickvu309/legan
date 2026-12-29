@@ -1,11 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import type { HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
+import type { Computer, HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
+import { howItUpdates } from '../../platform/updates/updates.ts'
 import { LEGAN } from './availability.ts'
 import { checksFrom, connectionOf, type Way } from './connections.ts'
 import { freshness } from './freshness.ts'
-import { isBehind } from './install.ts'
+import { isBehind, waitsForCommand } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
 const DAY_MS = 24 * 60 * 60_000
@@ -31,6 +32,7 @@ export type Side = {
   lastSeenAt: Date | null
   paused: boolean
   version: string | null
+  command?: boolean
   address: boolean
   accounts: boolean
   facts: NetworkFacts | null
@@ -39,9 +41,9 @@ export type Side = {
 type Verdict = Pick<OtherComputer, 'reason' | 'on' | 'text' | 'warning'>
 type Found = { reason: OtherReason; text: string }
 
-function tailscaleReason({ name, version, facts }: Side, now: Date): Found | null {
+function tailscaleReason({ name, version, command = false, facts }: Side, now: Date): Found | null {
   if (!facts) return isBehind(version)
-    ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. It updates itself when it’s online and not working.` }
+    ? { reason: 'runner_outdated', text: `Legan on ${name} is too old to say. ${howItUpdates('online', command)}` }
     : { reason: 'not_reported', text: `${name} hasn’t said yet if Tailscale works there. Look again in a minute.` }
   const { tailscale, keyExpiresAt } = facts
   if (tailscale === 'missing') return { reason: 'tailscale_missing', text: `Legan can’t find Tailscale on ${name}. Install it there.` }
@@ -129,9 +131,9 @@ export function reachOf(own: Side, other: Side, open: boolean, now: Date): Verdi
   return reason ?? { reason: null, on: null, text: `${own.name} can use the accounts on ${other.name}, as far as Legan knows.`, warning: expiryWarning([own, other], now) }
 }
 
-type Row = { id: MachineId; owner: AccountId; name: string; os: string; last_seen_at: Date | null; paused: boolean; runner_version: string | null; address: boolean; accounts: boolean; facts: NetworkFacts | null }
+type Row = { id: MachineId; owner: AccountId; name: string; os: string; last_seen_at: Date | null; paused: boolean; runner_version: string | null; not_taken: Computer['notTaken'] | null; address: boolean; accounts: boolean; facts: NetworkFacts | null }
 
-const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: row.last_seen_at, paused: row.paused, version: row.runner_version, address: row.address, accounts: row.accounts, facts: row.facts })
+const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: row.last_seen_at, paused: row.paused, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken), address: row.address, accounts: row.accounts, facts: row.facts })
 
 type JoinRow = HubJoin & { hub: MachineId }
 
@@ -143,7 +145,7 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
     const now = clock.now()
     const { rows } = await tx.query<Row>(
-      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.proxy is not null as address, n.facts,
+      `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.last_seen_at, c.paused_at is not null as paused, c.runner_version, c.not_taken, c.proxy is not null as address, n.facts,
          exists (select 1 from machines_accounts a where a.machine_id = c.id and a.choice = 'on' and a.detected is not null
            and (a.detected->>'expiresAt' is null or (a.detected->>'expiresAt')::timestamptz > $2)) as accounts
        from machines_computers c left join machines_networks n on n.machine_id = c.id

@@ -225,7 +225,12 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)
   const names = useMemo(() => runMachineNames(facts, computers), [facts, computers])
+  const ownComputers = useStore(s => s.computers)
   const machineOf = (run: Run) => names.get(run.id) ?? null
+  const machineBy = (run: Run | null | undefined) => {
+    const fact = run && facts.find(one => one.id === run.id)
+    return fact ? ownComputers?.find(one => one.id === (fact.machine ?? fact.requestedMachine)) : undefined
+  }
   const back = useComputerBack(last)
   const rerun = useStore(s => s.rerunning?.[session.id] ?? null)
   const asked = pendingRerun(session, rerun)
@@ -263,7 +268,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} stops={run === last && !asked} />] : [],
         ]
-        const read = !running && readLine(run, inFactory)
+        const read = !running && readLine(run, inFactory, machineBy(run))
         const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
         const again = rerunOf(i) && (run!.claimedAt ?? run!.startedAt)
         let tries = 1

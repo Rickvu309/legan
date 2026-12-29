@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkReview, WorkAttempt } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { HttpError } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
 import { branchFor, LISTS_FROM, oneBuild } from './attempts.ts'
@@ -582,6 +583,26 @@ test('a criterion a later review marked met is not sent as not met yet, an uncle
   await askedAfter(s, 3, criteria.map(({ id }) => ({ id, verdict: 'met' as const })), 'Name the job after what it does.')
   await s.press('four')
   assert.deepEqual(sectionsOf(only(await s.desk.claim()).prompt, 'feedback'), ['Name the job after what it does.'])
+})
+
+test('a build that took too long to read names its inputs and the same press can start the first attempt', async () => {
+  const s = await setupBuilds()
+  const { markdown } = s.documents
+  s.documents.markdown = () => Promise.reject(new HttpError(503, 'document_open_timeout', 'Document timeout.'))
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.error], [503, { code: 'document_open_timeout', message: 'It took too long to read WO-1 with its blueprint and requirements. Try again. If it happens again, make them shorter.' }])
+  const { stage, attempts, latestAttempt } = await s.order()
+  assert.deepEqual([stage, attempts, latestAttempt, await s.attempt(1), await s.desk.claim()], ['ready', 0, null, undefined, []])
+  assert.equal(await s.inTx(tx => s.runs.buildOf(tx, s.person.accountId, { order: s.id, attempt: 1 })), null)
+  s.documents.markdown = markdown
+  assert.deepEqual([(await s.press('go')).body.attempt.n, (await s.order()).attempts, (await s.desk.claim()).length], [1, 1, 1])
+})
+
+test('a build keeps the reason when the converter is unavailable', async () => {
+  const s = await setupBuilds()
+  s.documents.markdown = () => Promise.reject(new HttpError(503, 'document_not_ready', 'Try again.'))
+  const { status, body } = await s.press('go')
+  assert.deepEqual([status, body.error], [503, { code: 'document_not_ready', message: 'Try again.' }])
 })
 
 test('a work order that is too long names the part that is long, and how to shorten it', async () => {

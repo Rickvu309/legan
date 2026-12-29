@@ -40,6 +40,18 @@ for (const [name, ask] of Object.entries(SAVE_FIRST)) {
   })
 }
 
+test('Build sends once and shows why reading the work order took too long', async () => {
+  const message = 'It took too long to read WO-1 with its blueprint and requirements. Try again. If it happens again, make them shorter.'
+  let sent = 0
+  const { request } = createApi({ fetch: async () => {
+    sent++
+    return Response.json({ error: { code: 'document_open_timeout', message } }, { status: 503 })
+  } })
+  const error = await createCalls(request).startAttempt('order', target).then(() => assert.fail('answered'), (found: unknown) => found)
+  assert.deepEqual([sent, refusalOf(error)], [1, message])
+  assert.equal(refusalOf(new ApiError({ status: 503, code: 'unavailable', message: 'internal words' })), 'No answer from Legan')
+})
+
 test('trouble on Legan’s side is said as that, and not as a missing answer or connection', async () => {
   const answering = async (code: string, status: number) => {
     const { request } = createApi({ fetch: async () => Response.json({ error: { code, message: 'From the server.' } }, { status }) })

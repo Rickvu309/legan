@@ -58,5 +58,7 @@ export function slideReference(slides: readonly AnySlide[], slideId: string) {
   const index = slides.findIndex(s => s.id === slideId)
   if (index < 0) return null
   const slide = slides[index]!
-  return { label: `Slide ${index + 1}`, text: tidyQuote(isPainted(slide) ? paintedText(slide) : slideText(slide)) }
+  const title = oneLine(slide.title)
+  const label = tidyLabel(`Slide ${index + 1}${title ? `: ${title}` : ''}`)
+  return { label, text: tidyQuote(isPainted(slide) ? paintedText(slide) : slideText(slide)) }
 }

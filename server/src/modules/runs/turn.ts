@@ -15,9 +15,9 @@ export type TurnKeeper = {
 
 export type TurnRefusal = { agent?: never; state?: never; computer?: never; refused: { reason: 'agent_not_open' | 'agent_not_chosen'; text: string } }
 export type TurnChoice = { agent: AgentId; routed: boolean } | TurnRefusal
-export type TurnWait = (Pick<WaitsFor, 'state' | 'computer' | 'guest' | 'unnamed'> & { agent: AgentId }) | TurnRefusal
+export type TurnWait = (Pick<WaitsFor, 'state' | 'computer' | 'guest' | 'unnamed' | 'needsCommand'> & { agent: AgentId }) | TurnRefusal
 
-export const turnWait = ({ state, computer, hub, guest, unnamed }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }), ...(unnamed && { unnamed }) })
+export const turnWait = ({ state, computer, hub, guest, unnamed, needsCommand }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }), ...(unnamed && { unnamed }), ...(needsCommand && { needsCommand }) })
 
 export type ChatTurns = {
   questionPrefix: string

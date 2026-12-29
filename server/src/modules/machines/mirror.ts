@@ -2,7 +2,7 @@ import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAge
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
-import { isBehind, updateCommand } from './install.ts'
+import { isBehind, stillNotTaken, updateCommand } from './install.ts'
 import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
@@ -36,7 +36,7 @@ export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agent
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
   const updateAvailable = seen !== null && isBehind(row.runner_version)
-  const notTaken = row.not_taken && isBehind(row.runner_version) && !isBehind(row.not_taken.version) ? row.not_taken : null
+  const notTaken = stillNotTaken(row.runner_version, row.not_taken)
   return {
     name: row.name,
     os: row.os,

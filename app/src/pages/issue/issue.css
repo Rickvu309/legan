@@ -85,6 +85,7 @@
 .iss-page { container: issue-detail / inline-size; }
 .iss-body { position: relative; overflow: auto; }
 .iss-page .crumb-item:first-child, .iss-crumb-id { flex: none; }
+.iss-page .crumb-item:first-child { width: auto; min-width: 0; }
 .iss-crumb-record { display: inline-flex; }
 .iss-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .star.on .ico svg path { fill: var(--pending); stroke: var(--pending); }

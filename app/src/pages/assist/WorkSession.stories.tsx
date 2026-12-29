@@ -207,6 +207,26 @@ export const SessionStepsOpenStill: Story = {
   name: 'Session finished, steps open, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
 }
+const answerEnds = (runId: string, line: string) => update(s => ({
+  agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
+    ...x,
+    activities: x.activities.map((a): Activity => a.id === runId + '-end' ? { ...a, body: `${a.body}\n\n${line}` } : a),
+  } : x),
+}))
+const TOO_LONG_NAMED = 'Legan didn’t read “Factory rules 2025” and “Long An site survey”, because there was too much text for this work.'
+export const SessionNamesUnread: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession()
+    answerEnds('run-story-1', TOO_LONG_NAMED)
+    return to
+  } }),
+  name: 'Session names the documents that did not fit',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG_NAMED)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
 export const SessionFollowUp: Story = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
 const pushStep = (n: number, label: string, detail: string) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
@@ -439,6 +459,21 @@ export const SessionRerun: Story = {
     const t = within(thread(canvasElement))
     const line = await t.findByText(/^First try finished at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/)
     await expect(line).toBeVisible()
+  },
+}
+
+const TOO_LONG = 'Legan left one or more documents out of this work, because there was too much text.'
+export const SessionRerunLeftOut: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, rerun: true })
+    answerEnds('run-story-2', TOO_LONG)
+    return to
+  } }),
+  name: 'Session ran again and says that documents were left out',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
   },
 }
 
@@ -1573,6 +1608,33 @@ export const SessionSaysWhy: Story = {
     await waitFor(() => expect(t.getByText('Claude Code, t•••@k•••.com on Bàn làm việc. It continued earlier work, so it kept Claude Code. The computer had the conversation.')).toBeVisible())
     await expect(canvasElement.querySelectorAll('.ses-why')).toHaveLength(1)
   },
+}
+
+const NOT_READ = 'Answered without the code. Legan on the computer of this chat was too old to read kestrel/client-portal.'
+const notRead = (computers: Computer[], sentence: string): Story => ({
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update(s => ({
+        computers, agentRuns: [chosenRun('run-story-2', 'done', undefined)],
+        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => (r.id === 'run-story-2' ? { ...r, read: { repository: 'github.com/kestrel/client-portal', reason: 'old_runner' } } : r)) } : x),
+      }))
+      return to
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(thread(canvasElement)).getByText(`${NOT_READ} ${sentence}`)).toBeVisible())
+  },
+})
+
+export const SessionNotReadOnAnOlderLegan: Story = {
+  ...notRead([{ ...DESK_MAC, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }], 'The computer’s page shows the command for the update. Run it on that computer, then ask again.'),
+  name: 'Session without the code, the update of Legan needs a command',
+}
+
+export const SessionNotReadOnAnotherComputer: Story = {
+  ...notRead([], 'A new question can read it once Legan there is updated.'),
+  name: 'Session without the code, its computer isn’t in the list',
 }
 
 const THROUGH_HUB: AgentRun['choice'] = { kind: 'chat', source: 'claude/hub/m-hub', label: 'the hub on Desktop', reason: 'your_setting', computer: 'same_source' }

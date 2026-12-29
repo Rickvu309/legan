@@ -1,0 +1,8 @@
+metadata:
+  purpose: How Legan on a computer gets its next version, written once for every answer of the server. It updates by itself, unless its update needs a command that a person runs on it.
+layer: server-platform
+dependencies:
+  - shared
+public: [updates.ts]
+enforce_public_types: true
+max_public_names: 3

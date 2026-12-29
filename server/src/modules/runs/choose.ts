@@ -7,7 +7,7 @@ import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_UNKNOWN, computersPage, isAddress, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
+import { AGENT_UNKNOWN, computersPage, isAddress, LOGIN, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -44,12 +44,16 @@ const REFUSED: Record<Exclude<Refusal, 'machine_unknown' | 'cannot_start' | 'onl
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
 }
 
-function notThere({ kind, pick, machine, starter }: Asked, { computers }: Known): string {
+function notThere({ kind, pick, machine, starter }: Asked, { computers, blocked }: Known): string {
   const computer = computers.find(c => c.id === (pick?.machine ?? machine) && mayUse(c, starter))
   if (!computer) return 'That computer isn’t one of your computers now. Choose another one.'
-  if (pick?.agent && computer.state === 'offline') return `“${computer.name}” is offline. Wake it up, or choose another computer. If it’s on already, start Legan again there.`
-  if (pick?.agent && computer.state === 'paused') return `“${computer.name}” is paused. Resume it in ${computersPage(kind)}, or choose another computer.`
-  return pick?.agent ? `${nameOf(pick.agent)} isn’t ready on “${computer.name}”. Choose another computer or another agent.` : 'That computer can’t use this account. Choose another computer, then send it again.'
+  if (!pick?.agent) return 'That computer can’t use this account. Choose another computer, then send it again.'
+  if (computer.state === 'offline') return `“${computer.name}” is offline. Wake it up, or choose another computer. If it’s on already, start Legan again there.`
+  if (computer.state === 'paused') return `“${computer.name}” is paused. Resume it in ${computersPage(kind)}, or choose another computer.`
+  const agent = nameOf(pick.agent)
+  const signingInHelps = can(pick.agent, USES[kind] ?? 'documents') && !blocked.has(`${computer.id}/${pick.agent}`)
+  if (signingInHelps && computer.signedOut?.includes(pick.agent)) return `${agent} isn’t signed in on “${computer.name}”. Run ${LOGIN} ${pick.agent} there, or choose another computer or another agent.`
+  return `${agent} isn’t ready on “${computer.name}”. Choose another computer or another agent.`
 }
 
 type Visible = Known & { ownComputers: Known['computers'] }
