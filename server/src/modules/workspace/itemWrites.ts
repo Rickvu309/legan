@@ -71,12 +71,11 @@ const core = (data: Data) => without(data, ['reactions', 'replies'])
 
 function comment(before: Data | null, after: Data, actor: Actor): Data | null {
   if (after['kind'] !== 'comment' || (before && before['kind'] !== 'comment')) return null
-  if (before && (received(before) || !before['who'] || before['who'] === 'legan')) {
-    return received(before) && before['who'] === null && before['unsent'] === true && absent(after['unsent'])
-      && same(without(before, ['unsent']), without(after, ['unsent'])) ? after : null
+  if (before && received(before) && before['who'] === null && before['unsent'] === true && absent(after['unsent'])) {
+    return same(without(before, ['unsent']), without(after, ['unsent'])) ? after : null
   }
   if (serverFields.some(key => !same(before?.[key], after[key]))) return null
-  const own = actor.mine(after['who']) && (!before || actor.mine(before['who']))
+  const own = actor.mine(after['who']) && (!before || (!received(before) && actor.mine(before['who'])))
   if (!own && (!before || !same(core(before), core(after)))) return null
   if (!ownReactions(before, after, actor)) return null
   const result = own ? { ...after, who: actor.name } : after

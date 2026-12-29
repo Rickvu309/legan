@@ -112,7 +112,7 @@ for (const way of s.ways) {
     assert.deepEqual(found, { open: false, closed: true, 'not there': true })
   })
 
-  test(`W3f a line that the server wrote is changed by nobody, ${by}`, async () => {
+  test(`W3f the words of a line that the server wrote are changed by nobody, ${by}`, async () => {
     const tries: readonly Try[] = [['changes the text', () => ({ text: 'Not ready' }), []], ['gives it to themselves', who => ({ who: who.accountId, text: 'Mine' }), []]]
     const answer = await whoMay(tries, () => written({}))
     const event = await whoMay(tries, () => written({ kind: 'event', who: null }))
@@ -243,4 +243,44 @@ test('a session line belongs to the same work item as its session', async () => 
   assert.equal(made?.status, 'applied')
   const answers = await s.ways[1]!.send(member, [issue, other].map(id => change('put', 'activity', next('line'), { issue: id, who: 'legan', kind: 'session', session, at: AT })))
   assert.deepEqual(answers.map(one => one.status), ['applied', 'refused'])
+})
+
+test('readers reply and react to Legan and incoming messages without changing the original comment', async () => {
+  const source = { kind: 'mail', from: 'sender', name: null }
+  const send = s.ways[1]!.send
+  const issue = await holds({ team: 'studio', project: 'launch' })
+  for (const original of [
+    line('legan', issue, { session: 'session', run: 'run' }),
+    line(null, issue, { source, outside: true, unsent: true }),
+    line(member.accountId, issue, { source, outside: true, delivery: { outcome: 'sent' } }),
+  ]) for (const who of everyone) {
+    const id = await store('activity', next('comment'), original)
+    const other = who === colleague ? member : colleague
+    const patch = (data: Data) => change('patch', 'activity', id, data)
+    const own = { replies: [reply('first', who)] }
+    const answers = await send(who, [
+      patch({ ...own, text: 'Changed' }),
+      patch({ replies: [reply('first', other)] }),
+      patch({ reactions: { ok: [other.accountId] } }),
+      patch(own),
+      patch({ replies: [reply('first', who, 'Updated')] }),
+      patch({ reactions: { ok: [who.accountId] } }),
+      patch({ reactions: {} }),
+      patch({ replies: [] }),
+    ])
+    assert.deepEqual(answers.map(one => one.status), ['refused', 'refused', 'refused', 'applied', 'applied', 'applied', 'applied', 'applied'])
+    assert.deepEqual((await stored('activity', id))?.data, { ...original, reactions: {} })
+    await send(other, [patch({ replies: [reply('second', other)] })])
+    const [removed] = await send(who, [patch({ replies: [] })])
+    assert.equal(removed?.status, who === owner || who === admin ? 'applied' : 'refused')
+  }
+})
+
+test('an event or a session takes no replies and clearing the mail mark is a separate change', async () => {
+  for (const data of [{ kind: 'event', who: 'legan' }, { kind: 'session', who: 'legan', session: 'session' }, { source: { kind: 'mail' }, unsent: true }]) {
+    const id = await said({ team: 'studio' }, null, data)
+    const edits = { replies: [reply('first', member)], ...('unsent' in data && { unsent: null }) }
+    const [answer] = await s.ways[1]!.send(member, [change('patch', 'activity', id, edits)])
+    assert.equal(answer?.status, 'refused')
+  }
 })
