@@ -3,8 +3,8 @@ import type { Reader } from './index.ts'
 import { PERSON_KEYS } from './replay.ts'
 
 const NAMED_IN = {
-  teams: { fields: ['team', 'shared', 'visibility'], lists: ['teams'], feed: 'teamActivity' },
-  projects: { fields: ['project'], lists: ['projects'], feed: null },
+  teams: { fields: ['team', 'shared', 'visibility'], lists: { teams: ['people', 'invites'] }, feed: 'teamActivity' },
+  projects: { fields: ['project'], lists: { projects: ['initiatives', 'deletedDocuments'] }, feed: null },
 } as const
 const MADE_BY_THEIR_OWNER = ['documents', 'savedViews', 'orgViews']
 
@@ -19,14 +19,15 @@ const inList = (list: string) => `
 
 function hitsSql({ fields, lists }: (typeof NAMED_IN)[keyof typeof NAMED_IN], seq: string): string {
   const plain = [...fields, 'feed']
+  const listed = Object.entries<readonly string[]>(lists)
   return `select collection, id, seq, "isOwn", named from (
       select collection, id, seq, coalesce(collection = any($5::text[]) and data ->> 'owner' = $3, false) as "isOwn", array(select distinct name from (
-        select unnest(array[${plain.join(', ')}]) as name${lists.map(inList).join('')}
+        select unnest(array[${plain.join(', ')}]) as name${listed.map(([list]) => inList(list)).join('')}
       ) as names where ${isAsked('name')}) as named
       from (
-        select collection, id, data, ${seq} as seq, case when collection = $4 then id end as feed, ${[...fields.map(field => `data ->> '${field}' as ${field}`), ...lists.map(list => `data -> '${list}' as ${list}`)].join(', ')} from rows
+        select collection, id, data, ${seq} as seq, case when collection = $4 then id end as feed, ${[...fields.map(field => `data ->> '${field}' as ${field}`), ...listed.map(([list, kinds]) => `case when collection in (${kinds.map(kind => `'${kind}'`).join(', ')}) then data -> '${list}' end as ${list}`)].join(', ')} from rows
         offset 0
-      ) as opened where ${[...plain.map(isAsked), ...lists.map(list => `${list} is not null`)].join(' or ')}
+      ) as opened where ${[...plain.map(isAsked), ...listed.map(([list]) => `${list} is not null`)].join(' or ')}
       offset 0
     ) as hits where named <> '{}'`
 }
@@ -49,13 +50,13 @@ export async function namedElsewhere(tx: Tx, reader: Reader, place: keyof typeof
   const named = NAMED_IN[place]
   const asked = [reader.workspace, ids, reader.person, named.feed, MADE_BY_THEIR_OWNER]
   const live = await tx.query<Hit>(
-    `with rows as not materialized (select collection, id, data from workspace_records where account_id = $1 and not deleted)
+    `with rows as not materialized (select collection, id, data || '{}' as data from workspace_records where account_id = $1 and not deleted offset 0)
      ${hitsSql(named, 'null')}`,
     asked,
   )
   const gone = await tx.query<Hit>(
     `with rows as not materialized (
-       select c.collection, c.id, c.seq, c.data from workspace_records r
+       select c.collection, c.id, c.seq, c.data || '{}' as data from workspace_records r
        join workspace_changes c on c.account_id = r.account_id and c.collection = r.collection and c.id = r.id
        where r.account_id = $1 and r.deleted and c.data is not null offset 0
      )

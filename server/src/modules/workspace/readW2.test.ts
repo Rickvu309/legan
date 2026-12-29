@@ -140,16 +140,16 @@ test('the refusal to delete a project is the same for one issue and for several,
 
 const GONE = { status: 'refused', reason: 'not_found', message: 'No record has this id.' }
 const PLACES = [
-  { collection: 'teams', field: 'team', list: 'teams', made: (person: AccountId) => team([person], 'invite') },
-  { collection: 'projects', field: 'project', list: 'projects', made: (person: AccountId) => project(null, [person]) },
+  { collection: 'teams', field: 'team', made: (person: AccountId) => team([person], 'invite') },
+  { collection: 'projects', field: 'project', made: (person: AccountId) => project(null, [person]) },
 ] as const
 
-for (const { collection, field, list, made } of PLACES) {
+for (const { collection, field, made } of PLACES) {
   const others = (): Seed[] => [
     ['documents', 'plan', { title: 'Plan', owner: null, visibility: 'Studio', [field]: 'ghost', body: [] }],
     ['issues', 'one', { title: 'Agenda', team: null, [field]: 'ghost' }],
     ['workOrders', 'order', { title: 'Order', [field]: 'ghost' }],
-    ['initiatives', 'goal', { name: 'Goal', [list]: ['other', 'ghost'] }],
+    collection === 'teams' ? ['invites', 'asked', { email: 'sam@example.com', role: 'Member', teams: ['other', 'ghost'] }] : ['initiatives', 'goal', { name: 'Goal', projects: ['other', 'ghost'] }],
     ...(collection === 'teams' ? [['projects', 'lost', project('ghost', [])], ['savedViews', 'view', { name: 'View', shared: 'ghost' }], ['orgViews', 'view', { name: 'View', shared: 'ghost' }], ['documents', 'old', { title: 'Old', visibility: 'ghost' }], ['teamActivity', 'ghost', { value: [] }]] as Seed[] : []),
   ]
 
@@ -240,21 +240,42 @@ test('a run looks once for the records that name its new ids, also for changes t
   assert.deepEqual(await asks(member, ['d', 'taken-3', 'e', 'f'].map(id => change('put', 'teams', id, {}))), { count: 2, answers: ['forbidden', 'not_found', 'forbidden', 'forbidden'] })
 })
 
+const LISTED_IN = { teams: ['people', 'invites'], projects: ['initiatives', 'deletedDocuments'] } as const
+
 test('a new team or project may not have an id that a record names in any of its shapes', async () => {
-  const { account, member, add } = await place()
   const lists: readonly unknown[] = ['text', { key: null }, ['one', 'two', 'two'], [71, null, ['deep'], { id: 'inner' }], {}, [], 72, null]
-  await add(...lists.map((list, n) => ['issues', `list-${n}`, { teams: list, projects: list }] as const))
-  await add(['issues', 'number', { team: 73, project: 73 }], ['issues', 'object', { team: { a: 1 }, project: { a: 1 } }], ['teamActivity', 'fed', { value: [] }], ['issues', 'fed-not', { title: 'Agenda' }])
-  for (const [collection, id] of [['issues', 'kept'], ['savedViews', 'mine']] as const) {
-    const data = { owner: member.person, team: id, project: id }
-    await add([collection, id, data])
-    await db.query(`insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, $2, $3, 'put', $4, 1, 'browser', $5, now())`, [account, collection, id, JSON.stringify(data), `${PERSON_KEYS}${newId('mut')}`])
+  for (const collection of ['teams', 'projects'] as const) for (const kind of LISTED_IN[collection]) {
+    const { account, member, add } = await place()
+    await add(...lists.map((list, n) => [kind, `list-${n}`, { [collection]: list }] as const))
+    await add(['issues', 'number', { team: 73, project: 73 }], ['issues', 'object', { team: { a: 1 }, project: { a: 1 } }], ['teamActivity', 'fed', { value: [] }], ['issues', 'fed-not', { title: 'Agenda' }])
+    for (const [at, id] of [['issues', 'kept'], ['savedViews', 'mine']] as const) {
+      const data = { owner: member.person, team: id, project: id }
+      await add([at, id, data])
+      await db.query(`insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, $2, $3, 'put', $4, 1, 'browser', $5, now())`, [account, at, id, JSON.stringify(data), `${PERSON_KEYS}${newId('mut')}`])
+    }
+    const ids = ['kept', 'mine', 'text', 'key', 'one', 'two', '71', 'deep', 'inner', '72', '73', 'fed', 'fed-not', 'null', 'a', '{"a": 1}']
+    const named = await db.tx(tx => namedElsewhere(tx, member, collection, ids))
+    assert.deepEqual([kind, ...[...named].toSorted()], [kind, ...['kept', 'text', 'key', 'one', 'two', '73', '{"a": 1}', ...(collection === 'teams' ? ['fed'] : [])].toSorted()])
   }
-  const ids = ['kept', 'mine', 'text', 'key', 'one', 'two', '71', 'deep', 'inner', '72', '73', 'fed', 'fed-not', 'null', 'a']
-  const named = async (collection: 'teams' | 'projects') => [...await db.tx(tx => namedElsewhere(tx, member, collection, [...ids, '{"a": 1}']))].toSorted()
-  const both = ['kept', 'text', 'key', 'one', 'two', '73', '{"a": 1}']
-  assert.deepEqual(await named('teams'), [...both, 'fed'].toSorted())
-  assert.deepEqual(await named('projects'), both.toSorted())
+})
+
+test('a list of teams or projects stops a new id only in the kinds that have one', async () => {
+  const kinds = ['documents', 'savedViews', 'orgViews', 'teams', 'projects', 'issues', 'storeValues', ...Object.values(LISTED_IN).flat()]
+  for (const isGone of [false, true]) {
+    const { account, member, add, stored } = await place()
+    for (const kind of kinds) {
+      const data = { title: 'Plan', owner: account, teams: [`t-${kind}`], projects: [`p-${kind}`] }
+      await add([kind, 'listing', isGone ? null : data])
+      await db.query(`insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, $2, 'listing', 'put', $3, 1, 'browser', $4, now())`, [account, kind, JSON.stringify(data), newId('mut')])
+    }
+    for (const collection of ['teams', 'projects'] as const) {
+      const idOf = (kind: string) => `${collection[0]}-${kind}`
+      const answers = await send(member, kinds.map(kind => change('put', collection, idOf(kind), collection === 'teams' ? team([member.person], 'invite') : project(null, [member.person]))))
+      const stops = (kind: string) => (LISTED_IN[collection] as readonly string[]).includes(kind)
+      assert.deepEqual(answers.map(refusedAs), kinds.map(kind => (stops(kind) ? 'not_found' : 'applied')))
+      for (const kind of kinds) assert.equal(!!(await stored(collection, idOf(kind))), !stops(kind))
+    }
+  }
 })
 
 test('a deleted record names what it held last, and an id that is not allowed stops only its own change', async () => {
