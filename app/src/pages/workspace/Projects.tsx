@@ -54,7 +54,8 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const documents = useStore(s => s.documents)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
+  const { me } = session
   const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: initiative || null, labels: [], description: '', resources: [], milestones: [], color: null })
   const [ms, setMs] = useState<MilestoneDraft | null>(null)
   const [error, setError] = useState(false)
@@ -136,7 +137,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             {flabels.length ? <span className="ws-pill-dots">{flabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span> : <Icon name="tag" />}
           </PickButton>
           <PickButton className={'ws-pchip' + (f.resources.length ? '' : ' noval')} width={280} search placeholder="Add a document…" label="Sources"
-            items={documents.filter(d => !d.sample && documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
+            items={documents.filter(d => !d.sample && documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: documentMark(d), checked: f.resources.includes(d.id), keepOpen: true, onSelect: () => set({ resources: toggle(f.resources, d.id) }) }))}>
             <Icon name="documents" />{f.resources.length ? `${f.resources.length} ${f.resources.length === 1 ? 'document' : 'documents'}` : 'Sources'}
           </PickButton>
         </div>
