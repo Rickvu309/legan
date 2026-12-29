@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
 import { createDb, DatabaseTimeout, migrate } from './index.ts'
-import { TEST_CONNECT_MS, testPlatform } from './testing/index.ts'
+import { TEST_CONNECT_MS, testPlatform, untilWaiting } from './testing/index.ts'
 
 const run = promisify(execFile)
 
@@ -143,4 +143,57 @@ test('a migration ends at one time for all its statements and tries, and keeps n
   await assert.rejects(migrate(platform.db, [{ name: 'slow', migrations: slow }], { endsAfterMs: 2000 }), error => error instanceof DatabaseTimeout && error.kind === 'query')
   assert.ok(performance.now() - began < 10_000)
   assert.equal((await platform.db.query("select 1 from pg_tables where tablename in ('a', 'before')")).rowCount, 0)
+})
+
+const counted = async (t: test.TestContext, files: Record<string, string>) => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  await platform.db.query('create sequence tries')
+  const folder = migrationsFolder({ '001_try.sql': "select nextval('tries'); create table before (n int);", ...files })
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const kept = async () => (await platform.db.query("select 1 from pg_tables where tablename = 'before'")).rowCount
+  const tries = async () => Number((await platform.db.query<{ n: string }>('select last_value as n from tries')).rows[0]?.n)
+  return { platform, notes: [{ name: 'notes', migrations: folder }], kept, tries }
+}
+
+const DEADLOCK = "do $$ begin raise exception 'deadlock detected' using errcode = '40P01'; end $$;"
+const isDeadlock = (error: unknown) => error instanceof Error && 'code' in error && error.code === '40P01'
+
+test('a migration that meets another transaction in the opposite order undoes its first try and succeeds on the next', async t => {
+  const { platform, notes, kept, tries } = await counted(t, { '002_one.sql': 'alter table one add column m int;', '003_two.sql': 'alter table two add column m int;' })
+  await platform.db.query('create table one (n int); create table two (n int)')
+  let migrating: Promise<string[]> | undefined
+  await platform.db.tx(async tx => {
+    await tx.query("set local deadlock_timeout = '20s'")
+    await tx.query('select n from two')
+    migrating = migrate(platform.db, notes, { pauseMs: 1500 })
+    migrating.catch(() => {})
+    await untilWaiting(platform, 1)
+    await tx.query('select n from one')
+  })
+  assert.equal(await kept(), 0)
+  assert.equal((await platform.db.query("select 1 from information_schema.columns where table_name = 'one' and column_name = 'm'")).rowCount, 0)
+  assert.equal(await tries(), 1)
+  assert.deepEqual((await migrating)?.slice(-3), ['notes/001_try.sql', 'notes/002_one.sql', 'notes/003_two.sql'])
+  assert.deepEqual([await tries(), await kept()], [2, 1])
+})
+
+test('a migration that ends in a deadlock every time is tried six times and keeps nothing', async t => {
+  const { platform, notes, kept, tries } = await counted(t, { '002_deadlock.sql': DEADLOCK })
+  await assert.rejects(migrate(platform.db, notes, { pauseMs: 1 }), isDeadlock)
+  assert.deepEqual([await tries(), await kept()], [6, 0])
+})
+
+test('the time limit ends a migration that ends in a deadlock every time', async t => {
+  const { platform, notes, kept, tries } = await counted(t, { '002_deadlock.sql': DEADLOCK })
+  const began = performance.now()
+  await assert.rejects(migrate(platform.db, notes, { endsAfterMs: 2000, pauseMs: 700 }), isDeadlock)
+  assert.ok(performance.now() - began < 2000)
+  assert.deepEqual([await tries(), await kept()], [2, 0])
+})
+
+test('a migration with an error of its own ends at once and is not tried again', async t => {
+  const { platform, notes, kept, tries } = await counted(t, { '002_wrong.sql': 'alter table nowhere add column m int;' })
+  await assert.rejects(migrate(platform.db, notes, { pauseMs: 1 }), { code: '42P01' })
+  assert.deepEqual([await tries(), await kept()], [1, 0])
 })
