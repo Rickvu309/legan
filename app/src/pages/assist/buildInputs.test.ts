@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildInputs, buildSends } from './buildInputs.ts'
+import { MOST_ADDED, buildInputs, buildSends, startInputs } from './buildInputs.ts'
 
 const asState = (fields: object) => fields as Parameters<typeof buildInputs>[0]
 
@@ -26,7 +26,7 @@ const state = asState({
 })
 
 test('Build sends the issue files and the documents of the issue and its project', () => {
-  assert.deepEqual(buildInputs(state, 'ADV-87'), { files: [{ fileId: 'f-data' }, { fileId: 'f-scan' }], sources: ['outline', 'voice', 'plan'] })
+  assert.deepEqual(buildInputs(state, 'ADV-87'), { files: [{ fileId: 'f-data', name: 'report-data.csv' }, { fileId: 'f-scan', name: 'signed.pdf' }], sources: ['outline', 'voice', 'plan'] })
 })
 
 test('the list before Build is built from the same inputs Build sends', () => {
@@ -57,4 +57,22 @@ test('a linked document whose team does not allow Legan is not sent', () => {
     documents: [...state.documents, doc('contract', 'Client contract', { team: 'legal', issue: null, project: null })],
   })
   assert.deepEqual(buildInputs(closed, 'ADV-87').sources, ['outline', 'voice', 'plan'])
+})
+
+test('a start that names no inputs carries the ones of its issue', () => {
+  assert.deepEqual(startInputs(state, 'ADV-87', {}), { ...buildInputs(state, 'ADV-87'), ofIssue: true })
+  assert.deepEqual(startInputs(state, null, {}), { files: [], sources: [], ofIssue: false })
+})
+
+test('a start that names its inputs carries those alone, also when it names an empty list', () => {
+  assert.deepEqual(startInputs(state, 'ADV-87', { sources: ['voice'] }), { files: [], sources: ['voice'], ofIssue: false })
+  assert.deepEqual(startInputs(state, 'ADV-87', { files: [{ fileId: 'f-reply' }] }), { files: [{ fileId: 'f-reply' }], sources: [], ofIssue: false })
+  assert.deepEqual(startInputs(state, 'ADV-87', { files: [], sources: [] }), { files: [], sources: [], ofIssue: false })
+})
+
+test('a project with more documents than one start can carry keeps the documents of the issue, in the order of the list', () => {
+  const many = Array.from({ length: MOST_ADDED + 5 }, (_, n) => doc(`plan-${n}`, `Plan ${n}`, { issue: null, project: 'report' }))
+  const { sources } = buildInputs(asState({ ...state, documents: [...many, ...state.documents] }), 'ADV-87')
+  assert.equal(sources.length, MOST_ADDED)
+  assert.deepEqual(sources, [...many.slice(0, MOST_ADDED - 1).map(d => d.id), 'outline'])
 })

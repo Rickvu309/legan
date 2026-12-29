@@ -29,6 +29,7 @@ import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll, unnumbered } from './saveBeforeRun.ts'
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
+import { MOST_ADDED, startInputs } from './buildInputs.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
 import { answerInput, backInBox, followUpInput, quotedFrom, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
@@ -84,7 +85,7 @@ type FactoryPlace = { record: string | null }
 
 type WorkTool = { id: string; template?: string }
 
-type RemoteStart = { quote?: QuoteSource | QuoteSource[] | undefined; tool: WorkTool | null; factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; touched: Touched | null; sources: string[]; files: unknown[] }
+type RemoteStart = { quote?: QuoteSource | QuoteSource[] | undefined; tool: WorkTool | null; factory: FactoryPlace | null; issue: Issue | null | undefined; ask: string | undefined; project: string | null; document: string | null; agent: AgentId | undefined; model: string | null; touched: Touched | null; sources: string[]; files: unknown[]; ofIssue: boolean }
 
 type WorkStart = {
   issue?: string | null | undefined
@@ -108,7 +109,7 @@ type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
 type FollowUpOptions = { quoted?: QuotedFrom[] | undefined; tool?: WorkTool | null | undefined; touched?: Touched | null | undefined; documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined; past?: string | undefined; instead?: string | undefined }
 
-type Added = { quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
+type Added = { quoted?: QuotedFrom[] | undefined; past?: string | undefined; instead?: string | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; ofIssue?: boolean | undefined; touched?: Touched | null | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -463,7 +464,6 @@ export function clearPending(id: string): void {
 export const caughtUp = (session: Pick<AgentSession, 'runs'>, pending: PendingStart | null | undefined): boolean => !(pending && inputOf(pending).requestId) || session.runs.some(r => r.requestId === inputOf(pending!).requestId)
 
 const MOST_TEXT = 100_000
-const MOST_ADDED = 50
 
 function tooMuch(first: StartInput, { message, files = [], sources = [] }: StartInput): string | null {
   if ((first.message?.length ?? 0) > MOST_TEXT) return 'Your first message is too long to send. Discard it and start again with a shorter one.'
@@ -687,13 +687,13 @@ function followUpTool(session: AgentSession, { ask, files, sources, tool, touche
   return true
 }
 
-function startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, factory, tool }: RemoteStart): string | null {
+function startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, ofIssue, factory, tool }: RemoteStart): string | null {
   const s = getState()
   const computer = startComputer(s)
   if (computer?.status !== 'online') return null
   const existing = issue && sessionOfIssue(s, issue.id)
   if (existing) {
-    if (!(tool ? followUpTool(existing, { ask: ask ?? '', files, sources, tool, touched }) : followUpRemote(existing, ask ?? '', undefined, null, { files, sources, touched }))) return null
+    if (!(tool ? followUpTool(existing, { ask: ask ?? '', files, sources, tool, touched }) : followUpRemote(existing, ask ?? '', undefined, null, { files, sources, ofIssue, touched }))) return null
     delegate(issue, existing.id)
     return existing.id
   }
@@ -759,13 +759,13 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const carried = { documentId, quoted: added.quoted, past: added.past ?? run?.id, ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), ...brought }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().then(sent => { toolTaken(input); return sent }).catch(nameFiles), added.instead)
   else {
-    const taken = keepInBox(session.id, brought)
-    void queue(session.id, input).then(sent => { if (sent) taken() })
+    const taken = added.ofIssue ? null : keepInBox(session.id, brought)
+    void queue(session.id, input).then(sent => { if (sent) taken?.() })
   }
   return true
 }
 
-export function startWork({ issue: issueId = null, prompt, quote, project = null, document = null, agent, model = null, touched = null, sources = [], files = [], connection = null, parent = null, factory = null, tool = null, toolDraft }: WorkStart = {}): string | null {
+export function startWork({ issue: issueId = null, prompt, quote, project = null, document = null, agent, model = null, touched = null, sources: givenSources, files: givenFiles, connection = null, parent = null, factory = null, tool = null, toolDraft }: WorkStart = {}): string | null {
   const s = getState()
   const issue = issueId ? s.issues.find(i => i.id === issueId) : null
   if (issueId && (!issue || !agentIssue(s, issue))) return null
@@ -774,7 +774,8 @@ export function startWork({ issue: issueId = null, prompt, quote, project = null
   const ask = prompt?.trim() || undefined
   if (tool && !canUseTools()) return null
   if (issue && toolDraft) saveDraft(toolDraftKey(issue.id), toolDraft)
-  if (tool || !available('localRunner')) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, factory, tool }) : null
+  const { sources, files, ofIssue } = startInputs(s, issue?.id ?? null, { sources: givenSources, files: givenFiles })
+  if (tool || !available('localRunner')) return issue || ask ? startRemote({ issue, ask, quote, project, document, agent, model, touched, sources, files, ofIssue, factory, tool }) : null
   let session = issue && sessionOfIssue(s, issue.id)
   if (!session) {
     if (!issue && !ask) return null
@@ -789,7 +790,7 @@ export function startWork({ issue: issueId = null, prompt, quote, project = null
     change(session.id, x => ({ ...x, document }))
   }
   if (issue) delegate(issue, session.id)
-  const attach = { files: files as string[], connection: s.connections.find(c => c.id === connection && c.status === 'connected')?.id }
+  const attach = { files: (files as (string | SentFile)[]).flatMap(file => (typeof file === 'string' ? file : file.name ?? [])), connection: s.connections.find(c => c.id === connection && c.status === 'connected')?.id }
   if (!isLive(latestRun(session))) begin(session.id, { ask, attach, agent })
   return session.id
 }

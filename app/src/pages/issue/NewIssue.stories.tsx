@@ -77,6 +77,20 @@ export const NewIssueCreateAndBuild: Story = {
   },
 }
 
+export const NewIssueBuildReadsItsProject: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, create and build reads the project’s documents',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('tab', { name: 'All issues' })
+    actions.newIssue!({ team: 'mkt', project: 'q1-launch', title: 'Draft the launch FAQ' })
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'More create options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Create issue & build/ }))
+    const id = (await screen.findByText(/^[A-Z]+-\d+ created$/)).textContent.split(' ')[0]!
+    await waitFor(() => expect(getState().agentSessions.find(session => session.issue === id)?.sources).toEqual(expect.arrayContaining(['q1-brief', 'customer-notes', 'review-notes'])))
+  },
+}
+
 export const NewIssueMoreActions: Story = {
   ...page('/team/mkt/issues'),
   name: 'New issue, more actions',
