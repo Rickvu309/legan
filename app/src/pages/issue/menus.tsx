@@ -67,7 +67,7 @@ export function deleteIssues(ids: readonly string[], then: Deleted): void {
     title: one ? `Delete ${ids[0]}?` : `Delete ${ids.length} issues?`,
     body: one ? 'Legan is working on this issue. Deleting it stops the work.' : `Legan is working on ${busy === ids.length ? 'all' : busy} of them. Deleting them stops the work.`,
     confirm: 'Stop and delete',
-    danger: true,
+    tone: 'danger',
     afterFailure: { retry: 'Try again', anyway: 'Delete anyway' },
     onConfirm: () => Promise.all(ids.map(stopIssueWork)),
   }).then(confirmed => { if (confirmed) removeIssues(ids, then) })

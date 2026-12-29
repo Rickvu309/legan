@@ -13,7 +13,7 @@ import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
 import { keptHere, type AnySlide } from './anySlide.ts'
 import { versionsOf } from './deckSlides.ts'
-import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle, type HistoryEntry as Row } from './historyRows.ts'
+import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, rowOf, versionName, versionTitle, type HistoryEntry as Row } from './historyRows.ts'
 import { diffSlides } from './runChanges.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
@@ -122,8 +122,9 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const chosen = useRef<HTMLButtonElement>(null)
   const saysId = useId()
   const current = newestApplied(versions)?.n
-  const rev = versions.find(v => v.n === selected) || versions.find(v => v.n === current) || versions[0]
-  const gone = selected !== null && !!rev && rev.n !== selected
+  const found = rowOf(versions, selected)
+  const rev = found || versions.find(v => v.n === current) || versions[0]
+  const gone = selected !== null && !!rev && !found
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local, kind)
   const before = useBody(doc, prev, local, kind)
@@ -229,6 +230,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
+                  {row.number && <span><span className="sr-only">, </span>{row.number}</span>}
                   {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
                 </span>
                 {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author as string | undefined} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}

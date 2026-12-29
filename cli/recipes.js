@@ -145,7 +145,7 @@ export function DetailInspector({ item, meId, onPatch, onComment, onDelete }) {
     title: 'Delete “' + item.title + '”?',
     body: 'The record and its activity are removed for everyone.',
     confirm: 'Delete record',
-    danger: true,
+    tone: 'danger',
     onConfirm: async () => { await onDelete(item.id); toast('Record deleted') },
   })
 
@@ -222,7 +222,7 @@ export function RecordRow({ item, onOpen, onEdit, onDelete }) {
         { id: 'delete', label: 'Delete', icon: 'trash', danger: true, onSelect: () => confirmDialog({
           title: 'Delete “' + item.title + '”?',
           confirm: 'Delete',
-          danger: true,
+          tone: 'danger',
           onConfirm: () => { onDelete(item); toast('Deleted ' + item.title) },
         }) },
       ]} />
@@ -306,7 +306,7 @@ export async function confirmDelete({ item, onRemove, onRestore }) {
     title: 'Delete “' + item.name + '”?',
     body: 'This removes ' + item.name + ' from the workspace. You can undo right after.',
     confirm: 'Delete',
-    danger: true,
+    tone: 'danger',
     onConfirm: () => onRemove(item.id),
   })
   if (!deleted) return
@@ -319,7 +319,7 @@ export async function confirmDelete({ item, onRemove, onRestore }) {
     ],
     layoutRules: [
       'Use confirmDialog instead of a Dialog with hand-made Cancel and confirm buttons.',
-      'Set danger for destructive actions: the confirm button turns red and focus starts on Cancel.',
+      'Set tone to "danger" for destructive actions. The confirm button turns red and focus starts on Cancel.',
       'Return a promise from onConfirm to keep the dialog open with a pending button until it settles; a rejection shows its message.',
       'Name the action on the confirm button, such as Delete template, and pair a restorable deletion with an Undo toast.',
     ],

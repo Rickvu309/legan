@@ -12,7 +12,6 @@ import { openLink } from './links.ts'
 import { StillPicture } from './PictureBlock.tsx'
 import { blockRuns, sliceRuns, textOf, type Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
-import { useScrollCue } from './tableScroll.ts'
 
 type Row =
   | { state: 'same'; item: Block }
@@ -96,12 +95,11 @@ function drawnOf(rows: readonly Row[], { active, onPick, aside }: ChangedTextPro
 }
 
 function TableText({ block, before, state, mark, aside }: Drawn & { block: Table }) {
-  const [cue, more] = useScrollCue()
   const runs = cellRuns(block), old = before?.type === 'table' ? cellRuns(before) : null
   const numeric = numericColumns(block.rows)
   return (
     <div className="ed-table-wrap ed-node" {...mark}>
-      <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
+      <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: (block.rows[0]?.length ?? 1) * 91 }}>
           <tbody>
             {block.rows.map((row, r) => (

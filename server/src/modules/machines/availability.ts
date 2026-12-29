@@ -108,6 +108,12 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (there) return blocked(there)
   if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there.`))
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
+  if (elsewhere && account.agent === 'claude' && computer.commands !== false) {
+    const edits = `With the account on ${accountComputer.name}, Claude Code can edit files but can’t run commands.`
+    const checks = computer.repos?.find(repo => repo.key === repository)?.checks.length
+    const status = computer.commands === null ? warningFor(computer, computer) : checks ? `Legan still runs your checks on ${computer.name}.` : null
+    return { block: null, warning: status ? `${edits} ${status}` : edits }
+  }
   return { block: null, warning: warningFor(computer, accountComputer) }
 }
 

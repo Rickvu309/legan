@@ -6,6 +6,8 @@ import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
 import { CutText } from '../Tooltip/Tooltip.tsx'
+import { exitGhost } from '../exit.ts'
+import { DURATION, EASE } from '../../foundations/motion.ts'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -83,6 +85,32 @@ interface OpenSub {
   el: HTMLElement
 }
 
+interface Leaving {
+  layer: HTMLElement
+  pop: HTMLElement
+  dir: 1 | -1
+}
+
+const SLIDE = 24
+const aside = (dir: number) => ({ opacity: 0, transform: `translateX(${dir * SLIDE}px)` })
+const inPlace = { opacity: 1, transform: 'none' }
+
+function leave(stage: HTMLElement | null, dir: 1 | -1): Leaving | null {
+  const pop = stage?.closest<HTMLElement>('.popover')
+  if (!stage || !pop) return null
+  const layer = document.createElement('div')
+  layer.className = 'menu-leaving'
+  const top = stage.offsetTop - pop.scrollTop
+  const ghost = exitGhost(stage, [[null, [inPlace, aside(-dir)]]], DURATION.base, {
+    place: copy => {
+      Object.assign(copy.style, { position: 'absolute', top: `${top}px`, width: `${stage.offsetWidth}px` })
+      layer.append(copy)
+      pop.append(layer)
+    },
+  })
+  return ghost ? { layer, pop, dir } : null
+}
+
 const KEYS: Record<string, string> = { '⌫': 'Backspace', '↵': 'Enter' }
 function matchesShortcut(shortcut: MenuShortcut, e: KeyboardEvent): boolean {
   const steps = shortcutSteps(shortcut)
@@ -116,6 +144,9 @@ export function Menu({
   const [index, setIndex] = useState<number | null | undefined>(null)
   const [sub, setSub] = useState<OpenSub | null>(null)
   const [drill, setDrill] = useState<number | null>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const leaving = useRef<Leaving | null>(null)
+  const untouched = useRef(!!back)
   const [offset, setOffset] = useState<number>()
   const intent = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(intent.current), [])
@@ -167,6 +198,25 @@ export function Menu({
     if (first) setOffset(first.offsetTop)
   }, [parent, inline])
 
+  const swap = (next: number | null, dir: 1 | -1) => {
+    leaving.current = leave(stage.current, dir)
+    untouched.current = true
+    setDrill(next)
+  }
+  useLayoutEffect(() => {
+    const from = leaving.current
+    leaving.current = null
+    if (!from) return
+    from.layer.style.top = `${from.pop.scrollTop}px`
+    const enter = stage.current?.animate([aside(from.dir), inPlace], { duration: DURATION.base, easing: EASE.out })
+    const end = () => {
+      from.layer.remove()
+      enter?.cancel()
+    }
+    enter?.finished.then(end, () => {})
+    return end
+  }, [drill])
+
   const waiting = useRef(0)
   useEffect(() => () => { waiting.current++ }, [])
   const move = (i: number | undefined, pointer = false) => {
@@ -179,7 +229,7 @@ export function Menu({
     const el = document.getElementById(id + '-' + i)
     if (!el || !list[i]?.submenu || list[i].disabled) return
     const ticket = ++waiting.current
-    const moving = el.closest('.popover')?.getAnimations?.().filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity) ?? []
+    const moving = [el.closest('.popover'), stage.current].flatMap(box => box?.getAnimations?.() ?? []).filter(a => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity)
     if (moving.length) {
       Promise.all(moving.map(a => a.finished.catch(() => {}))).then(() => {
         if (waiting.current === ticket && el.isConnected) openSub(i, hover)
@@ -191,7 +241,7 @@ export function Menu({
     if (inline || row.right + need <= innerWidth - 8 || row.left - need >= 8) return setSub({ i, el })
     if (hover) return
     setSub(null)
-    setDrill(i)
+    swap(i, 1)
   }
   const choose = (i: number | undefined) => {
     if (i == null || !enabled.includes(i)) return
@@ -199,6 +249,11 @@ export function Menu({
     if (item.submenu) return openSub(i)
     item.onSelect?.()
     if (!item.keepOpen) onComplete?.()
+  }
+  const press = (i: number, clicks: number) => {
+    if (clicks > 1 && untouched.current) return
+    untouched.current = false
+    choose(i)
   }
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest('.menu-around button')) return
@@ -273,7 +328,7 @@ export function Menu({
               if (sub && !inline) intent.current = setTimeout(enter, 150)
               else enter()
             }}
-            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
+            onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={e => press(i, e.detail)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
             {typeof it.label === 'string' ? <CutText className={'menu-item-label' + (oneLine ? '' : ' wraps')}>{it.label}</CutText> : <span className="menu-item-label">{it.label}</span>}
@@ -298,15 +353,16 @@ export function Menu({
   const level = drill != null && list[drill]?.submenu ? list[drill] : null
   const shownLevel = level ? (
     <Menu key={'level-' + drill} back={{ label: level.label, menu: name }} label={nameOf(level)} onComplete={onComplete}
-      onClose={() => { setDrill(null); setIndex(drill) }} items={level.submenu}
+      onClose={() => { swap(null, -1); setIndex(drill) }} items={level.submenu}
       width={level.submenuWidth || 184} search={level.submenuSearch} {...level.submenuProps} />
   ) : content
-  if (back) return shownLevel
+  const staged = <div className="menu-stage" ref={stage}>{shownLevel}</div>
+  if (back) return staged
   return (
     <Popover anchor={anchor} onClose={onClose} align={align} side={side} gap={gap} offset={offset}
       style={fit(level ? Math.max(width ?? 0, level.submenuWidth || 184) : width, room, opened)}
       className={'menu-popup' + (parent ? ' menu-flyout' : '') + (className ? ' ' + className : '')} role="presentation">
-      {shownLevel}
+      {staged}
     </Popover>
   )
 }
