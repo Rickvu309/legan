@@ -1539,6 +1539,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (stopped || signedOut) return
     setStatus('connecting')
     const delay = backoff(streamFailures++)
+    const shown = new Promise<void>(resolve => { reconnectNow = resolve })
     if (streamFailures % 4 === 0) {
       try {
         const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
@@ -1546,7 +1547,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       } catch {}
     }
     if (stopped || signedOut) return
-    await waitForRetry(delay, new Promise(resolve => { reconnectNow = resolve }))
+    await waitForRetry(delay, shown)
     reconnectNow = null
     connect()
   }

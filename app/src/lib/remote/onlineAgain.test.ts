@@ -27,10 +27,12 @@ async function openOffline(t: TestContext, signedOut = false) {
   const looks = new Set<() => void>()
   const state: Data = { documents: [] }
   let at = 1_000_000
+  let asked: Promise<void> | null = null
   const client = createClient({
     store: { getState: () => state, update: patch => Object.assign(state, patch), subscribe: () => () => {} },
     cache: { read: async () => ({ seq: 7, records: [record], numbers: {} }), write() {} },
     fetch: async url => {
+      if (asked && url.endsWith('/auth/session')) await asked
       if (signedOut && url.endsWith('/auth/session')) return { status: 401, ok: false, json: async () => ({}) }
       throw new TypeError('offline')
     },
@@ -82,6 +84,11 @@ async function openOffline(t: TestContext, signedOut = false) {
   const online = () => { for (const fn of listeners) fn() }
   const show = () => { for (const fn of looks) fn() }
   const pass = (ms: number) => { at += ms }
+  const holdSession = () => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    asked = promise
+    return resolve
+  }
   const expire = () => { for (const resolve of timers.splice(0)) resolve() }
   const finish = async () => {
     assert.deepEqual(sent, [])
@@ -93,7 +100,7 @@ async function openOffline(t: TestContext, signedOut = false) {
     assert.equal(entries.size, 0)
     assert.equal(listeners.size, 0)
   }
-  return { client, streams, waits, listeners, online, show, pass, expire, finish, sent }
+  return { client, streams, waits, listeners, online, show, pass, holdSession, expire, finish, sent }
 }
 
 test('a page opened offline sends its kept text once as soon as the stream catches up', async t => {
@@ -269,4 +276,32 @@ test('a tab shown just before its page is closed opens nothing', async t => {
   await setImmediate()
   assert.equal(page.streams.length, 0)
   assert.equal(page.listeners.size, 0)
+})
+
+test('a tab shown while the page asks whether it is still logged in makes one try as soon as the answer is there', async t => {
+  const page = await openOffline(t)
+  const answer = page.holdSession()
+  for (let i = 0; i < 3; i++) {
+    page.show()
+    await setImmediate()
+    page.streams[i]!.fail()
+    await setImmediate()
+  }
+  assert.deepEqual(page.waits, [500, 1000, 2000], 'the fourth wait has not begun')
+  page.show()
+  page.show()
+  await setImmediate()
+  assert.equal(page.streams.length, 3)
+  answer()
+  await setImmediate()
+  assert.deepEqual(page.waits, [500, 1000, 2000, 4000])
+  assert.equal(page.streams.length, 4)
+  page.streams[3]!.fail()
+  await setImmediate()
+  assert.deepEqual(page.waits, [500, 1000, 2000, 4000, 8000])
+  assert.equal(page.streams.length, 4, 'the next wait is not cut short')
+  page.expire()
+  await setImmediate()
+  assert.equal(page.streams.length, 5)
+  await page.finish()
 })
