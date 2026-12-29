@@ -514,3 +514,11 @@ test('the same kind of refusal at the next check writes nothing again', async ()
     assert.deepEqual([(await t.delivery())?.unseen, await t.writes()], [before, written])
   }
 })
+
+test('the hourly limit in GitHub’s own words is named, and gives way, like the computer’s sentence for it', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 1.")
+  assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
+  await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
+  assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
+})
