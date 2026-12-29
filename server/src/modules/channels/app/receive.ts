@@ -29,8 +29,8 @@ export async function receiveApp(platform: Platform, conversation: BotHandle, st
   const words = said.answer ? null : newIn(typed)
   const isEmpty = !words && !files.length
   const text = isEmpty ? typed : words ?? typed
-  const first = files.length || words !== null ? 'work' : said.answer ? 'turn' : await conversation.route(accountId, text)
-  const writtenAt = said.seen && (await conversation.shownAt(accountId, said.seen))
+  const writtenAt = (said.seen && (await conversation.shownAt(accountId, said.seen))) || null
+  const first = files.length || words !== null ? 'work' : said.answer ? 'turn' : await conversation.route(accountId, text, [], { channel: 'app', writtenAt })
   const payload: AppPayload = { id: said.id, text, files }
   return platform.db.tx(async tx => {
     await conversation.lock(tx, accountId)
@@ -45,7 +45,7 @@ export async function receiveApp(platform: Platform, conversation: BotHandle, st
       { ...appHeard(payload), origin: appOrigin(payload) },
     )
     if (result.stored && asks === 'asks') await conversation.say(tx, accountId, result.id, ASKS_FOR_REQUEST)
-    if (result.stored && !isBare) await conversation.hear(tx, accountId, result.id, route, writtenAt || null, said.answer)
+    if (result.stored && !isBare) await conversation.hear(tx, accountId, result.id, route, writtenAt, said.answer)
     return result
   })
 }

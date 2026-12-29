@@ -77,7 +77,7 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
     }
   }
 
-  if (route === 'command') return { decision: { status: 'processed', reason: null, accountId, kind: 'command', continuesItemId: null } }
+  if (route === 'command' || route === 'stop_told') return { decision: { status: 'processed', reason: null, accountId, kind: 'command', continuesItemId: null } }
   if (route === 'question') return { decision: { status: 'processed', reason: null, accountId, kind: message.kind, continuesItemId: null } }
 
   const isNew = message.kind === 'new' || (message.kind === 'document' && message.isNew === true)
@@ -130,7 +130,7 @@ export async function receiveTelegram(platform: Platform, conversation: BotHandl
   const heard = telegramHeard(payload)
   const typed = m && origin === 'own' && isOwner(hook, m) && (message?.kind === 'text' || message?.kind === 'reply') ? message.text : null
   const writtenAt = m?.date ? new Date(m.date * 1000) : null
-  const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed, m && message?.kind === 'reply' ? [telegramRef(hook.botId, m.chat.id, message.repliedMessageId)] : [])
+  const route = typed === null ? 'work' : await conversation.route(hook.accountId, typed, m && message?.kind === 'reply' ? [telegramRef(hook.botId, m.chat.id, message.repliedMessageId)] : [], { channel: 'telegram', writtenAt })
   return platform.db.tx(async tx => {
     if (m && isOwner(hook, m)) await conversation.lock(tx, hook.accountId)
     const { decision, effect } = await decide(tx, platform, conversation, hook, update, message, route)

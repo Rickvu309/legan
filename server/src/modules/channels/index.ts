@@ -30,6 +30,7 @@ import { createSendKit, createSender } from './send.ts'
 import { removeRawFile } from './forget.ts'
 import { INBOUND_NOTIFY, RAW_FILE_TOPIC, SETTLED_TOPIC, WAITING_TOPIC, type RawFile } from './store.ts'
 import { createSteps, NEXT_TOPIC, type NextStep } from './steps.ts'
+import { createStoppable } from './stoppable.ts'
 import { createBots, type Bots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { answerInChat } from './telegram/say.ts'
 import { tellPeople } from './tell.ts'
@@ -100,6 +101,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     answerInChat(platform, bots, conversation, kit)
     tellPeople(platform, kinds, conversation)
     joinConversation({ platform, conversation, channels: kinds, sender, steps, work, records, docs: use(documents), accounts, replies })
+    conversation.connect({ canStop: createStoppable(platform, work, kinds.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))) })
 
     const processNext = async (): Promise<boolean> => {
       const claim = await queue.claimNextInbound()

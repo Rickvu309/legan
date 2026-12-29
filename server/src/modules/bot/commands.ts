@@ -1,4 +1,5 @@
-import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Queryable, Tx } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
@@ -29,8 +30,33 @@ export function commandIn(text: string): Command | null {
   const [, name, rest] = /^\/(now|stop|pause)(?:@\w+)?(?:\s+(\S[\s\S]*))?$/i.exec(text.trim()) ?? []
   if (!name) return null
   const command = { name: name.toLowerCase() as Command['name'], rest: rest?.trim().toLowerCase() ?? '' }
+  if (command.name === 'stop') return meansStop(command.rest) ? command : null
   return command.rest && command.name !== 'pause' ? null : command
 }
+
+const AFTER_STOP = new Set(['please', 'now', 'it', 'this', 'that', 'all', 'everything', 'work', 'đi', 'nhé', 'ngay', 'lại', 'hết'])
+const POINTS_AT_ONE = new Set(['it', 'this', 'that'])
+const MOST_AFTER_STOP = 3
+const STOP_ALONE = new Set(['stop', 'stop please', 'stop it', 'dừng', 'dừng lại'])
+
+const wordsIn = (text: string): string[] => nfc(text).toLowerCase().split(/[\s,.!]+/).filter(Boolean)
+
+function meansStop(rest: string): boolean {
+  const words = wordsIn(rest)
+  return words.length <= MOST_AFTER_STOP && words.every(word => AFTER_STOP.has(word))
+}
+
+export const stopsOne = ({ name, rest }: Command): boolean => name === 'stop' && wordsIn(rest).some(word => POINTS_AT_ONE.has(word))
+
+export const isStopAlone = (text: string): boolean => STOP_ALONE.has(wordsIn(text).join(' '))
+
+export const WHAT_STOP_DOES = 'I haven’t stopped anything. Send /stop to stop my answer, the work you started here and your waiting messages. To stop one piece of work, open it in Legan.'
+
+export const isAnswering = async (db: Queryable, accountId: AccountId, now: Date): Promise<boolean> => (await db.query(
+  `select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running')
+   union all select 1 from bot_entries where account_id = $1 and kind = 'question' and reason = 'step' and answered_at is null and expires_at > $2 limit 1`,
+  [accountId, now],
+)).rowCount > 0
 
 const PAUSES: Record<string, { wanted: Pause; said: string }> = {
   '': { wanted: 'until_on', said: 'No notices until you send /pause off. I still answer you here.' },
