@@ -811,7 +811,7 @@ export const ComputerGrokWithApiKey: Story = {
 }
 
 const grokSignIn = (whose: 'team' | 'unclear'): AgentAccount => ({
-  ...account('acc_grok', ID), agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'unknown', whose,
+  ...account('acc_grok', ID), agent: 'grok', method: 'grok.com', plan: null, label: 'm•••@e•••.com', state: 'unknown', whose,
 })
 
 export const ComputerGrokPersonalSignIn: Story = {
