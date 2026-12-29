@@ -20,8 +20,7 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
   const others = (item: { issue?: string | null }): boolean => !belongs(item)
   const children = new Set(state.issues.filter(i => i.parent === id).map(i => i.id))
   const feed = state.activity[id]
-  const activity = { ...state.activity }
-  delete activity[id]
+  const { [id]: _said, ...activity } = state.activity
   const alone = !state.workspace?.isShared
   const removed = {
     favorites: state.favorites.filter(favorite),
@@ -34,8 +33,8 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
     retiredIssues: [...(state.retiredIssues || []), id],
     issues: state.issues.filter(i => i.id !== id).map(i => children.has(i.id) ? { ...i, parent: null } : i),
     favorites: state.favorites.filter(f => !favorite(f)),
-    activity,
     ...(alone ? {
+      activity,
       runs: state.runs.filter(others),
       agentSessions: state.agentSessions.filter(others),
       ...queues(state.inbox.filter(others), state.reviews.filter(others)),
@@ -47,8 +46,8 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
       retiredIssues: s.retiredIssues.filter(x => x !== id),
       issues: [issue, ...s.issues.map(i => children.has(i.id) && !i.parent ? { ...i, parent: id } : i)],
       favorites: [...s.favorites, ...removed.favorites],
-      activity: feed ? { ...s.activity, [id]: feed } : s.activity,
       ...(alone ? {
+        activity: feed ? { ...s.activity, [id]: feed } : s.activity,
         runs: [...removed.runs, ...s.runs],
         agentSessions: [...removed.agentSessions, ...s.agentSessions],
         ...queues([...removed.inbox, ...s.inbox], [...removed.reviews, ...s.reviews]),
