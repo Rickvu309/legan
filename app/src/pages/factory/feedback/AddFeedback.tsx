@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, Tooltip, openDialog, toast, useCut } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
+import { decodeImport } from '../../../lib/importText/importText.ts'
 import type { DraftKey } from '../kit/edits.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
@@ -101,7 +102,14 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
   const readFile = async (file: File | undefined) => {
     if (!file) return
     if (file.size > MAX_FILE) return setProblem('This file is over 5 MB. Split it in parts.')
-    setPasted(await file.text())
+    let content
+    try {
+      content = decodeImport(new Uint8Array(await file.arrayBuffer()))
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+      return
+    }
+    setPasted(content)
     setProblem('')
   }
 

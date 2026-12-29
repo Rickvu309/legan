@@ -11,6 +11,7 @@ dependencies:
   - app/src/lib/firstPick
   - app/src/lib/hubs
   - app/src/lib/names
+  - app/src/lib/importText
   - app/src/lib/docs
   - app/src/lib/remote
   - app/src/lib/remote#testing
