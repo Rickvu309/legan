@@ -166,8 +166,9 @@ export function stepLabels({ file, short }) {
   }
 }
 
+const GONE_HERE = /^(?:Error: )?Session does not exist locally\b/m
 export const conversationGone = (sessionId, text) => !!sessionId
-  && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words))
+  && (GONE_HERE.test(text) || [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`, `No session found with ID: ${sessionId}`].some(words => text.includes(words)))
 
 export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd
