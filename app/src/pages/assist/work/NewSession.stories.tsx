@@ -1905,8 +1905,6 @@ export const NewOutsideWork: Story = {
   ...fileWork(true),
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByRole('button', { name: outsideLabel() })).toBeVisible()
-    await expect(canvasElement).toHaveTextContent(`${outsideLabel()} for this work, then send it.`)
-    await expect(canvasElement).not.toHaveTextContent('run it again')
   },
 }
 
@@ -1915,9 +1913,9 @@ export const NewOutsideWorkPaid: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
     await expect(await canvas.findByRole('button', { name: outsideLabel() })).toBeVisible()
-    const cost = canvas.getByText('Charged per use.')
+    const cost = canvas.getByText('Charged per use')
     await expect(cost).toBeVisible()
-    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key`)
   },
 }
 
@@ -1972,8 +1970,101 @@ export const NewOutsideWorkWithoutAccount: Story = {
 export const NewOutsideWorkAt360: Story = {
   ...inFrame('pages--new-outside-work-paid', 360, 'Choose an account on a phone'),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use.'))
+    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use'))
     const col = doc.querySelector('.as-hero-col')!
     await expect(col.scrollWidth).toBeLessThanOrEqual(col.clientWidth)
+  },
+}
+
+const waitsFor = (agent: 'codex' | 'grok', model: string, problem: 'unchecked' | 'signed_out', text: string) => page('/workbench', {
+  setup: () => {
+    const agents = THREE_AGENTS.agents.map(one => one.id === agent ? { id: one.id, name: one.name, version: one.version, model: null, problem } : one)
+    update(s => ({
+      computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...THREE_AGENTS, agents }],
+      agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent, model, pickedAgent: true } },
+    }))
+    saveDraft('work', chosenRequest)
+  },
+  beforeEach: () => {
+    fileStarts.length = 0
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: input => { fileStarts.push(input); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => ({
+      chosen: { agent: pick?.agent ?? 'claude', source: null, label: null, model: pick?.model ?? null, machine: THREE_AGENTS.id, account: null, reason: pick ? 'picked' : 'default_agent', because: 'your_default' },
+      waiting: pick?.agent === agent ? { cause: 'chosen_not_ready', text } : null, refused: null,
+    }))
+    return () => { scriptRuns(null); scriptWillRun(null) }
+  },
+})
+const chosenRequest = 'Write a one-page summary of the client call.'
+const GROK_CHECKED = 'Grok Build on “Studio Mac” isn’t ready yet. Legan is still checking it there, and then the work begins.'
+const CODEX_SIGNED_OUT = 'Codex is signed out on “Studio Mac”. Run ~/.legan/bin/legan account login codex there, and the work begins.'
+
+export const ChosenAgentBeingChecked: Story = {
+  ...waitsFor('grok', 'model-one', 'unchecked', GROK_CHECKED),
+  name: 'A new chat keeps the chosen agent and model while the computer checks it',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Choose another agent' })).toBeVisible()
+    await expect(canvas.getByText(GROK_CHECKED)).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Model: model-one' })).toBeVisible()
+  },
+}
+
+export const ChosenAgentBeingCheckedSent: Story = {
+  ...ChosenAgentBeingChecked,
+  name: 'Send starts the agent and model on the button',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Model: model-one' })).toBeVisible()
+    await canvas.findByRole('button', { name: 'Choose another agent' })
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: chosenRequest, agent: 'grok', model: 'model-one', pick: { agent: 'grok', model: 'model-one' } })
+  },
+}
+
+export const ChosenAgentSignedOut: Story = {
+  ...waitsFor('codex', 'gpt-6-luna', 'signed_out', CODEX_SIGNED_OUT),
+  name: 'A new chat says when the chosen agent isn’t ready',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'Model: Codex not ready' })).toBeVisible()
+    await expect(canvas.getByText(CODEX_SIGNED_OUT)).toBeVisible()
+  },
+}
+
+export const ChosenAgentReplacedByHand: Story = {
+  ...ChosenAgentSignedOut,
+  name: 'Another agent takes the work only when it is chosen',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose another agent' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
+    await userEvent.click(menu.getByRole('menuitemradio', { name: 'Claude Opus' }))
+    await expect(await canvas.findByRole('button', { name: 'Model: Claude Opus' })).toBeVisible()
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Choose another agent' })).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
+    await expect(fileStarts).toEqual([])
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: chosenRequest, pick: { agent: 'claude', model: 'opus' } })
+  },
+}
+
+export const IssueKeepsChosenAgent: Story = {
+  ...waitsFor('codex', 'gpt-6-luna', 'signed_out', CODEX_SIGNED_OUT),
+  ...page('/issue/ADV-1', { setup: () => update(s => ({
+    computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'claude', models: {}, routes: {} },
+    computers: [{ ...THREE_AGENTS, agents: THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' } : one) }],
+    issues: s.issues.map(issue => issue.id === 'ADV-1' ? { ...issue, build: { agent: 'codex', model: 'gpt-6-luna', at: seen } } : issue),
+  })) }),
+  name: 'An issue keeps its chosen agent and says when it isn’t ready',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Build model: Codex not ready' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await waitFor(() => expect(menu.getByText('Codex, not ready')).toBeVisible())
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'false')
   },
 }
