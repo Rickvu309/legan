@@ -58,14 +58,15 @@ function placeOf({ groups, size }: Row, columns: readonly Column[]): { places: {
   let beside = false
   let clear = true
   for (const group of groups) {
-    const touched = columns.flatMap((column, index) => (group.left < column.right && group.right > column.left ? [index] : []))
-    const fitting = columns.flatMap(({ at, edges }, column) => {
+    const close = columns.flatMap((column, index) => (column.left <= group.right + size && column.right >= group.left - size ? [{ column, index }] : []))
+    const touched = close.filter(({ column }) => group.left < column.right && group.right > column.left)
+    const fitting = close.flatMap(({ column: { at, edges }, index }) => {
       const same = edges.filter(edge => Math.abs(group[edge] - at[edge]) <= SLACK * size)
-      return same.length ? [{ column, edges: same }] : []
+      return same.length ? [{ column: index, edges: same }] : []
     })
     const [fit] = fitting
     if (!touched.length && !fit) beside = true
-    if (!fit || fitting.length > 1 || touched.some(index => index !== fit.column) || places.some(place => place.column >= fit.column)) clear = false
+    if (!fit || fitting.length > 1 || touched.some(({ index }) => index !== fit.column) || places.some(place => place.column >= fit.column)) clear = false
     else places.push(fit)
   }
   return { places: clear ? places : null, beside }
