@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { ONLY_STARTER, branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, buildsYourself, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -142,4 +142,14 @@ test('a reason that comes without its text, and a word that this page does not k
     assert.doesNotMatch(title + text, /undefined|null/, String(reason))
   }
   for (const reason of ['a_later_word', 'constructor']) assert.equal(unseenWords({ reason } as unknown as Parameters<typeof unseenWords>[0], place).text, 'Choose Check GitHub to try again.', reason)
+})
+
+test('a colleague is told to build again only where a new build is allowed, and in doubt only who can deliver', () => {
+  const [order, reader] = [{ stage: 'delivery_failed', archivedAt: null }, { role: 'Member', computers: 1, open: true }] as const
+  const may = (more: object = {}, who: object = {}, state?: 'open' | 'closed') => buildsYourself({ ...order, ...more }, state && { state }, { ...reader, ...who })
+  assert.deepEqual([may(), may({}, { role: 'Owner' }), may({}, {}, 'closed')], [true, true, true])
+  assert.deepEqual([may({}, { role: 'Guest' }), may({}, { role: undefined }), may({}, { computers: 0 }), may({}, { open: false }), may({}, {}, 'open'), may({ archivedAt: '2027-01-13T09:00:00.000Z' })], Array(6).fill(false))
+  for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
+  const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
+  assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])
 })

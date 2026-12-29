@@ -1,4 +1,4 @@
-import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery } from '../../../../../shared/index.ts'
+import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 
@@ -27,6 +27,13 @@ type Closing = Pick<PullRequest, 'number' | 'state' | 'lost'>
 export type PullTrouble = { title: string; text: string[]; tone: 'pending' | 'error'; check: boolean }
 
 export const ONLY_STARTER = 'Only the person who started this build can deliver it or check GitHub from here.'
+
+const BUILD_YOURSELF = 'You can build this work order again on your own computer.'
+
+type Reader = { role: string | undefined; computers: number; open: boolean }
+
+export const buildsYourself = ({ stage, archivedAt }: Pick<WorkOrder, 'stage' | 'archivedAt'>, pull: Pick<PullRequest, 'state'> | null | undefined, { role, computers, open }: Reader): boolean =>
+  stage === 'delivery_failed' && !archivedAt && pull?.state !== 'open' && open && computers > 0 && !!role && role !== 'Guest'
 
 export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
 
@@ -118,8 +125,8 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   runner_restarted: ({ computer }) => ({ title: `${computer} restarted during the delivery`, text: NOT_KNOWN, act: 'deliver' }),
 }
 
-export function failureWords({ reason, error, pullRequest }: Failure, place: Place, delivers = true): FailureWords {
-  if (!delivers) return { title: 'Delivery didn’t finish', text: ONLY_STARTER, act: 'none' }
+export function failureWords({ reason, error, pullRequest }: Failure, place: Place, delivers = true, builds = false): FailureWords {
+  if (!delivers) return { title: 'Delivery didn’t finish', text: joined(ONLY_STARTER, builds ? BUILD_YOURSELF : ''), act: builds ? 'build' : 'none' }
   const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
   return known?.(place, error, pullRequest) ?? { title: 'Delivery didn’t finish', text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
 }

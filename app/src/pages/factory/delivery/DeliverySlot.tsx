@@ -13,8 +13,9 @@ import { revisionPath } from '../work-orders/links.ts'
 import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { checkState, ENDED_BADLY } from './askIds.ts'
+import { useBuildAnswer } from '../target/mayBuild.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
-import { failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
+import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
 import './delivery.css'
@@ -32,7 +33,7 @@ export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { b
       {late}
       {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} delivers={mayDeliver(attempt)} />}
       {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} delivers={mayDeliver(attempt)} />}
-      {delivery && order.stage === 'delivery_failed' && !late && <Failure delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
+      {delivery && order.stage === 'delivery_failed' && !late && <Failure order={order} delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
         <Callout tone="error" size="sm" title="These changes contain what looks like a key">
           <p>Delivering them publishes the real one on GitHub. If it’s a real key, replace it with a new one before you deliver, or cancel this work order.</p>
@@ -113,10 +114,14 @@ function Late({ delivery, pullRequest, stage, computer, delivers }: { delivery: 
   )
 }
 
-function Failure({ delivery, attempt, buildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
+function Failure({ order, delivery, attempt, buildAgain }: { order: WorkOrder; delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
-  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository }, mayDeliver(attempt))
+  const role = useStore(s => s.workspace.role)
+  const computers = useStore(s => s.computers?.length ?? 0)
+  const orphan = useStore(s => !s.projects.some(one => one.id === order.project))
+  const open = useBuildAnswer() === true && !orphan && !!buildAgain
+  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository }, mayDeliver(attempt), buildsYourself(order, delivery.pullRequest, { role, computers, open }))
   const build = (act === 'build' || act === 'either') && buildAgain
   return (
     <Callout tone="error" size="sm" title={title}>
