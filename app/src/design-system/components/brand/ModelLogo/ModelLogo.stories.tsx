@@ -1,6 +1,8 @@
+import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor, within } from 'storybook/test'
 import { ModelLogo } from './ModelLogo.tsx'
+import { arriving } from './arriving.ts'
 import { Inline, Stack } from '../../primitives/Stack/Stack.tsx'
 
 const MODELS = [
@@ -46,4 +48,37 @@ export const FromAgent: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(within(canvasElement).getAllByRole('img').map(el => el.getAttribute('aria-label'))).toEqual(['Claude', 'OpenAI']))
   },
+}
+
+export const ArrivesWhileDrawn: Story = {
+  name: 'A logo that is being drawn at the moment the marks arrive is shown too',
+  render: function Arriving() {
+    const [{ arrive, useName }] = useState(() => {
+      const { promise, resolve } = Promise.withResolvers<string>()
+      return { arrive: resolve, useName: arriving(() => promise) }
+    })
+    return <LogoPair useName={useName} arrive={arrive} />
+  },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(canvasElement).getAllByRole('img')).toHaveLength(2))
+  },
+}
+
+type Late = { useName: () => string | null; arrive: (name: string) => void }
+
+function LateLogo({ useName }: Pick<Late, 'useName'>) {
+  const name = useName()
+  return name ? <ModelLogo model={name} size={24} named /> : null
+}
+
+function LogoPair({ useName, arrive }: Late) {
+  const [second, setSecond] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSecond(true))
+    return () => clearTimeout(timer)
+  }, [])
+  useLayoutEffect(() => {
+    if (second) arrive('claude-opus-4')
+  }, [second, arrive])
+  return <Inline gap={3}><LateLogo useName={useName} />{second && <LateLogo useName={useName} />}</Inline>
 }

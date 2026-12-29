@@ -299,11 +299,14 @@ export const LayoutFirstPage: Story = {
 
 const onSheets = (root: HTMLElement) => root.querySelectorAll<HTMLElement>('.dl-page')
 const expectInsideSheets = async (root: HTMLElement) => {
-  for (const [n, sheet] of [...onSheets(root)].entries()) {
-    const scale = sheet.getBoundingClientRect().width / sheet.offsetWidth
-    const floor = sheet.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(sheet).paddingBottom) - 6) * scale
-    for (const block of sheet.querySelectorAll('[data-block]')) await expect(block.getBoundingClientRect().bottom, `page ${n + 1} holds its text`).toBeLessThanOrEqual(floor)
-  }
+  await root.ownerDocument.fonts.ready
+  await waitFor(() => {
+    for (const [n, sheet] of [...onSheets(root)].entries()) {
+      const scale = sheet.getBoundingClientRect().width / sheet.offsetWidth
+      const floor = sheet.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(sheet).paddingBottom) - 6) * scale
+      for (const block of sheet.querySelectorAll('[data-block]')) expect(block.getBoundingClientRect().bottom, `page ${n + 1} holds its text`).toBeLessThanOrEqual(floor)
+    }
+  })
 }
 const patchDoc = (id: string, changes: object) => update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...changes } : d)) }))
 const LONG_HEADER = Array(120).fill('Điều khoản áp dụng cho toàn bộ kỳ báo cáo và các phụ lục kèm theo.').join(' ')
@@ -336,8 +339,8 @@ export const LayoutBoldAcrossPages: Story = {
   }} />,
   play: async ({ canvasElement }) => {
     await within(canvasElement).findByRole('region', { name: /^Page 1 of/ })
-    await expect(onSheets(canvasElement).length, 'the text needs more than one page').toBeGreaterThan(2)
     await expectInsideSheets(canvasElement)
+    await expect(onSheets(canvasElement).length, 'the text needs more than one page').toBeGreaterThan(2)
     const bold = [...canvasElement.querySelectorAll('.dl-page [data-block] b')].map(part => part.textContent).join('')
     await expect(bold.replace(/\s/g, ''), 'no word is lost at a page break').toBe((BOLD + BOLD).replace(/\s/g, ''))
   },
