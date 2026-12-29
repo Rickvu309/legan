@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunSpec } from './modules/machines/index.ts'
-import type { RunId } from './platform/index.ts'
+import { ownedBy } from './modules/machines/testing/install.ts'
+import type { MachineId, RunId } from './platform/index.ts'
 import { asForNobody, type Ask, type Person } from './testing/addresses.ts'
 import { standInComputer, type StandIn } from './testing/standInComputer.ts'
 import { eachFinds, oneWorkspace, pickOf, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
@@ -39,6 +40,7 @@ async function desk(who: Person): Promise<Desk> {
   const made = await standInComputer(place, who, `${who.name} desk`)
   const computer = { ...made, pick: await pickOf(place, who, made) }
   await who.ok('PUT', `/machines/${computer.machineId}/at-once`, { atOnce: 4 })
+  await ownedBy(platform.db, computer.machineId as MachineId, who.accountId)
   desks.set(who, computer)
   return computer
 }
@@ -191,11 +193,12 @@ test('F3 a run that another person tries again is fresh work with their own righ
     return given
   }
   const [open, closed] = [await of('open'), await of('closed')]
-  assert.equal((await colleague.ask('POST', again(open.spec.id))).status, 200)
+  const tried = await colleague.ask('POST', again(open.spec.id))
   const fromOpen = await allDone()
   const { theirs, none } = await asForNobody(colleague, closed.spec.id, again, 'POST')
   const fromClosed = await allDone()
   await waitsFor(t, '6a, 6c', async () => {
+    assert.equal(tried.status, 200, tried.text)
     assert.deepEqual(fromOpen.map(({ spec, text }) => ({ goesOn: spec.resumeSessionId ?? null, sameFolder: spec.folder === open.spec.folder, result: text.includes('Result again-open.'), document: text.includes('Text again-open.') })), [{ goesOn: null, sameFolder: false, result: false, document: true }])
     assert.deepEqual(fromClosed.map(({ text }) => text.includes('Text again-closed.')), [])
     assert.deepEqual(theirs, none)
@@ -216,10 +219,12 @@ test('F4 work with a closed document goes to the computer of who asked', async t
 
 test('F4 work with a closed document waits and says why when who asked has no computer', async t => {
   await document(admin, 'place-none')
-  const id = await starts(admin, { sources: ['place-none'] })
-  const given = (await allDone()).map(({ who }) => who.name)
-  const view = (await admin.ok<{ run: { state: string; queuedReason: string | null } }>('GET', `/runs/${id}`)).run
-  await waitsFor(t, '6b', async () => assert.deepEqual([given, view.state, !!view.queuedReason], [[], 'queued', true]))
+  await waitsFor(t, '6b', async () => {
+    const id = await starts(admin, { sources: ['place-none'] })
+    const given = (await allDone()).map(({ who }) => who.name)
+    const view = (await admin.ok<{ run: { state: string; queuedReason: string | null } }>('GET', `/runs/${id}`)).run
+    assert.deepEqual([given, view.state, !!view.queuedReason], [[], 'queued', true])
+  })
 })
 
 test('F5 work that waits does not start once its document is closed to who asked', async t => {
@@ -337,10 +342,13 @@ const asked = async (who: Person, message: string) => {
 test('F13 work under the request id of another person’s work is work of its own', async t => {
   const theirs = await asked(member, 'Message first.')
   assert.equal((await asked(member, 'Message first.')).id, theirs.id)
-  const [own, other] = [await asked(colleague, 'Message second.'), await asked(stranger, 'Message third.')]
+  const other = await asked(stranger, 'Message third.')
   await allDone()
   assert.deepEqual([other.id === theirs.id, other.text.includes('Message third.')], [false, true])
-  await waitsFor(t, '6a', async () => assert.deepEqual([own.id === theirs.id, own.text.includes('Message first.'), own.text.includes('Message second.')], [false, false, true]))
+  await waitsFor(t, '6a', async () => {
+    const own = await asked(colleague, 'Message second.')
+    assert.deepEqual([own.id === theirs.id, own.text.includes('Message first.'), own.text.includes('Message second.')], [false, false, true])
+  })
 })
 
 test('F12 the computer of a person who left takes no work and is given no input', async t => {

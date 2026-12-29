@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { ownedBy } from './modules/machines/testing/install.ts'
+import type { MachineId } from './platform/index.ts'
 import type { Ask, Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
 import { eachFinds, oneWorkspace, recordsOf, waitsFor, whoFinds, whoIsTold } from './testing/twoPeople.ts'
@@ -35,6 +37,7 @@ async function upload(who: Person, name: string, words: string): Promise<string>
 
 const desk = await standInComputer(place, member, 'member desk')
 await member.ok('PUT', `/machines/${desk.machineId}/at-once`, { atOnce: 4 })
+await ownedBy(platform.db, desk.machineId as MachineId, member.accountId)
 
 async function works(more: Data) {
   const { run } = await member.ok<{ run: { id: string } }>('POST', '/runs', { requestId: fresh(), sessionId: fresh(), message: 'Hello', agent: 'claude', model: 'haiku', machineId: desk.machineId, ...more })
