@@ -775,6 +775,8 @@ export const DeclineFromTriage: Story = {
     await userEvent.type(dialog.getByRole('textbox', { name: 'Reason' }), 'Not for this team')
     await userEvent.click(dialog.getByRole('button', { name: 'Decline' }))
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(2))
   },
 }
 

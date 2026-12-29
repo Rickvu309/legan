@@ -14,6 +14,7 @@ export type ToastTone = 'success' | 'error'
 export interface ToastOptions {
   action?: ReactNode
   onAction?: () => void
+  undo?: () => void
   replaceKey?: unknown
   tone?: ToastTone
   duration?: number
@@ -40,6 +41,7 @@ interface ToastEntry {
   message: ReactNode
   action: ReactNode
   onAction: (() => void) | undefined
+  undo: (() => void) | undefined
   replaceKey: unknown
   tone: ToastTone
   duration: number
@@ -111,11 +113,11 @@ function Host({ children }: OverlayHostProps) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message: ReactNode, { action, onAction, replaceKey, tone = 'success', duration = action || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
+    toast: (message: ReactNode, { action, onAction, undo, replaceKey, tone = 'success', duration = action || undo || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
-      const replaces = (item: ToastEntry) => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && item.tone === tone)
-      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, replaceKey, tone, duration, trigger }])
+      const replaces = (item: ToastEntry) => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && !item.undo && item.tone === tone)
+      setToasts(items => [...items.filter(item => !replaces(item)), { id, message, action, onAction, undo, replaceKey, tone, duration, trigger }])
       return () => setToasts(items => items.map(item => item.id === id ? { ...item, closing: true } : item))
     },
   }), [])
@@ -184,6 +186,7 @@ function Toast({ item, paused, remove }: ToastProps) {
     <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
       <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span><span>{item.message}</span></span>
       {item.action && <Button kind="ghost" size="sm" onClick={() => { dismiss(); item.onAction?.() }}>{item.action}</Button>}
+      {item.undo && <Button kind="ghost" size="sm" onClick={() => { dismiss(); item.undo!() }}>Undo</Button>}
       <IconButton icon="close" size="sm" label="Dismiss notification" side="top" onClick={dismiss} />
     </div>
   )

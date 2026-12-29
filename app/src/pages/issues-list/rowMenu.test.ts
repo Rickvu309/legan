@@ -10,7 +10,7 @@ import type { AppState } from '../../lib/store.ts'
 
 type Item = { id?: string; disabled?: boolean; onSelect?: () => void; label?: string }
 type Question = { title: string; body: string; confirm: string; onConfirm: () => Promise<unknown> }
-type Toast = { text: string; action: string; onAction: () => void }
+type Toast = { text: string; action: string; onAction: () => void; undo: () => void }
 const seen = { items: [] as Item[], busy: [] as string[], stopped: [] as string[], today: '', questions: [] as Question[], toasts: [] as Toast[], agrees: true }
 Object.assign(globalThis, { rowMenuSeen: seen })
 
@@ -30,6 +30,7 @@ const DESIGN_SYSTEM = `
   export { nothing as Avatar, nothing as Button, nothing as DatePopover, nothing as IssueRow, nothing as LeganLogo, nothing as PriorityIcon, nothing as StatusIcon, nothing as WorkSessionMark }
   export { nothing as copyWithToast, nothing as registerIcons }
   export const STATUSES = [{ id: 'todo', label: 'Todo' }, { id: 'done', label: 'Done' }], PRIORITIES = [{ id: 'none', label: 'No priority' }, { id: 'urgent', label: 'Urgent' }], LABEL_COLORS = []
+  export const statusLabel = id => id === 'triage' ? 'Triage' : id
   export const Menu = ({ items }) => { seen.items = items; return null }
   export const toast = (text, options) => { seen.toasts.push({ text, ...options }) }
   export const confirmDialog = async question => {
@@ -58,6 +59,7 @@ const { seed } = await import('../../data/seed.ts')
 const { getState, update } = await import('../../lib/store.ts')
 const { actions } = await import('../../shell/actions.ts')
 const { RowMenu } = await import('./Parts.tsx')
+const { acceptIssues, declineIssues } = await import('./triageActions.ts')
 const { dueFields } = await import('../../lib/issueFields.ts')
 
 const issue = (id: string): Issue => ({ id, team: 'fin', title: `Title of ${id}`, status: 'progress', priority: 'high', assignee: null, creator: null, labels: [], project: 'p' })
@@ -224,4 +226,24 @@ test('Undo leaves alone what somebody changed since', () => {
     assert.equal(getState().issues[1]!.title, 'New title')
     assert.deepEqual(facts()[2], ['ISS-3', 'backlog', 'high', null, [], 'p', null, null], field)
   }
+})
+
+const LEAVE: [string, (ids: string[]) => void, string[]][] = [
+  ['Accept', ids => { acceptIssues(ids) }, ['ISS-1 accepted', '2 issues accepted']], ['Decline', ids => { declineIssues(ids, 'Twice') }, ['ISS-1 declined', '2 issues declined']],
+]
+for (const [name, leave, words] of LEAVE) test(`Undo after ${name} puts the requests back in Triage, but not one that somebody moved since`, () => {
+  const waiting = () => update(s => ({ issues: s.issues.map(i => ({ ...i, status: 'triage' })) }))
+  const last = () => seen.toasts.at(-1)!
+  waiting()
+  const before = getState().issues
+  leave(['ISS-1'])
+  assert.equal(last().text, words[0])
+  last().undo()
+  assert.deepEqual(getState().issues, before)
+  leave(['ISS-1', 'ISS-2'])
+  assert.equal(last().text, words[1])
+  update(s => ({ issues: s.issues.map(i => i.id === 'ISS-2' ? { ...i, status: 'progress' } : i) }))
+  last().undo()
+  assert.deepEqual(getState().issues.map(i => i.status), ['triage', 'progress', 'triage'])
+  assert.deepEqual(getState().activity['ISS-1']!.at(-1)!.text, 'changed status to Triage')
 })

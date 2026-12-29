@@ -21,6 +21,7 @@ const meta = {
     tone: { control: 'radio', options: ['success', 'error'] },
     action: { control: 'text', description: 'Optional follow-up action. Omit to show just the message.' },
     onAction: { description: 'Called before the toast leaves.' },
+    undo: { description: 'Takes the action back. Adds Undo beside the follow-up action.' },
   },
   render: function Notice({ message, onAction, ...options }) {
     const [result, setResult] = useState('')
@@ -51,6 +52,17 @@ export const WithAction: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show toast' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     await expect(args.onAction).toHaveBeenCalledTimes(1)
+  },
+}
+export const WithActionAndUndo: Story = {
+  args: { message: 'ADV-94 accepted', undo: fn() },
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show toast' }))
+    await expect(await screen.findByRole('button', { name: 'View' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await expect(args.undo).toHaveBeenCalledTimes(1)
+    await expect(args.onAction).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByText('ADV-94 accepted')).toBeNull())
   },
 }
 export const MessageOnly: Story = {
