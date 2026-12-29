@@ -1,5 +1,5 @@
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, mayPick, setComputer } from '../../lib/agent/computer.ts'
 import { getState } from '../../lib/store.ts'
 
 const computerOf = (): ThisComputer => getState().computer
@@ -7,7 +7,7 @@ const computerOf = (): ThisComputer => getState().computer
 export function setEnabled(id: AgentId, on: boolean): void {
   const c = computerOf()
   const enabled = { ...c.enabled, [id]: on }
-  const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && enabled[o] !== false) ?? c.agent : c.agent
+  const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && mayPick(o, 'documents') && enabled[o] !== false) ?? c.agent : c.agent
   setComputer({ enabled, agent })
 }
 

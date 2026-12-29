@@ -81,7 +81,11 @@ const ownDefault = (id: AgentId): AgentModel => {
   const name = said(`${AGENTS[id].label} default`)
   return AGENTS[id].models.find(m => m.value === OWN_DEFAULT.value) ?? { value: OWN_DEFAULT.value, short: name, label: name, description: '' }
 }
-const entryFor = (value: unknown, id?: AgentId): AgentModel | null => id && value === OWN_DEFAULT.value ? ownDefault(id) : modelEntry(value)
+const asReported = (value: string): AgentModel => ({ value, short: value, label: value, description: '' })
+const entryFor = (value: unknown, id?: AgentId): AgentModel | null => {
+  if (id && value === OWN_DEFAULT.value) return ownDefault(id)
+  return value && id && AGENTS[id].reports && !AGENTS[id].models.length ? asReported(String(value)) : modelEntry(value)
+}
 const RECORDED_ON = /-\d{4}-\d{2}(?:-\d{2})?$/
 function codexModel(value: string): AgentModel | null {
   if (!/^(?:gpt|codex|o\d)\b/.test(value)) return null
@@ -95,14 +99,15 @@ export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck =
 export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
   const { only } = agentOf(c, id)
   if (only !== undefined) return [only === null ? { ...ownDefault(id), description: '' } : { value: only, short: only, label: only, description: '' }]
-  const reported = id === 'codex' ? agentOf(c, id).models ?? [] : []
-  return [...AGENTS[id].models, ...reported.map(value => ({ ...(codexModel(value) ?? { short: value, label: value, description: '' }), value }))]
+  const { models, reports } = AGENTS[id]
+  if (!reports) return [...models]
+  return [ownDefault(id), ...(agentOf(c, id).models ?? []).map(value => ({ ...((models.length ? codexModel(value) : null) ?? asReported(value)), value }))]
 }
 export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id: AgentId): ModelChoice {
   const saved = c.models && Object.hasOwn(c.models, id) ? c.models[id] : null
   const value = saved ?? agentOf(c, id).model
   return modelsOf(c, id).find(m => m.value === value)
-    ?? (id === 'codex' ? OWN_DEFAULT : null)
+    ?? (AGENTS[id].reports ? ownDefault(id) : null)
     ?? { value: value ?? 'default', label: value ?? said(`${AGENTS[id].label} default`), description: 'Used until you pick one.' }
 }
 
@@ -150,7 +155,8 @@ export function workTarget(setting: ThisComputer, listed: Computer[] | undefined
 export const setComputer = (changes: Partial<ThisComputer>): void => update(s => ({ computer: { ...s.computer, ...changes } }))
 const computerOf = (): ThisComputer => getState().computer
 
-const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
+const usedUnasked = AGENT_IDS.filter(id => mayPick(id, 'documents'))
+const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(usedUnasked.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
 const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
 
 export const isEnabled = (c: Partial<Pick<ThisComputer, 'enabled'>>, id: AgentId): boolean => c.enabled?.[id] !== false
@@ -159,7 +165,7 @@ const namedModel = (c: Partial<AgentFields>, id: AgentId, value: string | undefi
 
 export function agentChoice(c: ComputerView, requested: string | null | undefined, sessionModel?: string): { agent: AgentId; model: string | undefined } | null {
   const usable = (id: string | null | undefined): id is AgentId => knowsAgent(id) && isEnabled(c, id) && agentOf(c, id).state === 'ready'
-  const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
+  const agent = [requested, c.agent, ...usedUnasked].find(usable)
   if (!agent) return null
   return { agent, model: sessionModel === OWN_DEFAULT.value ? undefined : namedModel(c, agent, sessionModel) ?? namedModel(c, agent, c.models?.[agent]) }
 }

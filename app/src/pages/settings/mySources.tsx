@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react'
 import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
-import { AGENTS, AGENT_IDS, anyAgent } from '../../lib/agent/computer.ts'
+import { AGENTS, anyAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { keyExpired, noAccountView, sourcesOf, type Source } from '../../lib/accounts/accountStates.ts'
 import { AllOn, useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
-import { problemOf } from './computerFacts.ts'
+import { agentsShown, problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
 import { hasPlan, leftLines, planCalls } from './planLeft.ts'
 import './computer.css'
@@ -47,11 +47,11 @@ function SourceRow({ source, choice, left }: { source: Source; choice: ReturnTyp
   )
 }
 
-const installedOn = (computer: Computer) => AGENT_IDS.filter(id => problemOf(computer, id) !== 'missing')
+const installedOn = (computer: Computer) => agentsShown(computer).filter(id => problemOf(computer, id) !== 'missing')
 
 const outOfDate = (computer: Computer, accounts: readonly AgentAccount[]): string | null => {
   if (accounts.some(account => account.machine === computer.id)) return null
-  const { line, agents } = noAccountView({ ...computer, status: 'online' }, AGENT_IDS)
+  const { line, agents } = noAccountView({ ...computer, status: 'online' }, agentsShown(computer))
   return agents.length ? null : line
 }
 

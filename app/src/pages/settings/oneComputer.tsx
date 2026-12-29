@@ -6,7 +6,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, leganCommand, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
@@ -16,6 +16,7 @@ import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { givenAgents } from './givenAgents.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
@@ -188,7 +189,7 @@ function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
   return (
     <DetailSection computer={computer} title="What it can run">
       <SettingsCard flush>
-        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
+        {givenAgents([computer]).map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
         {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
         {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(agent => agent.problem === 'sandbox') && <SandboxFix computer={computer} codexOnly />}
       </SettingsCard>

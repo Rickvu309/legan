@@ -1,6 +1,6 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
-import { agentOf, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, agentOf, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 
 export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined }
 
@@ -21,8 +21,8 @@ export function followUpPick(ran: Ran | null, sessionModel: string | null | unde
 export function modelStill(target: Parameters<typeof modelsOf>[0], agent: AgentId | undefined, saved: string | null | undefined): string | null {
   if (!saved || !agent || !knowsAgent(agent)) return saved ?? null
   const offers = (id: AgentId) => modelsOf(target, id).some(({ value }) => value === saved)
-  const unreported = agent === 'codex' && !agentOf(target, agent).models?.length
-  return offers(agent) || (unreported && !offers('claude')) ? saved : null
+  const unreported = AGENTS[agent].reports && !agentOf(target, agent).models?.length
+  return offers(agent) || (unreported && !AGENT_IDS.some(id => id !== agent && offers(id))) ? saved : null
 }
 
 type Sendable = { requestId: string; agent: AgentId; model: string | null; machineId: string; pick?: SourcePick }
