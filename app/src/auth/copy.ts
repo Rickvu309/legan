@@ -58,3 +58,7 @@ export function emailProblem(value: string): string {
 }
 
 export const cleanSlug = (value: string): string => value.toLowerCase().replace(/\s+/g, '-')
+
+export function codeFailure(result: Refusal & { status: number }) {
+  return { codeError: verifyMessage(result), retryCode: result.status === 0 && result.code === 'network' }
+}
