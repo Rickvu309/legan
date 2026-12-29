@@ -23,8 +23,7 @@ async function changed(t: TestContext, way = mail, refusal: (n: number) => Error
     const [put] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: id, collection: 'documents', id, op: 'put', data: data(titles[i]!) }])
     assert.equal(put?.status, 'applied')
   }
-  t.mock.method(s.conversation, 'agreedDocuments', async () => ids)
-  t.mock.method(s.conversation, 'changeableDocuments', async () => ids)
+  t.mock.method(s.conversation, 'documentsForWork', async () => ({ sources: ids, chosen: ids }))
   t.mock.method(s.runs, 'wroteOutside', async () => false)
   const run = await way.again(asked, report ? 'Change both documents and write a summary. Send each as a PDF.' : 'Change the opening time to nine in all three and send each as a PDF.')
   const files = given.map(title => ({ path: `documents/${title}.md`, content: `${title} now says to open at nine.\n` }))
