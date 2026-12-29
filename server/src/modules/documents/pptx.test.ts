@@ -449,3 +449,11 @@ test('a deck exported twice is the same file, and every chart keeps its own numb
   assertPackage(await unzip(fresh))
   assert.ok(fresh.equals(file.bytes))
 })
+
+test('speaker notes keep their lines in the PowerPoint file', async () => {
+  const { parts } = await exported('Coffee shop', [{ id: 'a', layout: 'action', title: 'The idea', body: 'A small shop', notes: 'Greet the guests\nPrice < 5 & more\n\nAsk for the decision', source: '' }])
+  const xml = part(parts, 'ppt/notesSlides/notesSlide1.xml')
+  const spoken = [...xml.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map(([paragraph]) => texts(paragraph).join(''))
+  assert.deepEqual(spoken.slice(0, 4), ['Greet the guests', 'Price &lt; 5 &amp; more', '', 'Ask for the decision'])
+  assertPackage(parts)
+})

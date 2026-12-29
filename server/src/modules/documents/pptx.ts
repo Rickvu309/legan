@@ -385,6 +385,10 @@ async function repair(zip: JSZip, labels: string[][], lang: string) {
       .replace(/(<c:barChart>[\s\S]*?<c:axId val="\d+"\/>\s*<c:axId val="\d+"\/>)\s*<c:axId val="\d+"\/>/g, '$1')
       .replace(/(<c:dLbls>[\s\S]*?<\/c:dLbls>)((?:\s*<c:dPt>[\s\S]*?<\/c:dPt>)+)/g, '$2$1'))
   }
+  for (const path of Object.keys(zip.files).filter(p => /^ppt\/notesSlides\/[^/]+\.xml$/.test(p))) {
+    await edit(path, xml => xml.replace(/<a:p>(<a:r>(?:(?!<\/a:r>)[\s\S])*?<a:t>)([^<]*\r\n[^<]*)(<\/a:t><\/a:r>)(<a:endParaRPr [^>]*\/>)<\/a:p>/g, (_, open: string, text: string, close: string, end: string) =>
+      text.split('\r\n').map(line => `<a:p>${line ? open + line + close : ''}${end}</a:p>`).join('')))
+  }
   const unused = Object.keys(zip.files).filter(p => /^ppt\/slideLayouts\/slideLayout\d+\.xml$/.test(p))
   for (const path of unused) {
     const layout = await zip.file(path)?.async('string')
