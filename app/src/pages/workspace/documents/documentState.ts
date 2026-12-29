@@ -193,7 +193,7 @@ export function deleteSnapshot(state: DeleteSource, id: string, time: number = D
   }
 }
 
-type RestoreSource<P extends Pick<Project, 'id' | 'resources'>> = Pick<AppState, 'deletedDocuments' | 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly P[] }
+type RestoreSource<P extends Pick<Project, 'id' | 'resources'>> = Pick<AppState, 'deletedDocuments' | 'documents' | 'pins' | 'library'> & { session: Session; projects: readonly P[]; workspace?: { isShared?: boolean } }
 
 export function restoreSnapshot<P extends Pick<Project, 'id' | 'resources'>>(state: RestoreSource<P>, entry: DeletedDocument, now: number = Date.now()) {
   const { doc, projects, children, pin } = entry
@@ -201,11 +201,12 @@ export function restoreSnapshot<P extends Pick<Project, 'id' | 'resources'>>(sta
   if (entry.personal && !recentDeletions(state, now).some(row => sameDeletion(row, entry))) return null
   if (state.documents.some(d => d.id === doc.id)) return null
   const pins = [...state.pins]
-  if (pin >= 0 && !pins.includes(doc.id)) pins.splice(pin, 0, doc.id)
+  const alone = !state.workspace?.isShared
+  if (alone && pin >= 0 && !pins.includes(doc.id)) pins.splice(pin, 0, doc.id)
   return {
     deletedDocuments: state.deletedDocuments.filter(row => !sameDeletion(row, entry)),
     documents: [doc, ...state.documents.map(d => children.includes(d.id) && !d.parent ? { ...d, parent: doc.id } : d)],
-    pins,
+    ...(alone && { pins }),
     library: [...state.library, ...entry.library.filter(row => !state.library.some(r => r.id === row.id))],
     projects: state.projects.map(p => projects.includes(p.id) && !p.resources!.includes(doc.id)
       ? { ...p, resources: [...p.resources!, doc.id] } : p),

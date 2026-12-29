@@ -63,6 +63,10 @@ const vi: Record<string, string> = {
   'Only a workspace owner can change Home or the workspace’s details.': 'Chỉ chủ sở hữu không gian làm việc mới có thể thay đổi Trang chủ hoặc thông tin của không gian làm việc.',
   'Only a workspace owner can change what’s pinned to Home.': 'Chỉ chủ sở hữu không gian làm việc mới có thể thay đổi những mục được ghim trên Trang chủ.',
   'Only a workspace owner can import issues.': 'Chỉ chủ sở hữu không gian làm việc mới có thể nhập nhiệm vụ.',
+  'Only a document’s owner can delete it, or restore it once it’s deleted.': 'Chỉ chủ sở hữu của tài liệu mới có thể xóa tài liệu hoặc khôi phục tài liệu đã xóa.',
+  'This build can’t go on from here. Stop it and start a new one.': 'Bản dựng này không thể tiếp tục từ đây. Hãy dừng lại rồi bắt đầu một bản dựng mới.',
+  'This build can’t go on from here. Stop it.': 'Bản dựng này không thể tiếp tục từ đây. Hãy dừng lại.',
+  'Not started, because the person who put it in line left the workspace.': 'Chưa bắt đầu, vì người đưa vào hàng chờ đã rời không gian làm việc.',
   'No unread notifications': 'Không có thông báo chưa đọc', 'Clear filters': 'Xóa bộ lọc', 'Back to inbox': 'Quay lại hộp thư',
 }
 const translated: TextShape = text => vi[text] ?? text

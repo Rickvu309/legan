@@ -3,6 +3,7 @@ import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts
 import { ActionMenu, copyText, copyWithToast, Badge, Button, confirmDialog, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
+import { besideOthers } from '../../../lib/rights/rights.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { useWait } from '../../../shell/wait/useWait.tsx'
@@ -306,7 +307,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
 
 const removed = (s: AppState, id: string, projects: string[]) => ({
   documents: s.documents.filter(d => d.id !== id).map(d => d.parent === id ? { ...d, parent: undefined } : d),
-  pins: s.pins.filter(x => x !== id),
+  ...(!besideOthers(s) && { pins: s.pins.filter(x => x !== id) }),
   library: s.library.filter(row => row.doc !== id),
   projects: s.projects.map(p => projects.includes(p.id) ? { ...p, resources: p.resources!.filter(x => x !== id) } : p),
 })

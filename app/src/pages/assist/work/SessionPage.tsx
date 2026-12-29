@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type
 import type { Doc, Issue } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, DURATION, EASE, Icon, IconButton, ModelLogo, Panel, PropertyList, PropertyRow, PropertySection, SplitView, StatusIcon, WorkSpinner, flyFrom, reduced, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate, useRoute } from '../../../lib/router.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { ReplyPill, stampOf } from '../chat.tsx'
@@ -226,7 +227,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   }
   const choice = runModel({ target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
-  const model = agentIds.includes(choice.agent) ? {
+  const model = agentIds.includes(choice.agent) && isOwnChat(session) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),

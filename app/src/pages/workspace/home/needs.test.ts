@@ -156,3 +156,9 @@ test('issuesDiffer ignores unrelated fields and treats null and undefined the sa
   assert.equal(issuesDiffer([one], [{ ...one, declined }]), true)
   assert.equal(issuesDiffer([one], []), true)
 })
+
+test('checking marks only the chats of the reader', () => {
+  const chats = [session('a'), session('b')]
+  const { sessions, before } = markChecked(chats, [need('finished', 'a', { session: 'a' }), need('finished', 'b', { session: 'b' })], one => one.id === 'a')
+  assert.deepEqual([sessions[0] === chats[0], sessions[1] === chats[1], [...before.keys()]], [false, true, ['a']])
+})

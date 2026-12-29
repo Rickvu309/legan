@@ -129,3 +129,14 @@ test('document locations prefer the first matching project, then the document te
   assert.equal(location({}), 'Private')
   assert.equal(documentLocations([], [])({ project: 'launch', team: 'cl' }), 'Private')
 })
+
+test('beside others a deleted document leaves the pins alone, and so does its return', () => {
+  const doc = { id: 'd', title: 'Lease', owner: 'me' }
+  const state = { session: { me: 'me', workspace: 'w' }, documents: [doc], projects: [], pins: ['d', 'e'], library: [], deletedDocuments: [] }
+  const entry = deleteSnapshot(state as unknown as Parameters<typeof deleteSnapshot>[0], 'd')
+  assert.ok(entry)
+  const after = { ...state, documents: [], pins: ['e'], deletedDocuments: [entry] } as unknown as Parameters<typeof restoreSnapshot>[0]
+  assert.deepEqual(restoreSnapshot(after, entry, entry.time)?.pins, ['d', 'e'])
+  const beside = restoreSnapshot({ ...after, workspace: { isShared: true } }, entry, entry.time)
+  assert.ok(beside && !('pins' in beside))
+})

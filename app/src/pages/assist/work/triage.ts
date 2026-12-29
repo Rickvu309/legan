@@ -3,6 +3,7 @@ import type { AppState } from '../../../lib/store.ts'
 import { toast } from '../../../design-system/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { markSeen } from '../sessions.ts'
 
 type Kind = 'session' | 'chat'
@@ -24,11 +25,13 @@ export function kindOf(state: Items, id: string): Kind | null {
 
 export const itemOf = (state: Items, id: string): Item | null => state.agentSessions.find(s => s.id === id) ?? state.runs.find(r => r.id === id) ?? null
 
+const isMine = (state: AppState, id: string): boolean => kindOf(state, id) !== 'session' || isOwnChat(itemOf(state, id), state)
+
 export function patchItem(id: string, changes: Changes | ((item: Item) => Changes)): void {
   update(s => {
     const kind = kindOf(s, id)
     const key = kind ? KEY[kind] : undefined
-    if (!key) return {}
+    if (!key || !isMine(s, id)) return {}
     return { [key]: s[key].map((x: Item) => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) } as Partial<Items>
   })
 }
@@ -36,12 +39,14 @@ export function patchItem(id: string, changes: Changes | ((item: Item) => Change
 export const markDone = (id: string, done = true): void => patchItem(id, done ? { doneAt: now(), snooze: null } : { doneAt: null })
 
 export function markDoneWithUndo(id: string): void {
+  if (!isMine(getState(), id)) return
   const snoozed = itemOf(getState(), id)?.snooze ?? null
   markDone(id)
   toast('Marked as done', { action: 'Undo', onAction: () => patchItem(id, { doneAt: null, snooze: snoozed }) })
 }
 
 export function snooze(id: string, until: string, label?: string): void {
+  if (!isMine(getState(), id)) return
   patchItem(id, { snooze: until })
   toast(label ?? 'Snoozed', { action: 'Undo', onAction: () => patchItem(id, { snooze: null }) })
 }
@@ -55,6 +60,7 @@ export function markUnread(id: string, on = true): void {
 }
 
 export function archive(id: string): void {
+  if (!isMine(getState(), id)) return
   const doneAt = itemOf(getState(), id)?.doneAt ?? null
   patchItem(id, { archivedAt: now() })
   toast('Archived', { action: 'Undo', onAction: () => patchItem(id, { archivedAt: null, doneAt }) })
@@ -69,7 +75,7 @@ export const removeFromParent = (id: string): void => patchItem(id, { parent: nu
 export function markCompletedIssuesDone(): number {
   const s = getState()
   const closed = new Set(s.issues.filter(i => i.status === 'done' || i.status === 'canceled').map(i => i.id))
-  const ids = s.agentSessions.filter(x => x.issue && closed.has(x.issue) && !x.doneAt && !isLive(latestRun(x))).map(x => x.id)
+  const ids = s.agentSessions.filter(x => x.issue && closed.has(x.issue) && !x.doneAt && !isLive(latestRun(x)) && isOwnChat(x, s)).map(x => x.id)
   ids.forEach(id => markDone(id))
   toast(ids.length ? `Marked ${ids.length} as done` : 'No work on closed issues')
   return ids.length

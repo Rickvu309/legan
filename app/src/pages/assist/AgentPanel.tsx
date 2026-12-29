@@ -17,6 +17,7 @@ import { COMPUTER_LINK, canStartWork, followUp, markSeen, sessionOfIssue, setSes
 import { SessionActivities, SessionFiles, sessionMenuItems, useSessionOrPending } from './SessionView.tsx'
 import { sessionName } from './workList.ts'
 import { isLive, latestRun } from '../../lib/agent/agentSession.ts'
+import { isOwnChat } from '../../lib/rights/rights.ts'
 import { available } from '../../lib/available.ts'
 import { QuoteChip, removeQuoteOnBackspace } from './kit/QuotedText.tsx'
 import { askedText, promptTitle, withQuote } from './kit/quote.ts'
@@ -404,7 +405,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
     update(s => ({ workView: { ...s.workView, runWith: { ...own, agent: choice.agent, model: value } } }))
   }
-  const pill = ready ? {
+  const pill = ready && (!session || isOwnChat(session)) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
