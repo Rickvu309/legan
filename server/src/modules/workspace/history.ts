@@ -6,6 +6,9 @@ import { soleOwner } from './reading.ts'
 import { PLACE_FIELDS } from './recordAccess.ts'
 import { fieldsSql, gateIn } from './visible.ts'
 import { countedAs } from './countedAs.ts'
+import { historyMemoryFor, type Step } from './historyMemory.ts'
+
+export { createHistoryMemory, historyMemoryFor } from './historyMemory.ts'
 
 export type IssueStep = { id: string; project: string | null; status: string | null; at: Date }
 
@@ -71,8 +74,8 @@ export function foldHistory(steps: readonly IssueStep[], dayOf: (at: Date) => st
   return Object.fromEntries(history)
 }
 
-async function issueSteps(q: Tx, accountId: AccountId): Promise<IssueStep[]> {
-  const { rows } = await q.query<IssueStep>(
+async function issueSteps(q: Tx, accountId: AccountId): Promise<Step[]> {
+  const { rows } = await q.query<Step>(
     `with states as materialized (
        select seq, id, created_at, data->>'project' as project, data->>'status' as status
        from workspace_changes
@@ -83,13 +86,54 @@ async function issueSteps(q: Tx, accountId: AccountId): Promise<IssueStep[]> {
        from states
        window issue as (partition by id order by seq)
      )
-     select id, project, status, created_at as at
+     select seq::float8 as seq, id, project, status, created_at as at
      from steps
      where project is distinct from was_in or status is distinct from was
      order by seq`,
     [accountId],
   )
   return rows
+}
+
+async function stepsIn(db: Db, tx: Tx, workspace: AccountId) {
+  const store = historyMemoryFor(db)
+  if (!store.enabled) return issueSteps(tx, workspace)
+  const { rows } = await tx.query<{ first: string | null; latest: string | null }>(
+    'select min(seq) as first, max(seq) as latest from workspace_changes where account_id = $1',
+    [workspace],
+  )
+  const first = Number(rows[0]!.first)
+  const latest = Number(rows[0]!.latest)
+  if (!Number.isSafeInteger(latest)) return issueSteps(tx, workspace)
+  const prefix = store.prefix(workspace, first, latest)
+  if (!prefix) {
+    const steps = await issueSteps(tx, workspace)
+    tx.afterCommit(() => store.publish(workspace, first, latest, steps))
+    return steps
+  }
+  const { steps, through } = prefix
+  if (latest === through) return steps
+  const { rows: tail } = await tx.query<Step>(
+    `select seq::float8 as seq, id, data->>'project' as project, data->>'status' as status, created_at as at
+     from workspace_changes
+     where account_id = $1 and seq > $2 and collection = 'issues'
+     order by seq`,
+    [workspace, through],
+  )
+  if (!tail.length) {
+    tx.afterCommit(() => store.advance(workspace, first, through, latest))
+    return steps
+  }
+  const last = new Map<string, Step>()
+  for (const step of steps) last.set(step.id, step)
+  for (const step of tail) {
+    const before = last.get(step.id)
+    if ((before?.project ?? null) === step.project && (before?.status ?? null) === step.status) continue
+    steps.push(step)
+    last.set(step.id, step)
+  }
+  tx.afterCommit(() => store.publish(workspace, first, latest, steps))
+  return steps
 }
 
 async function placesIn(tx: Tx, workspace: AccountId) {
@@ -113,7 +157,7 @@ export async function readHistory(db: Db, reader: Reader, membershipIn: Paramete
     await tx.query('set transaction isolation level repeatable read, read only')
     const gate = await gateIn(tx, reader, membershipIn)
     if (!gate) return {}
-    const steps = await issueSteps(tx, reader.workspace)
+    const steps = await stepsIn(db, tx, reader.workspace)
     if (soleOwner(gate.membership)) return foldHistory(steps, dayOf)
     const { records, gone } = await placesIn(tx, reader.workspace)
     const issues = new Set<string>()

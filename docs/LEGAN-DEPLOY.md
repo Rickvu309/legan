@@ -301,6 +301,8 @@ Way back: `systemctl --user disable --now legan-backup@db.timer legan-backup@fil
 
 ### 4.4 Restore the database
 
+Restart every server after restoring a database so that no project history from before the restore stays in memory.
+
 Overwrites the live database with the dump:
 
 1. Copy the dump you want to restore out of the backup folder: `mkdir -p -m 700 ~/legan-restore && cp ~/legan-backups/<name>.dump ~/legan-restore/`. If it is only on the database volume, download it there: `railway volume files --volume postgres-volume download /legan-backups/<name>.dump ~/legan-restore/<name>.dump`. The backup in this step deletes dumps older than 25 days, here and on the volume, and that can be this one. Then back up: `node ci/ops.mjs backup db`.
