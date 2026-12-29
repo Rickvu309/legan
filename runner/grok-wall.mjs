@@ -6,6 +6,8 @@ import { everyBuildReads, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
 const SHOWN_ON_MAC = false
+const [NOT_ON_MAC, NO_SANDBOX] = ['not_on_mac', 'sandbox']
+export const WALL_PROBLEMS = [NOT_ON_MAC, NO_SANDBOX]
 const MAC = process.platform === 'darwin'
 const MADE = ['config.toml', 'limits.json', 'hooks']
 const WRITABLE = ['home', 'tmp', 'sessions']
@@ -33,9 +35,9 @@ function madeUp(signIn) {
 }
 
 export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC } = {}) {
-  if (mac && !shownOnMac) return { error: 'Legan can’t start Grok Build on a Mac yet. Choose another agent on this computer.', reason: 'sandbox_unavailable' }
+  if (mac && !shownOnMac) return { error: 'Legan can’t start Grok Build on a Mac yet. Choose another agent on this computer.', reason: 'sandbox_unavailable', problem: NOT_ON_MAC }
   const state = await sandboxState()
-  return state && { error: `${NOT_STARTED} ${sandbox.told(state)}`, reason: 'sandbox_unavailable' }
+  return state && { error: `${NOT_STARTED} ${sandbox.told(state)}`, reason: 'sandbox_unavailable', problem: NO_SANDBOX }
 }
 
 const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/tmp/${name}) </dev/null >/dev/null 2>&1 &

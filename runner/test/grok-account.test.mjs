@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { grokSignInProblem, readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
-import { probeAgents, withModels } from '../agents.mjs'
+import { probeAgents as probed, withModels } from '../agents.mjs'
 import { grokAgain, grokDefaultModel, grokReason, grokRefused, grokSaid, grokState, grokUse } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
@@ -16,6 +16,9 @@ import { reportSources, sourceCommand } from '../own-sources.mjs'
 import { alive, eventually, hasPid, pidIn, sleep, withEnv } from './harness.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
+import { stands } from './open-wall.mjs'
+
+const probeAgents = (commands, scratch, more) => probed(commands, scratch, { wallProblem: stands, ...more })
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const KEY = 'made-up-key-of-a-person'
