@@ -28,6 +28,10 @@ const IS_SOLE = `(m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)
   and not exists (select 1 from identity_members other where other.account_id = m.account_id and other.person_id <> m.person_id))`
 
+const PAGE_ALONE = `(w.account_id is null or exists (
+  select 1 from identity_members m where m.account_id = w.account_id and m.person_id = a.id and ${IS_SOLE}
+))`
+
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
@@ -396,9 +400,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const nowMs = now.getTime()
     const hash = sha256(token)
     const key = hash.toString('hex')
+    const page = c.req.header('x-legan-page-session') === 'open'
     const row = (
-      await db.query<AccountRow & MadeRow & { expires_at: Date; extended_at: Date }>(
-        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, ${MADE}
+      await db.query<AccountRow & MadeRow & { expires_at: Date; extended_at: Date; alone?: boolean }>(
+        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, ${MADE}${page ? `, ${PAGE_ALONE} as alone` : ''}
          from identity_sessions s
          join identity_accounts a on a.id = s.account_id
          left join identity_workspaces w on w.account_id = a.id
@@ -424,7 +429,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json(typeof rule === 'object' && c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
+    const answer = sessionBody(account)
+    if (!page) return c.json(answer)
+    return c.json({ ...answer, alone: row.alone === true, ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })
   }
 
   async function createWorkspace(c: Context<Env>) {
