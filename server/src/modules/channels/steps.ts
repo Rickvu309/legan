@@ -207,10 +207,10 @@ export function createSteps({ platform, conversation, records, stored, work, kin
   }
 
   async function withoutFile(accountId: AccountId, person: AccountId, members: Member[], checkMissing = false): Promise<string[]> {
-    const app = members.filter(member => member.channel === 'app' && member.files.length)
-    const ids = app.flatMap(member => member.files.map(file => file.fileId as FileId))
+    const chosen = members.filter(member => member.files.length && kinds.of(member.channel).adapter.filesChosenInLegan)
+    const ids = chosen.flatMap(member => member.files.map(file => file.fileId as FileId))
     const open = ids.length ? await db.tx(tx => stored.openIn(tx, { workspace: accountId, person }, ids)) : new Set<FileId>()
-    const gone = app.filter(member => member.files.some(file => !open.has(file.fileId as FileId))).map(member => member.id)
+    const gone = chosen.filter(member => member.files.some(file => !open.has(file.fileId as FileId))).map(member => member.id)
     if (!checkMissing) return gone
     for (const { id, files } of members) {
       if (gone.includes(id)) continue

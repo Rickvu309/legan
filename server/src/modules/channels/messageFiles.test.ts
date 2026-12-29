@@ -3,11 +3,11 @@ import { test, type TestContext } from 'node:test'
 import { HttpError, newId, type AccountId } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { an, history, onTelegram, settleAll } from './testing/chatting.ts'
-import { postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
+import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const GONE = 'One of the files is gone. Send your message again with the file. Your message is kept in the issue.'
 
-async function messages(t: TestContext) {
+async function messages(t: TestContext, address = 'owner@example.invalid') {
   const start = identity.start.bind(identity)
   let workspace: AccountId | undefined
   let readers = 0
@@ -26,7 +26,7 @@ async function messages(t: TestContext) {
     return people
   })
   const s = await setup(t, { thread: 'on' })
-  const { accountId, headers } = await signIn(s, 'owner@example.invalid')
+  const { accountId, headers } = await signIn(s, address)
   const upload = (uploader: AccountId, name: string) => s.files.put(workspace ?? accountId, { name, body: Buffer.from('Line one'), source: 'upload', uploader })
   const send = async (files: string[], id = 'message-one') => {
     const reply = await s.app.request('/api/channels/app/messages', {
@@ -162,4 +162,17 @@ test('a Telegram file delivered with a message starts work in a shared workspace
   const [run] = await computer.claim()
   assert.ok(run)
   assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.inputs.map(input => input.path), ['inputs/lease.txt'])
+})
+
+test('a file delivered by email starts work in a shared workspace', async t => {
+  const c = await messages(t, 'an@khachhang.vn')
+  await c.join(true)
+  const computer = await runner(c.s, c.accountId)
+  await computer.claim()
+  assert.equal((await sendEmail(c.s, fixture('1-new-request.eml'))).status, 202)
+  c.s.platform.clock.advance(2100)
+  await settleAll(c.s)
+  const [run] = await computer.claim()
+  assert.ok(run)
+  assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.inputs.map(input => input.path), ['inputs/Hợp đồng thuê nhà.docx', 'inputs/Hợp đồng thuê nhà.docx.txt'])
 })
