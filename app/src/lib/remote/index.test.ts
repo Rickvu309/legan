@@ -1447,3 +1447,32 @@ test('the membership list removes a departed workspace copy even without any dra
     clientOf(result).stop()
   }
 })
+
+test('a full device leaves unsent words for another start and clears the other departed workspace', async () => {
+  const key = 'legan.drafts.acct_1~acct_8'
+  const saved = JSON.stringify({ composerDrafts: { work: 'Retry these words' } })
+  const other = 'legan.drafts.acct_1~acct_9'
+  const storage = memoryStorage({ [key]: saved, [other]: JSON.stringify({ composerDrafts: { work: 'Keep these too' } }) })
+  const set = storage.setItem
+  storage.setItem = (name, value) => {
+    if (value === 'Retry these words') throw new Error('Full')
+    set(name, value)
+  }
+  const first = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(storage.getItem(key), saved)
+    assert.equal(storage.getItem(other), null)
+    assert.ok(namesIn(storage).some(k => storage.getItem(k!) === 'Keep these too'))
+  } finally {
+    first.stop()
+  }
+  storage.setItem = set
+  const second = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(storage.getItem(key), null)
+    assert.ok(namesIn(storage).some(k => storage.getItem(k!) === 'Retry these words'))
+  } finally {
+    await endPage()
+    second.stop()
+  }
+})

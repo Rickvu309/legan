@@ -181,3 +181,17 @@ test('fallback logout forgets the two last choices and recovered text for this a
     else Reflect.deleteProperty(globalThis, 'localStorage')
   }
 })
+
+test('a new sign-in without a workspace still opens setup when the list cannot be read', async () => {
+  const data = { account: { id: 'acct_1' }, workspace: null, onward: '/app' }
+  for (const list of [reply(404), reply(503), reply(200, null)]) {
+    const auth = createAuthApi({ fetch: async url => url.endsWith('/auth/workspaces') ? list : reply(200, data) })
+    assert.deepEqual(await auth.verify({ token: 't' }), { ok: true, status: 200, data })
+  }
+})
+
+test('a membership list for a different person cannot open the original session', async () => {
+  const data = { account: { id: 'acct_1' }, workspace: { slug: 'home' } }
+  const auth = createAuthApi({ slug: () => 'studio', fetch: async url => reply(200, url.endsWith('/auth/workspaces') ? { person: 'acct_2', workspaces: [] } : data) })
+  assert.equal((await auth.session()).ok, false)
+})
