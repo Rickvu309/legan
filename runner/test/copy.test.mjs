@@ -324,3 +324,106 @@ test('a file that a draft names is there, new or not found, by the commit and ne
   assert.deepEqual(await lookUp(b.repo, b.first, [{ path: '../x', isNew: true }, { path: 3 }]), [{ path: '../x', mark: 'not_found' }])
   await assert.rejects(lookUp(b.repo, 'b'.repeat(40), [{ path: 'README.md' }]))
 })
+
+function changeDefault(b) {
+  const tip = commit(b.folder, { 'README.md': 'Next\n' })
+  run(b.folder, 'push', '-q', b.bare, 'HEAD:refs/heads/next')
+  run(b.bare, 'symbolic-ref', 'HEAD', 'refs/heads/next')
+  return tip
+}
+
+function answers(b, script) {
+  const file = join(b.dir, 'answer.sh')
+  writeFileSync(file, `#!/bin/sh
+echo asked >> asked
+${script}
+exec git upload-pack "$@"
+`, { mode: 0o755 })
+  run(b.folder, 'config', 'remote.origin.uploadpack', file.replaceAll('\\', '/'))
+  return () => readFileSync(join(b.folder, 'asked'), 'utf8').trim().split('\n').length
+}
+
+for (const keep of [false, true]) {
+  test(`a chat follows the new default when the old branch ${keep ? 'stays' : 'goes'}`, async t => {
+    const b = bench(t)
+    const tip = changeDefault(b)
+    if (!keep) run(b.bare, 'update-ref', '-d', 'refs/heads/main')
+    assert.equal((await b.copy()).commit, tip)
+    assert.equal(b.repo.defaultBranch, 'main')
+    assert.deepEqual(b.said, [])
+  })
+}
+
+test('a remote without a default branch leaves the saved branch usable', async t => {
+  const b = bench(t)
+  run(b.bare, 'symbolic-ref', 'HEAD', 'refs/heads/empty')
+  run(b.folder, 'update-ref', '-d', 'refs/remotes/origin/main')
+  assert.equal((await b.copy()).commit, b.first)
+  assert.equal(b.said.length, 1)
+})
+
+test('chats remember the last default for five minutes and keep its files offline', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const b = bench(t)
+  const tip = changeDefault(b)
+  const fetched = new Map()
+  const count = answers(b, '')
+  await b.copy({ fetched })
+  now += 240_000
+  assert.equal((await b.copy({ fetched })).commit, tip)
+  assert.equal(count(), 2)
+  rmSync(b.bare, REMOVE)
+  now += 60_000
+  assert.equal((await b.copy({ fetched })).commit, tip)
+  assert.equal(b.said.length, 1)
+  run(b.folder, 'update-ref', '-d', 'refs/remotes/origin/next')
+  assert.equal((await b.copy({ fetched })).commit, b.first)
+})
+
+for (const local of [true, false]) {
+  test(`a chat can use the ${local ? 'current' : 'saved'} branch here when only the default name arrives`, async t => {
+    const b = bench(t)
+    const tip = changeDefault(b)
+    if (local) run(b.folder, 'update-ref', 'refs/remotes/origin/next', tip)
+    const count = answers(b, 'test "$(wc -l < asked)" -eq 1 || exit 1')
+    assert.equal((await b.copy()).commit, local ? tip : b.first)
+    assert.equal(count(), 2)
+    assert.equal(b.said.length, 1)
+  })
+}
+
+test('asking and fetching share one time limit and a chat still gets local files', async t => {
+  const b = bench(t)
+  changeDefault(b)
+  const count = answers(b, 'sleep 3')
+  const started = Date.now()
+  assert.equal((await b.copy({ limits: { ...COPY_LIMITS, fetchMs: 5000 } })).commit, b.first)
+  assert.ok(Date.now() - started < 9000)
+  assert.equal(count(), 2)
+  assert.equal(b.said.length, 1)
+})
+
+test('stopping a chat during the default lookup leaves the next chat free to ask', async t => {
+  const b = bench(t)
+  const tip = changeDefault(b)
+  const fetched = new Map()
+  const stop = new AbortController()
+  answers(b, 'sleep 1')
+  const copying = b.copy({ fetched, signal: stop.signal })
+  await eventually(() => existsSync(join(b.folder, 'asked')), 'a remote request', undefined, { during: copying })
+  stop.abort()
+  await assert.rejects(copying, { name: 'AbortError' })
+  assert.equal(fetched.size, 0)
+  assert.deepEqual(b.said, [])
+  run(b.folder, 'config', '--unset', 'remote.origin.uploadpack')
+  assert.equal((await b.copy({ fetched })).commit, tip)
+})
+
+test('two simultaneous chats read the new default branch', async t => {
+  const b = bench(t)
+  const tip = changeDefault(b)
+  const fetched = new Map()
+  const read = () => newestCommit(b.repo, { fetched, log: line => b.said.push(line) })
+  assert.deepEqual(await Promise.all([read(), read()]), [tip, tip])
+})
