@@ -39,6 +39,7 @@ export type PromptInput = {
   outside?: ReadonlySet<string> | null
   resuming: boolean
   retry?: boolean
+  writtenAnew?: string | null
   instructions?: string | null
   context?: string | null
   limit?: number
@@ -80,6 +81,7 @@ const rules = ({ noWeb, ...input }: PromptInput) => [
 ]
 
 const RETRY = 'An earlier attempt at this request did not finish. Files it saved may already be in this folder: check them, keep what is right and finish the work, rather than starting over.'
+const writtenAnew = (file: string) => `${file} is the exception: Legan has just saved the ${file === 'deck.json' ? 'current slides' : 'document’s current text'} in it, so what an earlier attempt changed there may be gone. Compare it with the request and make only the changes that are missing.`
 
 const indentAll = (text: string) => text.split('\n').map(line => '  ' + line).join('\n')
 
@@ -349,7 +351,7 @@ export const advisesNewChat = (prompt: string): boolean => !!prompt.split(PROMPT
 export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && [RETRY, input.writtenAnew && writtenAnew(input.writtenAnew)].filter(Boolean).join(' ')].filter(Boolean).join('\n')
   const parts = cancellations(input.resuming ? [] : input.earlier, true, input.message)
   const request = [
     work,

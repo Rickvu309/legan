@@ -2628,6 +2628,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         ...(held.mode === 'outside' && { outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
+        writtenAnew: inputs.find(f => f.document && !f.path.includes('/'))?.path ?? null,
         instructions,
         context: added?.context ?? null,
         ...(factory && { limit: FACTORY_CHARS }),
