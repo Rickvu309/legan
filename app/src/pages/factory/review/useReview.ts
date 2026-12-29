@@ -112,29 +112,23 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     await sendNow(decision)
   }
 
-  const sendNow = (decision: WorkReview['decision']) => press.press(
-    requestId => factoryApi().reviewAttempt(attempt.id, {
-      requestId,
-      after: decided?.id ?? null,
-      checkedAt: draft.step ? seen.current : resultsAt,
+  const sendNow = (decision: WorkReview['decision']) => {
+    const choice = {
       decision,
-      changesShown,
-      acceptUnproved: decision === 'accepted' && gaps.length > 0,
       note: decision === 'accepted' ? draft.acceptNote : draft.note,
       criteria: verdicts,
       ...(decision === 'changes_requested' && draft.change && { change: { ...draft.change, title: draft.change.title.trim() } }),
       ...(draft.lesson?.trim() && { lesson: draft.lesson.trim() }),
-    }),
-    review => {
+    }
+    return press.press(choice, requestId => factoryApi().reviewAttempt(attempt.id, { requestId, after: decided?.id ?? null, checkedAt: draft.step ? seen.current : resultsAt, changesShown, acceptUnproved: decision === 'accepted' && gaps.length > 0, ...choice }), review => {
       setSent(review)
       setAgain(false)
       clear()
       if (decision === 'changes_requested') return void toast(`Changes requested on attempt ${attempt.n}`)
       toast(`Attempt ${attempt.n} accepted`)
       accepted()
-    },
-    code => { if (code === 'checks_changed') set({ step: null }) },
-  )
+    }, code => { if (code === 'checks_changed') set({ step: null }) })
+  }
 
   const accept = () => {
     seen.current = resultsAt
@@ -156,6 +150,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
     else if (primary === 'accept') accept()
   }
   const reopen = () => {
+    press.clear()
     seen.current = resultsAt
     if (decided) set({ verdicts: Object.fromEntries(decided.criteria.map(item => [item.id, item.verdict])), notes: Object.fromEntries(decided.criteria.flatMap(item => item.note ? [[item.id, item.note]] : [])), step: overtaken ? null : 'changes' })
     setAgain(true)
