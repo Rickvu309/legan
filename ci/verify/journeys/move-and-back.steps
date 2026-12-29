@@ -58,5 +58,5 @@ click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
 url {office}/login
-signed-out site
-signed-out office
+asks-for-sign-in site
+asks-for-sign-in office

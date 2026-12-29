@@ -21,9 +21,13 @@ test('the lane without --only is its parts and nothing else, so no step is lost 
 })
 
 test('the pages part runs every script of the check of site/, and both groups of its browser check', () => {
-  const { check } = JSON.parse(read('site/package.json')).scripts
+  const commands = JSON.parse(read('site/package.json')).scripts
+  const steps = name => {
+    const parts = commands[name].split(' && ').map(command => /^bun run ([\w:]+)$/.exec(command)?.[1])
+    return parts.every(Boolean) ? parts.flatMap(steps) : [name]
+  }
   const scripts = [...new Set([...body.matchAll(/bun run --cwd site ([\w:]+)/g)].map(([, name]) => name))]
-  assert.deepEqual(scripts.filter(name => name !== 'test:server'), check.split(' && ').map(command => command.replace('bun run ', '')))
+  assert.deepEqual(scripts.filter(name => name !== 'test:server'), steps('check'))
   const browser = read('site/scripts/check-browser.mjs')
   const groups = [...body.matchAll(/check:browser (\w+)/g)].map(([, name]) => name)
   assert.deepEqual(groups, [...browser.match(/const GROUPS = \[(.+)\]/)[1].matchAll(/'(\w+)'/g)].map(([, name]) => name))

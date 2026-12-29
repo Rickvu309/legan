@@ -36,6 +36,7 @@ p.dr-text { white-space: pre-line; text-wrap: pretty; }
 .dr-column .dr-bullets { margin-top: var(--space-1-5); }
 
 .dr-table-scroll { overflow-x: auto; }
+.dr-table-scroll[role=region] { border-radius: var(--r-card); }
 .dr-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--rule); border-radius: var(--r-card); }
 .dr-table :is(th, td) { min-width: 90px; padding: 7px 11px; text-align: start; vertical-align: top; font-weight: var(--weight-normal); overflow-wrap: break-word; }
 .dr-table thead th { background: color-mix(in srgb, var(--heading) 7%, transparent); font-weight: var(--weight-medium); color: var(--heading); }

@@ -98,7 +98,21 @@ const cleaned = (b: ContentBlock, { look: { bullet }, column, height }: PageSetu
 
 const OPENING_RULE = 9
 type Printed = Pick<Doc, 'title' | 'body' | 'fields' | 'guidelines' | 'project'>
-type Names = Parameters<typeof documentContent>[1] & { projects?: readonly { id: string; name: string }[] | undefined }
+export type Names = Parameters<typeof documentContent>[1] & { projects?: readonly { id: string; name: string }[] | undefined }
+
+export function linkedIn(body: readonly Block[] | null | undefined) {
+  const linked = { doc: new Set<string>(), issue: new Set<string>() }
+  for (const b of body ?? []) if (b.type === 'doc' || b.type === 'issue') linked[b.type].add(b.ref)
+  return linked
+}
+
+export function namesFor(linked: ReturnType<typeof linkedIn>, project: Doc['project'], { workspace, issues, documents, projects = [] }: Names) {
+  const named = (rows: Named[], ids: ReadonlySet<string>) => (ids.size ? rows.filter(row => ids.has(row.id)).map(({ id, title }) => ({ id, title })) : [])
+  return JSON.stringify({
+    workspace: { name: workspace.name }, issues: named(issues, linked.issue), documents: named(documents, linked.doc),
+    projects: project ? projects.filter(p => p.id === project).map(({ id, name }) => ({ id, name })) : [],
+  })
+}
 
 export function filePages(doc: Printed, state: Names, template: LookTemplate | null | undefined) {
   const setup = pageSetup(pageLook(template))

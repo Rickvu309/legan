@@ -11,13 +11,14 @@ import type { Data } from './records.ts'
 import { isData } from './records.ts'
 
 type HubLeaveOptions = {
+  signIn?: string | undefined
   account: string
   show(next: AppState['leaving']): void
   known(records: Record<string, Data[]>): void
   leave(path: string): void
   again(): void
   behind(): void
-  failed(): void
+  failed(status?: number): void
 }
 
 const SESSION_WITHIN_MS = 5000
@@ -28,9 +29,9 @@ const LOGGED_OUT = '/login?here'
 const nothing = () => {}
 const pause = (ms: number) => new Promise<null>(resolve => setTimeout(resolve, ms, null))
 
-export function leaveHub({ account, show, known, leave, again, behind, failed }: HubLeaveOptions) {
+export function leaveHub({ account, signIn, show, known, leave, again, behind, failed }: HubLeaveOptions) {
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
-  const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account } })
+  const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account, ...(signIn !== undefined && path === '/api/auth/sign-out' && { 'x-legan-page-session': signIn }) } })
   const session = (): Promise<'over' | 'alive' | 'unknown'> => send('/api/auth/session', { signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
   const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: stored => namedDrafts(stored).map(item => ({ ...item, stuck: true })), took: async () => false })
   const doors = doorsFrom('', tagged()).map(doorTo)
@@ -66,12 +67,13 @@ export function leaveHub({ account, show, known, leave, again, behind, failed }:
 
   async function out(another: boolean): Promise<boolean> {
     if (another) {
-      await Promise.all(doors.map(door => door.mark(false)))
+      if (signIn === undefined) await Promise.all(doors.map(door => door.mark(false)))
       sides.stay()
       again()
       return true
     }
     if (!sides.leads()) return outIfOver()
+    if (signIn !== undefined) await Promise.all(doors.map(door => door.mark(true)))
     const [left] = await Promise.all([here.forget().catch(() => true), clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
     markLeft(localStorage, account, false)
     try {
@@ -84,14 +86,14 @@ export function leaveHub({ account, show, known, leave, again, behind, failed }:
 
   async function end(): Promise<Ended> {
     if (!sides.leads()) return outIfOver()
-    await Promise.all(doors.map(door => door.mark(true)))
+    if (signIn === undefined) await Promise.all(doors.map(door => door.mark(true)))
     let another = false
     const ask = (signal: AbortSignal) => send('/api/auth/sign-out', { method: 'POST', body: '{}', signal }).then(res => {
       another = res.status === ANOTHER_ACCOUNT
       return res
     })
     const ended = await endSession({ ask, hold: nothing, onSignedOut: nothing, out: () => out(another), failed, alone: sides.alone })
-    if (ended !== true) for (const door of doors) void door.mark(false)
+    if (ended !== true && signIn === undefined) for (const door of doors) void door.mark(false)
     return ended
   }
 

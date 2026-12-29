@@ -12,12 +12,12 @@ const { jobs } = yaml.parse(readFileSync(new URL('../../.github/workflows/ci.yml
 const steps = jobs.server.steps
 const failed = "steps.checkout.outcome == 'failure'"
 
-test('a stalled server checkout has two minutes per attempt and only the first failure is tolerated', () => {
+test('a stalled server checkout has two minutes per attempt and a final Git fallback', () => {
   const [first, cleanup, retry] = steps
   assert.equal(first['timeout-minutes'], 2)
   assert.equal(first['continue-on-error'], true)
   assert.equal(cleanup.if, failed)
-  assert.deepEqual(retry, { uses: first.uses, if: failed, 'timeout-minutes': 2 })
+  assert.deepEqual(retry, { uses: first.uses, id: 'retry', if: failed, 'timeout-minutes': 2, 'continue-on-error': true })
 })
 
 test('a second checkout starts without stale locks or partial files and leaves outside files alone', t => {
@@ -32,18 +32,90 @@ test('a second checkout starts without stale locks or partial files and leaves o
   assert.equal(readFileSync(join(r.root, 'outside'), 'utf8'), 'keep')
 })
 
-test('a workflow cannot omit cleanup, change retry inputs, ignore the second failure or try a third time', t => {
+test('each job with a checkout requires a clean retry and a bounded Git fallback with matching inputs', t => {
   const path = '.github/workflows/build.yml'
   const r = repo({ [path]: '' })
   t.after(r.cleanup)
-  const [first, cleanup, retry] = jobs.changes.steps
+  const [first, cleanup, retry, fallback] = jobs.changes.steps
   const problems = steps => {
-    r.write(path, yaml.stringify({ jobs: { build: { steps } } }))
+    r.write(path, yaml.stringify({ on: { pull_request: {} }, jobs: { build: { steps } } }))
     return check(r)
   }
-  assert.deepEqual(problems([first, cleanup, retry]), [])
+  assert.deepEqual(problems([first, cleanup, retry, fallback]), [])
+  assert.deepEqual(problems([{ run: 'true' }]), [])
   for (const steps of [
-    [first], [first, retry], [first, cleanup, { ...retry, with: { ref: 'other' } }],
-    [first, cleanup, { ...retry, 'continue-on-error': true }], [first, cleanup, retry, retry],
+    [first], [first, retry], [first, cleanup, retry],
+    [first, cleanup, { ...retry, with: { ref: 'other' } }, fallback],
+    [first, cleanup, retry, fallback, retry],
+    ...[{ if: failed }, { 'timeout-minutes': 5 }, { 'continue-on-error': true }, { run: 'true' }, { env: { DEPTH: 1 } }]
+      .map(change => [first, cleanup, retry, { ...fallback, ...change }]),
   ]) assert.equal(problems(steps).length, 1)
+})
+
+function fixture(t) {
+  const r = repo({
+    'ci/title.mjs': 'base',
+    'ci/fail-artifacts.mjs': 'export const reportLaneFailure = () => {}\n',
+    'ci/failing-lines.mjs': 'export const blockLines = lines => lines\n',
+    '.github/actions/upload-failures/action.yml': 'name: upload-failures\n',
+    other: 'base',
+  })
+  t.after(r.cleanup)
+  const cwd = join(r.root, 'work')
+  const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  const source = (...args) => git(r.root, ...args)
+  source('config', 'uploadpack.allowFilter', 'true')
+  source('switch', '-qc', 'topic')
+  r.write('ci/title.mjs', 'topic')
+  r.commit('topic')
+  const head = source('rev-parse', 'HEAD')
+  source('switch', '-qc', 'merge', 'main')
+  source('-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '--no-ff', 'topic', '-m', 'merge')
+  const merge = source('rev-parse', 'HEAD')
+  r.write('work/.git/index.lock', '')
+  r.write('work/stale', '')
+  function run(job, sha, extra = {}) {
+    const fallback = job.steps[3]
+    assert.equal(fallback.if, "steps.retry.outcome == 'failure'")
+    assert.equal(fallback['timeout-minutes'], 1)
+    execFileSync('bash', ['-eo', 'pipefail', '-c', fallback.run], {
+      cwd, stdio: 'pipe',
+      env: { PATH: process.env.PATH, GITHUB_SERVER_URL: 'file://', GITHUB_REPOSITORY: r.root.slice(1), GITHUB_SHA: sha, ...fallback.env, PR_HEAD: '', ...extra },
+    })
+    assert.equal(git(cwd, 'rev-parse', 'HEAD'), sha)
+    assert.equal(git(cwd, 'status', '--porcelain'), '')
+  }
+  return { run, head, merge, base: r.base, cwd, git: (...args) => git(cwd, ...args) }
+}
+
+test('Git fetches the exact pushed commit at depth one even when the branch has moved', t => {
+  const { run, base, git, cwd } = fixture(t)
+  run(jobs.server, base)
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'true')
+  assert.equal(readFileSync(join(cwd, 'other'), 'utf8'), 'base')
+})
+
+test('Git preserves full history and origin/main for comparisons', t => {
+  const { run, head, base, git } = fixture(t)
+  run(jobs.site, head, { DEPTH: 0 })
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'false')
+  assert.equal(git('merge-base', 'origin/main', 'HEAD'), base)
+})
+
+test('Git checks out the sparse merge and rejects a different pull request head', t => {
+  const { run, merge, head, base, git, cwd } = fixture(t)
+  run(jobs.title, merge, { PR_HEAD: head })
+  assert.deepEqual(readdirSync(cwd).sort(), ['.git', '.github', 'ci'])
+  assert.equal(readFileSync(join(cwd, 'ci/title.mjs'), 'utf8'), 'topic')
+  assert.equal(readFileSync(join(cwd, 'ci/fail-artifacts.mjs'), 'utf8').length > 0, true)
+  assert.equal(git('rev-list', '--count', 'HEAD'), '1')
+  assert.throws(() => run(jobs.title, merge, { PR_HEAD: base }), { status: 1 })
+})
+
+test('Git keeps both parents for the pull request comparison at depth two', t => {
+  const { run, merge, head, base, git } = fixture(t)
+  run(jobs.changes, merge, { PR_HEAD: head, DEPTH: 2 })
+  assert.equal(git('rev-parse', 'HEAD^1'), base)
+  assert.equal(git('rev-parse', 'HEAD^2'), head)
+  assert.equal(git('rev-parse', '--is-shallow-repository'), 'true')
 })

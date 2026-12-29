@@ -7,6 +7,12 @@ import type { TestSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
+import { files } from '../../files/index.ts'
+import { createHolds } from '../holds.ts'
+import { createAttemptReader, createStarts } from '../attempts.ts'
+import { createBuildGate } from '../switch.ts'
+import { createResults } from '../results.ts'
+import type { Factory } from '../context.ts'
 import { factory } from '../index.ts'
 import { createRevisions } from '../revisions.ts'
 import { createStore } from '../store.ts'
@@ -26,7 +32,7 @@ export const evidence = (more: Partial<WorkEvidence> = {}): WorkEvidence => ({
   checks: [{ name: 'Tests', command: 'npm test', status: 'passed', exitCode: 0, durationMs: 900, log: null }], ...more,
 })
 
-type Handles = { documents: DocumentsHandle; records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
+type Handles = { parts: Factory; documents: DocumentsHandle; records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; orders: Orders }
 
 export async function setupBuilds(more: Record<string, unknown> = {}, options: TestPlatformOptions = {}) {
   let handles: Handles | undefined
@@ -35,7 +41,10 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     start(platform, use) {
       const records = use(workspace)
       const store = createStore(platform, records)
-      handles = { documents: use(documents), records, machines: use(machines), runs: use(runs), orders: createOrders({ platform, records, store, revisions: createRevisions(platform, store) }) }
+      const revisions = createRevisions(platform, store)
+      const services = { documents: use(documents), records, machines: use(machines), runs: use(runs), orders: createOrders({ platform, records, store, revisions }) }
+      const parts = { ...services, platform, store, revisions, files: use(files), requireAccount: async () => assert.fail(), results: createResults({ platform, records, store }), attempts: createAttemptReader(platform.db, records), buildGate: createBuildGate(platform) }
+      handles = { ...services, parts: { ...parts, starts: createStarts(parts), holds: createHolds(parts) } }
       return factory.start(platform, use)
     },
   }
@@ -50,8 +59,8 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     return { status: res.status, body: await res.json() }
   }
 
-  const computer = async (who: TestSignIn, name: string, previousToken?: string) => {
-    const { code } = await h.machines.createPairingCode(who.accountId)
+  const computer = async (who: TestSignIn, name: string, previousToken?: string, owner = who.accountId) => {
+    const { code } = await h.machines.createPairingCode(who.accountId, owner)
     const { body } = await app('POST', '/runner/pair', null, { code, name, os: 'Ubuntu 24.04', previousToken })
     const { token, machineId } = body as { token: string; machineId: MachineId }
     const claim = async (running: string[] = [], runner: Record<string, unknown> = {}): Promise<RunSpec[]> => {
@@ -75,6 +84,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     }
     await claim()
     const shown = (await h.records.snapshot(who.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['machine'] === machineId)
+    if (owner !== who.accountId) return { name, token, machineId, account: shown?.id ?? '', claim, report, upload }
     const connected = await call<{ account: AgentAccount }>(who, 'POST', `/machines/${machineId}/accounts`, { agent: SIGN_IN.agent, method: SIGN_IN.method, label: SIGN_IN.label, person: shown?.data?.['person'] ?? null })
     assert.equal(connected.status, 200)
     const account = connected.body.account.id

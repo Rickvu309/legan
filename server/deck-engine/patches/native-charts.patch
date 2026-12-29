@@ -3,11 +3,13 @@ new file mode 100644
 index 0000000..94f31e7
 --- /dev/null
 +++ b/apps/web/src/export/pptx-chart.ts
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,635 @@
 +import * as doom from "@airdesign/doom"
 +import { strToU8, zipSync } from "fflate"
 +import { colorXml, esc, paintXml, strokeXml, xfrmXml } from "@/export/pptx-draw"
 +import type { SlideKit } from "@/export/pptx-slide"
++
++export const mtime = new Date(2000, 0, 1)
 +
 +export type ChartPart = { readonly xml: string; readonly workbook: Uint8Array }
 +
@@ -486,7 +488,7 @@ index 0000000..94f31e7
 +    "xl/_rels/workbook.xml.rels": relation("rId1", "worksheet", "worksheets/sheet1.xml"),
 +    "xl/worksheets/sheet1.xml": `${head}<worksheet xmlns="${main}"><sheetData><row r="1">${top}</row>${rows.join("")}</sheetData></worksheet>`,
 +  }
-+  return zipSync(Object.fromEntries(Object.entries(files).map(([path, xml]) => [path, strToU8(xml)])))
++  return zipSync(Object.fromEntries(Object.entries(files).map(([path, xml]) => [path, strToU8(xml)])), { mtime })
 +}
 +
 +const shows = (value: 0 | 1) =>
@@ -644,7 +646,7 @@ index 0373051..156b612 100644
 @@ -1,5 +1,6 @@
  import * as doom from "@airdesign/doom"
  import { zipSync, type Zippable } from "fflate"
-+import type { ChartPart } from "@/export/pptx-chart"
++import { mtime, type ChartPart } from "@/export/pptx-chart"
  import { esc, paintXml } from "@/export/pptx-draw"
  import { assetKey, blipXml, nodeXml, type Embedded, type Picture, type SlideKit } from "@/export/pptx-slide"
  
@@ -699,6 +701,12 @@ index 0373051..156b612 100644
    ]
    const types =
      `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+@@ -371,4 +388,4 @@ export function writePptx(deck: PptxDeck): Uint8Array {
+   for (const [path, value] of Object.entries(files))
+     ordered[path] = typeof value === "string" ? encoder.encode(value) : [value, { level: 0 }]
+-  return zipSync(ordered, { level: 6 })
++  return zipSync(ordered, { level: 6, mtime })
+ }
 diff --git a/apps/web/src/export/pptx-slide.ts b/apps/web/src/export/pptx-slide.ts
 index ae6c363..541c1f2 100644
 --- a/apps/web/src/export/pptx-slide.ts

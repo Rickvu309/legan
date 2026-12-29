@@ -13,6 +13,7 @@ export function ModuleMenu({ modules, current, running, waiting, onNeeds, onOpen
     id, label, icon, shortcut: spoken(key), onSelect: () => onOpen(id),
     ...(id === 'agents' && running > 0 && { trail: <span>{running}<span className="sr-only"> running</span></span> }),
   }))
+  const work = rows('work')
   return (
     <div className="fac-back" data-escape-passes>
       <IconButton icon="back" label={`${current.label}, back to the main menu`} tooltip="Main menu" keys="Esc" onClick={onBack} />
@@ -21,7 +22,7 @@ export function ModuleMenu({ modules, current, running, waiting, onNeeds, onOpen
       </Button>
       {menu.open && (
         <Menu anchor={menu.anchor} onClose={menu.close} align="center" width={256} label="Switch module" search={modules.length >= SEARCH_FROM} placeholder="Find a module…"
-          items={[...rows('top'), { id: 'needs', label: 'Needs you', icon: 'alert', shortcut: spoken('g n'), onSelect: onNeeds, ...(waiting > 0 && { trail: <span className="fac-badge">{waiting}<span className="sr-only"> {waiting === 1 ? 'thing' : 'things'}</span></span> }) }, ...rows('start'), { separator: true }, ...rows('work'), { separator: true }, ...rows('setup'), { id: 'tasks', label: TASK_NAME, icon: 'openOut', onSelect: () => navigate(TASK_APP) }]} />
+          items={[...rows('top'), { id: 'needs', label: 'Needs you', icon: 'alert', shortcut: spoken('g n'), onSelect: onNeeds, ...(waiting > 0 && { trail: <span className="fac-badge">{waiting}<span className="sr-only"> {waiting === 1 ? 'thing' : 'things'}</span></span> }) }, ...rows('start'), ...(work.length ? [{ separator: true as const }, ...work] : []), { separator: true }, ...rows('setup'), { id: 'tasks', label: TASK_NAME, icon: 'openOut', onSelect: () => navigate(TASK_APP) }]} />
       )}
     </div>
   )

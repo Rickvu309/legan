@@ -83,14 +83,31 @@ export const issueWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRe
 export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true, web: null } })
 
-export const issueWebSet = (write: Write<{ web: IssueWeb | null }>): Mutation<'issues'> =>
-  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web } })
+export const issueWebSet = (write: Write<{ web: IssueWeb | null; mark: boolean }>): Mutation<'issues'> =>
+  ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web, ...(write.mark && { outside: true }) } })
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null
 
 export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
   data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
+
+export async function hasOutsideAttachment(issue: DataOf<'issues'>, read: (collection: string, id: string) => Promise<Record<string, unknown> | null | undefined>): Promise<boolean> {
+  const { document, files, project } = issue
+  if (typeof document === 'string' && (await read('documents', document))?.['outside'] === true) return true
+  if (!Array.isArray(files) || !files.length) return false
+  const listed = typeof project === 'string' ? (await read('projects', project))?.['files'] : null
+  const kept = new Set<string>()
+  if (Array.isArray(listed)) for (const item of listed) {
+    const file = objectOf(item)
+    const id = file?.['fileId'] ?? file?.['id']
+    if (file?.['outside'] !== true && file?.['usedByLegan'] !== false && typeof id === 'string') kept.add(id)
+  }
+  return files.some(item => {
+    const id = objectOf(item)?.['fileId']
+    return typeof id === 'string' && id.length > 0 && !kept.has(id)
+  })
+}
 
 export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean => !issue['importedPrivate'] || !!issue['project']
 

@@ -6,6 +6,7 @@ import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { IssueList } from '../../docs/IssueList.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
 import { Dialog } from '../Dialog/Dialog.tsx'
 import { Tooltip, type TooltipProps } from './Tooltip.tsx'
 import { ResourceLink } from '../../components/data-display/ResourceLink/ResourceLink.tsx'
@@ -123,6 +124,44 @@ export const ScrollElsewhere: Story = {
     controls.scrollTop += 10
     controls.dispatchEvent(new Event('scroll'))
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  },
+}
+
+export const ScrollThatMovesNothing: Story = {
+  name: 'A scroll that leaves its button in place keeps it open, one that moves the button closes it',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div role="region" aria-label="Controls" style={{ height: 60, overflow: 'auto' }}>
+      <div style={{ height: 120 }}>
+        <Tooltip label="Stop responding"><Button icon="close">Stop</Button></Tooltip>
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const controls = c.getByRole('region', { name: 'Controls' })
+    await userEvent.hover(c.getByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'), { timeout: 2000 })
+    controls.dispatchEvent(new Event('scroll'))
+    await pause(300)
+    await expect(screen.getByRole('tooltip'), 'the button has not moved').toHaveTextContent('Stop responding')
+    controls.scrollTop += 10
+    await waitFor(() => expect(screen.queryByRole('tooltip'), 'the button has moved').toBeNull())
+  },
+}
+
+export const LeftAndEnteredAtOnce: Story = {
+  name: 'A pointer that leaves and comes back at once gets the tooltip again',
+  parameters: { controls: { disable: true } },
+  render: () => <Tooltip label="Stop responding"><Button icon="close">Stop</Button></Tooltip>,
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Stop' })
+    await userEvent.hover(button)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'), { timeout: 2000 })
+    button.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))
+    button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }))
+    await pause(300)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Stop responding'))
   },
 }
 
@@ -633,5 +672,33 @@ export const LongPressTipBesideAtTop: Story = {
     const target = button.getBoundingClientRect()
     await expect(tip.left, 'the tip sits to the right of the icon').toBeGreaterThanOrEqual(target.right)
     await expect(tip.top < target.bottom && tip.bottom > target.top, 'the tip sits level with the icon, not below it').toBe(true)
+  },
+}
+
+export const FocusAfterKey: Story = {
+  name: 'Enter and a shortcut move the focus ring without opening a tooltip',
+  render: () => (
+    <Stack onKeyDown={e => {
+      if (e.key === 'Enter' || e.ctrlKey && e.key === 'k') e.currentTarget.querySelector('button')?.focus()
+    }}>
+      <Input bare aria-label="Filter" />
+      <Tooltip label="Apply filter"><Button>Apply</Button></Tooltip>
+    </Stack>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox')
+    const button = c.getByRole('button')
+    for (const key of ['{Control>}k{/Control}', '{Enter}']) {
+      await userEvent.click(button)
+      await expect(getComputedStyle(button).outlineStyle).toBe('none')
+      await userEvent.click(field)
+      await userEvent.keyboard('j')
+      await expect(document.documentElement).not.toHaveAttribute('data-focus', 'key')
+      await userEvent.keyboard(key)
+      await expect(button).toHaveFocus()
+      await expect(getComputedStyle(button).outlineStyle).toBe('solid')
+      await expect(screen.queryByRole('tooltip')).toBeNull()
+    }
   },
 }

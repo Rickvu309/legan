@@ -1,10 +1,15 @@
 import { PDF_PAGES } from './pdfPages.ts'
 
-type PreviewInput = { kind?: string | null | undefined; status: string; lines?: string[] | undefined; truncated?: boolean | undefined; damaged?: boolean | undefined }
+type PreviewInput = { kind?: string | null | undefined; status: string; errorStatus?: number | undefined; lines?: string[] | undefined; truncated?: boolean | undefined; damaged?: boolean | undefined }
 
 const count = (n: number): string => n.toLocaleString('en-US')
 
 const PREVIEW_LINES = 200
+
+export function previewResult(input: PreviewInput) {
+  if (input.status === 'error' && input.errorStatus === 404) return { lines: [], note: 'This file does not exist.', download: false }
+  return { ...previewText(input), download: true }
+}
 
 export function previewText({ kind, status, lines = [], truncated, damaged }: PreviewInput): { lines: string[]; note: string | null } {
   if (status === 'loading') return { lines: [], note: 'Reading the text…' }

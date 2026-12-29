@@ -86,7 +86,7 @@ test('a test in the testing directory can use a database through a sibling', () 
 test('quick checks the runner version first for additions, edits and deletions, including the installer', () => {
   const plan = (path, files) => quickPlan([path], { files, packs: {} }).steps.map(step => step.cmd)
   const check = 'node runner/install/release-check.mjs'
-  for (const path of ['runner/git.mjs', 'runner/package.json', 'runner/install/install.sh']) {
+  for (const path of ['runner/git.mjs', 'runner/package.json', 'runner/install/install.sh', 'runner/install/node.json', 'runner/install/build.mjs', 'runner/install/build-v1.mjs']) {
     assert.equal(plan(path, [path])[0], check)
     assert.equal(plan(path, [])[0], check)
   }
@@ -224,7 +224,7 @@ test('plain quick keeps its steps, output and exit status', () => {
   assert.deepEqual(result.stdout.trim().replace(/\d+\.\ds/g, 'TIME').split('\n'), [
     '0 changed paths since abcd123',
     ...plan().steps.flatMap(({ name, cmd }) => [`ran ${cmd} 2>&1`, `pass  ${name.padEnd(12)}  TIME`]),
-    'Passed in TIME. quick is not the bar: before you push, run node ci/run.mjs changed.',
+    'Passed in TIME. CI runs the lanes this change selects.',
   ])
 })
 

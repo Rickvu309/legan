@@ -10,7 +10,7 @@ import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readC
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { writeAs } from './writing.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -140,6 +140,7 @@ export const workspace: Module<WorkspaceHandle> = {
       if (!result) throw new Error('A batch of one mutation returned no result.')
       return result
     }
+    const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
       mutate: async (writer, origin, mutations, options = {}) => {
         const accountId = typeof writer === 'string' ? writer : writer.workspace
@@ -218,7 +219,14 @@ export const workspace: Module<WorkspaceHandle> = {
       markInPlace,
       unmarkInPlace,
       allowWeb: (accountId, id, { requestId, allowed }) => platform.db.tx(async tx => {
-        const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web: allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null }), { tx })
+        let mark = false
+        if (allowed) {
+          await lockForWrite(tx, accountId)
+          const current = (await readOne(tx, accountId, ISSUES_COLLECTION, id))?.data
+          if (current && !isOutside(current)) mark = await hasOutsideAttachment(current, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
+        }
+        const web = allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null
+        const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web, mark }), { tx })
         const issue = result.status === 'refused' ? null : await readOne(tx, accountId, ISSUES_COLLECTION, id)
         if (!issue?.data) throw new HttpError(404, 'not_found', 'Nothing is here.')
         if (!isOutside(issue.data)) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this issue.')

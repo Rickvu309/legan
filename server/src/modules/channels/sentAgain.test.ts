@@ -50,7 +50,7 @@ async function mailbox(t: TestContext) {
   const held = async () => (await history()).flatMap(entry => entry.heldBack ?? [])
   const remove = async (id: string) => (await s.app.request(`/api/bot/entries/${id}`, { method: 'DELETE', headers })).status
   const mailed = async () => (await history()).find(entry => entry.kind === 'card' && entry.author === 'legan')
-  const card = async () => (await mailed())?.content.files
+  const card = async () => (await mailed())?.content.files.map(file => typeof file === 'string' ? file : file.name)
   return { s, accountId, tries, answers, settle, isPrivate, again, deliveries, delivery, told, held, mailed, card, history, remove }
 }
 

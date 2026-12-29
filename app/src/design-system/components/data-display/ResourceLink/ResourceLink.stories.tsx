@@ -215,11 +215,8 @@ function countTitleWatchers() {
 
 async function tipShows(link: HTMLElement, title: string) {
   link.scrollIntoView({ block: 'center' })
-  await waitFor(async () => {
-    await userEvent.unhover(link)
-    await userEvent.hover(link)
-    await expect(await screen.findByRole('tooltip', {}, { timeout: 1000 }), `${title} shows its tooltip`).toHaveTextContent(title)
-  }, { timeout: 5000 })
+  await userEvent.hover(link)
+  await waitFor(() => expect(screen.getByRole('tooltip'), `${title} shows its tooltip`).toHaveTextContent(title), { timeout: 3000 })
   await userEvent.unhover(link)
   await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
 }

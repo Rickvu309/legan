@@ -1,4 +1,5 @@
-import type { AppState } from '../../lib/store.ts'
+import type { IssueFile } from '../../../../shared/index.ts'
+import { update, type AppState } from '../../lib/store.ts'
 import { pastedInto, readTool, stopped, valueOf, type ToolDraft } from './office.ts'
 
 type Drafts = AppState['issueDrafts']
@@ -42,4 +43,9 @@ export function asked({ tool, description, outside }: Draft): string {
   const input = pastedInto(tool)
   const text = description.trim()
   return !outside && tool && input && valueOf(tool, input).includes(text) ? '' : text
+}
+
+export function finishForm(slot: string, uploads: { clear: (sent: readonly IssueFile[]) => void }, ready: readonly IssueFile[]): void {
+  update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
+  uploads.clear(ready)
 }

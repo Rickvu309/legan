@@ -1,4 +1,4 @@
-import type { ActivityItem, ChannelMessage, Issue, NewInboxItem, Person, Team } from '../../../shared/index.ts'
+import type { ChannelMessage, Issue, NewActivityItem, NewInboxItem, NewIssueInput, Person, Team } from '../../../shared/index.ts'
 import { nowIso } from './feed.ts'
 import { cutText } from './cutText.ts'
 import { dueFields, issueIdSource } from './issueFields.ts'
@@ -45,9 +45,9 @@ type IntakeState = {
 
 type Intake<M extends Message> = {
   message: M & Routed & { issue: string | null }
-  issue: (Issue & { description: string }) | null
+  issue: (NewIssueInput & { description: string }) | null
   notification: NewInboxItem | null
-  activity: ActivityItem | null
+  activity: NewActivityItem | null
 }
 
 export const TRIAGE = 'triage'
@@ -167,10 +167,10 @@ function senderOf(m: Message, state: Pick<IntakeState, 'session' | 'people'>): s
   return state.people.find(p => p.email?.toLowerCase() === from)?.id ?? null
 }
 
-export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): Issue & { description: string } {
+export function issueFromMessage(m: Message, { id, team, creator }: { id: string; team: string; creator: string | null }): NewIssueInput & { description: string } {
   return {
     id, team, title: messageTitle(m), description: messageBody(m), status: TRIAGE, priority: 'none',
-    assignee: null, creator, labels: [], project: null, ...dueFields(null), parent: null, subscribed: true,
+    assignee: null, creator, labels: [], project: null, ...dueFields(null), parent: null, subscribed: true, createdAt: m.receivedAt,
     source: { kind: m.channel, from: m.from, name: m.fromName || null, message: m.id, at: m.receivedAt },
   }
 }
@@ -184,7 +184,7 @@ export function intake<M extends Message>(state: IntakeState, message: M, { time
   const creator = senderOf(message, state) ?? state.session.me
   const issue = issueFromMessage(message, { id, team: team.id, creator })
   const source = sourceOf(message.channel)
-  const activity: ActivityItem = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time }
+  const activity: NewActivityItem = { id: 'act-' + message.id, kind: 'event', who: creator, text: `created the issue from ${source.noun}`, time, at: message.receivedAt }
   const notification: NewInboxItem = {
     id: 'n-' + message.id, issue: id, who: creator, kind: 'triage', line: `New request in ${team.name} Triage from ${source.label}`,
     at: nowIso(), time: time.replace(/\s?[AP]M$/, ''), read: false, archived: false, snoozed: null,

@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
+import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
@@ -20,6 +21,10 @@ import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+if (!process.env.CI_ARTIFACTS_DIR) {
+  const dir = artifactsDir(process.env, root)
+  if (dir) process.env.CI_ARTIFACTS_DIR = dir
+}
 const app = join(root, 'app')
 const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui', 'ui:slow', 'ui:rest',
@@ -118,7 +123,9 @@ function ensureInstalled(dirs) {
     const secs = ((performance.now() - start) / 1000).toFixed(1)
     if (r.status !== 0) {
       console.log(`fail  ${dir.padEnd(9)}  ${secs}s  bun install --frozen-lockfile --cwd ${dir}`)
-      console.log(`${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      const output = `${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`
+      console.log(output.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      reportLaneFailure('install', [{ name: dir, cmd: `bun install --frozen-lockfile --cwd ${dir}`, output }])
       process.exit(1)
     }
     writeFileSync(join(root, dir, LOCK_STAMP), lockHash(dir) + '\n')
@@ -181,7 +188,7 @@ function quick() {
     console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
   }
   for (const line of skipped) console.log(`skip  ${line}`)
-  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. CI runs the lanes this change selects.`)
   process.exit(failed ? 1 : 0)
 }
 
@@ -340,7 +347,7 @@ const serverStatic = [
 ]
 const SITE = {
   pages: [
-    atRoot('site:build', 'bun run --cwd site build'),
+    atRoot('site:build', 'bun run --cwd site build:preview'),
     atRoot('site:build:lab', 'bun run --cwd site build:lab'),
     atOnce(
       [atRoot('site:test', 'bun run --cwd site test'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
@@ -606,8 +613,11 @@ for (const name of order) {
   console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
+    const cause = blockLines((failure.output || '').split('\n'))
+    if (cause.length) console.log(cause.map(l => '    ' + l).join('\n'))
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
   }
+  reportLaneFailure(name, failures)
   failed = true
   if (name === 'storybook') built = false
 }

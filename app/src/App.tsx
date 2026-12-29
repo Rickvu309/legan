@@ -18,6 +18,8 @@ import type { ReactNode } from 'react'
 
 const Styleguide = lazy(() => import('./styleguide/Styleguide.tsx').then(m => ({ default: m.Styleguide })))
 
+const SignIn = import.meta.env.VITE_LEGAN_REMOTE === '1' ? null : Auth
+
 const resolve = pageResolver(pageRoutes)
 
 type Hit = ReturnType<typeof resolve>
@@ -152,7 +154,7 @@ export function App() {
   )
 
   if (isSystem) return wrap(<Suspense fallback={null}><Styleguide /></Suspense>)
-  if (!signedIn) return wrap(<Auth />)
+  if (!signedIn) return wrap(SignIn && <SignIn />)
   if (!page || !view) return wrap(null)
 
   const hosts = packNames.flatMap(pack => { const Host = loadedPack(pack)?.Host; return Host ? [<Host key={pack} />] : [] })

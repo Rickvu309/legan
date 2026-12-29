@@ -33,7 +33,7 @@ actions.sidebars['router'] = RouterSidebar
 const NONE: never[] = []
 
 const stop = ({ run, title }: Job) => confirmDialog({
-  title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', danger: true, confirm: 'Stop job',
+  title: `Stop “${title}”?`, body: 'Legan keeps the work so far.', tone: 'danger', confirm: 'Stop job',
   onConfirm: () => api().runs.stop(run).catch((error: ApiError) => {
     throw new Error(error.network ? 'Legan can’t be reached right now, so this job still runs. Try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
   }),
@@ -103,7 +103,7 @@ function WhatHappened({ since }: { since: string | null }) {
     <SettingsSection className="s-section" title="What happened" description="Your latest jobs, and why each ran where it did.">
       <SettingsCard flush>
         {jobs.length ? jobs.slice(0, shown).map(job => <PastRow key={job.run} job={job} time={time} />) : <SettingsRow label="No jobs yet" description="They show here when Legan starts one." />}
-        {jobs.length > shown && <SettingsRow compact label="Show more" onClick={event => { stayInList(event); setShown(shown + MORE) }} />}
+        {jobs.length > shown && <SettingsRow size="sm" label="Show more" onClick={event => { stayInList(event); setShown(shown + MORE) }} />}
       </SettingsCard>
     </SettingsSection>
   )
@@ -135,7 +135,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
         <SettingsSection className="s-section" title="My computers">
           <SettingsCard flush>
             <Parts at={COMPUTERS_AT} id={null} />
-            <SettingsRow compact to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
+            <SettingsRow size="sm" to={MODELS} label="Models and permissions"><Icon name="chevronRight" /></SettingsRow>
           </SettingsCard>
         </SettingsSection>
       )}

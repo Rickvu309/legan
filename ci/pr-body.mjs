@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { changedSince, mergeBase } from './diff.mjs'
+import { reportLaneFailure } from './fail-artifacts.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const TEMPLATE = join(root, '.github/pull_request_template.md')
@@ -159,10 +160,14 @@ export function faults({ body, paths = [], repository, template = readFileSync(T
   const lines = bodyLines(body)
   const sentences = new Set(templateLines(template))
   const prose = lines.filter(line => !line.code)
-  const first = prose.find(line => line.text.trim())?.text.trim() ?? ''
+  const spoken = prose.filter(line => {
+    const text = line.text.trim()
+    return text && !(text.startsWith('<!--') && text.endsWith('-->'))
+  })
+  const first = spoken[0]?.text.trim() ?? ''
 
   const plain = first.startsWith('**Now:**') && prose.some(line => line.text.trim().startsWith('**Proof:**'))
-  const page = prose.filter(line => line.text.trim()).slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
+  const page = spoken.slice(0, 4).some(line => line.text.trim().startsWith('**Result.**'))
   for (const line of aiCredits(prose.map(line => line.text).join('\n')))
     found.push(`The body credits an AI tool: "${line.slice(0, 80)}". Pull requests in this repository are authored by the owner alone. Delete the line.`)
 
@@ -233,8 +238,9 @@ async function main() {
   found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
-    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id> --failed.` : ''
+    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id>.` : ''
     console.log(`${found.length} fault${found.length === 1 ? '' : 's'} in the pull request body. The template is .github/pull_request_template.md.${fix}`)
+    reportLaneFailure('pr-body', [{ name: 'pr-body', cmd: 'node ci/pr-body.mjs', output: found.join('\n') }])
     process.exit(1)
   }
   const shown = paths.filter(seen).length

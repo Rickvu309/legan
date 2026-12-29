@@ -119,7 +119,7 @@
       "implicitDependencies": ["app", "docs", "runner", "server"],
       "targets": {
         "build": {
-          "command": "node ci/nx/task.mjs site bun run build",
+          "command": "node ci/nx/task.mjs site bun run build:preview",
           "cache": false,
           "inputs": ["toolchain"],
           "outputs": []

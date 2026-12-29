@@ -16,7 +16,9 @@ export function startDemo({ base, added }: DemoRows): void {
   startStore([...base, ...areas, ...added])
 }
 
-const signOutFailed = () => toast('Couldn’t sign out. Check your connection, then try again.', { tone: 'error' })
+export const signOutFailed = (status?: number) => status === 412
+  ? toast('You’re still logged in.', { tone: 'error', duration: Infinity, action: 'Reload', onAction: () => location.reload() })
+  : toast('Couldn’t sign out. Check your connection, then try again.', { tone: 'error' })
 
 const storageFull = () => toast('Storage is full. New text isn’t kept.', { tone: 'error' })
 
