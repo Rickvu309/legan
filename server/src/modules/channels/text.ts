@@ -24,8 +24,11 @@ const DATED = String.raw`vào (?:(?:thứ \p{L}{2,4}|th [2-7]|t[2-7]|chủ nhậ
 const SENDER = String.raw`(?: [^<>:]{1,80})? ?<[^<>\s@]+@[^<>\s@]+>`
 const VIETNAMESE_HEADER = new RegExp(`^${DATED}${SENDER} đã viết:$`, 'iu')
 const WRAPPED = /^(?:<|đã viết:$|viết:$)/iu
+const WRAPPED_ADDRESS = /^[^<>\s@]+@[^<>\s@]+> đã viết:$/iu
 
 const plain = (line: string | undefined): string => (line === undefined || line.length > HEADER_LIMIT ? '' : oneLine(nfc(line)))
+
+const together = (first: string, second: string): string => (first.endsWith('<') ? first + second : `${first} ${second}`)
 
 function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
   const found = new Set<string>()
@@ -33,8 +36,8 @@ function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
     const first = plain(line)
     if (!/^vào /iu.test(first)) continue
     const second = plain(lines[i + 1])
-    const isWrapped = !VIETNAMESE_HEADER.test(first) && WRAPPED.test(second)
-    const header = isWrapped ? `${first} ${second}` : first
+    const isWrapped = !VIETNAMESE_HEADER.test(first) && (first.endsWith('<') ? WRAPPED_ADDRESS : WRAPPED).test(second)
+    const header = isWrapped ? together(first, second) : first
     const below = i + (isWrapped ? 2 : 1)
     if (VIETNAMESE_HEADER.test(header) && lines.slice(below, below + 3).find(next => next.trim())?.trimStart().startsWith('>')) found.add(header)
   }
@@ -46,7 +49,7 @@ function withoutHeaders(lines: readonly string[], headers: ReadonlySet<string>):
   for (let i = 0; i < lines.length; i++) {
     const line = plain(lines[i])
     if (headers.has(line)) continue
-    if (headers.has(`${line} ${plain(lines[i + 1])}`)) i++
+    if (headers.has(together(line, plain(lines[i + 1])))) i++
     else kept.push(lines[i] ?? '')
   }
   return kept
