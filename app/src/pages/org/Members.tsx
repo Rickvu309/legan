@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
-import type { Invite as InviteRecord, InviteRole, OrgPerson, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
+import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system/index.ts'
@@ -11,6 +11,7 @@ import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
+import { personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
 
@@ -228,8 +229,7 @@ export function Person({ params }: { params: { id: string } }) {
       </Panel>
     )
   }
-  const info: Partial<OrgPerson> = meta?.[p.id] || {}
-  const manager = people.find(x => x.id === info.reportsTo)
+  const { joined, reportsTo } = personFacts(p, meta?.[p.id], people)
   const mine = teams.filter(t => availableTeam(t) && t.members.includes(p.id))
   const list = tab === 'created' ? issues.filter(i => i.creator === p.id) : issues.filter(i => i.assignee === p.id)
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
@@ -315,8 +315,8 @@ export function Person({ params }: { params: { id: string } }) {
               } }))} />}
             </span>
           </div>
-          <div className="ofact"><span className="k">Joined</span><span>{info.joined || 'Oct 2026'}</span></div>
-          <div className="ofact"><span className="k">Reports to</span><span>{manager ? <a href={hrefTo('/person/' + manager.id)}>{manager.name}</a> : 'None'}</span></div>
+          {joined && <div className="ofact"><span className="k">Joined</span><span>{joined}</span></div>}
+          {reportsTo && <div className="ofact"><span className="k">Reports to</span><span>{reportsTo === 'None' ? reportsTo : <a href={hrefTo('/person/' + reportsTo.id)}>{reportsTo.name}</a>}</span></div>}
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 27, marginBottom: 9 }}>Teams</div>
           {mine.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Not in any team.</div>}
           {mine.map(t => (
