@@ -15,7 +15,6 @@ const NOT_STARTED = 'Legan starts Grok Build only inside the safety sandbox of t
 
 const problem = (error, reason) => Object.assign(new Error(error), { reason })
 const PLACES = ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH']
-const quoted = text => `'${String(text).replaceAll("'", `'\\''`)}'`
 const isProgram = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
 const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [resolve(file)].find(isProgram) ?? null : path.split(delimiter).filter(Boolean).map(folder => join(folder, file)).find(isProgram) ?? null
 
@@ -52,7 +51,8 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   try {
     const at = MAC ? door.port : INNER
     const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
-    const start = contained(`${ways}exec ${[program, ...args].map(quoted).join(' ')}`, {
+    const start = contained(`${ways}exec "$@"`, {
+      words: [program, ...args],
       folder, temp, ownHome: join(home, 'home'), writes: [home], kept, online: false, ports: [at, ...ports],
       reads: [program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
     })
