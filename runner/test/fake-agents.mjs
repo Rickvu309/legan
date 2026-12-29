@@ -419,7 +419,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[lingers]')) { out({ type: 'error', message: 'Not signed in. To authenticate without a browser, run:' }); setInterval(() => {}, 1000); return }
   if (prompt.includes('[unheld]')) { process.stderr.write('note\\nwarning: Deny rule Read(/a/) from --de'); setTimeout(() => process.stderr.write('ny matches no path: a pattern ending. Fix or remove it.\\n' + 'x'.repeat(5000)), 50); setTimeout(() => { say('Fine.'); end('end_turn'); process.exit(0) }, prompt.includes('[slow]') ? 60000 : 100); return }
   if (prompt.includes('[no-end]')) { say('Half of it'); return }
-  if (prompt.includes('[killed]')) { say('Half of it'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50); return }
+  if (prompt.includes('[killed]')) { keep('', true); say('Half of it'); setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50); return }
   if (prompt.includes('[empty]')) return end('end_turn')
   out({ type: 'thought', data: 'A short note will do.' })
   if (fs.existsSync('inputs/brief.md')) step('c0', 'read_file', { target_file: 'inputs/brief.md' })
