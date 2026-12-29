@@ -92,9 +92,9 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
   }
   const still = where => until(where, `document.getAnimations().every(one => one.playState !== 'running')`)
 
-  for (const scheme of ['light', 'dark']) {
-    const where = `guide table at 390px, ${scheme}`
-    await open('/your-computer/claude-code-and-codex', 390, scheme)
+  for (const [width, scheme] of [[390, 'light'], [390, 'dark'], [1440, 'light'], [1440, 'dark']]) {
+    const where = `guide table at ${width}px, ${scheme}`
+    await open('/your-computer/claude-code-and-codex', width, scheme)
     const command = `[...document.querySelectorAll('.mdx-table code')].find(el => el.textContent === 'npm install -g @anthropic-ai/claude-code')`
     if (!await cdp.evaluate(`Boolean(${command})`)) {
       fail(where, 'the install command is missing or changed')
@@ -107,6 +107,10 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
       box.scrollIntoView({ block: 'center' })
       const out = []
       if (document.documentElement.dataset.theme !== '${scheme}') out.push('the requested theme is missing')
+      if (${width} === 1440) {
+        if (box.scrollWidth > box.clientWidth) out.push('the table does not fit at full width')
+        return out
+      }
       if (box.scrollWidth <= box.clientWidth || document.documentElement.scrollWidth > innerWidth) out.push('the table must scroll inside the page')
       if (new Set(linesOf(code).map(line => line.top)).size < 2) out.push('the install command does not wrap')
       const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
@@ -120,7 +124,7 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
         }
       }
       return out`)
-    await cdp.shot(`install-${scheme}`)
+    if (width === 390) await cdp.shot(`install-${scheme}`)
     const clip = await cdp.evaluate(`(() => {
       const box = ${table}
       box.querySelector('table').style.visibility = 'hidden'
@@ -133,6 +137,10 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
     const end = await edge()
     await cdp.evaluate(`${table}.style.backgroundImage = 'none'`)
     const plain = await edge()
+    if (width === 1440) {
+      if (start !== plain) fail(where, 'the cue appears when the table fits')
+      continue
+    }
     if (start === plain) fail(where, 'the table has no cue for more columns')
     if (end !== plain) fail(where, 'the cue remains at the last column')
     await look(where, `
