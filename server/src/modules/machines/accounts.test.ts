@@ -7,7 +7,7 @@ import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { accountState, followSignIn, readableAccounts, sameSignIn, UNREAD } from './accounts.ts'
-import { machines, setPollHold, type MachinesHandle } from './index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 import { CODEX_ADDRESS_FROM, oneBefore } from './testing/install.ts'
 
 const A = 'a'.repeat(64)
@@ -229,6 +229,38 @@ test('a day of checks that find nothing new saves no account again, and a change
     assert.deepEqual(read(account), wanted)
     assert.equal(account.checkedAt, ctx.platform.clock.now().toISOString())
     last = await revs()
+  }
+})
+
+test('an unnamed account keeps the last check once when its computer goes offline and the first on return', async t => {
+  for (const method of ['api_key', 'grok.com']) {
+    const ctx = await setup(t)
+    ctx.platform.config.openAgents = async () => () => true
+    const account = { agent: 'grok', method, plan: null, label: null, fingerprint: null, mark: null, address: null, expiresAt: null }
+    const poll = () => ctx.poll([account], undefined, [{ id: 'grok', name: 'Grok Build', version: '1.0.121' }], LATEST_RUNNER_VERSION)
+    const saved = async () => {
+      const { state, checkedAt } = await ctx.only()
+      assert.equal(state, 'unknown')
+      return { rev: (await ctx.records())[0]?.rev, checkedAt }
+    }
+    const { clock } = ctx.platform
+    await poll()
+    const initial = await saved()
+    for (let i = 0; i < 288; i++) {
+      clock.advance(25_000)
+      await poll()
+    }
+    const last = clock.now().toISOString()
+    assert.deepEqual(await saved(), initial)
+    clock.advance(45_000)
+    await ctx.machines.sweep()
+    const offline = await saved()
+    assert.equal(offline.checkedAt, last)
+    assert.equal(await ctx.machines.sweep(), 0)
+    assert.deepEqual(await saved(), offline)
+    clock.advance(1000)
+    await poll()
+    assert.equal((await saved()).checkedAt, clock.now().toISOString())
   }
 })
 
