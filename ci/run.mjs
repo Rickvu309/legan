@@ -20,7 +20,7 @@ import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from '.
 import { runnable as docsRuns } from './docs-lane.mjs'
 import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
-import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
+import { SHAKY_DIR, inCode, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 if (!process.env.CI_ARTIFACTS_DIR) {
@@ -664,7 +664,7 @@ for (const record of shaky) {
   console.log(shakyAnnotation(`${record.lane} ${record.name} failed, then passed when run once more. First failure: ${record.error}`))
 }
 if (process.env.GITHUB_STEP_SUMMARY && shaky.length) {
-  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Shaky\n\nFailed, then passed when run once more:\n\n${shaky.map(record => `- ${record.lane} \`${record.name}\`: ${record.error}`).join('\n')}\n`)
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n### Shaky\n\nFailed, then passed when run once more:\n\n${shaky.map(record => `- ${record.lane} ${inCode(record.name)}: ${inCode(record.error)}`).join('\n')}\n`)
 }
 
 if (process.env.GITHUB_STEP_SUMMARY && recorded.length) {
