@@ -4484,7 +4484,7 @@ const FIELDS: Record<keyof Issue, 'kept' | { not: string }> = {
   build: { not: 'the agent and model for one run, chosen again when it starts' }, subscribed: { not: 'a small choice of one person, one click to make again' }, reviewers: { not: 'changed in a review and not on the issue' },
   declined: { not: 'the reason typed when a request is declined; the status beside it is kept' }, drafts: { not: NOT_PEOPLE },
   id: { not: MADE }, team: { not: MADE }, creator: { not: MADE }, created: { not: MADE }, createdAt: { not: MADE }, source: { not: MADE },
-  updated: { not: NOT_PEOPLE }, completedSort: { not: NOT_PEOPLE }, draft: { not: NOT_PEOPLE }, outside: { not: NOT_PEOPLE }, web: { not: NOT_PEOPLE }, document: { not: NOT_PEOPLE },
+  changedAt: { not: NOT_PEOPLE }, finishedAt: { not: NOT_PEOPLE }, draft: { not: NOT_PEOPLE }, outside: { not: NOT_PEOPLE }, web: { not: NOT_PEOPLE }, document: { not: NOT_PEOPLE },
 }
 test('every field of an issue is named as kept when the page closes, or as not kept with the reason', async () => {
   const kept = Object.entries(FIELDS).flatMap(([field, how]) => (how === 'kept' ? [field] : []))
