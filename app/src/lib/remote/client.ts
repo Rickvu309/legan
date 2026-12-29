@@ -36,11 +36,14 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
+type Cursor = number | string
+
+export type Snapshot<T extends Cursor = number> = { seq: T; records: ServerRecord[]; numbers?: Record<string, number> }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
   write(snap: Snapshot): unknown
+  clear?(): unknown
 }
 
 export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number }>
@@ -75,7 +78,7 @@ export type MutationResult = ({ mutationId: string } & Outcome) | { mutationId: 
 
 export type MutationAnswer = { results: MutationResult[] }
 
-export type StreamChange = ServerRecord & { seq: number; mutationId: string }
+export type StreamChange<T extends Cursor = number> = ServerRecord & { seq: T; mutationId: string }
 
 export type Conflict = { key: SyncedKey; collection: string; id: string; mine: Mutation; server: ServerRecord | null }
 
@@ -212,7 +215,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let keeper: Keeper | null = null
   const turnedAway = new Map<PendingEntry, Outcome>()
   const unheard: ((made: Keeper) => void)[] = []
-  let cursor = 0
+  let cursor: Cursor = 0
   let status: SyncStatus = 'starting'
   let transport: SyncStatus = 'starting'
   let signedOut = false
@@ -396,12 +399,21 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!pendingIds.has(id)) settledOwn.add(id)
   }
 
+  function setCursor(seq: Cursor) {
+    if (typeof seq === 'string' && typeof cursor === 'number' && cache) {
+      if (cacheTimer) clearTimeout(cacheTimer)
+      cacheTimer = null
+      void Promise.resolve(cache.clear?.()).catch(() => {})
+    }
+    cursor = seq
+  }
+
   function saveCache() {
-    if (!cache || stopped) return
+    if (!cache || stopped || typeof cursor === 'string') return
     if (cacheTimer) clearTimeout(cacheTimer)
     cacheTimer = setTimeout(() => {
       cacheTimer = null
-      if (stopped || echoed.size) return
+      if (stopped || echoed.size || typeof cursor === 'string') return
       void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
     }, CACHE_DELAY)
   }
@@ -1383,8 +1395,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
   }
 
-  function apply(change: StreamChange) {
-    cursor = Math.max(cursor, change.seq)
+  function apply(change: StreamChange<Cursor>) {
+    setCursor(typeof change.seq === 'number' && typeof cursor === 'number' ? Math.max(cursor, change.seq) : change.seq)
     const record: ServerRecord = { collection: change.collection, id: change.id, data: change.data, rev: change.rev, deleted: change.deleted }
     const k = rk(change.collection, change.id)
     if (own.has(change.mutationId)) {
@@ -1420,7 +1432,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     checkWaiters.clear()
   }
 
-  function fill(records: ServerRecord[], seq: number, whole = false) {
+  function fill(records: ServerRecord[], seq: Cursor, whole = false) {
     currentRows.clear()
     rowEdit = undefined
     complete = whole
@@ -1429,7 +1441,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     byKey.clear()
     for (const e of pending) index(e.key, e.rk)
     for (const record of records) setServer(record)
-    cursor = seq
+    setCursor(seq)
   }
 
   async function loadSnapshot({ known = 0 }: { known?: number } = {}): Promise<'unchanged' | 'fresh' | false> {
@@ -1446,7 +1458,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return 'unchanged'
     }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
-    const snap = (await res.json()) as Snapshot
+    const snap = (await res.json()) as Snapshot<Cursor>
     fill(snap.records, snap.seq, true)
     counted = !!snap.numbers
     raiseNumbers(snap.numbers)
@@ -1498,8 +1510,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
     })
     es.addEventListener('change', event => {
+      if (source !== es) return
       heard()
-      apply(JSON.parse(event.data) as StreamChange)
+      apply(JSON.parse(event.data) as StreamChange<Cursor>)
     })
     es.addEventListener('ready', () => {
       if (source !== es) return
@@ -1510,6 +1523,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (transport !== 'offline') setStatus('live')
     })
     es.addEventListener('resync', () => {
+      if (source !== es) return
       es.close()
       source = null
       streaming = false

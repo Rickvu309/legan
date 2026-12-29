@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../../lib/remote/index.ts'
-import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.ts'
+import { UNREACHABLE, channelCache, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.ts'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
-  email: { available: true, address: 'task@in.legan.app', senders: [{ address: 'an@example.com', status: 'allowed' }] },
-  telegram: { available: true, bot: null },
+  email: { available: true as const, address: 'task@in.legan.app', senders: [{ address: 'an@example.com', status: 'allowed' }] },
+  telegram: { available: true as const, bot: null },
 }
 
 test('a channel without its settings is a state, not an error', () => {
@@ -124,4 +124,62 @@ test('held mail says who, what and why in plain words, and only an unknown sende
 test('the confirmation sentence names the address to send from, with the deadline when there is one', () => {
   assert.deepEqual(confirmParts('task+v-abc@in.legan.app', 'Dec 18, 9:40 AM'), { head: 'Waiting for the email from this address. Send one email from it to ', address: 'task+v-abc@in.legan.app', tail: ' before Dec 18, 9:40 AM.' })
   assert.equal(confirmParts('task+v-abc@in.legan.app', null).tail, '.')
+})
+
+const denied = new ApiError({ status: 403, code: 'forbidden', message: 'Only the workspace Owner can manage email and Telegram connections.' })
+const connections = { ...state, telegram: { available: true as const, bot } }
+const learned = { sender: { verifyAddress: 'confirm@example.com' } }
+
+test('a refusal clears senders, learned addresses and Telegram Start even if an older answer arrives later', async () => {
+  const cache = channelCache(() => ['one'])
+  cache.set({ state: connections, learned })
+  const late = Promise.withResolvers<typeof connections>()
+  const first = cache.load(() => late.promise)
+  await cache.load(async () => { throw denied })
+  late.resolve(connections)
+  await first
+  await cache.load(async () => connections)
+  assert.equal(cache.snapshot().state, null)
+  assert.deepEqual(cache.snapshot().learned, {})
+  assert.deepEqual(cache.snapshot().failure, { kind: 'forbidden', message: denied.message })
+})
+
+test('a different person or workspace starts empty and ignores previous replies', async () => {
+  let scope = ['one', 'first']
+  const cache = channelCache(() => scope)
+  for (const next of [['two', 'first'], ['two', 'second']]) {
+    cache.set({ state: connections, learned })
+    const late = Promise.withResolvers<typeof connections>()
+    const first = cache.load(() => late.promise)
+    scope = next
+    assert.equal(cache.snapshot().state, null)
+    assert.deepEqual(cache.snapshot().learned, {})
+    await cache.load(async () => state)
+    late.resolve(connections)
+    await first
+    assert.deepEqual(cache.snapshot().state, state)
+  }
+})
+
+test('a forbidden action clears connections and a late sender cannot put them back', async () => {
+  const cache = channelCache(() => ['one'])
+  cache.set({ state: connections, learned })
+  const late = Promise.withResolvers<string>()
+  const sender = cache.request(() => late.promise, () => cache.set({ learned }))
+  await assert.rejects(cache.request(async () => { throw denied }))
+  late.resolve('sender')
+  await assert.rejects(sender)
+  assert.equal(cache.snapshot().state, null)
+  assert.deepEqual(cache.snapshot().learned, {})
+  assert.equal(cache.snapshot().failure?.kind, 'forbidden')
+})
+
+test('a network interruption keeps known channels and a different 403 clears them with a retry', async () => {
+  const cache = channelCache(() => ['one'])
+  cache.set({ state: connections, learned })
+  await cache.load(async () => { throw new ApiError({ status: 0, code: 'network' }) })
+  assert.equal(cache.snapshot().state, connections)
+  await cache.load(async () => { throw new ApiError({ status: 403, code: 'other' }) })
+  assert.equal(cache.snapshot().state, null)
+  assert.equal(cache.snapshot().failure?.kind, 'refused')
 })
