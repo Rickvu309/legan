@@ -312,7 +312,7 @@ const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '
 } })
 const saysHeld = (time: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
   const c = within(canvasElement)
-  for (const words of [`Waiting for the AI account. Its limit resets tomorrow, ${time}.`, 'One build goes first, to see if the account has room again.', 'The account’s limit was reached. Select Go on to start.', untilReset(time)])
+  for (const words of [`Waiting for the AI account. Its limit resets tomorrow, ${time}.`, 'One build goes first, to see if the account has room again.', 'The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.', untilReset(time)])
     await waitFor(() => expect(c.getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
   await expect(c.queryByText('Waiting for the account’s limit to reset.')).toBeNull()
   await expect(c.queryByText('Waiting for a computer')).toBeNull()
