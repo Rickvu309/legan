@@ -28,7 +28,7 @@
     }
   }
   const placeOf = parts => JSON.stringify(parts)
-  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { handed: new Map(), looks: new Map(), exits: new Map(), earlier: new Map(), answered: new Set(), agreed: new Map() }).get(asker)
+  const memoryOf = asker => memories.get(asker) ?? memories.set(asker, { takes: asker === 'taking', seen: new Map(), handed: new Map(), looks: new Map(), exits: new Map(), earlier: new Map(), answered: new Set(), agreed: new Map() }).get(asker)
   const ownerOf = parts => (parts[0] === 'drafts' && parts[1] === 'composerDrafts' && OWNERS.find(([, words]) => words.some(word => parts[2] === word || parts[2].startsWith(`${word}:`)))?.[0]) || REST
   const belongsTo = app => parts => !app || ownerOf(parts) === app
 
@@ -311,11 +311,32 @@
     hold('tab', `${PREFIX}changes.${account}.${tab}`, {})
   }
 
+  function recordOf(key, value) {
+    const [store, slot] = JSON.parse(key.slice(key.indexOf('\n') + 1))
+    if (store === 'documents') return `documents\n${slot.split('\n')[0]}`
+    if (store !== 'changes') return null
+    const { collection, record } = JSON.parse(value)
+    return `${collection}\n${record}`
+  }
+
+  function addSeen({ values, records }, handed) {
+    const before = new Set(records)
+    for (const [key, value] of handed) {
+      const record = recordOf(key, value)
+      if (!values.has(key)) values.set(key, before.has(record) ? null : value)
+      else if (values.get(key) !== value) values.set(key, null)
+      if (record !== null) records.add(record)
+    }
+  }
+
   function snapshot(account, drafts, memory, store) {
     const handed = new Map(drafts.map(({ place, value }) => [`${account}\n${place}`, value]))
     const unread = tellUnread(account, handed)
     for (const [key, value] of handed) memory.handed.set(key, value)
-    const prior = memory.answered.delete(account) ? undefined : memory.earlier.get(account)
+    const isFirst = memory.answered.delete(account)
+    if (isFirst || !memory.seen.has(account)) memory.seen.set(account, { values: new Map(), records: new Set() })
+    addSeen(memory.seen.get(account), handed)
+    const prior = isFirst ? undefined : memory.earlier.get(account)
     const matches = prior === undefined || (prior && prior.size === handed.size && [...prior].every(([key, value]) => handed.get(key) === value))
     memory.earlier.set(account, matches ? handed : null)
     store.set(++looks, { account, handed })
@@ -324,7 +345,7 @@
   }
 
   function consent(memory, account, look) {
-    if (look === undefined) return memory.earlier.get(account)
+    if (look === undefined) return memory.takes ? memory.seen.get(account)?.values : memory.earlier.get(account)
     const seen = memory.exits.get(look) ?? memory.looks.get(look)
     return seen?.account === account ? seen.handed : null
   }
@@ -403,8 +424,14 @@
       if (!handed && (look !== undefined || places?.length !== 0)) return { gone: [], left: true }
       if (look === undefined) memory.answered.add(account)
       localStorage.removeItem(CHOICE + account)
-      if (!APPS && look === undefined) localStorage.setItem(LEFT + account, '1')
-      const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed))
+      const marks = !APPS && look === undefined
+      const mark = () => localStorage.setItem(LEFT + account, '1')
+      if (marks && !memory.takes) mark()
+      const gone = await writing(() => {
+        const removed = remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread'), handed)
+        if (marks && memory.takes && !isLeft(account)) mark()
+        return removed
+      })
       if ((look === undefined && !APP_LIVES_HERE) || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }
     },
