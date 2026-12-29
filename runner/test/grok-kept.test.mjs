@@ -1,13 +1,14 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test from 'node:test'
 import { bootOf, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
-import { UNUSED_DAYS, clearLeft, openGrokHome, removeUnused } from '../grok-home.mjs'
+import { UNUSED_DAYS, clearLeft, clearOwnRuns, openGrokHome, removeUnused } from '../grok-home.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { withEnv } from './harness.mjs'
 
@@ -159,6 +160,31 @@ test('nothing goes when a folder on the way is a link or is not there', UNIX, as
   }
 })
 
+test('what is left of a run goes also when its number belongs to another process now, but stays where that isn’t known, whatever the clock says', UNIX, async t => {
+  const { at, open } = computer(t)
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+  t.after(() => other.kill('SIGKILL'))
+  const old = new Date(Date.now() - 400 * DAY)
+  const left = name => {
+    const path = at(`legan/grok/runs/${name}`)
+    mkdirSync(join(path, 'sessions'), { recursive: true })
+    utimesSync(path, old, old)
+    return path
+  }
+  const mine = await open()
+  const name = basename(mine.env.GROK_HOME)
+  const [, maker] = name.split('-')
+  assert.match(maker, /^[0-9a-f]{8}$/)
+  const itsOwn = createHash('sha256').update(`${bootOf()} ${startOf(other.pid)}`).digest('hex').slice(0, 8)
+  const by = (pid, mark) => left(`${pid}-${mark}${randomUUID().slice(8)}`)
+  const goes = [by(process.pid, maker), by(process.pid, '12345678'), by(other.pid, maker)]
+  const stays = [by(other.pid, itsOwn), by(other.pid, '00000000'), left('odd')]
+  await clearLeft()
+  assert.deepEqual([goes, stays, [mine.env.GROK_HOME]].map(paths => paths.map(path => existsSync(path))), [[false, false, false], [true, true, true], [true]])
+  clearOwnRuns()
+  assert.deepEqual([existsSync(mine.env.GROK_HOME), ...stays.map(path => existsSync(path))], [false, true, true, true])
+})
+
 test('what an ended runner left beside its conversations goes, but nothing while a living program may use it', UNIX, async t => {
   const { at, open, kept, talk, stays } = computer(t)
   const ids = [await talk(), await talk(), randomUUID()]
@@ -173,7 +199,7 @@ test('what an ended runner left beside its conversations goes, but nothing while
   mkdirSync(folder, { recursive: true })
   const note = join(folder, randomUUID())
   writeFileSync(note, JSON.stringify({ kind: 'run', pid: process.pid, started: startOf(process.pid), boot: bootOf() }))
-  await clearLeft()
+  await clearLeft({ waitMs: 0 })
   assert.deepEqual([...ids.map(id => existsSync(join(kept(id), 'logs'))), existsSync(chat)], [true, true, true, true])
   rmSync(note)
   const { close } = await open(ids[1])

@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { bootOf, startOf, startOfLiving } from './family.mjs'
 import { fence } from './grok-fence.mjs'
 import { grokUse } from './grok-account.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
@@ -17,6 +19,7 @@ const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
 const RECORDS = 'sessions'
 const OTHERS_END_MS = 60 * 1000
+const ENDED_LOOK_MS = 1000
 const MODEL_NAME = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
@@ -58,6 +61,21 @@ export const grokHome = () => join(landing(leganHomes()[0]), 'grok')
 
 const gone = pid => { try { process.kill(pid, 0); return false } catch (error) { return error.code === 'ESRCH' } }
 const remove = path => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+
+const runsOf = () => join(grokHome(), 'runs')
+const open = new Set()
+const UNKNOWN = '00000000'
+const madeBy = start => { const boot = bootOf(); return boot && start ? createHash('sha256').update(`${boot} ${start}`).digest('hex').slice(0, 8) : null }
+let ours
+const newRun = () => `${process.pid}-${ours ??= madeBy(startOf(process.pid)) ?? UNKNOWN}${randomUUID().slice(8)}`
+
+function isFree(name) {
+  const [, pid, maker] = /^(\d+)-([0-9a-f]{8})-/.exec(name) ?? []
+  if (!pid) return false
+  if (gone(Number(pid))) return true
+  const living = maker !== UNKNOWN && madeBy(startOfLiving(Number(pid)))
+  return !!living && (living !== maker || Number(pid) === process.pid)
+}
 
 function removeLeft(runs) {
   for (const name of readdirSync(runs)) {
@@ -128,20 +146,30 @@ export async function removeUnused({ busy = () => [], now = Date.now() } = {}) {
       note(file, { used: last.used, signed: last.signed })
       continue
     }
-    const away = join(runs, `${process.pid}-${randomUUID()}`)
+    const away = join(runs, newRun())
     renameSync(join(conversations, name), away)
     rmSync(file, { force: true })
     await rm(away, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
   }
 }
 
-export async function clearLeft() {
+export function clearOwnRuns() {
+  const runs = runsOf()
+  for (const name of isOwnFolder(runs) ? readdirSync(runs) : []) if (name.startsWith(`${process.pid}-`)) try { remove(join(runs, name)) } catch {}
+}
+
+export async function clearLeft({ waitMs = OTHERS_END_MS } = {}) {
   const [conversations, runs] = ['conversations', 'runs'].map(name => join(grokHome(), name))
   if (![conversations, runs].some(isOwnFolder)) return
-  const [use, mark] = [grokUse('check', OTHERS_END_MS), randomUUID()]
-  if (await takeUse(use, mark)) return
+  const [use, mark, last] = [grokUse('check', OTHERS_END_MS), randomUUID(), performance.now() + waitMs]
+  while (await takeUse(use, mark)) {
+    if (open.size || running.size || performance.now() >= last) return
+    await sleep(ENDED_LOOK_MS, null, { ref: false })
+  }
   try {
-    if (isOwnFolder(runs)) removeLeft(runs)
+    for (const name of isOwnFolder(runs) ? readdirSync(runs) : []) {
+      if (!open.has(join(runs, name)) && isFree(name)) try { remove(join(runs, name)) } catch {}
+    }
     for (const name of isOwnFolder(conversations) ? readdirSync(conversations) : []) {
       const home = join(conversations, name)
       if (!OF_THE_RUNNER.test(name) || running.has(name) || !isOwnFolder(home)) continue
@@ -155,9 +183,10 @@ function makeHome(conversation, limits, model) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
-  const home = folderAt(conversation === undefined ? join(runs, `${process.pid}-${randomUUID()}`) : join(folderAt(join(all, 'conversations')), conversation))
+  const home = folderAt(conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation))
   const { signed, ended } = conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
-  if (conversation !== undefined) clear(home)
+  if (conversation === undefined) open.add(home)
+  else clear(home)
   for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
   const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
   const empty = conversation === undefined ? remove : clear
@@ -171,6 +200,7 @@ function makeHome(conversation, limits, model) {
     home,
     close() {
       try { if (isMine()) empty(home) } catch {}
+      open.delete(home)
       try { ended() } catch {}
     },
   }
