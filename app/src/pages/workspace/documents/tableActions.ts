@@ -66,7 +66,8 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
   }
 }
 
-type Actions = ReturnType<typeof tableActions>
+type SlideTableActions = ReturnType<typeof tableActions>
+type Actions = Omit<SlideTableActions, 'paste'>
 
 const sameTable = (a: SlideTable, b: SlideTable | null) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
@@ -111,7 +112,7 @@ export { enterAddsNoLine, oneLine } from './oneLineKeys.ts'
 
 const rowMoveKey = (e: KeyPress) => e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')
 
-export const cellPaste = (e: ClipboardEvent, act: Actions, row: number, column: number) => {
+export const cellPaste = (e: ClipboardEvent, act: Pick<SlideTableActions, 'paste'>, row: number, column: number) => {
   if (act.paste(e.clipboardData.getData('text/plain'), row, column)) e.preventDefault()
 }
 

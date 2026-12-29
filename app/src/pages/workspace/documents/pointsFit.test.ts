@@ -4,7 +4,7 @@ import { fitPoints } from './pointsFit.ts'
 
 const FONT = 22.4, LINE = FONT * 1.4, GAP = 19.2, ROOM = 468.4, FOOT = 25.8
 
-function drawn(lines: number[], editable: boolean) {
+function drawn(lines: number[], editable: boolean, lineHeight?: string) {
   const list = { scale: '', dataset: {} as Record<string, string>, children: [] as unknown[], scrollTop: 0, offsetTop: 180 }
   const size = () => Number(list.scale || 1)
   const more = { textContent: '' }
@@ -33,7 +33,7 @@ function drawn(lines: number[], editable: boolean) {
     clientHeight: { get: () => Math.round(Math.min(points.at(-1)!.bottom(), ROOM - (more.textContent ? FOOT : 0))) },
   })
   for (const point of points) point.field.style.height = point.field.scrollHeight + 'px'
-  Object.assign(globalThis, { document: { activeElement: null }, getComputedStyle: () => ({ lineHeight: LINE * size() + 'px' }) })
+  Object.assign(globalThis, { document: { activeElement: null }, getComputedStyle: () => ({ lineHeight: lineHeight ?? LINE * size() + 'px' }) })
   fitPoints(list as unknown as HTMLElement, more as unknown as HTMLElement, editable)
   return { more: more.textContent, scale: list.scale, end: points.map(point => point.bottom()) }
 }
@@ -50,4 +50,10 @@ test('points get the same size and end at the same place while editing as in Pre
     assert.deepEqual([edited.scale, edited.more], [shown.scale, shown.more], `${lines}`)
     shown.end.forEach((end, i) => assert.ok(Math.abs(end - edited.end[i]!) < .01, `${lines}: point ${i + 1}`))
   }
+})
+
+test('a line height the browser gives as a word still gives every point its height', () => {
+  const { more, scale, end } = drawn([1, 2, 1], true, 'normal')
+  assert.deepEqual([more, scale], ['', ''])
+  assert.deepEqual(end.map(Math.round), [31, 113, 163])
 })
