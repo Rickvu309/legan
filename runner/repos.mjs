@@ -71,16 +71,38 @@ async function remoteOf(path) {
   return { remote, key }
 }
 
-export async function defaultBranchOf(path, remote, signal) {
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+const safe = name => typeof name === 'string' && !/^-|[\p{Cc}\s:*?[\\~^]|\.\.|@\{|\.$/u.test(name) && name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
+
+function namedCommit(stdout, ref) {
+  for (const line of stdout.split('\n')) {
+    const [hash, name, extra] = line.split('\t')
+    if (name === ref && extra === undefined && COMMIT.test(hash)) return hash
+  }
+  return null
+}
+
+export function remoteHead(stdout) {
+  const branch = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(stdout)?.[1]
+  const commit = namedCommit(stdout, 'HEAD')
+  return safe(branch) && commit ? { branch, commit } : null
+}
+
+export async function defaultHeadOf(path, remote, signal, timeout = REMOTE_MS) {
   signal?.throwIfAborted()
-  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS, signal })
+  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout, signal })
   signal?.throwIfAborted()
-  const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ok ? stdout : '')?.[1]
-  if (branch) return branch
-  if (ok) throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
+  if (ok) return remoteHead(stdout)
   const error = new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  error.timedOut = timedOut
   error.detail = timedOut ? 'it took too long' : redact(stderr.trim())
   throw error
+}
+
+export async function defaultBranchOf(path, remote, signal) {
+  const head = await defaultHeadOf(path, remote, signal)
+  if (head) return head.branch
+  throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
 }
 
 export async function unsupported(path, revision, env) {
