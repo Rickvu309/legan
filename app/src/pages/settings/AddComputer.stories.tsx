@@ -296,6 +296,18 @@ export const AddComputerUpdateAvailable: Story = {
   },
 }
 
+export const AddComputerUpdateNeedsCommand: Story = {
+  ...computersPage([]),
+  name: 'Add computer, connected, the update needs a command',
+  decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand: UPDATE }), ...pairing(), onMac],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('This update needs a command. Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this on it while no Legan work runs there:')).toBeVisible())
+    await expect(dialog.getByRole('button', { name: `Copy ${UPDATE}` })).toBeVisible()
+    await expect(dialog.queryByText(/Update available/)).toBeNull()
+  },
+}
+
 export const AddComputerOthers: Story = {
   ...computersPage([STUDIO, THINKPAD]),
   name: 'Add computer, computers already on the account',

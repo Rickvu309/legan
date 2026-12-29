@@ -53,7 +53,7 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
     runnerVersion: row.runner_version,
     updateAvailable,
     ...(notTaken && { notTaken }),
-    ...(updateAvailable && !notTaken && { updateCommand: updateCommand(siteOrigin, row.os) }),
+    ...(updateAvailable && (!notTaken || notTaken.why === 'needs_command') && { updateCommand: updateCommand(siteOrigin, row.os) }),
   }
 }
 
