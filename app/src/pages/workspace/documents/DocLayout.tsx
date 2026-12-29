@@ -164,9 +164,13 @@ export function DocLayout({ doc, controls, root, position, print, onPrinted }: L
   const [number, setNumber] = useState(1)
   const pane = () => scrollerOf(root.current)!
   useLayoutEffect(() => {
+    if (root.current!.childElementCount && !position.current) {
+      const read = rememberPosition(root.current!, { keepGap: true })
+      if (!read.top && !read.end) position.current = read
+    }
     setPages(paginate(blocks, probe.current!, setup))
     probe.current!.textContent = ''
-  }, [blocks, setup, fontsIn])
+  }, [blocks, setup, fontsIn, root, position])
   useLayoutEffect(() => {
     const el = pane()
     const resize = () => {
