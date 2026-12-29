@@ -54,7 +54,7 @@ export const Opened: Story = {
     await expect(canvas.getByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('Revenue was under budget in all five')
     for (const name of ['New slide', 'Duplicate slide', 'Delete slide', 'Save version', /^Layout: /]) await expect(canvas.queryByRole('button', { name })).toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Ask Legan about slide 2' }))
-    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent('Slide 2'))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent(SECOND))
   },
 }
 
