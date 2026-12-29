@@ -9,6 +9,7 @@ export const LIMITS: {
   answeredInFull: number
   answerBytes: number
   changesPerRead: number
+  streamBytesAhead: number
   heartbeatMs: number
 } = {
   storedBytes,
@@ -21,6 +22,7 @@ export const LIMITS: {
   answeredInFull: 100,
   answerBytes: 100_000_000,
   changesPerRead: 1000,
+  streamBytesAhead: 1_000_000,
   heartbeatMs: 15_000,
 }
 

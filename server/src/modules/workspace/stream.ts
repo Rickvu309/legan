@@ -1,5 +1,5 @@
 import type { AccountId, Log } from '../../platform/index.ts'
-import type { WorkspaceHandle } from './index.ts'
+import type { Change, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 
 const encoder = new TextEncoder()
@@ -11,7 +11,7 @@ export const STREAM_HEADERS = {
 }
 
 export function changeStream(
-  ws: Pick<WorkspaceHandle, 'changesSince' | 'subscribe'>,
+  ws: Pick<WorkspaceHandle, 'changesSince' | 'missedSince' | 'subscribe'>,
   accountId: AccountId,
   after: number,
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
@@ -19,14 +19,13 @@ export function changeStream(
   person?: AccountId,
 ): ReadableStream<Uint8Array> {
   let cursor = after
-  let visible = after
   let closed = false
   let reading = false
   let again = false
   let ready = false
   let heartbeat: NodeJS.Timeout | undefined
   let unsubscribe: (() => void) | undefined
-  const finish = { close: () => {} }
+  const finish = { close: () => {}, pull: () => {} }
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -41,11 +40,23 @@ export function changeStream(
         unsubscribe?.()
         signals.shutdown.removeEventListener('abort', close)
         signals.request?.removeEventListener('abort', close)
+        finish.pull()
         try {
           controller.close()
         } catch {}
       }
       finish.close = close
+      const sendAll = async (changes: readonly Change[]) => {
+        for (const change of changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
+        if (closed || !changes.length || (controller.desiredSize ?? 1) > 0) return
+        await new Promise<void>(resolve => {
+          finish.pull = resolve
+        })
+      }
+      const resync = () => {
+        send('event: resync\ndata: {}\n\n')
+        close()
+      }
 
       const pump = async (): Promise<void> => {
         if (reading) {
@@ -56,23 +67,31 @@ export function changeStream(
         try {
           do {
             again = false
-            for (;;) {
-              if (closed) return
-              const page = await ws.changesSince(accountId, cursor, { person, visibleSeq: !ready })
-              if (closed) return
-              if (page.resync) {
-                send('event: resync\ndata: {}\n\n')
-                close()
-                return
+            if (closed) return
+            if (ready) {
+              for (;;) {
+                const page = await ws.changesSince(accountId, cursor, { person })
+                if (closed) return
+                if (page.resync) return resync()
+                await sendAll(page.changes)
+                if (closed) return
+                cursor = page.seq
+                if (!page.more) break
               }
-              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
-              cursor = page.seq
-              visible = page.visibleSeq ?? cursor
-              if (!page.more) break
-            }
-            if (!ready) {
+            } else {
+              const missed = await ws.missedSince(accountId, cursor, { person })
+              if (closed) return
+              if (missed.resync) return resync()
+              for (const read of missed.pages) {
+                const changes = await read()
+                if (closed) return
+                await sendAll(changes)
+                if (closed) return
+                cursor = changes.at(-1)?.seq ?? cursor
+              }
+              cursor = missed.seq
               ready = true
-              send(`event: ready\ndata: ${JSON.stringify({ seq: visible })}\n\n`)
+              send(`event: ready\ndata: ${JSON.stringify({ seq: missed.visibleSeq })}\n\n`)
             }
           } while (again)
         } catch (error) {
@@ -99,8 +118,11 @@ export function changeStream(
       heartbeat.unref()
       void pump()
     },
+    pull() {
+      finish.pull()
+    },
     cancel() {
       finish.close()
     },
-  })
+  }, new ByteLengthQueuingStrategy({ highWaterMark: LIMITS.streamBytesAhead }))
 }

@@ -7,18 +7,20 @@ import type { Change, Origin, Snapshot, WorkspaceRecord } from './index.ts'
 export type ChangesSince = { resync: false; seq: number; visibleSeq?: number; changes: Change[]; more: boolean } | { resync: true }
 
 type RecordRow = { collection: string; id: string; data: Record<string, unknown> | null; rev: string }
-type ChangePageRow = {
-  visible_seq: string
-  max_seq: string
-  seq: string | null
-  collection: string | null
-  id: string | null
-  op: Change['op'] | null
-  data: Record<string, unknown> | null
-  rev: string | null
-  origin: Origin | null
-  mutation_id: string | null
-}
+type ChangeRow = { seq: string; collection: string; id: string; op: Change['op']; data: Record<string, unknown> | null; rev: string; origin: Origin; mutation_id: string }
+type ChangePageRow = { max_seq: string; visible_seq: string } & (ChangeRow | { [K in keyof ChangeRow]: null })
+
+const toChange = (row: ChangeRow): Change => ({
+  seq: Number(row.seq),
+  collection: row.collection,
+  id: row.id,
+  op: row.op,
+  data: row.data,
+  rev: Number(row.rev),
+  deleted: row.op === 'delete',
+  origin: row.origin,
+  mutationId: row.mutation_id,
+})
 
 const latestSql = (visible: string) => `select coalesce(max(seq), 0) as seq from workspace_changes where account_id = $1${visible}`
 
@@ -76,23 +78,87 @@ export async function readChanges(db: Db, accountId: AccountId, after: number, l
   )
   const maxSeq = Number(rows[0]?.max_seq ?? 0)
   if (after > maxSeq) return { resync: true }
-  const changeRows = rows.filter((row): row is ChangePageRow & { seq: string; collection: string; id: string; op: Change['op']; rev: string; origin: Origin; mutation_id: string } => row.seq !== null)
+  const changeRows = rows.filter((row): row is typeof row & ChangeRow => row.seq !== null)
   const more = changeRows.length > limit
-  const changes = changeRows.slice(0, limit).map(
-    (row): Change => ({
-      seq: Number(row.seq),
-      collection: row.collection,
-      id: row.id,
-      op: row.op,
-      data: row.data,
-      rev: Number(row.rev),
-      deleted: row.op === 'delete',
-      origin: row.origin,
-      mutationId: row.mutation_id,
-    }),
-  )
+  const changes = changeRows.slice(0, limit).map(toChange)
   const seq = more ? changes.at(-1)?.seq ?? after : maxSeq
   return { resync: false, seq, changes, more, ...(visibleSeq && { visibleSeq: Number(rows[0]?.visible_seq ?? 0) }) }
+}
+
+type Missed = { resync: false; seq: number; visibleSeq: number; pages: (() => Promise<Change[]>)[] } | { resync: true }
+
+export async function readMissed(db: Db, accountId: AccountId, after: number, page: { rows: number; bytes: number }, person?: AccountId): Promise<Missed> {
+  if (!Number.isSafeInteger(after) || after < 0) return { resync: true }
+  const visible = person ? ` and ${personSql(5, 6)}` : ''
+  const { rows } = await db.query<{ max_seq: string; visible_seq: string; kept: string | null; bytes: number | null } & (ChangeRow | { [K in keyof ChangeRow]: null })>(
+    `with latest as (
+       select coalesce(max(seq), 0) as max_seq
+       from workspace_changes
+       where account_id = $1
+     ),
+     sized as materialized (
+       select seq, collection, id, op, coalesce(pg_column_size(data), 0) as bytes
+       from workspace_changes
+       where account_id = $1 and seq > $2${visible}
+     ),
+     kept as (
+       select seq, bytes, row_number() over (order by seq) as place, sum(bytes) over (order by seq) as total
+       from (
+         select seq, op, bytes,
+           row_number() over (partition by collection collate "C", id collate "C" order by seq) as nth,
+           lead(seq) over (partition by collection collate "C", id collate "C" order by seq) as newer
+         from sized
+       ) as missed
+       where nth = 1 or newer is null or op = 'delete'
+     ),
+     first as (
+       select changes.seq, changes.collection, changes.id, changes.op, changes.data, changes.rev, changes.origin, changes.mutation_id
+       from kept
+       join workspace_changes as changes on changes.seq = kept.seq
+       where kept.place <= $3 and (kept.place = 1 or kept.total <= $4)
+     )
+     select latest.max_seq, (${latestSql(visible)}) as visible_seq, kept.seq as kept, kept.bytes, first.seq, first.collection, first.id, first.op, first.data, first.rev, first.origin, first.mutation_id
+     from latest
+     left join kept on true
+     left join first on first.seq = kept.seq
+     order by kept.seq`,
+    [accountId, after, page.rows, page.bytes, ...(person ? [personCollections, person] : [])],
+  )
+  const maxSeq = Number(rows[0]?.max_seq ?? 0)
+  if (after > maxSeq) return { resync: true }
+  const first = rows.filter((row): row is typeof row & ChangeRow => row.seq !== null).map(toChange)
+  const later: number[][] = []
+  let room = 0
+  for (const row of rows) {
+    if (row.kept === null || row.seq !== null) continue
+    const bytes = row.bytes ?? 0
+    const last = later.at(-1)
+    if (last && last.length < page.rows && bytes <= room) {
+      last.push(Number(row.kept))
+      room -= bytes
+    } else {
+      later.push([Number(row.kept)])
+      room = page.bytes - bytes
+    }
+  }
+  return {
+    resync: false,
+    seq: maxSeq,
+    visibleSeq: Number(rows[0]?.visible_seq ?? 0),
+    pages: [
+      async () => first,
+      ...later.map(seqs => async () => {
+        const found = await db.query<ChangeRow>(
+          `select seq, collection, id, op, data, rev, origin, mutation_id
+           from workspace_changes
+           where account_id = $1 and seq = any($2::bigint[])
+           order by seq`,
+          [accountId, seqs],
+        )
+        return found.rows.map(toChange)
+      }),
+    ],
+  }
 }
 
 const toRecord = <C extends string>(row: RecordRow): WorkspaceRecord<C> => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false }) as WorkspaceRecord<C>

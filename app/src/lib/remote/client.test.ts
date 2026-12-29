@@ -7346,3 +7346,45 @@ test('a refusal that is not about one change ends the request as it is, without 
   assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
   page.client.stop()
 })
+
+async function heardAfterAway(missed: (changes: LogEntry[]) => LogEntry[]) {
+  const server = strictDocs()
+  class Away extends server.EventSource {
+    override follow() {
+      const changes = server.log.filter(change => change.seq > this.sent)
+      this.sent = changes.at(-1)?.seq ?? this.sent
+      for (const change of missed(changes)) queueMicrotask(() => this.emit('change', change, String(change.seq)))
+    }
+  }
+  const tab = open({ ...server, EventSource: Away })
+  await tab.client.start()
+  tab.store.update(() => ({ documents: [{ id: 'd', title: 'Plan', body: ['A'] }, { id: 'e', title: 'Other', body: ['A'] }, { id: 'f', title: 'Gone', body: ['A'] }] }))
+  await settled(tab.client)
+  tab.store.update(s => ({ documents: s.documents.map(d => ({ ...d, body: ['X'] })) }))
+  await ticks(4)
+  tab.client.sentText('documents', 'd', { body: ['X'] }, 1, tab.client.held('documents', 'd')!.hold)
+  tab.client.sentText('documents', 'e', { body: ['X'] }, 1, tab.client.held('documents', 'e')!.hold)
+  const live = [...server.sources]
+  server.sources.clear()
+  const write = (id: string, body: string[]) => server.mutate([{ mutationId: `other-${id}-${body}`, op: 'patch', collection: 'documents', id, baseRev: server.records.get(`documents/${id}`).rev, data: { body } }])
+  for (const body of [['W1'], ['W2'], ['W3'], ['W4']]) write('d', body)
+  for (const body of [['X'], ['X', 'more'], ['X', 'last']]) write('e', body)
+  write('f', ['W1'])
+  server.mutate([{ mutationId: 'other-gone', op: 'delete', collection: 'documents', id: 'f' }, { mutationId: 'other-back', op: 'put', collection: 'documents', id: 'f', data: { id: 'f', title: 'Back', body: ['B'] } }])
+  for (const body of [['B1'], ['B2']]) write('f', body)
+  for (const source of live) source.fail()
+  await waitFor(() => tab.store.getState().remote.status === 'live')
+  await settled(tab.client)
+  const heard = Object.fromEntries(['d', 'e', 'f'].map(id => [id, { waits: tab.client.mayLand('documents', id), held: tab.client.held('documents', id), copy: tab.client.copy('documents', id) }]))
+  tab.client.stop()
+  return heard
+}
+
+test('a tab that was away ends with the first and the newest missed version and every delete where it ends with every version', async () => {
+  const every = await heardAfterAway(changes => changes)
+  const ends = await heardAfterAway(changes => changes.filter((change, i) => change.deleted || changes.findIndex(one => one.id === change.id) === i || changes.findLastIndex(one => one.id === change.id) === i))
+  const newest = await heardAfterAway(changes => changes.filter((change, i) => changes.findLastIndex(one => one.id === change.id) === i))
+  assert.deepEqual(ends, every)
+  assert.deepEqual([every['d']!.waits, every['e']!.waits, every['d']!.copy?.rev, every['e']!.copy?.rev, every['f']!.copy], [[], [], 5, 4, { data: { id: 'f', title: 'Back', body: ['B2'] }, rev: 6 }])
+  assert.deepEqual([newest['d']!.waits, newest['e']!.waits, every['f']!.held, newest['f']!.held?.fields], [[{ body: ['X'] }], [{ body: ['X'] }], null, { body: ['X'] }])
+})
