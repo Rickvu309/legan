@@ -1,29 +1,37 @@
 import type { SourcePick } from '../../../../shared/index.ts'
 import { Button, Menu, usePopover } from '../../design-system/index.ts'
-import { choicesFor, useAccounts } from '../../lib/accounts/accounts.ts'
+import { choicesFor } from '../../lib/accounts/accounts.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { useStore } from '../../lib/store.ts'
 import { pendingOf, runAgain } from './sessions.ts'
+import { useOutsideChoice } from './outsideChoice.tsx'
 import { asksAgent } from './work/sendReason.ts'
 import { useWorkTarget } from './workTarget.ts'
 
-function usePlaces(session: string, run: string): { another: boolean; others: ReturnType<typeof choicesFor> } {
+export function useElsewhere(session: string, run: string, reason?: string | null) {
   const pick = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick ?? null)
   const { chooses, refused } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
-  const another = !asksAgent(refused?.reason)
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
-  const chosen = !another ? null : record?.choice?.source ?? pick?.source
-  const accounts = useAccounts()
-  if (!chooses || record?.work) return { another, others: [] }
-  const others = choicesFor(record?.choice?.kind ?? 'chat', accounts).filter(({ value }) => value !== chosen)
-  return { another, others: others.some(({ disabled }) => !disabled) ? others : [] }
+  const last = useStore(s => s.refusedRuns?.[session])
+  const kind = record?.choice?.kind ?? 'chat'
+  const previous = record?.choice?.source ?? pick?.source
+  const { listed, outside } = useOutsideChoice(last?.run === run && last.code === 'not_held' ? last.code : reason ?? refused?.reason, kind, previous)
+  const another = !!outside || !asksAgent(refused?.reason)
+  const chosen = another ? previous : null
+  const accounts = outside?.accounts ?? listed
+  const others = (!chooses && !outside) || record?.work ? [] : choicesFor(kind, accounts).filter(({ value }) => value !== chosen)
+  return { session, another, accounts, outside, others: others.some(({ disabled }) => !disabled) ? others : [] }
 }
 
-export const useElsewhere = (session: string, run: string) => usePlaces(session, run).others
+type OnSent = (button: HTMLElement) => void
 
-export function SendElsewhere({ session, run, onSent }: { session: string; run: string; onSent: (button: HTMLElement) => void }) {
-  const { another, others } = usePlaces(session, run)
-  const accounts = useAccounts()
+export function SendElsewhere({ session, run, onSent }: { session: string; run: string; onSent: OnSent }) {
+  const places = useElsewhere(session, run)
+  return <ElsewhereMenu places={places} onSent={onSent} />
+}
+
+export function ElsewhereMenu({ places, onSent }: { places: ReturnType<typeof useElsewhere>; onSent: OnSent }) {
+  const { session, another, others, accounts } = places
   const menu = usePopover<HTMLButtonElement>()
   if (!others.length) return null
   const send = (source: string) => {

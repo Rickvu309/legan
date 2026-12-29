@@ -56,7 +56,7 @@
 .ses-end-lost { display: flex; flex-direction: column; gap: var(--space-0-5); }
 .ses-end-title { display: flex; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); line-height: 20px; font-weight: var(--weight-medium); color: var(--ink); }
 .ses-end-time { font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--muted); font-variant-numeric: tabular-nums; }
-.ses-end-actions { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-sm); }
+.ses-end-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: var(--control-sm); }
 .ses-end-link { font-size: var(--text-sm); line-height: 20px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
 .ses-end-link:hover { color: var(--heading); }
 .ses-end-refused { font-size: var(--text-sm); line-height: 20px; color: var(--error-text); }

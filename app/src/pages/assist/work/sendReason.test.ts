@@ -52,3 +52,10 @@ test('ready to send, and a local chat, show nothing', () => {
 test('Code with no computer asks for one, even in the local app', () => {
   assert.deepEqual(sendReason({ code: true, chosen: null, computers: [] }), { text: 'Add a computer so Legan can start.', action: 'add', blocked: true })
 })
+
+test('work with outside text stays blocked for an account choice instead of opening Computers', () => {
+  const reason = (reason: string) => hosted({ will: { waiting: null, refused: { reason, text: 'Choose another agent.' } } })
+  assert.deepEqual(reason('not_held'), { text: 'Choose another agent.', action: 'outside', blocked: true })
+  assert.equal(reason('agent_not_chosen')?.action, 'agent')
+  assert.equal(reason('other')?.action, 'choose')
+})

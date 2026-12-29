@@ -1,3 +1,5 @@
+import { scriptRuns } from '../replies.ts'
+import { filesKey } from '../keptUploads.ts'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
@@ -5,7 +7,7 @@ import type { Computer, ComputerAgent, Doc } from '../../../../../shared/index.t
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
-import { demoState } from '../../../lib/agent/computer.ts'
+import { anyAgent, demoState } from '../../../lib/agent/computer.ts'
 import { scriptWillRun } from '../workTarget.ts'
 import { applyEvent, isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { stopWork } from '../sessions.ts'
@@ -1851,5 +1853,81 @@ export const GrokBuildModel: Story = {
     await userEvent.click(await menu.findByRole('menuitemradio', { name: 'model-one' }))
     await expect(await screen.findByRole('button', { name: 'Build model: model-one' })).toHaveTextContent('model-one')
     await expect(getState().issues.find(issue => issue.id === 'ADV-1')?.build).toMatchObject({ agent: 'grok', model: 'model-one' })
+  },
+}
+
+const attached = 'Biên bản bàn giao công trình khu vực phía bắc.pdf'
+const request = 'Summarize the attached file.'
+const outsideLabel = () => `Choose ${anyAgent('outsideText')}`
+const fileStarts: unknown[] = []
+const fileWork = (ready: boolean, method = 'claude.ai') => page('/workbench', {
+  setup: () => {
+    update(s => ({
+      computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'grok' }, computers: [THREE_AGENTS],
+      aiSources: [], hubs: [], hubUses: [],
+      agentAccounts: ready ? [{ id: 'one', agent: 'claude', machine: THREE_AGENTS.id, method, state: 'ready', source: 'claude/mark/one', label: 'Plan', plan: null, connectedAt: null, checkedAt: null, expiresAt: null }] : [],
+    }))
+    saveDraft('work', request)
+    saveDraft(filesKey('work'), JSON.stringify([{ key: 'file', fileId: 'file', name: attached, state: 'ready' }]))
+  },
+  beforeEach: () => {
+    fileStarts.length = 0
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: input => { fileStarts.push(input); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => pick?.source ? {
+      chosen: { agent: 'claude', source: pick.source, label: 'Plan', model: null, machine: THREE_AGENTS.id, account: 'one', reason: 'picked', because: 'same_source' }, waiting: null, refused: null,
+    } : { chosen: null, waiting: null, refused: { reason: 'not_held', text: `Choose ${anyAgent('outsideText')} for this work, then run it again.`, machine: null, account: null } })
+    return () => { scriptRuns(null); scriptWillRun(null) }
+  },
+})
+
+export const NewOutsideWork: Story = {
+  ...fileWork(true),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: outsideLabel() })).toBeVisible()
+  },
+}
+
+export const NewOutsideWorkPaid: Story = {
+  ...fileWork(true, 'api_key'),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: outsideLabel() })).toBeVisible()
+    const cost = canvas.getByText('Charged per use')
+    await expect(cost).toBeVisible()
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key`)
+  },
+}
+
+export const NewOutsideWorkPicked: Story = {
+  ...fileWork(true),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(request)
+    await expect(canvas.getByText(attached)).toBeVisible()
+    await expect(fileStarts).toEqual([])
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: request, pick: { source: 'claude/mark/one' }, files: [{ fileId: 'file', name: attached }] })
+  },
+}
+
+export const NewOutsideWorkWithoutAccount: Story = {
+  ...fileWork(false),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('link', { name: 'Open Router' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull()
+  },
+}
+
+export const NewOutsideWorkAt360: Story = {
+  ...inFrame('pages--new-outside-work-paid', 360, 'Choose an account on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--new-outside-work-paid', found => found.body.textContent!.includes('Charged per use'))
+    const col = doc.querySelector('.as-hero-col')!
+    await expect(col.scrollWidth).toBeLessThanOrEqual(col.clientWidth)
   },
 }

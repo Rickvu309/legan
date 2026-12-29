@@ -5,7 +5,7 @@ import { newAgent, type Entry, type Facts } from './newAgent.ts'
 
 const QUILL = 'quill' as AgentId
 const ENTRY: Entry = { label: 'Quill', maker: 'Inkwell', byChoice: true }
-const QUESTION = { title: 'Use Quill?', body: 'Under your own account, Quill sends Inkwell what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.', confirm: 'Use Quill' }
+const QUESTION = { title: 'Use Quill?', body: 'Under your own account, Quill sends Inkwell what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.', confirm: 'Use Quill' }
 const computer = (more: Partial<ThisComputer> = {}): ThisComputer => ({ status: 'online', name: 'Laptop', os: null, worker: null, agent: 'claude', agents: {}, enabled: {}, models: {}, ...more })
 const ACCOUNT = { id: 'one', machine: 'laptop', agent: QUILL, source: 'quill/mark/one' } as AgentAccount
 const run = (more: Partial<AgentRun>) => ({ id: 'run', agent: QUILL, machine: 'laptop', ...more }) as AgentRun
@@ -36,4 +36,9 @@ test('no question names the maker for a hub, for an address, or for an account t
   const at = (custom: boolean) => asks({ agentAccounts: [{ ...ACCOUNT, address: { host: 'gateway.example.net', custom } }] }, ACCOUNT.source)
   assert.deepEqual([asks({}, 'claude/hub/guest_an'), asks({}, 'asrc_one/1'), at(true)], [null, null, null])
   assert.deepEqual(at(false), QUESTION)
+})
+
+test('the first choice of Grok Build explains which work needs Claude Code before the account notice', () => {
+  const notice = QUESTION.body.replace('Quill sends Inkwell', 'Grok Build sends xAI')
+  assert.equal(newAgent(NOTHING, { agent: 'grok' })?.body, 'Grok Build writes documents and works in chats. Work with an attached file or text from someone else needs Claude Code. ' + notice)
 })

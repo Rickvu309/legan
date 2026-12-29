@@ -82,9 +82,9 @@ type ProjectUpload = {
   excerpt?: string[]
 }
 
-type PendingStart = { input?: unknown; at?: string; error?: string | null; sent?: boolean; stopping?: boolean; stoppedAt?: string }
+type PendingStart = { code?: string | undefined; input?: unknown; at?: string; error?: string | null; sent?: boolean; stopping?: boolean; stoppedAt?: string }
 
-type PendingReply = { requestId: string; text: string; quote?: Quote | null; at: string; state: string; reason?: string | null; note?: string | null; saved?: boolean }
+type PendingReply = { code?: string | undefined; requestId: string; text: string; quote?: Quote | null; at: string; state: string; reason?: string | null; note?: string | null; saved?: boolean }
 
 type Rerun = { from: string; at: string }
 
@@ -116,7 +116,7 @@ type LaterState = {
   olderReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
   stoppedWork?: Record<string, PendingStart>
-  refusedRuns?: Record<string, string>
+  refusedRuns?: Record<string, { run: string; text: string; code: string | undefined } | null>
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
   conversation?: boolean
