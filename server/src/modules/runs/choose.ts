@@ -38,7 +38,7 @@ const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false):
 export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
 const accountAt = (place: SourcePlace | undefined): string | null => (place?.hub === undefined ? place?.own.split('/')[0] ?? null : place.own)
 
-const REFUSED: Record<Exclude<Refusal, 'cannot_start' | 'only_its_own_account' | 'needs_claude' | 'agent_not_for_builds'>, string> = {
+const REFUSED: Record<Exclude<Refusal, 'cannot_start' | 'only_its_own_account' | 'needs_claude' | 'agent_not_for_builds' | 'account_not_lent'>, string> = {
   agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
@@ -91,6 +91,7 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
   if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const pickedAgent = picked[0]?.agent ?? asked.pick?.agent
+  if (refused === 'account_not_lent') return { reason: refused, text: `Legan can’t lend a ${nameOf(named ?? '')} account yet, ${picked[0] ? `so only builds on ${picked[0].machineName} can use this account.` : 'so choose another account.'}`, machine: null, account: null }
   const textOf = (why: keyof typeof REFUSED | 'only_its_own_account' | 'needs_claude'): string => {
     if (why === 'only_its_own_account') return `An agent tests only with the ${nameOf(pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent)} account of the computer that built the attempt. Sign in to it there, then try again.`
     if (why !== 'needs_claude') return REFUSED[why]

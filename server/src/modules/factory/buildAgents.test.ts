@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test'
 import type { ListedAgent, SourceAnswer, WorkAttempt } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
 import { sessionOfOrder } from './attempts.ts'
-import { evidence } from './testing/builds.ts'
+import { evidence, REPO } from './testing/builds.ts'
 import { setupPresses } from './testing/presses.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }
@@ -87,7 +87,7 @@ test('a build with Claude Code or Codex goes out with the same prompt and the sa
     const [run] = await s.beat()
     assert.ok(run && attempt && run.work?.action === 'build')
     const { key, branch, proxy, ...work } = run.work
-    assert.deepEqual([run.agent, run.model, work], [agent, null, { action: 'build', order: id, attempt: 1, title: 'Another job', repository: s.REPO, from: null, account: s.accounts[agent] }])
+    assert.deepEqual([run.agent, run.model, work], [agent, null, { action: 'build', order: id, attempt: 1, title: 'Another job', repository: REPO, from: null, account: s.accounts[agent] }])
     assert.ok(proxy)
     assert.match(branch ?? '', new RegExp(`^legan/${key.toLowerCase()}-attempt-1-[0-9a-f]{6}$`))
     assert.equal(createHash('sha256').update(run.prompt.replaceAll(key, 'WO')).digest('hex'), PROMPT)
@@ -122,7 +122,7 @@ test('an agent that can’t build is refused by its name, and no other agent or 
   const id = await s.add()
   const refuses = async (state: Record<string, unknown>, pick?: unknown) => {
     await s.beat(state)
-    const { body: { refused } } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'build', pick, repository: s.REPO, sessionId: sessionOfOrder(id) })
+    const { body: { refused } } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'build', pick, repository: REPO, sessionId: sessionOfOrder(id) })
     assert.deepEqual([refused?.reason, refused?.text], [NOT_FOR_BUILDS.code, NOT_FOR_BUILDS.message])
     const { status, body } = await s.build(pick, id)
     assert.deepEqual([status, body.error], [409, NOT_FOR_BUILDS])
@@ -135,6 +135,24 @@ test('an agent that can’t build is refused by its name, and no other agent or 
   for (const state of [{}, signedOut, { agents: [CLAUDE] }]) await refuses(state)
   assert.deepEqual(await s.beat(), [])
   assert.equal(await s.attemptOf(id), undefined)
+})
+
+test('an account that is never lent takes no build of another computer, whichever way it is sent', async t => {
+  const s = await setupAgents()
+  const laptop = await s.computer(s.person, 'Laptop')
+  await s.beat({ proxy: { address: '100.64.0.9:47810', name: null } })
+  const pick = { ...s.chosen('codex'), machine: laptop.machineId }
+  assert.equal((await s.build(pick)).status, 200)
+  changesCodex(t, { lending: false })
+  const id = await s.add()
+  const expected = { code: 'account_not_lent', message: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account.' }
+  const { body: { refused } } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'build', pick, repository: REPO, sessionId: sessionOfOrder(id) })
+  assert.deepEqual([refused?.reason, refused?.text], [expected.code, expected.message])
+  assert.deepEqual((await s.build(pick, id)).body.error, expected)
+  assert.deepEqual((await s.pressAll([id], { pick })).body.press.refused, [{ order: id, reason: expected.code, text: expected.message }])
+  const work = { action: 'build' as const, order: id, key: 'WO-9', attempt: 1, title: 'x', repository: REPO, from: null, account: s.accounts.codex, proxy: null }
+  await assert.rejects(s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: sessionOfOrder(id), requestId: 'sent', message: 'Attempt 1', machineId: laptop.machineId, pick, work }), { code: expected.code, message: expected.message })
+  assert.equal((await s.build(s.chosen('codex'), id)).status, 200)
 })
 
 test('a work order that has to wait for another doesn’t join the line with an agent that can’t build', async t => {

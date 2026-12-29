@@ -24,7 +24,7 @@ export type Placed = { source: string | null; label: string | null; machine: str
 
 export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
 
-export type Refusal = 'agent_unknown' | 'agent_not_for_builds' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
+export type Refusal = 'agent_unknown' | 'agent_not_for_builds' | 'account_not_lent' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
 
 export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null; agent?: AgentId }
 
@@ -175,6 +175,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) model = address.custom?.model ?? null
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
+  if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
