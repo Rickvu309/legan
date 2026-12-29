@@ -54,9 +54,10 @@ function situationOf(computer: Seen, id: AgentId, account: AgentAccount | null):
   switch (account?.state) {
     case undefined: return fault ?? (agent?.problem === 'unchecked' ? 'unchecked' : 'not_found')
     case 'ready': return fault ?? 'ready'
-    case 'signed_out': return fault === 'missing' ? fault : 'signed_out'
+    case 'signed_out': return fault === 'missing' ? fault : agent?.problem === 'unchecked' ? 'unchecked' : 'signed_out'
     case 'changed': return 'different_sign_in'
-    case 'expired': case 'disconnected': return account!.state as Situation
+    case 'expired': return agent?.problem === 'unchecked' && !replacesKey(account!) ? 'unchecked' : 'expired'
+    case 'disconnected': return 'disconnected'
     default: return AGENTS[id].needsFingerprint ? fault ?? (agent?.problem === 'unchecked' ? 'unchecked' : 'unnamed') : 'unchecked'
   }
 }

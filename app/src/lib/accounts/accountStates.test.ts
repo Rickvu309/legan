@@ -277,6 +277,32 @@ test('an agent whose sign-in was not checked is not said to have no account', ()
   assert.deepEqual([state, tone, help, lines], ['Not checked yet', 'neutral', null, []])
 })
 
+test('an account that was signed out before is not called signed out while its own agent couldn’t be checked', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'signed_out' }
+  const seen = (one: AgentAccount, problem?: string) => { const { state, help } = accountView({ ...computer, agents: [...computer.agents, { ...grok, ...(problem && { problem }) }] }, one.agent, one); return [state, help] }
+  assert.deepEqual(seen(own, 'unchecked'), ['Not checked yet', null])
+  assert.deepEqual(seen(own, 'signed_out'), ['Signed out', 'sign_in'])
+  assert.deepEqual(seen({ ...account, state: 'signed_out' }, 'unchecked'), ['Signed out', 'sign_in'])
+})
+
+test('a sign-in of the person’s own that expired is not called expired while its own agent couldn’t be checked', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'expired' }
+  const seen = (one: AgentAccount, problem?: string) => { const { state, help, lines } = accountView({ ...computer, agents: [...computer.agents, { ...grok, ...(problem && { problem }) }] }, one.agent, one); return [state, help, lines.some(line => line.startsWith('Sign in again'))] }
+  assert.deepEqual(seen(own, 'unchecked'), ['Not checked yet', null, false])
+  assert.deepEqual(seen(own), ['Sign-in expired', 'sign_in', true])
+  assert.deepEqual(seen({ ...account, state: 'expired' }, 'unchecked'), ['Sign-in expired', 'sign_in', true])
+})
+
+test('a key or a token that expired stays expired while its agent couldn’t be checked', () => {
+  const agents = computer.agents.map(agent => (agent.id === 'claude' ? { ...agent, problem: 'unchecked' } : agent))
+  for (const method of ['api_key', 'oauth_token']) {
+    const { state, help, lines } = accountView({ ...computer, agents }, 'claude', { ...account, agent: 'claude', method, state: 'expired' })
+    assert.deepEqual([state, help, lines.at(-1)], ['Sign-in expired', null, 'Replace the key or token on Studio Mac. Legan never asks for it here.'], method)
+  }
+})
+
 test('a Mac names two agents even when an older report lists Grok Build as missing', () => {
   const line = (agents: Computer['agents']) => noAccountView({ ...computer, agents }, BOTH).line
   assert.equal(line([]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
