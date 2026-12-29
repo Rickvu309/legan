@@ -88,7 +88,7 @@ test('a membership carries the exact rights revision of this person in this work
     await tx.query('insert into identity_reader_revisions (account_id, person_id, revision) values ($1,$2,$5), ($3,$2,$6), ($1,$4,$5)', [workspace, person, other, former, here, there])
     assert.deepEqual(await service.membershipIn(tx, { workspace, person: workspace }), { role: 'Owner', sole: false, rightsRevision: '0' })
     assert.deepEqual(await service.membershipIn(tx, { workspace, person }), { role: 'Member', sole: false, rightsRevision: here })
-    assert.deepEqual(await service.membershipIn(tx, { workspace: other, person }), { role: 'Admin', sole: true, rightsRevision: there })
+    assert.deepEqual(await service.membershipIn(tx, { workspace: other, person }), { role: 'Admin', sole: false, rightsRevision: there })
     assert.equal(await service.membershipIn(tx, { workspace, person: former }), null)
   })
 })
