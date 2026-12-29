@@ -533,7 +533,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       doubted = true
       return seen.state === 'out' ? signedOut(agent) : signedInElse(agent)
     },
-    due: () => markedAt(home) !== marked || grokLook() !== looked || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
+    due: () => markedAt(home) !== marked || (open('grok') && grokLook() !== looked) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {

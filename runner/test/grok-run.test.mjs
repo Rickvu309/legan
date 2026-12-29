@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -10,8 +10,9 @@ import { grokArgs, runProblem } from '../agents.mjs'
 import { grokHome } from '../grok-home.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
+import { fakeGrok as account } from './fake-grok.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
-import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, sleep, types, withEnv } from './harness.mjs'
+import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, sleep, types, withEnv } from './harness.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const OLD = '70052d2a-a5eb-4681-9f1c-3d1e605a4175'
@@ -325,6 +326,39 @@ test('where the server leaves Grok Build out, no program of it starts and the ot
   backend.behave({ knownAgents: ['claude', 'codex', 'grok'] })
   await backend.until(() => machine().agents.some(({ id }) => id === 'grok') && machine().accounts.some(({ agent }) => agent === 'grok'), 15000, 'the third agent')
   assert.deepEqual([machine().agentsHeld, (await run({ prompt: 'write', folder: 'later' })).queued.status], [undefined, 'done'])
+})
+
+test('a computer without Grok Build holds none back', UNIX, async t => {
+  const { dir, commands, start, backend, machine } = await withGrok(t, { knownAgents: ['claude', 'codex'] })
+  commands.grok = join(dir, 'nowhere/grok')
+  start()
+  await backend.until(() => machine().accounts?.length === 2, 15000, 'the sign-ins of the others')
+  assert.equal(machine().agentsHeld, undefined)
+})
+
+test('while the server leaves Grok Build out, a change of its sign-in asks nothing of the others again', UNIX, async t => {
+  const { dir, home, commands, signedInAt } = await withGrok(t)
+  let open = false
+  const accounts = watchAccounts({ commands, home, open: agent => open || agent !== 'grok' })
+  await accounts.check()
+  writeFileSync(signedInAt, '{"another":true}')
+  await accounts.check()
+  assert.equal(accounts.due(), false)
+  assert.equal(existsSync(join(dir, 'grok.starts')), false)
+  open = true
+  assert.equal(accounts.due(), true)
+})
+
+test('Grok Build is named also when its first look takes longer than usual', UNIX, async t => {
+  const { dir, start, backend, machine } = await withGrok(t)
+  const held = join(dir, 'held')
+  writeFileSync(held, '')
+  account(join(dir, 'account'), { held })
+  start()
+  await backend.until(() => machine().accounts?.length >= 2, 15000, 'the sign-ins of the others')
+  await sleep(4000)
+  rmSync(held)
+  await backend.until(() => machine().agents?.some(({ id }) => id === 'grok'), 15000, 'Grok Build')
 })
 
 test('a server that names Grok Build and refuses the report that names it hears of it only after pauses that grow, and the others work on', UNIX, async t => {
