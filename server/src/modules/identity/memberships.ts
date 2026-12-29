@@ -1,10 +1,10 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 
 type Role = 'Owner' | 'Admin' | 'Member' | 'Guest'
-type Reader = { workspace: AccountId; person: AccountId }
+export type Reader = { workspace: AccountId; person: AccountId }
 type Member = { person: AccountId; role: Role }
 type Decision = { kind: 'allowed' } | { kind: 'refused'; as: 'missing' | 'forbidden' }
-type Effects = {
+export type Effects = {
   lockWorkspace(tx: Tx, workspace: AccountId): Promise<void>
   membershipWrite(actor: Reader & { role: Role | null; sole: boolean }, target: Member | null, role: Role | null): Decision
   joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member'): Promise<void>
@@ -26,16 +26,15 @@ export async function holdAccount(tx: Tx, person: AccountId) {
   return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
 }
 
-export function memberships(effects: Effects) {
+export function membershipWork(effects: Effects, endInvitations: (tx: Tx, reader: Reader) => Promise<void>) {
   async function lock(tx: Tx, workspace: AccountId) {
     await tx.query('select person_id from identity_members where account_id = $1 order by person_id for update', [workspace])
     await effects.lockWorkspace(tx, workspace)
     return (await tx.query<Member>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
   }
 
-  async function change(tx: Tx, actor: Reader, person: AccountId, role: Role | null, joining: boolean): Promise<Decision> {
+  async function change(tx: Tx, actor: Reader, person: AccountId, role: Role | null, joining: boolean, people: Member[]): Promise<Decision> {
     const { workspace } = actor
-    const people = await lock(tx, workspace)
     const by = people.find(one => one.person === actor.person)
     const target = people.find(one => one.person === person) ?? null
     const decision = effects.membershipWrite({ ...actor, role: by?.role ?? null, sole: false }, target, role)
@@ -55,14 +54,23 @@ export function memberships(effects: Effects) {
       if (target?.role === role) return decision
       await tx.query('update identity_members set role = $3 where account_id = $1 and person_id = $2', [workspace, person, role])
     }
+    if (!joining && target?.role === 'Admin' && role !== 'Admin') await endInvitations(tx, { workspace, person })
     await advanceReaders(tx, workspace, readers)
     await effects.wake(tx, workspace)
     return decision
   }
 
-  return {
-    join: (tx: Tx, actor: Reader, person: AccountId, role: Role) => change(tx, actor, person, role, true),
-    setRole: (tx: Tx, actor: Reader, person: AccountId, role: Role) => change(tx, actor, person, role, false),
-    leave: (tx: Tx, actor: Reader, person: AccountId) => change(tx, actor, person, null, false),
+  const locked = async (tx: Tx, workspace: AccountId) => {
+    const people = await lock(tx, workspace)
+    return {
+      people,
+      join: (by: AccountId, person: AccountId, role: Role) => change(tx, { workspace, person: by }, person, role, true, people),
+    }
   }
+  const changes = {
+    join: async (tx: Tx, actor: Reader, person: AccountId, role: Role) => (await locked(tx, actor.workspace)).join(actor.person, person, role),
+    setRole: async (tx: Tx, actor: Reader, person: AccountId, role: Role) => change(tx, actor, person, role, false, await lock(tx, actor.workspace)),
+    leave: async (tx: Tx, actor: Reader, person: AccountId) => change(tx, actor, person, null, false, await lock(tx, actor.workspace)),
+  }
+  return { changes, locked }
 }

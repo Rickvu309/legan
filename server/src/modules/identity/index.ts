@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
-import { advanceReaders, holdAccount, memberships } from './memberships.ts'
+import { invitationService } from './invitations.ts'
+import { advanceReaders, holdAccount } from './memberships.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
@@ -40,7 +41,8 @@ export type IdentityHandle = {
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
   holdAccount(tx: Tx, person: AccountId): Promise<boolean>
   advanceReaders: typeof advanceReaders
-  memberships: typeof memberships
+  memberships: ReturnType<typeof invitationService>['memberships']
+  invitations: ReturnType<typeof invitationService>['invitations']
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -623,7 +625,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     holdAccount,
     advanceReaders,
-    memberships,
+    ...invitationService(platform, address => email.safeParse(address).data),
     connection: rules.connection,
     testSignIn,
     account: accountById,
