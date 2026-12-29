@@ -382,7 +382,7 @@ export const WhatGoesWhere: Story = {
   play: async ({ canvasElement }) => {
     await expect(await rows(canvasElement, 'What goes where')).toBe([
       'Issues, chats and toolsDefault (Claude Code)', 'Documents and decksDefault (Claude Code)', 'Mail and TelegramDefault (Claude Code)', 'Factory draftingDefault (Claude Code)', 'BuildsDefault (Claude Code)',
-      'Default computerNew work runs here when the account is on this computer. A build runs where its repository is.Laptop',
+      'Default computerNew work runs here when the account is on this computer. A build runs where its repository is.Choose a computer',
     ].join('\n'))
     await userEvent.click((await goes(canvasElement)).getByRole('button', { name: 'Factory drafting: Default (Claude Code)' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, t•••@k•••.com'])

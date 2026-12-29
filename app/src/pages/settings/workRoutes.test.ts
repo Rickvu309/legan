@@ -101,6 +101,20 @@ test('a Windows computer that is the default can be changed, and is not offered 
   assert.equal(ids(undefined, [LAPTOP]), null)
 })
 
+test('Router names only the default computer that is saved, also while it sleeps, and asks for one when none is', () => {
+  const asleep: Computer = { ...LAPTOP, status: 'offline' }
+  const both = ['laptop', 'desktop']
+  const shown = (machine: string | undefined, list: Computer[]) => {
+    const found = defaultChoices({ ...(machine && { machine }) }, list)
+    return found && [found.chosen, found.computers.map(one => one.id)]
+  }
+  assert.deepEqual(shown(undefined, [LAPTOP, DESKTOP]), [null, both])
+  assert.deepEqual(shown(undefined, [asleep, DESKTOP]), [null, both])
+  assert.deepEqual(shown('removed', [LAPTOP, DESKTOP]), [null, both])
+  assert.deepEqual(shown('laptop', [asleep, DESKTOP]), ['laptop', both])
+  assert.equal(shown('removed', [LAPTOP]), null)
+})
+
 test('a chosen address says who pays, waits while it can’t work, and is missed when it is gone', () => {
   const route = settingOf(gateway, null)
   const says = (changes: Partial<AiSource> | null, on: Partial<Computer> = {}) => lineOf(CHAT, route, listOf([{ ...LAPTOP, ...on }], [claude], changes ? [{ ...gateway, ...changes }] : []))

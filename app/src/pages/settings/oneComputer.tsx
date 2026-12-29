@@ -6,7 +6,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, can, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, can, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
@@ -17,6 +17,7 @@ import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notHereYet, problemOf, problemState, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
 import { detailAgents } from './givenAgents.ts'
+import { savedComputer } from './workRoutes.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
@@ -75,7 +76,7 @@ function AtOnce({ computer, atOnce }: { computer: Computer; atOnce: number }) {
 
 function DefaultComputer({ computer }: { computer: Computer }) {
   const list = useStore(s => s.computers) ?? NONE
-  const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
+  const chosen = savedComputer(useStore(s => s.computer), list)?.id === computer.id
   if (list.length < 2 || (isWindows(computer) && !chosen)) return null
   const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (

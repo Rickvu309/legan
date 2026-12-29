@@ -125,6 +125,22 @@ export const ComputerMakeDefault: Story = {
   },
 }
 
+function NoDefaultYet() {
+  useState(() => update(s => ({ computers: [STUDIO, LINUX], computer: { ...s.computer, machine: 'mach_removed' } })))
+  return <ComputerPage id={ID} builds={false} />
+}
+
+export const ComputerNoDefaultYet: Story = {
+  render: () => <NoDefaultYet />,
+  name: 'One computer outside Router, no default computer is saved and one press saves it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Make default' }))
+    await waitFor(() => expect(getState().computer.machine).toBe(ID))
+    await waitFor(() => expect(c.getByText('Default')).toBeVisible())
+  },
+}
+
 export const ComputerPause: Story = {
   ...shows({}),
   name: 'One computer, pausing it',
