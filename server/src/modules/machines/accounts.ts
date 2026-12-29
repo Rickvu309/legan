@@ -78,10 +78,12 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
     if (accounts.some(a => a.agent === agent)) return []
     const program = agents.find(a => a.id === agent)
     const was = known.get(agent)
-    if (!program) return was?.method === UNREAD ? [was] : []
+    const unread = { agent, method: UNREAD, plan: null, label: LABELS[UNREAD] ?? '', fingerprint: null, expiresAt: null }
+    const named = listed(agent)?.needsFingerprint
+    if (!program) return was?.method === UNREAD ? [was] : was && named ? [unread] : []
     if (program.problem === 'signed_out') return []
-    if (was && (program.problem || !listed(agent)?.needsFingerprint)) return [was]
-    return program.problem ? [] : [{ agent, method: UNREAD, plan: null, label: LABELS[UNREAD] ?? '', fingerprint: null, expiresAt: null }]
+    if (was && (program.problem || !named)) return [was]
+    return program.problem ? [] : [unread]
   })
   return [...accounts, ...unreported]
 }
@@ -416,7 +418,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {

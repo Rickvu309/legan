@@ -8,6 +8,7 @@ import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/in
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
+import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
@@ -31,7 +32,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForUnknown } from './waits.ts'
+import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForUnknown, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -360,7 +361,7 @@ const endedBy = (name: string, change: MachineChange): { reason: string; error: 
     : { reason: 'machine_revoked', error: `${name} is no longer linked to Legan, so this work ended. Connect it again, or choose another computer, then run it again.` }
 
 export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
-export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; onlyBuilds?: boolean; at: string }
+export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'unnamed'; onlyBuilds?: boolean; at: string }
 
 export const HUB_MOVED_TOPIC = 'runs.hub.moved'
 export const FILES_LOOKED_TOPIC = 'runs.files.looked'
@@ -380,6 +381,7 @@ const ACCOUNT_ENDED: Record<AccountEnded['state'], (name: string, what: string, 
   expired: (name, what, again) => `The sign-in of ${name} expired, so this ${what} ended. Sign in there again, then ${again}.`,
   changed: (name, what, again, page) => `Another account signed in to ${name}, so this ${what} ended. Connect it in ${page} if Legan may use it, then ${again}.`,
   disconnected: (name, what, again, page) => `${name} was disconnected from Legan, so this ${what} ended. Connect it again in ${page}, or choose another one, then ${again}.`,
+  unnamed: (name, what, again) => `${name} no longer says which account it uses, so this ${what} ended. Check the sign-in there, then ${again}.`,
 }
 
 const accountEnding = (state: AccountEnded['state'], name: string, row: KindRow) =>
@@ -387,9 +389,10 @@ const accountEnding = (state: AccountEnded['state'], name: string, row: KindRow)
 
 type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
 
-const ENDED_STATE: Partial<Record<string, AccountEnded['state']>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
+type SignInEnded = Exclude<AccountEnded['state'], 'unnamed'>
+const ENDED_STATE: Partial<Record<string, SignInEnded>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
 
-const SIGN_IN_WAITS: Record<AccountEnded['state'], (agent: Agent, computer: string, page: string) => string> = {
+const SIGN_IN_WAITS: Record<SignInEnded, (agent: Agent, computer: string, page: string) => string> = {
   signed_out: (agent, computer) => `${nameOf(agent)} is signed out on “${computer}”. Run ~/.legan/bin/legan account login ${agent} there, and the work begins.`,
   expired: (agent, computer) => `The ${nameOf(agent)} sign-in on “${computer}” has expired. Run ~/.legan/bin/legan account login ${agent} there, and the work begins.`,
   changed: (agent, computer, page) => `Another account is signed in to ${nameOf(agent)} on “${computer}” now. Connect it in ${page}, and the work begins.`,
@@ -397,7 +400,9 @@ const SIGN_IN_WAITS: Record<AccountEnded['state'], (agent: Agent, computer: stri
 }
 
 function waitingForSignIn(signIns: SignIns, agent: Agent, computer: Computer, page: string): Waiting | null {
-  const state = ENDED_STATE[signIns.find(s => s.machine === computer.id && s.agent === agent)?.refusal ?? '']
+  const signIn = signIns.find(s => s.machine === computer.id && s.agent === agent)
+  if (signIn?.refusal === 'account_unnamed') return waitsUnnamed(agent, `“${computer.name}”`, signIn.unnamed ?? undefined)
+  const state = ENDED_STATE[signIn?.refusal ?? '']
   return state ? { cause: 'sign_in', text: SIGN_IN_WAITS[state](agent, computer.name, page) } : null
 }
 
@@ -3020,7 +3025,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const known = before ?? (facts?.settings && rows.length > 0 ? await chooserFacts(tx, poll.accountId, facts.computers, facts.settings) : null)
         const looks = new Map(rows.map(row => [row.id, row.bound && known ? placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row) }) : null]))
         const asker = facts?.computers.find(c => c.id === poll.machineId)
-        const refused = rows.filter(row => row.work ? row.machine_id === poll.machineId && row.started_by !== owner : facts && notYours({ source: row.bound?.source ?? null, only: row.bound ? row.bound.only : row.machine_id }, { computers: facts.computers, places: known?.places ?? [], starter: row.started_by }))
+        const refused = rows.filter(row => hubRefusal(row.bound?.source) ? true : row.work ? row.machine_id === poll.machineId && row.started_by !== owner : facts && notYours({ source: row.bound?.source ?? null, only: row.bound ? row.bound.only : row.machine_id }, { computers: facts.computers, places: known?.places ?? [], starter: row.started_by }))
         const others = new Set(rows.filter(row => !asker || !mayUse(asker, row.started_by) || refused.includes(row)).map(row => row.id))
         const waits = new Set(rows.filter(row => isHeldBy(holds, row)).map(row => row.id))
         lookAgain ||= [...waits].some(id => !holds.held.has(id))
@@ -3067,7 +3072,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           await requeue(tx, row)
           continue
         }
-        const ended = ENDED_STATE[signInOf(row)?.refusal ?? '']
+        const noHub = hubRefusal(row.source)
+        if (noHub) {
+          await endWithoutRunner(tx, row, noHub)
+          continue
+        }
+        const signIn = signInOf(row)
+        if (listedAgent(row.agent)?.needsFingerprint && (!poll.agents.some(a => a.id === row.agent) || (signIn?.refusal === 'account_unnamed' && !signIn.lostName))) {
+          await requeue(tx, row)
+          continue
+        }
+        const ended = signIn?.lostName ? 'unnamed' : ENDED_STATE[signIn?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding(ended, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
           continue
@@ -3145,7 +3160,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const looked = new Map(queuedHere.map(row => [row.id, JSON.stringify(row.bound)]))
         const asLooked = (row: RunRow) => JSON.stringify(row.bound) === looked.get(row.id)
         const endings = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by n for update skip locked`, [refused.map(row => row.id)])
-        for (const row of endings.rows) if (asLooked(row)) await endWithoutRunner(tx, row, row.work ? removed : { reason: 'not_your_source', error: NOT_YOUR_SOURCE })
+        for (const row of endings.rows) if (asLooked(row)) await endWithoutRunner(tx, row, hubRefusal(row.bound?.source) ?? (row.work ? removed : { reason: 'not_your_source', error: NOT_YOUR_SOURCE }))
         const limited = platform.config.router && placed.length > 0 ? known : null
         const free = limited ? placed.filter(row => [poll.machineId, homeOf(row.work, limited)].every(place => place === null || places.has(place))) : placed
         lookAgain ||= free.length < placed.length

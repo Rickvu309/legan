@@ -28,7 +28,7 @@ type SignInRow = { id: string; version: number; agent: string; mark: string | nu
 
 export const sourceKey = ({ id, version, agent, mark }: SignInRow): string => (mark ? `${agent}/mark/${mark}` : `${id}/${version}`)
 
-export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: 'account' | 'key' | null; buildRefusal: WorkFailure | null }
+export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: 'account' | 'key' | null; lostName?: true; buildRefusal: WorkFailure | null }
 
 const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected', account_unnamed: 'agent_not_ready' }
 
@@ -42,7 +42,7 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
   if (state !== 'ready') return state
   const program = computer.agents.find(a => a.id === signIn.agent)
   const refused = refusal && REFUSED[refusal]
-  if (!program) return refused ?? 'agent_missing'
+  if (!program) return refusal === 'account_unnamed' ? 'agent_missing' : refused ?? 'agent_missing'
   if (program.problem === 'outdated') return 'agent_outdated'
   if (program.problem && program.problem !== 'signed_out') return 'agent_not_ready'
   return refused ?? (program.problem ? 'signed_out' : 'ready')
