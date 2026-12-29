@@ -3,6 +3,7 @@ import type { ImportField, Team } from '../../../../shared/index.ts'
 import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
@@ -36,7 +37,7 @@ function sampleDraft(source = 'CSV file'): ImportDraft {
 export function ImportWorker() {
   const job = useStore(s => s.importJob)
   useEffect(() => {
-    if (job?.status !== 'running') return
+    if (job?.status !== 'running' || !may('importJob')) return
     const timer = setTimeout(() => {
       const state = getState()
       if (state.importJob !== job) return

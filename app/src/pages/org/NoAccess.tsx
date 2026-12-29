@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
 import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { useStore, update } from '../../lib/store.ts'
 import { nowLabel } from './common.tsx'
 
@@ -11,7 +12,8 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
   const person = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner) || people.find(p => p.id === 'hp') || people[0]
   const [note, setNote] = useState('')
   const requestKey = docId || docTitle
-  const sent = requests[requestKey]
+  const asks = useStore(s => may('accessRequests', 'create', s))
+  const sent = asks ? requests[requestKey] : undefined
 
   const request = () => {
     update(s => ({ accessRequests: { ...s.accessRequests, [requestKey]: { at: nowLabel(), note: note.trim() } } }))
@@ -45,7 +47,7 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
             <span>{person?.name}, owner</span>
             {sent && <span style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--muted)' }}>Today at {sent.at}</span>}
           </div>
-          {!sent && (
+          {asks && !sent && (
             <Input style={{ marginTop: 16 }}
               value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (optional)" aria-label="Add a note"
               onKeyDown={e => { if (e.key === 'Enter') request() }} />
@@ -58,7 +60,7 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
               </>
             ) : (
               <>
-                <Button kind="primary" onClick={request}>Request access</Button>
+                {asks && <Button kind="primary" onClick={request}>Request access</Button>}
                 <Button onClick={() => navigate('/issues')}>Back to Home</Button>
               </>
             )}

@@ -1,11 +1,13 @@
 import { useMemo, useState, type ComponentProps } from 'react'
 import type { Issue, Label, LabelGroup, LabelMeta } from '../../../../shared/index.ts'
-import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
+import { useStore, update, insert, uid } from '../../lib/store.ts'
+import { useNavigationLabel } from '../../lib/presentation.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, openDialog, toast } from '../../design-system/index.ts'
 import { Page, FilterSearch, RowMenu, SettingsTable, confirmDialog } from './kit.tsx'
-import { stamped, whenText } from '../../lib/when.ts'
+import { whenText } from '../../lib/when.ts'
 import { whenSaved } from '../../lib/saved/saved.ts'
-import { newLabelId } from './labelIds.ts'
+import { addLabel, changeLabel, dropLabel } from './labelChanges.ts'
 
 function usageOf(label: Label, meta: Record<string, LabelMeta>, issues: readonly Issue[]) {
   const m = meta[label.id]
@@ -25,6 +27,8 @@ function LabelDialog({ close, label }: { close: () => void; label?: Label }) {
   const [draft, setDraft] = useState(label?.color ?? LABEL_COLORS[0]!)
   const [group, setGroup] = useState(label?.group ?? '')
   const [error, setError] = useState<FieldErrors>({})
+  const describes = useStore(s => may('labelMeta', 'create', s))
+  const sorts = useStore(s => may('labels', 'change', s))
   const submit = () => {
     const nm = name.trim()
     const color = draft.trim().toUpperCase()
@@ -33,19 +37,9 @@ function LabelDialog({ close, label }: { close: () => void; label?: Label }) {
     else if (labels.some(l => l.id !== label?.id && l.name.toLowerCase() === nm.toLowerCase())) errors.name = 'A label with this name already exists'
     if (!isHexColor(color)) errors.color = 'Enter a color like ' + LABEL_COLORS[0]
     if (errors.name || errors.color) return setError(errors)
-    if (label) {
-      whenSaved(() => {
-        patch('labels', label.id, { name: nm, color, group: group || undefined })
-        update(s => ({ labelMeta: { ...s.labelMeta, [label.id]: { ...s.labelMeta[label.id], description: desc.trim() } } }))
-      }, () => toast('Label updated'))
-    } else {
-      const id = newLabelId(nm, labels)
-      const order = Math.max(0, ...Object.values(meta).map(m => m.order || 0)) + 1
-      whenSaved(() => {
-        insert('labels', { id, name: nm, color, group: group || undefined })
-        update(s => ({ labelMeta: { ...s.labelMeta, [id]: { description: desc.trim(), issues: 0, seedCount: 0, applied: 'Never', created: stamped('Jan 15'), order } } }))
-      }, () => toast(`${nm} created`))
-    }
+    const words = { name: nm, color, group, description: desc.trim() }
+    if (label) whenSaved(() => changeLabel(label.id, words), () => toast('Label updated'))
+    else whenSaved(() => addLabel(words), () => toast(`${nm} created`))
     close()
   }
   return (
@@ -55,14 +49,14 @@ function LabelDialog({ close, label }: { close: () => void; label?: Label }) {
         <Input autoFocus value={name} placeholder="Label name"
           onChange={e => { setName(e.target.value); setError(old => ({ ...old, name: '' })) }} />
       </Field>
-      <Field label="Description">
+      {describes && <Field label="Description">
         <Input value={desc} placeholder="What is this label for?" onChange={e => setDesc(e.target.value)} />
-      </Field>
+      </Field>}
       <Field label="Color" error={error.color} required>
         <ColorField value={draft} onChange={next => { setDraft(next); setError(old => ({ ...old, color: '' })) }}
           preview={<Chip dot={isHexColor(draft) ? draft : 'var(--caption)'}>{name.trim() || 'Label'}</Chip>} />
       </Field>
-      {groups.length > 0 && (
+      {sorts && groups.length > 0 && (
         <Field label="Group">
           <Select variant="field" value={group} options={[{ value: '', label: 'No group' }, ...groups.map(g => ({ value: g.id, label: g.name }))]}
             onChange={setGroup} width={200} />
@@ -102,6 +96,8 @@ export function Labels() {
   const issues = useStore(s => s.issues)
   const [q, setQ] = useState('')
   const [dir, setDir] = useState(1)
+  const say = useNavigationLabel()
+  const changes = useStore(s => may('labels', 'change', s))
 
   const sorted = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -112,19 +108,16 @@ export function Labels() {
 
   const edit = (l: Label) => openDialog(close => <LabelDialog close={close} label={l} />)
   const del = (l: Label) => {
+    if (besideOthers()) return void confirmDialog({
+      title: say('Delete “<name>”?').replace('<name>', () => l.name), confirm: say('Delete label'), tone: 'danger',
+      body: say('This removes the label from every issue and project that uses it. This can’t be undone.'),
+      onConfirm: () => whenSaved(() => dropLabel(l.id), () => toast(`${l.name} deleted`)),
+    })
     const n = usageOf(l, meta, issues)
-    confirmDialog({
+    void confirmDialog({
       title: `Delete “${l.name}”?`, confirm: 'Delete label', tone: 'danger',
       body: n ? `This removes the label from ${n} issue${n === 1 ? '' : 's'}. This can’t be undone.` : 'No issues use this label. This can’t be undone.',
-      onConfirm: () => {
-        whenSaved(() => {
-          remove('labels', l.id)
-          update(s => {
-            const { [l.id]: _drop, ...rest } = s.labelMeta
-            return { labelMeta: rest, issues: s.issues.map(i => i.labels?.includes(l.id) ? { ...i, labels: i.labels.filter(x => x !== l.id) } : i) }
-          })
-        }, () => toast(`${l.name} deleted`))
-      },
+      onConfirm: () => whenSaved(() => dropLabel(l.id), () => toast(`${l.name} deleted`)),
     })
   }
   const menu: RowActions = l => [
@@ -132,13 +125,14 @@ export function Labels() {
     { separator: true },
     { id: 'delete', label: 'Delete label', icon: 'trash', danger: true, onSelect: () => del(l) },
   ]
+  const named = (label: Label) => <>
+    <span className="s-label-dot" style={{ background: label.color }} />
+    <span>{label.name}</span>
+  </>
   const columns = [
-    { key: 'name', label: 'Name', sortable: true, render: (label: Label) => (
-      <button type="button" className="s-cell-title" onClick={() => edit(label)}>
-        <span className="s-label-dot" style={{ background: label.color }} />
-        <span>{label.name}</span>
-      </button>
-    ) },
+    { key: 'name', label: 'Name', sortable: true, render: (label: Label) => changes
+      ? <button type="button" className="s-cell-title" onClick={() => edit(label)}>{named(label)}</button>
+      : <span className="s-cell-title">{named(label)}</span> },
     { key: 'description', label: 'Description', width: 200, render: (l: Label) => <span className="s-cell-desc">{meta[l.id]?.description}</span> },
     { key: 'issues', label: 'Issues', width: 64, render: (l: Label) => usageOf(l, meta, issues) },
     { key: 'applied', label: 'Last applied', width: 96, render: (l: Label) => meta[l.id]?.applied ?? 'Never' },
@@ -148,7 +142,7 @@ export function Labels() {
 
   return (
     <Page title="Issue labels" actions={<>
-      <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>
+      {changes && <Button onClick={() => openDialog(close => <GroupDialog close={close} />)}>New group</Button>}
       <Button kind="primary" onClick={() => openDialog(close => <LabelDialog close={close} />)}>New label</Button>
     </>}>
       {(labels.length > 0 || groups.length > 0) && <div className="s-tools">
@@ -158,12 +152,12 @@ export function Labels() {
         <EmptyState title={`No labels match “${q}”`} action={<Button onClick={() => setQ('')}>Clear filter</Button>} />
       ) : !labels.length && !groups.length ? (
         <EmptyState title="No labels yet" text="Labels sort and filter issues by type or client." />
-      ) : <SettingsTable label="Issue labels" columns={columns} rowActions={menu} onRowClick={edit}
+      ) : <SettingsTable label="Issue labels" columns={columns} {...(changes && { rowActions: menu, onRowClick: edit })}
         sort={{ key: 'name', dir: dir === 1 ? 'asc' : 'desc' }} onSort={sort => setDir(sort.dir === 'asc' ? 1 : -1)}
         groups={[
           { id: 'ungrouped', rows: ungrouped },
           ...groups.map(group => ({
-            id: group.id, label: group.name, keepEmpty: !q, actions: <GroupMenu g={group} />,
+            id: group.id, label: group.name, keepEmpty: !q, ...(changes && { actions: <GroupMenu g={group} /> }),
             rows: sorted.filter(label => label.group === group.id),
           })),
         ]} />}

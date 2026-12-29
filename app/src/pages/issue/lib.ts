@@ -7,6 +7,7 @@ import { LABEL_COLORS, STATUSES, PRIORITIES, toast } from '../../design-system/i
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.ts'
+import { may } from '../../lib/rights/rights.ts'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.ts'
 export { useDraft } from '../../lib/drafts.ts'
 
@@ -32,7 +33,7 @@ export function usePersonName(): typeof personName {
 const issueOf = (id: string): Issue | undefined => getState().issues.find(i => i.id === id)
 
 
-export const isSubscribed = (issue: Pick<Issue, 'subscribed' | 'assignee' | 'creator'>, who: string = me()): boolean => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
+export const isSubscribed = (issue: Pick<Issue, 'subscribed' | 'assignee' | 'creator'>, who: string = me()): boolean => (may('subscriptions') ? issue.subscribed : undefined) ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId: string, text: string, extra: ActivityExtra = {}): void {
   const entry = { id: uid('act'), kind: 'event', who: me(), text, ...stamp(), ...extra } satisfies NewActivityItem

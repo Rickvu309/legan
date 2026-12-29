@@ -15,7 +15,7 @@ const hooks = registerHooks({
 })
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { getState, startStore, update } = await import('../../lib/store.ts')
-const { myIssuesFor } = await import('./model.ts')
+const { myIssuesFor, shownTabs } = await import('./model.ts')
 hooks.deregister()
 
 const issue = (id: string, fields: Partial<Issue> = {}): Issue => ({ id, team: null, title: id, status: 'todo', priority: 'none', creator: null, assignee: null, labels: [], ...fields })
@@ -43,3 +43,13 @@ for (const [me, assigned, created] of [[OWNER, 'A-1', 'A-2'], [MEMBER, 'A-3', 'A
     assert.deepEqual(ids('activity'), [assigned, created])
   })
 }
+
+test('beside others My issues has no Subscribed, and nobody else’s bell brings an issue there', () => {
+  const tabs = ['assigned', 'created', 'subscribed', 'activity'].map(id => ({ id }))
+  for (const isShared of [false, true]) {
+    as(MEMBER)
+    update(s => ({ workspace: { ...s.workspace, isShared, role: 'Member' }, issues: [issue('A-1', { subscribed: true }), issue('A-2', { creator: MEMBER, subscribed: false })] }))
+    assert.deepEqual(shownTabs(tabs).map(one => one.id), isShared ? ['assigned', 'created', 'activity'] : ['assigned', 'created', 'subscribed', 'activity'])
+    assert.deepEqual(ids('activity'), isShared ? ['A-2'] : ['A-1', 'A-2'])
+  }
+})

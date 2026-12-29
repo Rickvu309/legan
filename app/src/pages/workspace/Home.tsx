@@ -1,6 +1,7 @@
 import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { getState, update, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { Health } from './common.tsx'
@@ -80,6 +81,8 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const needs = useNeeds()
   const start = useStart()
   const quiet = start.showing && needs.status !== 'error' && !needs.needs.some(one => one.reason !== 'working')
+  const beside = useStore(besideOthers)
+  const owner = useStore(s => may('workspace', 'change', s))
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const options = (
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
@@ -88,7 +91,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
       ...(canSwitchWorkspace(getState()) ? [{ id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace }] : []),
     ]} />
   )
-  const description = admin
+  const description = beside && !owner ? null : beside || admin
     ? <Textarea bare autoSize rows={1} className="home-description" value={ws.description || ''} placeholder="Add a description…"
         aria-label="Description" onChange={e => update(s => ({ workspace: { ...s.workspace, description: e.target.value } }))} />
     : ws.description && <p className="home-description">{ws.description}</p>

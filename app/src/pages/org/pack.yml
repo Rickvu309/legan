@@ -8,6 +8,7 @@ dependencies:
   - app/src/lib
   - app/src/lib/docs
   - app/src/lib/places
+  - app/src/lib/rights
   - app/src/pages/workspace/kit
   - app/src/shell
   - app/src/shell/wait

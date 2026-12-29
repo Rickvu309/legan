@@ -4,6 +4,7 @@ import { Menu } from '../../../design-system/index.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { dateGroup, dates, recentlyEdited } from './documentDates.ts'
 import { canEditDocument, canLinkFromHome, documentRole, documentTeam } from './documentState.ts'
+import { may } from '../../../lib/rights/rights.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
@@ -24,6 +25,7 @@ export function toggleDocumentPin(id: string) {
 }
 
 export function toggleHomePin(id: string) {
+  if (!may('pins')) return
   update(({ pins, documents, session }) => {
     if (pins.includes(id)) return { pins: pins.filter(pin => pin !== id) }
     const doc = documents.find(d => d.id === id)

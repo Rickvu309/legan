@@ -14,7 +14,7 @@ import './icons.ts'
 import './issues-list.css'
 import {
   useReviewIndex, groupDefaults, moveToGroup, defaultPrefs, setPrefs, setFilters, applyFilters, myIssuesFor, teamIssuesFor, visibleIssues, listedIssues, treeRows, groupIssues,
-  lastActivity, activityGroups, filterSentences, type prefsOf,
+  lastActivity, activityGroups, filterSentences, shownTabs, type prefsOf,
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
@@ -110,7 +110,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const prefs = useMemo(() => ({ ...defaultPrefs(scope), ...savedView?.prefs, ...list?.prefs?.[scope] }), [list, scope, savedView])
   const filters = list?.filters?.[scope] || savedView?.spec || EMPTY
   const view = query.view === 'board' || query.view === 'list' ? query.view : prefs.view
-  const tabIds = (mode === 'my' ? MY_TABS : TEAM_TABS).map(t => t.id)
+  const tabIds = (mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS).map(t => t.id)
   const requestedTab = savedView ? savedView.tab : query.tab
   const tab = tabIds.includes(requestedTab!) ? requestedTab! : mode === 'my' ? 'assigned' : 'all'
   const activityTab = tab === 'activity'
@@ -356,7 +356,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
 
-  const tabs = savedView ? undefined : mode === 'my' ? MY_TABS : TEAM_TABS
+  const tabs = savedView ? undefined : mode === 'my' ? shownTabs(MY_TABS) : TEAM_TABS
   const count = listed.length
   const teamIsNew = mode === 'team' && !issues.some(i => i.team === teamId)
   const emptyKey = teamIsNew ? 'newTeam' : EMPTY_COPY[tab] ? tab : 'all'

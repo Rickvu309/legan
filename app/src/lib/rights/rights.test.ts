@@ -4,7 +4,7 @@ import { test } from 'node:test'
 globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { logAudit } = await import('../audit.ts')
 const { getState, startStore, update } = await import('../store.ts')
-const { besideOthers, isOwnChat } = await import('./rights.ts')
+const { besideOthers, followed, isOwnChat, may } = await import('./rights.ts')
 
 startStore([])
 const place = (isShared: boolean) => update(s => ({ workspace: { ...s.workspace, isShared } }))
@@ -25,4 +25,28 @@ test('the page writes the audit line only alone', () => {
   place(false)
   logAudit('mv', 'Changed status to Done', 'A-1')
   assert.deepEqual(getState().auditLog.map(line => [line.actor, line.event, line.issue]), [['mv', 'Changed status to Done', 'A-1']])
+})
+
+test('alone everything may be written, beside others each role has its own part', () => {
+  const kinds = ['labels', 'labelGroups', 'labelMeta', 'templates', 'documentTemplates', 'workspace', 'pins', 'importJob', 'accessRequests', 'subscriptions'] as const
+  const allowed = (isShared: boolean, role?: 'Owner' | 'Admin' | 'Member') => {
+    update(s => ({ workspace: { ...s.workspace, isShared, role } as typeof s.workspace }))
+    return kinds.flatMap(kind => (['create', 'change', 'delete'] as const).filter(action => may(kind, action)).map(action => `${kind} ${action}`))
+  }
+  const all = kinds.flatMap(kind => ['create', 'change', 'delete'].map(action => `${kind} ${action}`))
+  const nobody = (one: string) => /^(accessRequests|subscriptions) /.test(one)
+  const owners = (one: string) => /^(workspace|pins|importJob) /.test(one)
+  assert.deepEqual(allowed(false, 'Owner'), all)
+  assert.deepEqual(allowed(false), all)
+  assert.deepEqual(allowed(true, 'Owner'), all.filter(one => !nobody(one)))
+  assert.deepEqual(allowed(true, 'Admin'), all.filter(one => !nobody(one) && !owners(one)))
+  assert.deepEqual(allowed(true, 'Member'), ['labels create'])
+  assert.deepEqual(allowed(true), [])
+})
+
+test('an issue says that somebody follows it only alone', () => {
+  place(false)
+  assert.deepEqual(followed(), { subscribed: true })
+  place(true)
+  assert.deepEqual(followed(), {})
 })

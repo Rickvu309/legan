@@ -5,6 +5,7 @@ import { applyFilters, byDueDate, dueBounds, dueBucket, isClosed, type ReviewInd
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
 import { getState, update, useStore, type AppState } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.ts'
+import { may } from '../../lib/rights/rights.ts'
 
 type Prefs = Omit<IssueListPrefs, 'completed'> & { completed: IssueListPrefs['completed'] | boolean }
 type PrefsChange = Partial<Prefs> | ((cur: Prefs) => Partial<Prefs>)
@@ -327,6 +328,9 @@ export function activityGroups(list: readonly Issue[], latest: ReadonlyMap<strin
   }
   return [...groups.values()].map(g => ({ ...g, count: g.items.length }))
 }
+
+export const shownTabs = <T extends { id: string }>(tabs: readonly T[], state = getState()): T[] =>
+  tabs.filter(tab => tab.id !== 'subscribed' || may('subscriptions', 'change', state))
 
 export function myIssuesFor(tab: string, issues: Issue[]): Issue[] {
   const { me } = getState().session

@@ -4,6 +4,7 @@ import { useStore, update, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { navigate, hrefTo, useRoute } from '../../lib/router.ts'
 import { stamped, whenText } from '../../lib/when.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { whenSaved } from '../../lib/saved/saved.ts'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
@@ -96,6 +97,7 @@ export function Templates() {
   const templates = useStore(s => s.templates)
   const documentTemplates = useStore(s => s.documentTemplates)
   const teams = useStore(s => s.teams)
+  const writes = useStore(s => may('templates', 'change', s))
   const asked = useRoute().query['kind']
   const [kind, setKind] = useState(() => KINDS.some(k => k.id === asked) ? asked! : 'issue')
   const newMenu = usePopover<HTMLButtonElement>()
@@ -115,7 +117,7 @@ export function Templates() {
 
   return (
     <Page title="Templates" docs="templates" sub={available('reviews') ? 'Starting points for issues, drafts and documents.' : 'Starting points for issues and documents.'}
-      actions={<>
+      actions={writes && <>
         <Button ref={newMenu.ref} kind="primary" onClick={newMenu.toggle} aria-haspopup="menu" aria-expanded={newMenu.open}>New template</Button>
         {newMenu.open && <Menu anchor={newMenu.anchor} onClose={newMenu.close} align="end" width={200}
           items={KINDS.map(k => ({ id: k.id, label: k.menu, icon: k.icon, onSelect: () => navigate('/settings/templates/new?type=' + k.id) }))} />}
@@ -125,15 +127,14 @@ export function Templates() {
       </div>
       {!rows.length ? (
         <EmptyState title={current.empty} text={current.text} />
-      ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable label={current.menu + 's'} className="s-templates" rowActions={menu}
-        onRowClick={t => navigate('/settings/templates/' + t.id)}
+      ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable<IssueTemplate> label={current.menu + 's'} className="s-templates"
+        {...(writes && { rowActions: menu, onRowClick: t => navigate('/settings/templates/' + t.id) })}
         rows={workRows}
         columns={[
-          { key: 'name', label: 'Name', render: t => (
-            <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>
-              <Icon name={current.icon} /><span>{t.name}</span>
-            </a>
-          ) },
+          { key: 'name', label: 'Name', render: t => {
+            const named = <><Icon name={current.icon} /><span>{t.name}</span></>
+            return writes ? <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>{named}</a> : <span className="s-cell-title">{named}</span>
+          } },
           { key: 'team', label: 'Team', width: 120, render: t => teamName(t.team) },
           { key: 'owner', label: 'Owner', width: 150, render: t => (
             <span className="s-cell-person"><Avatar id={t.owner} size={18} /><span>{nameOf(t.owner)}</span></span>
@@ -150,6 +151,8 @@ type EditTemplateProps = { id: string; type: string | undefined }
 
 export function EditTemplate({ id, type }: EditTemplateProps) {
   const documentTemplate = useStore(s => (id === 'new' ? type === 'document' : s.documentTemplates.some(t => t.id === id)))
+  const writes = useStore(s => may('templates', 'change', s))
+  if (!writes) return <Templates />
   if (documentTemplate) return <EditDocumentTemplate key={id} id={id} />
   return <EditWorkTemplate id={id} type={type} />
 }

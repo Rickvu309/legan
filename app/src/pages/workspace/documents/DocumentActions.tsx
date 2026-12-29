@@ -21,6 +21,7 @@ import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
 import { workOf } from './documentMadeBy.ts'
 import { pictureWords } from './pictures.ts'
+import { may } from '../../../lib/rights/rights.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 
@@ -166,7 +167,7 @@ function addToItems(doc: Doc, { skip }: { skip?: Skip | undefined } = {}): MenuI
   const { pins, projects, teams, session } = getState()
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const linkable = canLinkFromHome(doc)
-  const home = (linkable && canEditDocument(doc, session.me)) || pins.includes(doc.id)
+  const home = may('pins') && ((linkable && canEditDocument(doc, session.me)) || pins.includes(doc.id))
   const teamHome = team && linkable && skip !== 'team'
   return [
     ...(skip === 'documents' ? [] : [{ header: 'Your Documents page' }, { id: 'pinned', label: 'Pinned', icon: 'pin', checked: !!doc.pinned, onSelect: () => toggleDocumentPin(doc.id) }]),

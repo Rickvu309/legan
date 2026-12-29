@@ -6,6 +6,7 @@ import { saveWorkspace } from '../../lib/remote/index.ts'
 import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAvatar, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Popover, usePopover, openDialog, toast } from '../../design-system/index.ts'
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
@@ -223,6 +224,7 @@ function WorkspaceTimeZone() {
 export function Workspace({ openDelete, local = available('localSettings') }: { openDelete: boolean; local?: boolean }) {
   const ws = useStore(s => s.workspace)
   const w = useStore(s => s.settings.workspace)
+  const names = useStore(s => may('workspace', 'change', s))
   const set = (k: keyof WorkspaceSettings, v: string) => setIn('workspace', { [k]: v })
 
   useEffect(() => { if (openDelete) { navigate('/settings/workspace', { replace: true }); openDeleteDialog() } }, [openDelete])
@@ -232,11 +234,11 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
-          <SettingsRow label="Name" control={
+          <SettingsRow label="Name" control={!names ? ws.name :
             <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
               onCommit={renameWorkspace} />
           } />
-          <SettingsRow label="URL" control={
+          <SettingsRow label="URL" control={!names ? `${shownHost()}/${ws.slug}` :
             <TextField value={ws.slug} label="Workspace URL" prefix={`${shownHost()}/`} normalize={v => v.trim().toLowerCase()}
               validate={v => !/^[a-z0-9-]{3,}$/.test(v) ? 'Use 3 or more lowercase letters, numbers or hyphens' : ''}
               onCommit={moveWorkspace} />

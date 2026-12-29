@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from 'react'
 import type { Block, BlockType, DocumentTemplate, PageMargins } from '../../../../shared/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, uid, useStore } from '../../lib/store.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { whenSaved } from '../../lib/saved/saved.ts'
 import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
 import { Page, SettingsTable, confirmDialog } from './kit.tsx'
@@ -16,6 +17,7 @@ const back = () => navigate(CRUMBS.to)
 
 export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
+  const writes = useStore(s => may('documentTemplates', 'change', s))
   const dup = (t: DocumentTemplate) => {
     const id = uid('dt')
     whenSaved(() => update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] })), () => toast('Template duplicated'))
@@ -32,13 +34,14 @@ export function DocumentTemplateTable() {
     { id: 'del', label: 'Delete template', icon: 'trash', danger: true, onSelect: () => del(t) },
   ]
   return (
-    <SettingsTable label="Document templates" className="s-templates" rowActions={menu}
-      onRowClick={t => navigate('/settings/templates/' + t.id)}
+    <SettingsTable<DocumentTemplate> label="Document templates" className="s-templates"
+      {...(writes && { rowActions: menu, onRowClick: t => navigate('/settings/templates/' + t.id) })}
       rows={templates}
       columns={[
-        { key: 'name', label: 'Name', render: t => (
-          <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}><Icon name="template" /><span>{t.name}</span></a>
-        ) },
+        { key: 'name', label: 'Name', render: t => {
+          const named = <><Icon name="template" /><span>{t.name}</span></>
+          return writes ? <a className="s-cell-title" href={hrefTo('/settings/templates/' + t.id)}>{named}</a> : <span className="s-cell-title">{named}</span>
+        } },
         { key: 'standard', label: 'Standard', width: 176, render: t => <Clip text={t.standard || 'House style'} /> },
         { key: 'page', label: 'Page', width: 190, render: t => <Clip text={pageOf(t)} /> },
         { key: 'fields', label: 'Fields', width: 104, render: fieldCount },

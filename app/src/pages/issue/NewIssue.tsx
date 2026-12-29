@@ -21,6 +21,7 @@ import { hasInputs, toolOf } from './office.ts'
 import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
+import { followed } from '../../lib/rights/rights.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -132,14 +133,14 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     const meId = me()
     insert('issues', {
       id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
-      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
+      assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, ...followed(), links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
       ...(ready.length > 0 && { files: ready }),
     } satisfies NewIssueInput, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
-        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true, ...(d.importedPrivate && { importedPrivate: true }),
+        assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, ...followed(), ...(d.importedPrivate && { importedPrivate: true }),
       } satisfies NewIssueInput, true)
       update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }

@@ -54,6 +54,8 @@ const vi: Record<string, string> = {
   '<n> changes weren’t saved.': '<n> thay đổi chưa được lưu.', Review: 'Xem lại', 'Copy text': 'Sao chép nội dung',
   'Only a workspace owner or admin can change or delete labels.': 'Chỉ chủ sở hữu hoặc quản trị viên của không gian làm việc mới có thể thay đổi hoặc xóa nhãn.',
   'Only a workspace owner or admin can change label descriptions.': 'Chỉ chủ sở hữu hoặc quản trị viên của không gian làm việc mới có thể thay đổi mô tả của nhãn.',
+  'Delete “<name>”?': 'Xóa “<name>”?', 'Delete label': 'Xóa nhãn',
+  'This removes the label from every issue and project that uses it. This can’t be undone.': 'Thao tác này gỡ nhãn khỏi mọi nhiệm vụ và dự án đang dùng nhãn. Bạn không thể hoàn tác.',
   'A label with this name already exists.': 'Đã có nhãn với tên này.',
   'This label wasn’t created. Create it again.': 'Nhãn này chưa được tạo. Hãy tạo lại.',
   'This label can’t be used here. Choose or create another one.': 'Không thể dùng nhãn này ở đây. Hãy chọn hoặc tạo nhãn khác.',

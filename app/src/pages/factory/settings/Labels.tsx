@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Input, SettingsCard, SettingsRow } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { may } from '../../../lib/rights/rights.ts'
 import { actions } from '../../../shell/actions.ts'
 import { matches } from '../tests/view.ts'
 import { SettingsFrame } from './SettingsFrame.tsx'
@@ -15,6 +16,7 @@ export function Labels({ project }: { project: Project }) {
   const tests = useStore(s => s.testCases) ?? NONE
   const feedback = useStore(s => s.feedback) ?? NONE
   const themes = useStore(s => s.feedbackThemes) ?? NONE
+  const changes = useStore(s => may('labels', 'change', s))
   const [find, setFind] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const all = useMemo(() => labelUses(labels, { orders, tests, feedback, themes }, project.id), [labels, orders, tests, feedback, themes, project.id])
@@ -30,8 +32,8 @@ export function Labels({ project }: { project: Project }) {
         {all.length > 0 && <Input ref={field} role="searchbox" aria-label="Find a label" placeholder="Find a label…" autoComplete="off" value={find} onChange={event => setFind(event.target.value)} />}
         <SettingsCard flush>
           {shown.map(({ label, words }) => (
-            <SettingsRow key={label.id} size="sm" onClick={() => actions.editLabel?.(label)} label={<><span className="fac-set-dot" style={{ background: label.color }} /><span className="fac-set-wrap">{label.name}</span></>}>
-              {words}<Icon name="chevronRight" className="fac-set-go" />
+            <SettingsRow key={label.id} size="sm" {...(changes && { onClick: () => actions.editLabel?.(label) })} label={<><span className="fac-set-dot" style={{ background: label.color }} /><span className="fac-set-wrap">{label.name}</span></>}>
+              {words}{changes && <Icon name="chevronRight" className="fac-set-go" />}
             </SettingsRow>
           ))}
           {!all.length && <EmptyState variant="compact" title="No labels yet" text="Labels group work orders, tests and feedback." />}
