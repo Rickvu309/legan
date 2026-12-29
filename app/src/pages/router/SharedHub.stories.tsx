@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentId, AgentRun, Computer, Hub, HubLimit, HubUsageWeek, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
-import { Button } from '../../design-system/index.ts'
+import { Button, OverlayHost } from '../../design-system/index.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -685,7 +685,7 @@ export const WorstOnRouterOnAPhone: Story = phone('pages-router-shared-hub--wors
 const GROK = 'grok' as AgentId
 const picks: string[] = []
 const grokBuild = (): Story => ({
-  render: () => <main style={{ padding: 24 }}><Button onClick={() => beforePick(null, () => { picks.push(GROK) }, { agent: GROK })}>Grok Build</Button></main>,
+  render: () => <OverlayHost><main style={{ padding: 24 }}><Button onClick={() => beforePick(null, () => { picks.push(GROK) }, { agent: GROK })}>Grok Build</Button></main></OverlayHost>,
   beforeEach: () => {
     const { computer, computers, agentRuns, workView } = getState()
     picks.length = 0
