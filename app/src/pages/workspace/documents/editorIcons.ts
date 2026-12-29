@@ -1,4 +1,5 @@
 import { registerIcons } from '../../../design-system/index.ts'
+import '../draftIcons.ts'
 
 registerIcons({
   edH1: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 3.5v9M7.75 3.5v9M1.75 8h6M11.25 6.25 13.25 4.5v8"/></svg>',
