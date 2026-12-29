@@ -576,3 +576,35 @@ for (const owner of ['mv', null]) test(`a private document that the person ${own
   const { draft, visibility, owner: still } = (await c.records.get(c.accountId, 'documents', SHOP))?.data ?? {}
   assert.deepEqual([draft, visibility, still], [true, 'Only you', owner])
 })
+
+for (const [has, isOwn] of [['its own result', true], ['a file of the person', false], ['the result of work with a file', false], ['its own result and read the text of its file', false]] as const) test(`a yes ${isOwn ? 'starts what Legan proposed' : 'alone starts nothing'} after Legan opened an issue with ${has}`, async t => {
+  const c = await shop(t, false, 'loose')
+  await c.write('/new Write the opening hours', has === 'the result of work with a file' ? { document: { file_id: 'f1', file_unique_id: 'u1', file_name: 'hours.docx', file_size: 10 } } : {})
+  await c.settle()
+  const { run: made } = await c.started()
+  assert.equal(made.inputs.length, has === 'the result of work with a file' ? 1 : 0)
+  await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: '# Opening hours\n\nOpen at eight.\n' }])
+  await c.settle()
+  const item = String((await c.runs.get(c.accountId, made.id))?.issueId)
+  if (has === 'a file of the person') await c.put('activity', 'later', { issue: item, kind: 'comment', who: c.accountId, text: 'See this', at: c.platform.clock.now().toISOString(), replies: [], attach: [{ fileId: 'file_1', path: 'hours.pdf', name: 'hours.pdf' }] })
+  const look = await c.request(`How is ${item}?`)
+  const read = await look.use('read_work', { id: item })
+  assert.deepEqual([...read.matchAll(/^File file_\S+ \| (.*)$/gm)].map(([, name]) => name), has === 'a file of the person' ? ['[link]', 'hours.pdf'] : ['[link]'])
+  await look.done('It is done.')
+  await c.settle()
+  const ask = await c.request('Look at Shop rules.')
+  assert.match(await ask.use('read_work', { id: SHOP }), /Count the cups/)
+  if (has === 'its own result and read the text of its file') {
+    const [, file] = read.match(/^File (file_\S+)/m) ?? []
+    assert.ok(file)
+    assert.match(await ask.use('read_work', { id: item, file }), /Open at eight/)
+  }
+  await ask.done('LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  const yes = await c.request('Yes, do exactly that.')
+  assert.match(await yes.useStep(SHOP), isOwn ? /goes with it/ : /^REFUSED: The person’s short answer/)
+  await yes.done()
+  await c.settle()
+  assert.equal((await c.work()).length, isOwn ? 1 : 0)
+})
