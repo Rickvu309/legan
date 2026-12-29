@@ -199,7 +199,7 @@ test('a save reads membership under the workspace lock on either side of every c
 })
 
 test('only workspace creation and the membership functions write members in product code', async () => {
-  const root = new URL('../../', import.meta.url)
+  const root = new URL('./', import.meta.url)
   const writes: string[] = []
   for (const path of await readdir(root, { recursive: true })) {
     if (!path.endsWith('.ts') || path.endsWith('.test.ts') || path.includes('testing/')) continue
@@ -207,10 +207,10 @@ test('only workspace creation and the membership functions write members in prod
     for (const match of source.matchAll(/\b(insert\s+into|delete\s+from|update|merge\s+into|truncate)\s+identity_members\b/gi)) writes.push(path + ' ' + match[1])
   }
   assert.deepEqual(writes.toSorted(), [
-    'modules/identity/index.ts insert into',
-    'modules/identity/memberships.ts delete from',
-    'modules/identity/memberships.ts insert into',
-    'modules/identity/memberships.ts update',
+    'index.ts insert into',
+    'memberships.ts delete from',
+    'memberships.ts insert into',
+    'memberships.ts update',
   ])
 })
 
