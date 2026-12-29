@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Person } from './testing/addresses.ts'
+import { names, workItems, type Data } from './testing/workItems.ts'
+
+const s = await workItems()
+const { workspace, owner, admin, member, colleague, guest, everyone, insiders, change, store, stored, whoDoes, next, holds } = s
+
+const AT = '2026-12-16T10:00:00.000Z'
+const line = (who: string | null, issue: string, more: Data = {}): Data => ({ issue, kind: 'comment', who, text: 'Ready', at: AT, replies: [], attach: [], ...more })
+const reply = (id: string, who: Person, text = 'Agreed') => ({ id, who: who.accountId, text, at: AT, attach: [] })
+const said = async (place: Data, who: string | null, more: Data = {}) => store('activity', next('comment'), line(who, await holds(place), more))
+
+const written = async (data: { kind?: 'event'; who?: null }) => {
+  const id = next('line')
+  const issue = await holds({ team: 'studio' })
+  const answer = await s.records.addActivity(workspace, 'server:documents', { mutationId: `documents:${next('line')}`, id, entry: { issue, kind: 'comment', who: 'legan', text: 'Ready', at: AT, attach: [], replies: [], ...data } })
+  assert.equal(answer.status, 'applied')
+  return id
+}
+
+type Try = readonly [name: string, data: (who: Person) => Data | null, may: readonly Person[]]
+
+for (const way of s.ways) {
+  const { name: by, send } = way
+
+  async function whoMay(tries: readonly Try[], seed: () => Promise<string>) {
+    const found: Record<string, string[]> = {}
+    const wanted: Record<string, string[]> = {}
+    for (const [name, make, may] of tries) {
+      found[name] = await whoDoes(way, everyone, async who => {
+        const [id, data] = [await seed(), make(who)]
+        return data ? change('patch', 'activity', id, data) : change('delete', 'activity', id)
+      })
+      wanted[name] = names(may)
+    }
+    return { found, wanted }
+  }
+
+  test(`W3f a comment is changed by its writer, and taken away by its writer, the owner or an admin, ${by}`, async () => {
+    const tries: readonly Try[] = [
+      ['changes the text', () => ({ text: 'Not ready', edited: true }), [member]],
+      ['gives it to another writer', () => ({ who: guest.accountId }), []],
+      ['takes it away', () => null, [owner, admin, member]],
+    ]
+    const open = await whoMay(tries, () => said({ team: 'studio' }, member.accountId))
+    const closed = await whoMay(tries, () => said({ team: 'quiet' }, member.accountId))
+    assert.deepEqual([open.found, closed.found], [open.wanted, { ...closed.wanted, 'takes it away': names([member]) }])
+  })
+
+  test(`W3f a writer who may not read the work item any more changes nothing in their comment, ${by}`, async () => {
+    const before = await whoMay([['changes the text', () => ({ text: 'Not ready' }), [admin]]], () => said({ team: 'studio' }, admin.accountId))
+    const after = await whoMay([
+      ['changes the text', () => ({ text: 'Not ready' }), []],
+      ['takes it away', () => null, []],
+    ], () => said({ team: 'quiet' }, admin.accountId))
+    assert.deepEqual([before.found, after.found], [before.wanted, after.wanted])
+  })
+
+  test(`W3f the first person of a page stands for the owner as the writer of a comment, ${by}`, async () => {
+    const { found, wanted } = await whoMay([['changes the text', () => ({ text: 'Not ready' }), [owner]]], () => said({ team: 'studio' }, 'mv'))
+    assert.deepEqual(found, wanted)
+  })
+
+  test(`W3f a reply inside a comment has a writer of its own, ${by}`, async () => {
+    const first = reply('first', colleague)
+    const { found, wanted } = await whoMay([
+      ['adds a reply', who => ({ replies: [first, reply('second', who)] }), insiders],
+      ['adds a reply in the name of another', () => ({ replies: [first, reply('second', guest)] }), []],
+      ['changes the reply', () => ({ replies: [{ ...first, text: 'Not agreed' }] }), [colleague]],
+      ['takes the reply away', () => ({ replies: [] }), [owner, admin, colleague]],
+      ['changes the comment under a reply of their own', who => ({ text: 'Not ready', replies: [first, reply('second', who)] }), [member]],
+    ], () => said({ team: 'studio' }, member.accountId, { replies: [first] }))
+    assert.deepEqual(found, wanted)
+  })
+
+  test(`W3f a reaction is set and taken back by its own person, ${by}`, async () => {
+    const before = [colleague.accountId]
+    const { found, wanted } = await whoMay([
+      ['reacts', who => ({ reactions: { '👍': before, '🎉': [who.accountId] } }), insiders],
+      ['reacts in the name of another', () => ({ reactions: { '👍': [...before, guest.accountId] } }), []],
+      ['takes the reaction back', () => ({ reactions: { '👍': [] } }), [colleague]],
+    ], () => said({ team: 'studio' }, member.accountId, { reactions: { '👍': before } }))
+    assert.deepEqual(found, wanted)
+  })
+
+  test(`W3f a new comment bears the name of the person who writes it, ${by}`, async () => {
+    const under = async (who: string) => whoDoes(way, insiders, async () => change('put', 'activity', next('comment'), line(who, await holds({ team: 'studio' }))))
+    const own = await whoDoes(way, insiders, async who => change('put', 'activity', next('comment'), line(who.accountId, await holds({ team: 'studio' }))))
+    const found = { own, another: await under(guest.accountId), legan: await under('legan'), first: await under('mv') }
+    assert.deepEqual(found, { own: names(insiders), another: [], legan: [], first: names([owner]) })
+  })
+
+  test(`W3f a comment of the owner is stored under the first person of the page, ${by}`, async () => {
+    const kept: unknown[] = []
+    for (const who of [workspace, 'mv']) {
+      const id = next('comment')
+      await send(owner, [change('put', 'activity', id, line(who, await holds({ team: 'studio' })))])
+      kept.push((await stored('activity', id))?.data['who'])
+    }
+    assert.deepEqual(kept, ['mv', 'mv'])
+  })
+
+  test(`W3f a comment stays on its work item, or goes to one that its writer may read, ${by}`, async () => {
+    const [open, other, closed] = [await holds({ team: 'studio' }), await holds({ team: 'studio' }), await holds({ team: 'quiet' })]
+    const found: Record<string, boolean> = {}
+    for (const [name, issue] of [['open', other], ['closed', closed], ['not there', 'nowhere']] as const) {
+      const id = await store('activity', next('comment'), line(admin.accountId, open))
+      await send(admin, [change('patch', 'activity', id, { issue })])
+      found[name] = (await stored('activity', id))?.data['issue'] === open
+    }
+    assert.deepEqual(found, { open: false, closed: true, 'not there': true })
+  })
+
+  test(`W3f a line that the server wrote is changed by nobody, ${by}`, async () => {
+    const tries: readonly Try[] = [['changes the text', () => ({ text: 'Not ready' }), []], ['gives it to themselves', who => ({ who: who.accountId, text: 'Mine' }), []]]
+    const answer = await whoMay(tries, () => written({}))
+    const event = await whoMay(tries, () => written({ kind: 'event', who: null }))
+    const own = await whoMay([['changes the text', () => ({ text: 'Not ready' }), [member]]], () => said({ team: 'studio' }, member.accountId))
+    assert.deepEqual([answer.found, event.found, own.found], [answer.wanted, event.wanted, own.wanted])
+  })
+
+  test(`W3g a write to a comment of a closed work item is answered like one to a comment that is not there, ${by}`, async () => {
+    const closed = await said({ team: 'quiet' }, member.accountId)
+    const gone = await store('activity', await said({ team: 'quiet' }, member.accountId), null)
+    const differs: string[] = []
+    for (const who of [owner, admin, guest]) for (const [does, op, data, more] of [
+      ['changes', 'patch', { text: 'Not ready' }, {}], ['changes an old copy', 'patch', { text: 'Not ready' }, { baseRev: 9 }], ['takes away', 'delete', undefined, {}],
+    ] as const) {
+      const answers: string[] = []
+      for (const id of ['nowhere', gone, closed]) {
+        const [answer] = await send(who, [change(op, 'activity', id, data, more)])
+        answers.push(JSON.stringify({ ...answer, mutationId: '' }).replaceAll(id, '<id>'))
+      }
+      if (new Set(answers).size > 1) differs.push(`${who.name} ${does}`)
+    }
+    const [own] = await s.told(way, member, change('patch', 'activity', closed, { text: 'Not ready' }))
+    assert.deepEqual([differs, own], [[], 'done'])
+  })
+}
