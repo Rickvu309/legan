@@ -291,6 +291,25 @@ for (const [name, version] of [['knows the two reasons', install.SAYS_UNSURE_FRO
   })
 }
 
+test('a lent build starts when its computer also names an agent the server doesn’t know, and that agent is never counted', async t => {
+  const { granted, open, redeem } = await setup(t)
+  const later = { agent: 'later-agent', method: 'claude.ai', fingerprint: A, expiresAt: null }
+  const opened = async () => {
+    const { grant } = await granted()
+    assert.equal((await open(grant)).status, 200)
+    return grant
+  }
+  const grant = await opened()
+  denied(await redeem(grant, { signedIn: [later] }), 'account_signed_out', /signed out/)
+  denied(await redeem(grant, { signedIn: [later], unasked: [later.agent] }), 'account_signed_out', /signed out/)
+  denied(await redeem(grant, { signedIn: [later, ...signedIn({ fingerprint: B })] }), 'account_changed', /Someone else/)
+  for (const wrong of [{ signedIn: [...signedIn({ method: 7 })] }, { signedIn: 'claude' }, { signedIn: [{ method: 'claude.ai' }] }]) assert.equal((await redeem(grant, wrong)).status, 400)
+  for (const passes of [{ signedIn: [later, ...signedIn()] }, { unasked: [later.agent] }]) {
+    const { status, body } = await redeem(await opened(), passes)
+    assert.deepEqual([status, body.agent], [200, 'claude'])
+  }
+})
+
 for (const [agent, name, method] of [['claude', 'Claude Code', 'claude.ai'], ['codex', 'Codex', 'chatgpt']] as const) {
   test(`a ${name} account Legan has not read yet is lent while its sign-in is there and has not expired`, async t => {
     const { platform, owner, pair, poll, connect, granted, open, redeem } = await setup(t)
