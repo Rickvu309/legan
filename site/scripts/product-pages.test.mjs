@@ -3,6 +3,7 @@ import test from 'node:test'
 import { lineOf, ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
 import { CHAPTERS } from './chapters.mjs'
 import { homePage, OVERVIEW } from './home.mjs'
+import { labMissing, labPage } from './lab.mjs'
 import { PAGES, pathOf, productFiles, productPage } from './product-pages.mjs'
 
 const published = { home: true, legal: true, products: true }
@@ -190,6 +191,19 @@ test('Get started leads to sign-up and Log in to login, with the home page at / 
   for (const { key } of PRODUCTS) for (const home of [true, false]) {
     const account = page(key, { published: { ...published, home } }).match(/<div class="account">[\s\S]*?<\/div>/)[0]
     assert.deepEqual([...account.matchAll(/<a[^>]* href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, path, text]) => [text, path]), [['Log in', '/login'], ['Get started', '/signup']], pathOf(key))
+  }
+})
+
+test('a page is first drawn once its opening is there: it waits for the element right after the hero, or after the header', () => {
+  const home = homePage({ published, script: '/home.js', blueprint: '/blueprint.webp' })
+  const lab = labPage({ entries: [], date: '2026-12-29' })
+  for (const [html, opening] of [[home, '</section>'], [labMissing(), '</main>'], [lab, '</header>'], ...PRODUCTS.map(({ key }) => [page(key), '</header>'])]) {
+    const [[link, id], ...more] = html.matchAll(/<link rel="expect" href="#([^"]+)" blocking="render">/g)
+    assert.deepEqual(more, [])
+    assert.ok(html.indexOf(link) < html.indexOf('</head>'))
+    const after = html.slice(html.indexOf(opening) + opening.length).trimStart()
+    assert.equal(after.match(/^<\w+ [^>]*id="([^"]+)"/)?.[1], id)
+    assert.equal(html.split(` id="${id}"`).length, 2)
   }
 })
 
