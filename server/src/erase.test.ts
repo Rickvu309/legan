@@ -4,11 +4,18 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { identity, testSignIn } from './modules/identity/index.ts'
 import { modules } from './modules.ts'
-import { migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
+import { createApp, migrate, newId, runErase, startModules, type AccountId, type Module, type ModuleHandle } from './platform/index.ts'
 import { countAccount, eraseAccount, keptTables, NO_MIGRATIONS, ownsAddress, testPlatform, type TestPlatform } from './platform/testing/index.ts'
 
 const planted = (table: string, where: string): Module => ({ name: 'planted', migrations: NO_MIGRATIONS, start: () => ({ erase: { rows: { [table]: where } } }) })
+
+const emptying = (where: string): Module => ({
+  name: 'letters',
+  migrations: NO_MIGRATIONS,
+  start: () => ({ erase: { empties: [{ table: 'letters_sent', where, set: { workspace_id: null, made_by: 'gone' } }] } }),
+})
 
 const NOW = { settleMs: 0, stopMs: 0 }
 
@@ -173,6 +180,39 @@ test('the rehearsal stops when a rule deletes a row that is not the account’s,
   const before = await left()
   assert.equal((await runErase(modules, env, ['rehearse', third])).outcome, 'erased')
   assert.deepEqual(await left(), before, 'a correct rehearsal leaves the other account whole')
+})
+
+test('the rehearsal compares every row that stays with what emptying should leave', async t => {
+  const live = await testPlatform()
+  await live.db.query('create database legan_erase_rehearsal')
+  const copy = await testPlatform({ database: 'legan_erase_rehearsal' })
+  t.after(async () => {
+    await copy.close()
+    await live.db.query('drop database legan_erase_rehearsal with (force)')
+    await live.close()
+  })
+  const own = 'workspace_id = (select id from erasing)'
+  await migrate(copy.db, [identity])
+  await copy.db.query('create table letters_sent (id text primary key, account_id text not null, workspace_id text, made_by text, words text)')
+  const app = createApp([identity], copy)
+  const env = { DATABASE_URL: live.config.databaseUrl.reveal().replace('@/', '@localhost/'), SITE_ORIGIN: 'https://legan.test' }
+  const other = newId('acct')
+  const written = async () => {
+    const { accountId: gone } = await testSignIn(app, copy)
+    await copy.db.query(`insert into letters_sent values ($1 || '-own', $1, $1, $1, 'Plan'), ($1 || '-theirs', $2, $1, $1, 'Plan'), ($1 || '-apart', $2, $2, $2, 'Plan')`, [gone, other])
+    return gone
+  }
+  const rehearse = async (where: string) => runErase([identity, emptying(where)], env, ['rehearse', await written()])
+  const answer = await rehearse(own)
+  assert.equal(answer.outcome, 'erased')
+  assert.deepEqual(answer.emptied, { letters_sent: 1 })
+  assert.equal(answer.rows?.['letters_sent'], 1)
+
+  const sentence = /^Error: The rehearsal changed more than the values to empty in letters_sent\. Correct the erase rule of the module that owns the table\.$/
+  await assert.rejects(rehearse('workspace_id is not null'), sentence)
+  await copy.db.query(`create function also() returns trigger language plpgsql as $$ begin new.words := 'Other'; return new; end $$`)
+  await copy.db.query('create trigger also before update on letters_sent for each row execute function also()')
+  await assert.rejects(rehearse(own), sentence)
 })
 
 test('a database connection that dies between two queries still ends in an answer that says why', () => {
