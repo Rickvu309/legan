@@ -109,7 +109,7 @@ type LaterState = {
   issueNumbers?: Record<string, number>
   keptEdits?: Record<string, number>
   askedChanges?: AskedChange[]
-  leaving?: { state: 'saving' | 'asking' | 'offline'; reachable: boolean; endsWithPage?: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; at?: string; title?: string; history?: true }[] } | null
+  leaving?: { pending?: boolean; changed?: boolean; state: 'saving' | 'asking' | 'offline'; reachable: boolean; endsWithPage?: boolean; left: { collection: string; id: string; stuck: boolean; app?: string; where?: string; at?: string; title?: string; history?: true }[] } | null
   projectHistory?: ProjectHistory | 'failed'
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
