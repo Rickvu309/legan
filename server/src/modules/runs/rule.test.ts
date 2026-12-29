@@ -166,6 +166,29 @@ test('work names the computer that checks its agent, the one it ran on before th
   assert.deepEqual(waitsOf(checkedOn({ desktop: { checking } }, signedOut)), [null, { state: 'signed_out', computer: 'Laptop' }])
 })
 
+test('work sent to the computer that still checks the picked agent waits for it there, and a build doesn’t', () => {
+  const given = checkedOn({ desktop: { checking: ['grok'] } })
+  const pick = { agent: 'grok' as const, model: null, machine: 'desktop' }
+  const refused = { refused: 'machine_unknown', waits: null }
+  assert.deepEqual(waitsOf(given, { pick }), ['desktop', { state: 'agent_not_ready', computer: 'Desktop', unchecked: true }])
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, machine: 'laptop' } }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, agent: 'codex' } }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick, repository: REPO }), given)), refused)
+  assert.deepEqual(told(decide(ask('chat', { pick: { ...pick, machine: 'gone' } }), given)), refused)
+  for (const kind of NEVER_WAITS) for (const repository of [null, REPO]) assert.deepEqual(told(decide(ask(kind, { pick, repository }), given)), refused, `${kind}, ${repository ?? 'no repository'}`)
+  assert.deepEqual(told(decide(ask('chat', { pick }), checkedOn({ desktop: { checking: ['grok'], owner: 'acct_other' } }))), { ...refused, refused: 'not_your_source' })
+})
+
+test('work for a picked computer names that computer when it goes away during the check, or when the check ends without an account', () => {
+  const decision = decide(ask('chat', { pick: { agent: 'grok', model: null, machine: 'desktop' } }), checkedOn({ desktop: { checking: ['grok'] } }))
+  assert.ok(!('refused' in decision) && decision.bound)
+  const elsewhere = place({ agent: 'grok', source: 'grok/mark/one' })
+  for (const [desktop, state] of [[{ state: 'offline' }, 'offline'], [{ state: 'paused' }, 'paused'], [{}, 'no_place']] as const) {
+    assert.deepEqual(placeFor(decision.bound, checkedOn({ desktop }, elsewhere)).waits, { state, computer: 'Desktop' })
+  }
+  assert.equal(placeFor(decision.bound, facts(elsewhere, place({ ...onDesktop, agent: 'grok', source: 'grok/mark/two' }))).machine, 'desktop')
+})
+
 test('a delivery and a run of the checks use no AI and go to the computer that built it', () => {
   for (const kind of ['delivery', 'checks'] as const) {
     assert.deepEqual(told(decide({ kind, setting, machine: 'desktop' }, facts(place({ state: 'signed_out' })))), { source: null, model: null, machine: 'desktop', reason: 'built_here', because: 'built_here', waits: null })
