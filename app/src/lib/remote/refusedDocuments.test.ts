@@ -101,6 +101,29 @@ test('a refused edit reopens with its reason and is never sent by a flush or a c
   }
 })
 
+test('words typed beside a picture that the server refuses stay on the device with the reason, also after a reload', async () => {
+  const sentence = 'A picture in this text can’t be opened. Remove it, or add it again from your device.'
+  const typed = [{ type: 'p', text: 'Words of mine' }, { type: 'picture', text: '', file: 'file_gone' }]
+  const storage = device()
+  const first = page(storage, { fail: new ApiError({ status: 400, code: 'picture_unknown', message: sentence }) })
+  first.edit({ body: typed })
+  await assert.rejects(first.saver.flush('d'), { message: sentence })
+  assert.deepEqual(first.shown(), typed)
+  assert.deepEqual(first.events.filter(e => e.status === 'error').map(e => (e.error as Error).message), [sentence])
+  await first.saver.flushAll()
+  assert.equal(first.calls.length, 1)
+  first.saver.stop()
+  const next = page(storage)
+  await next.saver.restore()
+  assert.deepEqual(next.shown(), typed)
+  assert.deepEqual(next.events.map(e => [e.status, e.title, (e.error as Error)?.message]), [['error', 'Plan', sentence]])
+  await next.saver.hide(true)
+  assert.equal(next.calls.length, 0)
+  next.edit({ body: typed.slice(0, 1) })
+  await next.saver.flush('d')
+  assert.deepEqual(next.calls.map(call => call.body), [typed.slice(0, 1)])
+})
+
 test('another tab and the other address keep refused text without sending it', async () => {
   const storage = await turnedDown('one', true)
   const other = page(storage, { tab: 'two', fail: refused })
