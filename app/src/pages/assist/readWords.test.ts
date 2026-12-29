@@ -36,3 +36,7 @@ test('only a run that answered, or asked a question, says what it read or that i
     for (const state of ['queued', 'running', 'lost', 'failed', 'stopped'] as const) assert.equal(readLine({ state, read }), null, state)
   }
 })
+
+test('a chat without the code still says so when this page does not know the reason', () => {
+  assert.equal(said({ repository: REPO, reason: 'newer_reason' as never }), 'Answered without the code.')
+})

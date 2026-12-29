@@ -477,7 +477,7 @@ export type WorkDelivery = {
   unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
-export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
+export type CheckedCommit = { commit: string; branch?: string; install: WorkCheck | null; checks: WorkCheck[] }
 
 export type CheckTry = {
   id: string
@@ -488,6 +488,7 @@ export type CheckTry = {
   reason: WorkFailure | string | null
   error: string | null
   commit: string | null
+  branch?: string
   at: string
   install: WorkCheck | null
   checks: WorkCheck[]

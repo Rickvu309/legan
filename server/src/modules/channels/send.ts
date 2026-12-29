@@ -20,7 +20,7 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(parts)
 }
 
-const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
+const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the issue in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
 const textWith = ({ text, onlyWith }: Outgoing, fit: Outgoing['files']) => (onlyWith && !fit.some(file => file.fileId === onlyWith.fileId) ? text.replace(onlyWith.text, () => '') : text)
 

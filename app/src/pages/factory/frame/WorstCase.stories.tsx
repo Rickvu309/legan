@@ -169,3 +169,55 @@ const createAt = (width: number): Story => ({
 
 export const CreateInALongProjectAt390 = createAt(390)
 export const CreateInALongProjectAt320 = createAt(320)
+
+const MANY = 200
+
+export const LowScreen: Story = {
+  ...page('/requirement/REQ-1', { setup: () => {
+    smallProject()
+    update(s => ({ requirements: [...s.requirements!, ...Array.from({ length: MANY }, (_, i) => ({ ...s.requirements![0]!, id: `low-${i}`, key: `REQ-${i + 100}`, title: `Requirement ${i + 1}`, order: i + 1000 }))] }))
+  } }),
+  name: 'A project with 200 requirements',
+}
+
+const LOW = 'pages-factory-frame-worst-case--low-screen'
+
+const lowAt = (width: number, height: number): Story => ({
+  render: () => <iframe title={`Requirements at ${width} by ${height} px`} src={`iframe.html?id=${LOW}&viewMode=story`} style={{ display: 'block', width, height, border: 0 }} />,
+  name: `The list in the sidebar and all around it can be reached at ${width} by ${height} px`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LOW, found => found.querySelector('.side-toggle'))
+    await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
+    const drawer = await waitFor(() => {
+      const found = doc.querySelector<HTMLElement>('.side-peek')
+      if (!found) throw new Error('The sidebar is not open yet')
+      return found
+    })
+    const list = () => drawer.querySelector('.fac-scroll')!
+    const reached = async (what: string, one: Element) => {
+      one.scrollIntoView({ block: 'nearest' })
+      const { top, bottom } = one.getBoundingClientRect()
+      await expect(top, `${what} is in view`).toBeGreaterThanOrEqual(-1)
+      await expect(bottom, `${what} is in view`).toBeLessThanOrEqual(height + 1)
+    }
+    const inList = async (what: string, one: Element) => {
+      await reached(what, one)
+      const box = list().getBoundingClientRect(), row = one.getBoundingClientRect()
+      await expect(row.top, `${what} is inside the list`).toBeGreaterThanOrEqual(box.top - 1)
+      await expect(row.bottom, `${what} is inside the list`).toBeLessThanOrEqual(box.bottom + 1)
+    }
+    await expect(list().clientHeight, 'the list shows a few rows').toBeGreaterThanOrEqual(120)
+    const tree = within(drawer).getByRole('tree')
+    await inList('the first requirement', within(tree).getAllByRole('treeitem')[1]!)
+    list().scrollTop = list().scrollHeight
+    await waitFor(() => expect(within(tree).getByRole('treeitem', { name: new RegExp(`^Requirement ${MANY}\\b`) })).toBeInTheDocument())
+    await inList('the last requirement', within(tree).getByRole('treeitem', { name: new RegExp(`^Requirement ${MANY}\\b`) }))
+    await reached('the account', within(drawer).getByRole('button', { name: /^Account: / }))
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Requirements, back to the main menu' }))
+    await inList('the last module', await within(drawer).findByRole('link', { name: /^Feedback/ }))
+    await reached('Settings', within(drawer).getByRole('link', { name: 'Settings' }))
+  },
+})
+
+export const LowScreenAt683 = lowAt(683, 325)
+export const LowScreenAt720 = lowAt(720, 390)

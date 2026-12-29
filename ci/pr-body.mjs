@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
+import { LimitError, ask, eventPull, limitLine, pullText } from './ask-github.mjs'
 import { changedSince, mergeBase } from './diff.mjs'
 import { reportLaneFailure } from './fail-artifacts.mjs'
 
@@ -217,6 +218,26 @@ export function repositoryOf(remote) {
   return `${found[1]}/${found[2]}`
 }
 
+export function mergedCommits(root, head) {
+  const git = (args, timeout) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout }).trim()
+  try {
+    if (!head || git(['rev-parse', '--verify', '--quiet', 'HEAD^2']) !== head) return null
+    if (git(['rev-parse', '--is-shallow-repository']) === 'true') git(['fetch', '--quiet', '--no-tags', '--unshallow', '--filter=tree:0', 'origin', 'HEAD', head], 60_000)
+    if (git(['rev-parse', '--is-shallow-repository']) === 'true') return null
+    return branchCommits(root, 'HEAD^1', 'HEAD^2')
+  } catch {
+    return null
+  }
+}
+
+async function listedCommits(repository, pr) {
+  const listed = await ask(['--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.author.name, .commit.committer.name, .commit.message] | @json'], { what: "the pull request's list of commits" })
+  return listed.split('\n').filter(Boolean).map(line => {
+    const [oid, author, committer, message] = JSON.parse(line)
+    return { oid, author, committer, message }
+  })
+}
+
 async function main() {
   const { values: { pr }, positionals: [file, ...extra] } = parseArgs({ options: { pr: { type: 'string' } }, allowPositionals: true })
   if (extra.length || Boolean(pr) === Boolean(file) || (pr && !/^\d+$/.test(pr))) {
@@ -224,15 +245,12 @@ async function main() {
     process.exit(2)
   }
   const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  const body = pr ? run('gh', ['api', `repos/{owner}/{repo}/pulls/${pr}`, '--jq', '.body // ""']) : readFileSync(file, 'utf8')
+  const body = pr ? await pullText(pr, 'body') : readFileSync(file, 'utf8')
   const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
   const commits = pr
-    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.author.name, .commit.committer.name, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
-        const [oid, author, committer, message] = JSON.parse(line)
-        return { oid, author, committer, message }
-      })
+    ? mergedCommits(root, eventPull(pr)?.head.sha) ?? await listedCommits(repository, pr)
     : branchCommits(root, mergeBase(root))
   found.push(...commitFaults(commits))
   found.push(...await missing(proofLinks(body, repository)))
@@ -247,4 +265,13 @@ async function main() {
   console.log(`The pull request body is complete${shown ? `, with a Before / after for ${shown} file${shown === 1 ? '' : 's'} a person sees` : ''}.`)
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main()
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main()
+  } catch (error) {
+    if (!(error instanceof LimitError)) throw error
+    console.log(limitLine(error))
+    reportLaneFailure('pr-body', [{ name: 'GitHub limit', cmd: 'node ci/pr-body.mjs', output: error.message }])
+    process.exit(1)
+  }
+}

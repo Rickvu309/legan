@@ -5,7 +5,7 @@ import { useStore, getState, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { agentIssue } from '../assist/access.ts'
 import { canStartWork, stopIssueWork, undelegate, workOnIssue } from '../assist/sessions.ts'
-import { detachIssue } from './lifecycle.ts'
+import { copyOf, detachIssue } from './lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import type { Issue, Label, Person } from '../../../../shared/index.ts'
 import './icons.ts'
@@ -73,6 +73,11 @@ export function deleteIssues(ids: readonly string[], then: Deleted): void {
   }).then(confirmed => { if (confirmed) removeIssues(ids, then) })
 }
 
+export function copyIssue(id: string): void {
+  const issue = getState().issues.find(i => i.id === id)
+  if (issue) actions.newIssue?.({ ...copyOf(issue), status: issue.status })
+}
+
 const MENU_STATUSES = [...STATUSES.filter(s => s.id !== 'triage'), ...STATUSES.filter(s => s.id === 'triage')]
 
 type StatusOptions = { ids?: string[]; value?: string; onPick?: (status: string) => void }
@@ -83,7 +88,7 @@ export function useStatusMenu({ ids = [], value, onPick }: StatusOptions) {
   return { search: true, placeholder: 'Change status…', searchShortcut: 'S', items: rows }
 }
 export function StatusMenu({ anchor, onClose, ...props }: Placed & StatusOptions) {
-  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useStatusMenu(props)} />
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} label="Status" {...useStatusMenu(props)} />
 }
 
 type PriorityOptions = { ids?: string[]; value?: string; onPick?: (priority: string) => void }
@@ -94,7 +99,7 @@ export function usePriorityMenu({ ids = [], value, onPick }: PriorityOptions) {
   return { search: true, placeholder: 'Set priority to…', searchShortcut: 'P', items: rows }
 }
 export function PriorityMenu({ anchor, onClose, ...props }: Placed & PriorityOptions) {
-  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...usePriorityMenu(props)} />
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} label="Priority" {...usePriorityMenu(props)} />
 }
 
 type AssigneeOptions = { ids?: string[]; value?: string | null; onPick?: (person: string | null) => void; delegate?: boolean; onDelegate?: ((on: boolean) => void) | undefined }
@@ -106,22 +111,23 @@ export function useAssigneeMenu({ ids = [], value, onPick, delegate, onDelegate 
   const c = !!onPick
   const agentCan = useStore(s => c ? !!onDelegate : sel.length > 0 && sel.every(i => agentIssue(s, i)))
   const delegated = c ? !!delegate : sel.length > 0 && sel.every(i => i.delegate === 'legan')
+  const counts = useStore(s => !c && agentCan && !delegated ? actions.assigneeInputs?.(s, ids) : '')
   const toggleLegan = () => {
     if (c) return onDelegate!(!delegated)
     if (delegated) return ids.forEach(undelegate)
-    if (canStartWork()) ids.forEach(id => actions.startWork?.({ issue: id }))
+    if (canStartWork()) ids.forEach(id => actions.startWork?.({ issue: id, includeIssueInputs: true }))
   }
   const person = (p: Person): MenuItem => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, radio: true, checked: isOn(c, value, sel, i => i.assignee, p.id), onSelect: () => (onPick ? onPick(p.id) : setAssignee(ids, p.id)) })
   const rows = ([
     { id: 'none', label: 'No assignee', icon: 'isCAssignee', radio: true, checked: isOn<string | null>(c, value ?? null, sel, i => i.assignee ?? null, null), onSelect: () => (onPick ? onPick(null) : setAssignee(ids, null)) },
     ...people.filter(p => p.id === me).map(person),
-    ...(agentCan ? [{ id: 'legan', label: 'Legan', iconNode: <LeganLogo size={16} />, checked: delegated, onSelect: toggleLegan }] : []),
+    ...(agentCan ? [{ id: 'legan', label: 'Legan', iconNode: <LeganLogo size={16} />, checked: delegated, ...(counts && { trail: <span className="iss-input-counts">{counts}</span>, ariaLabel: 'Legan, ' + counts }), onSelect: toggleLegan }] : []),
     ...people.filter(p => p.id !== me).map(person),
   ] satisfies MenuItem[]).map((row, n): MenuItem => (n < 10 ? { ...row, shortcut: String(n) } : row))
   return { search: true, placeholder: 'Assign to…', searchShortcut: 'A', items: rows }
 }
 export function AssigneeMenu({ anchor, onClose, ...props }: Placed & AssigneeOptions) {
-  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useAssigneeMenu(props)} />
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} label="Assignee" {...useAssigneeMenu(props)} />
 }
 
 const ORDER = ['email', 'brief', 'audience', 'invoice', 'report', 'meeting', 'event', 'budget']
@@ -155,7 +161,7 @@ export function useLabelsMenu({ ids = [], value, onPick }: LabelsOptions) {
   return { search: true, placeholder: 'Add labels…', searchShortcut: 'L', checkboxes: true, items: rows, create }
 }
 export function LabelsMenu({ anchor, onClose, side, ...props }: Placed & LabelsOptions & Pick<MenuProps, 'side'>) {
-  return <Menu anchor={anchor} onClose={onClose} side={side} width={WIDTH} {...useLabelsMenu(props)} />
+  return <Menu anchor={anchor} onClose={onClose} side={side} width={WIDTH} label="Labels" {...useLabelsMenu(props)} />
 }
 
 type ProjectOptions = { ids?: string[]; team?: string | null; value?: string | null; onPick?: (project: string | null) => void; allowedTeams?: string[] }
@@ -176,7 +182,7 @@ export function useProjectMenu({ ids = [], team: teamOverride, value, onPick, al
   return { search: true, placeholder: 'Move to project…', searchShortcut: '⇧ P', items: rows, create }
 }
 export function ProjectMenu({ anchor, onClose, ...props }: Placed & ProjectOptions) {
-  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} {...useProjectMenu(props)} />
+  return <Menu anchor={anchor} onClose={onClose} width={WIDTH} label="Project" {...useProjectMenu(props)} />
 }
 
 const dayKey = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')

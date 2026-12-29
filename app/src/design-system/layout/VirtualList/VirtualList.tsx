@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ElementType, HTMLAttributes, ReactNode } from 'react'
+import { renderedIndexes, type Range } from './window/renderedIndexes.ts'
 import './VirtualList.css'
 
 const WINDOW_THRESHOLD = 200
@@ -28,7 +29,6 @@ export interface VirtualListProps<T> extends HTMLAttributes<HTMLElement> {
   className?: string
 }
 
-type Range = [start: number, end: number]
 type Sums = { keys: readonly string[]; at: Float64Array }
 
 function scrollParent(el: HTMLElement): Element {
@@ -43,13 +43,6 @@ function viewportOf(scroller: Element) {
   if (scroller === document.scrollingElement) return { top: 0, height: innerHeight }
   const rect = scroller.getBoundingClientRect()
   return { top: rect.top + scroller.clientTop, height: scroller.clientHeight }
-}
-
-function renderedIndexes(count: number, [start, end]: Range, pinned: number[]) {
-  const set = new Set<number>()
-  for (let i = start; i < end; i++) set.add(i)
-  for (const i of pinned) if (i >= 0 && i < count) set.add(i)
-  return [...set].sort((a, b) => a - b)
 }
 
 function rowOf(list: HTMLElement, at: number) {

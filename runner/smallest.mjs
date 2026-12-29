@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { basename } from 'node:path'
 import { EVENT_BYTES } from './copy.mjs'
 import { firstPart } from './cut.mjs'
-import { sharesOf, withinRoom } from './facts.mjs'
+import { namesOf, sharesOf, withinRoom } from './facts.mjs'
 import { bytesOf, saidWithin } from './said.mjs'
 
 const NOT_SHOWN = 'Legan couldn’t store this step.'
@@ -124,7 +124,7 @@ const withLeft = (evidence, counts) => ({ ...evidence, left: { ...evidence.left,
 
 function fewerFiles(evidence, over, { all = false } = {}) {
   const decide = new Set([...(evidence.touched ?? []).filter(({ how }) => how === 'decides').map(({ path }) => path), ...evidence.packages?.changed ?? [], ...evidence.unread?.files ?? []])
-  const rank = file => decide.has(file.path) || INSTALL_SETTINGS.has(basename(file.path)) ? 0 : isUnseen(file) ? 1 : 2
+  const rank = file => namesOf(file).some(name => decide.has(name) || INSTALL_SETTINGS.has(basename(name))) ? 0 : isUnseen(file) ? 1 : 2
   const { kept, dropped } = fewer(evidence.files ?? [], over, { rank, stays: file => !all && rank(file) < 2 })
   if (!dropped.length) return evidence
   return withLeft({ ...evidence, files: kept, patchTruncated: true, ...(!evidence.patchTruncated && { patchWhole: true }) }, { files: dropped.length, unseen: dropped.filter(isUnseen).length })

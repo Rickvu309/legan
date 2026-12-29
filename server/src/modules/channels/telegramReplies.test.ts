@@ -55,7 +55,7 @@ for (const newest of ['works', 'asks'] as const) for (const how of ['words', 'a 
   }
   await c.write('And the lease?', { to: OLD, ...(how === 'a file' && { document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'lease.txt', file_size: 5 } }) })
   assert.deepEqual([await c.items(), await c.on('ISS-1')], [['ISS-1', 'ISS-2'], []])
-  assert.match(texts(c.s).join(), /^Got it\. This is a new task, ISS-2 \(And the lease\?\).* To add this to ISS-1 instead, reply to my last message about ISS-1\.$/)
+  assert.match(texts(c.s).join(), /^Got it\. This is a new issue, ISS-2 \(And the lease\?\).* To add this to ISS-1 instead, reply to my last message about ISS-1\.$/)
   await c.write('2026')
   assert.deepEqual(await c.items(), ['ISS-1', 'ISS-2'], 'a message that is no reply still joins the newest work')
 })
@@ -129,7 +129,7 @@ for (const which of ['the person’s own message', 'Legan’s message'] as const
   await c.write('Two pages', { to: which === 'Legan’s message' ? Number(rows[0]?.id) : own })
   assert.deepEqual(await c.on('ISS-2'), [])
   assert.equal((await c.items()).length, 2)
-  assert.match(texts(c.s).join(), /This is a new task/)
+  assert.match(texts(c.s).join(), /This is a new issue/)
 })
 
 test('a reply to an own message that became no work starts a new task, and private work is not named', async t => {

@@ -34,8 +34,10 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/files
   - app/src/lib/remote
+  - app/src/lib/remote#testing
   - app/src/lib/timePassed
   - app/src/lib/titles
+  - app/src/lib/told
   - app/src/lib/waiting
   - app/src/shell
   - app/src/shell/wait

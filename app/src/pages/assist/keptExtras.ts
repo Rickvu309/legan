@@ -2,20 +2,26 @@ import { useMemo } from 'react'
 import { saveDraft, useDraft } from '../../lib/drafts.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { quotesIn, type QuotedFrom } from './followUpInput.ts'
+import { picked, type Picks, quotesIn, type QuotedFrom } from './followUpInput.ts'
 
 type DraftKey = Parameters<typeof saveDraft>[0]
 type Quote = NonNullable<NonNullable<AppState['agentPanel']>['quote']>
 
-type Extras = { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined }
+export function pickedSources(before: Picks & { sources: string[] }, sources: string[]) {
+  const addedByHand = sources.filter(id => !before.sources.includes(id) || before.addedByHand?.includes(id))
+  return { sources, addedByHand: addedByHand.length ? addedByHand : undefined }
+}
+
+type Extras = Picks & { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined }
 type Saved = Extras & { placed?: string[] }
 
 export const extrasKey = (draft: DraftKey): DraftKey => `${draft}:extras:unsent`
 
 function read(saved: string): Saved {
   try {
-    const { sources, quote, quoted, placed } = JSON.parse(saved || '{}')
-    return { sources: Array.isArray(sources) ? sources.filter(id => typeof id === 'string') : [], quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }) }
+    const { sources: ids, addedByHand, quote, quoted, placed } = JSON.parse(saved || '{}')
+    const sources = Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : []
+    return { sources, ...picked(sources, Array.isArray(addedByHand) ? addedByHand : []), quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }) }
   } catch {
     return { sources: [], quote: null }
   }

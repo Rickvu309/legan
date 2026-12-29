@@ -58,6 +58,7 @@
     ],
     "appTestReads": [
       "{workspaceRoot}/cli/test/stories.test.js",
+      "{workspaceRoot}/server/src/modules/runs/index.ts",
       "{workspaceRoot}/server/src/modules/runs/states.ts",
       "{workspaceRoot}/server/src/modules/channels/index.ts",
       "{workspaceRoot}/server/src/modules/documents/docxText.ts",
@@ -75,10 +76,13 @@
       "{workspaceRoot}/server/src/modules/runs/testing/waitingReasons.json",
       "{workspaceRoot}/server/src/modules/workspace/countedAs.ts",
       "{workspaceRoot}/server/src/modules/workspace/privateIssues.json",
+      "{workspaceRoot}/server/src/platform/agents/agentList.ts",
       "{workspaceRoot}/server/src/platform/products.json",
       "{workspaceRoot}/site/src/partials/header.html",
       "{workspaceRoot}/site/src/partials/footer.html",
       "{workspaceRoot}/site/src/kept.js",
+      "{workspaceRoot}/site/worker/index.js",
+      "{workspaceRoot}/site/worker/addresses.js",
       "{workspaceRoot}/docs-site/content/**/*"
     ]
   },

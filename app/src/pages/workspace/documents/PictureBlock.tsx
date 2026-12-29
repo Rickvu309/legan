@@ -80,6 +80,7 @@ export const PictureFigure = memo(function PictureFigure({ picture, upload, read
     if (way) { e.preventDefault(); on.leave(id, way) }
     else if (!inWords(e) && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); on.remove(id) }
   }
+  const adding = busy && <p className="ed-picture-state" role="status"><ProgressRing size="sm" value={upload?.progress ?? 0} label="" />Adding the picture…</p>
   return (
     <figure data-block={id} className="ed-picture ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? changedWords : undefined}
       onKeyDown={readOnly ? undefined : press} onCopy={copy} onCut={readOnly ? undefined : e => { if (copy(e)) on.remove(id) }}>
@@ -90,10 +91,10 @@ export const PictureFigure = memo(function PictureFigure({ picture, upload, read
           <Button size="sm" kind="ghost" onClick={() => on.remove(id)}>Remove</Button>
         </div>
       ) : <Frame key={src} picture={picture} src={src} busy={busy} />}
-      {busy && <p className="ed-picture-state" role="status"><ProgressRing size="sm" value={upload?.progress ?? 0} label="" />Adding the picture…</p>}
-      {readOnly ? alt && <figcaption>{alt}</figcaption> : (
+      {readOnly ? <>{adding}{alt && <figcaption>{alt}</figcaption>}</> : (
         <div className="ed-picture-words">
           <Input bare value={alt} maxLength={MOST_WORDS} placeholder="Say what this shows" aria-label="Say what this shows" onChange={e => on.words(id, e.target.value)} />
+          {adding}
           {!failed && <IconButton size="sm" icon="trash" label="Remove picture" onClick={() => on.remove(id)} />}
         </div>
       )}

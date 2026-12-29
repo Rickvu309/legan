@@ -84,11 +84,11 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
+export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
-  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
+  start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string }): Promise<RunView>
   resolve: Resolve
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
@@ -112,7 +112,7 @@ export type RunsHandle = {
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
-  givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
+  givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx; currentOnly?: boolean }): Promise<string[]>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -134,7 +134,7 @@ export type RunsHandle = {
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
-  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
+  newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
@@ -221,8 +221,9 @@ const path = z
   }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const pick = z.unknown().optional().transform(readPick)
+const sources = z.array(recordId).max(50).optional()
 const carried = {
-  sources: z.array(recordId).max(50).optional(),
+  sources,
   files: z.array(z.object({ fileId })).max(50).optional(),
 }
 const about = {
@@ -240,6 +241,7 @@ const startBody = z.object({
   insteadOf: z.array(requestId).max(100).optional(),
   sessionId: recordId,
   ...about,
+  addedByHand: sources,
   title: z.string().transform(title => cut(title, WORKSPACE_LIMITS.titleChars)).nullish(),
   message: z.string().max(100_000).nullish(),
   quote,
@@ -250,7 +252,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried })
+const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried, addedByHand: sources })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -365,7 +367,7 @@ export const runs: Module<RunsHandle> = {
       return inputs
     }
 
-    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; restart?: RunId; unlessMoved?: boolean } = {}): Promise<RunView> => {
+    const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx; replyToRun?: string; restart?: RunId; unlessMoved?: boolean } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
         const queueWork = (tx: Tx) => store.queueWork(tx, accountId, workOf(input))
@@ -394,7 +396,9 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
+        ...(options.replyToRun && { replyToRun: options.replyToRun }),
         ...(input.chosen && { chosen: input.chosen }),
+        addedByHand: input.addedByHand ?? [],
         inputs,
         retry: false,
         previous: null,
@@ -437,6 +441,7 @@ export const runs: Module<RunsHandle> = {
         machineId: run.requestedMachineId,
         sources: input.sources ?? [],
         ...(input.chosen && { chosen: input.chosen }),
+        addedByHand: input.addedByHand ?? [],
         stillChosen: run.chosen,
         inputs,
         retry: false,
@@ -687,6 +692,7 @@ export const runs: Module<RunsHandle> = {
             machineId: body.machineId ?? null,
             sources: body.sources ?? [],
             chosen: 'by the person in the app',
+            addedByHand: body.addedByHand ?? [],
             inputs,
             factory: body.factory ?? null,
             tool: body.tool ?? null,

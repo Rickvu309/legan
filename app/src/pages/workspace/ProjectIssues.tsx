@@ -8,8 +8,8 @@ import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { PROP_MENUS } from '../issue/menus.tsx'
 import { DisplayMenu } from '../issues-list/DisplayMenu.tsx'
-import { Board } from '../issues-list/Board.tsx'
-import { IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
+import { Board, columnShown } from '../issues-list/Board.tsx'
+import { copyIssueIds, copyIssueLinks, IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
 import '../issues-list/icons.ts'
 import '../issues-list/issues-list.css'
 import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
@@ -62,9 +62,6 @@ type IssueRowProps = {
 }
 const IssueRow = IssueListRow as ComponentType<IssueRowProps>
 
-type IssueRowMenuProps = { anchor: Anchor; ids: string[]; favorite: boolean; onFavorite: () => void; openProp: (kind: string) => void; onClose: () => void }
-const IssueRowMenu = RowMenu as ComponentType<IssueRowMenuProps>
-
 type PropMenuProps = { anchor: Anchor; ids: string[]; onClose: () => void }
 const PROP_MENU = PROP_MENUS as unknown as Record<string, ComponentType<PropMenuProps> | undefined>
 
@@ -99,6 +96,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const { top, children }: { top: Issue[]; children: Record<string, Issue[]> } = useMemo(() => nest(shown, prefs.subIssues), [shown, prefs.subIssues])
   const grouping = board && prefs.grouping === 'none' ? 'status' : prefs.grouping
   const groups: IssueGroup[] = useMemo(() => board ? groupIssues(prefs.subIssues ? shown : top, grouping, ctx, { board: true }) : groupIssues(top, grouping, ctx), [board, shown, top, grouping, prefs.subIssues, ctx])
+  const cols: Columns = useMemo(() => ({ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }), [prefs.boardShow, prefs.boardHide])
   const isFav = (id: string) => favorites.some(f => f.kind === 'issue' && f.id === id)
   const toggleFav = (ids: string[]) => {
     const all = ids.every(isFav)
@@ -126,7 +124,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     g.items.forEach(issue => add(issue, 0, false))
     return { g, key, closed, rows }
   })
-  const flatIds = board ? groups.flatMap(g => g.items.map(i => i.id)) : sections.filter(s => !s.closed).flatMap(s => s.rows.map(r => r.issue.id))
+  const flatIds = board ? groups.filter(g => columnShown(grouping, g, cols)).flatMap(g => g.items.map(i => i.id)) : sections.filter(s => !s.closed).flatMap(s => s.rows.map(r => r.issue.id))
   const selIds = flatIds.filter(id => sel.has(id))
 
   const toggleSel = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -155,6 +153,9 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   useHotkey('k|arrowup', () => move(-1), { enabled: live })
   useHotkey('enter', () => focusId && open(focusId), { enabled: live && !!focusId })
   useHotkey('x', () => { const id = focusId ?? hoverRef.current; if (id) { toggleSel(id); setFocusId(id) } }, { enabled: live })
+  const copied = selIds.length ? selIds : focusId && flatIds.includes(focusId) ? [focusId] : EMPTY
+  useHotkey('mod+.', () => copyIssueIds(copied), { enabled: live && copied.length > 0 })
+  useHotkey('mod+shift+,|mod+<', () => copyIssueLinks(copied), { enabled: live && copied.length > 0 })
   useHotkey('s', keyMenu('status'), { enabled: live })
   useHotkey('a', keyMenu('assignee'), { enabled: live })
   useHotkey('l', keyMenu('labels'), { enabled: live })
@@ -218,7 +219,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
       action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: true }) }}>Clear filters</Button>} />
   ) : board ? (
     <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
-      cols={{ show: prefs.boardShow || EMPTY, hide: prefs.boardHide || EMPTY }} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
+      cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
       hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
       onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
       onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
@@ -261,7 +262,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
       {pop === 'display' && <DisplayMenu anchor={displayBtn.current} onClose={() => setPop(null)} prefs={prefs} set={setPrefsHere}
         defaults={{ ...defaultPrefs(scope), completed: true }} />}
       {menu && (menu.kind === 'row'
-        ? <IssueRowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
+        ? <RowMenu anchor={menu.anchor} ids={menu.ids} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)} onDeleted={() => { setSel(new Set()); setFocusId(null) }} openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENU[menu.kind]; return M ? <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={() => setMenu(null)} /> : null })())}
     </>
   )

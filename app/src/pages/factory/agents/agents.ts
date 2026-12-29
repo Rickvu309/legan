@@ -9,6 +9,7 @@ export type AgentLists = { waiting: HomeRow[]; working: HomeRow[]; recent: HomeR
 export type Build = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
 const WORKING: ReadonlySet<string> = new Set(['pending', 'active', 'stopping'])
+const RUNNING: ReadonlySet<string> = new Set(['running', 'delivering'])
 
 const newest = (a: HomeRow, b: HomeRow): number => b.at.localeCompare(a.at)
 
@@ -32,7 +33,7 @@ export function agentLists(facts: HomeFacts): AgentLists {
     waiting: [...builds(needsYou(facts).filter(one => asking.includes(one.id))), ...chats.filter(isWaiting).map(one => chatRow(facts, one, 'Answer Legan'))].toSorted(newest),
     working: [...builds(building), ...working.map(row)].toSorted(newest),
     recent: [...chats.filter(one => !isWorking(one) && !isWaiting(one)).map(row), ...facts.chats.filter(one => !one.archivedAt && one.messages.length > 0).map(one => answerRow(facts, one))].toSorted(newest),
-    running: building.filter(one => one.mark.of !== 'order' || one.mark.stage !== 'queued').length + working.filter(one => sessionState(one) !== 'pending').length,
+    running: building.filter(one => one.mark.of !== 'order' || RUNNING.has(one.mark.stage)).length + working.filter(one => sessionState(one) !== 'pending').length,
   }
 }
 

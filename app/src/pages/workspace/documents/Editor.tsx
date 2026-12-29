@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
-import type { Block, BlockType, PictureBlock } from '../../../../../shared/index.ts'
+import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -9,6 +9,8 @@ import {
   ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
+import { indentLines, replaceText } from './codeEdit.ts'
+import type { CodeEdit } from './codeEdit.ts'
 import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
@@ -20,13 +22,15 @@ import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
+import { ReportChart } from './ReportChart.tsx'
+import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
 import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
+type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -99,12 +103,13 @@ function textNodes(el: HTMLElement) {
   while (walk.nextNode()) out.push(walk.currentNode as Text)
   return out
 }
-function offsetIn(el: HTMLElement, node: Node, offset: number) {
+function textBefore(el: HTMLElement, node: Node, offset: number) {
   const range = document.createRange()
   range.selectNodeContents(el)
   range.setEnd(node, offset)
-  return visible(range.toString())
+  return range.toString()
 }
+const offsetIn = (el: HTMLElement, node: Node, offset: number) => visible(textBefore(el, node, offset))
 function selectionIn(el: HTMLElement | null | undefined): Sel | null {
   const sel = getSelection()!
   if (!el || !sel.rangeCount || !el.contains(sel.anchorNode)) return null
@@ -166,6 +171,19 @@ function typingMarks(el: HTMLElement, runs: Run[], at: number): Marks {
 }
 const codeDom = (text: string) => text + (text.endsWith('\n') ? '\n' : '')
 const codeText = (el: HTMLElement) => el.textContent.replace(/\n$/, '')
+function codeSelection(el: HTMLElement | null | undefined): { start: number; end: number } | null {
+  const sel = getSelection()
+  if (!el || !sel?.rangeCount || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return null
+  const r = sel.getRangeAt(0)
+  return { start: textBefore(el, r.startContainer, r.startOffset).length, end: textBefore(el, r.endContainer, r.endOffset).length }
+}
+function revealCodeCaret(el: HTMLElement) {
+  const lines = el.textContent.slice(0, codeSelection(el)?.end ?? 0).split('\n')
+  el.previousElementSibling?.children[lines.length - 1]?.scrollIntoView({ block: 'nearest' })
+  if (!lines.at(-1)) { el.scrollLeft = 0; return }
+  const caret = getSelection()!.getRangeAt(0).getBoundingClientRect(), box = el.getBoundingClientRect()
+  el.scrollLeft += Math.max(0, caret.right + 16 - box.right) - Math.max(0, box.left - caret.left)
+}
 function dropPlaceholder(el: HTMLElement) {
   for (const n of textNodes(el)) {
     const i = n.data.indexOf(ZWSP)
@@ -325,6 +343,7 @@ type Props = {
   onAskAbout?: ((picked: { blockId: string | null; text: string; blocks: Block[] }) => void) | undefined
   onOpenPage?: ((path: string) => void) | undefined
   readOnly?: boolean | undefined
+  language?: DocumentLanguage | undefined
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
@@ -332,16 +351,17 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
   const [picker, setPicker] = useState<{ id: string; kind: string } | null>(null)
   const [link, setLink] = useState<LinkAt | null>(null)
   const refs = useRef<Record<string, HTMLElement | null>>({})
-  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string } | null>(null)
+  const focusReq = useRef<{ id: string; pos: Pos; end?: number; pending?: string; reveal?: boolean } | null>(null)
   const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
+  const compositions = useRef(0)
   const slashList = useRef<HTMLDivElement>(null)
   const slashBox = useRef<HTMLDivElement>(null)
   const slashId = useId()
@@ -350,12 +370,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const session = useStore(s => s.session)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
-  const pictured = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
-  const commit = (next: EdBlock[]) => { if (controls || pictured.current) history.note(blocks, next); show(next) }
+  const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
+    history.note(from, next, separate, composition)
+    show(next)
+  }
   const arrived = () => {
     const next = filled(blocks, pictures.stored)
     if (next === blocks) return
@@ -363,7 +385,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     else show(next)
   }
   const [reg] = useState(() => (id: string, el: HTMLElement | null) => { refs.current[id] = el })
-  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string }) => { focusReq.current = { id, pos, ...extra } }
+  const focus = (id: string, pos: Pos, extra?: { end?: number; pending?: string; reveal?: boolean }) => { focusReq.current = { id, pos, ...extra } }
   const shownFields = (): Field[] => {
     const ids = new Map(Object.entries(refs.current).map(([id, el]) => [el, id]))
     return [...root.current?.querySelectorAll<HTMLElement>('[contenteditable]') ?? []].flatMap(el => {
@@ -392,6 +414,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (f.pending != null) { el.innerHTML = f.pending; caretAfterPlaceholder(el) }
     else if (f.end != null) select(el, f.pos as number, f.end)
     else placeCaret(el, f.pos)
+    if (f.reveal) revealCodeCaret(el)
   })
 
   const adopted = useRef(incoming)
@@ -426,6 +449,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
   }
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
+  const editCode = (b: EdBlock, { text, start, end }: CodeEdit) => {
+    const from = visible(text.slice(0, start)), to = visible(text.slice(0, end))
+    if (text === (b.text || '')) return select(refs.current[b.id], from, to)
+    commit(withField(b.id, { ...b, text }), true)
+    focus(b.id, from, { end: to, reveal: start === end })
+  }
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
   const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
@@ -470,14 +499,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const blank = here.type === 'p' && !here.text
     const below = blank ? here : blocks[i + 1]
     const next = below && TEXTUAL.includes(below.type) ? below : newBlock()
-    pictured.current = true
     commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
     focus(next.id, 'start')
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
   }
 
   const removePicture = (id: string) => {
-    pictured.current = true
     const i = idx(id)
     const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
     remove(id)
@@ -491,11 +518,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   const historyKey = (e: KeyboardEvent): boolean => {
-    if (!(controls || pictured.current) || !(e.metaKey || e.ctrlKey) || e.altKey) return false
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return false
     const key = e.key.toLowerCase()
     const back = key === 'z' && !e.shiftKey
     if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
-    if (!controls && !(back ? history.canUndo : history.canRedo)) return false
     e.preventDefault()
     goBack(back ? 'undo' : 'redo')
     return true
@@ -607,7 +633,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }, blocks)
 
   const onInput = (b: EdBlock, el: HTMLElement, native: InputEvent) => {
-    if (b.type === 'code') { setSlash(null); replace(b.id, { ...b, text: codeText(el) }); return }
+    const composition = /Composition/.test(native?.inputType ?? '') ? compositions.current : null
+    const write = (nb: EdBlock) => commit(withField(b.id, nb), false, blocks, composition)
+    if (b.type === 'code') { setSlash(null); write({ ...b, text: codeText(el) }); return }
     dropPlaceholder(el)
     const sel = selectionIn(el)
     if (!tidy(el)) {
@@ -639,7 +667,11 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (next.type === 'p' && /^\/(?!\s)[^\n]{0,24}$/.test(next.text)) setSlash({ id: b.id, q: next.text.slice(1) })
     else setSlash(null)
-    replace(b.id, next)
+    const rule = lastRule.current
+    if (!rule) return write(next)
+    const typed = withField(b.id, rule.before)
+    history.note(blocks, typed, false, composition)
+    commit(withField(b.id, next), true, typed)
   }
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>, b: EdBlock, el: HTMLElement) => {
@@ -658,9 +690,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const mod = e.metaKey || e.ctrlKey
     if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
       e.preventDefault()
-      lastRule.current = null
-      if (rule.table) commit(blocks.map(x => (x.id === rule.table!.id ? rule.table! : x)))
-      else replace(b.id, rule.before)
+      goBack('undo')
       focus(rule.before.id, rule.caret)
       return
     }
@@ -696,7 +726,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     if (to) { e.preventDefault(); convert(b, to); return }
     if (mod && e.key === 'Enter' && b.type === 'check') { e.preventDefault(); replace(b.id, { ...b, done: !b.done }); return }
 
-    if (e.key === 'Tab' && code && !mod) { e.preventDefault(); document.execCommand('insertText', false, '  '); return }
+    if (e.key === 'Escape' && code) { e.preventDefault(); el.blur(); return }
+    if (e.key === 'Tab' && code && !mod) {
+      e.preventDefault()
+      const at = codeSelection(el)
+      if (at && (e.shiftKey || at.start !== at.end)) editCode(b, indentLines(b.text || '', at.start, at.end, e.shiftKey))
+      else document.execCommand('insertText', false, '  ')
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       if (code) {
@@ -755,7 +792,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const el = refs.current[b.id]
     const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
     if (b.type === 'code') {
-      plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
+      const at = codeSelection(el)
+      if (at && plain) editCode(b, replaceText(b.text || '', at.start, at.end, plain))
       return
     }
     const files = [...e.clipboardData.files]
@@ -801,7 +839,6 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
     if (!pasted.length) return
-    if (pasted.some(p => p.type === 'picture')) pictured.current = true
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
       if (p.type === 'table' || p.type === 'picture') return { ...p, id: uid('b') }
@@ -898,7 +935,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'table':
+        if (b.chartKind) return <ReportChart key={b.id} block={b as ChartBlock} locale={(language ?? documentLanguage({ body: blocks })) === 'vi' ? 'vi-VN' : 'en-US'} readOnly={readOnly} changed={marked ? CHANGED : undefined} onRows={rows => replace(b.id, { ...b, rows })} onRemove={() => remove(b.id)} />
+        return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
       case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
@@ -929,7 +968,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onCompositionStart={() => { compositions.current += 1 }} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}

@@ -1,16 +1,11 @@
 import type { PullRequest } from '../../../../../shared/index.ts'
-import { Icon, PropertySection, Tag, type Tone } from '../../../design-system/index.ts'
-
-const STATES: Record<PullRequest['state'], { words: string; tone: Tone }> = {
-  open: { words: 'Open', tone: 'info' },
-  merged: { words: 'Merged', tone: 'review' },
-  closed: { words: 'Closed', tone: 'neutral' },
-}
+import { Icon, PropertySection, Tag } from '../../../design-system/index.ts'
+import { pullState } from './pullState.ts'
 
 const nameOf = (url: string): string => /github\.com\/([^/]+\/[^/]+)/.exec(url)?.[1] ?? ''
 
 export function OrderPull({ pull: { url, number, title, state } }: { pull: PullRequest }) {
-  const { words, tone } = STATES[state]
+  const { words, tone } = pullState(state)
   return (
     <PropertySection title="Development" className="wo-group">
       <a className="wo-pull" href={url} target="_blank" rel="noreferrer" title={title}>

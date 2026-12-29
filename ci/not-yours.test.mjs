@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { MARK, markOf, note, noteFor, rerunAfterGreen, rerunPlan, testsOf } from './not-yours.mjs'
+import { HALT_STEP, MARK, failuresOf, markOf, note, noteFor, rerunAfterGreen, rerunPlan, testsOf } from './not-yours.mjs'
 
 const recorded = JSON.parse(readFileSync(join(import.meta.dirname, 'not-yours', 'runs.json'), 'utf8'))
 const side = jobs => ({ description: [], unnamed: [], tests: [...new Set(jobs.flatMap(j => testsOf(j.job, j.log)))] })
@@ -108,4 +108,21 @@ test('red-main writes actions only in the jobs that rerun or start runs, and rer
   assert.deepEqual(Object.keys(jobs).filter(name => /contents: write/.test(jobs[name])), ['culprit'])
   assert.match(jobs.rerun, /run: node ci\/not-yours\.mjs rerun "\$\{\{ inputs\.branch \|\| 'main' \}\}"/)
   assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\njobs:\n')), /write/)
+})
+
+test('a job that only stopped at the start look is no failing test, and its log is not read', () => {
+  const read = []
+  const api = route => {
+    read.push(route)
+    if (route.includes('/logs')) return '##[error]Process completed with exit code 1.\n'
+    return JSON.stringify({ jobs: [
+      { id: 1, name: 'pr-body', conclusion: 'failure', steps: [] },
+      { id: 2, name: 'stories (1/24)', conclusion: 'failure', steps: [{ name: HALT_STEP, conclusion: 'failure' }] },
+      { id: 3, name: 'server (1/8)', conclusion: 'failure', steps: [{ name: HALT_STEP, conclusion: 'success' }] },
+    ] })
+  }
+  const found = failuresOf(api, 9)
+  assert.deepEqual(found.description, ['pr-body'])
+  assert.ok(![...found.tests, ...found.unnamed].some(name => name.startsWith('stories')))
+  assert.equal(read.filter(route => route.includes('/logs')).length, 1)
 })

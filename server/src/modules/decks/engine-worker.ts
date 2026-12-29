@@ -3,6 +3,7 @@ import './far-painter.ts'
 import { answer, hear, send } from './channel.ts'
 import { createDeckEngine, type DeckFile, type DeckSession } from 'legan-deck-engine'
 import type { EngineJob, EngineReply } from './engine.ts'
+import { readLegacy } from './legacyReader.ts'
 import { LOOK } from './look.ts'
 
 const engine = createDeckEngine({ look: LOOK })
@@ -27,6 +28,7 @@ async function run(job: EngineJob): Promise<EngineReply> {
   switch (job.op) {
     case 'start': return { op: 'deck', deck: engine.start(job.title) }
     case 'check': return { op: 'deck', deck: engine.check(job.deck) }
+    case 'slides': return { op: 'deck', deck: await readLegacy(engine, job.old) }
     case 'outline': return { op: 'outline', outline: engine.outline(job.deck) }
     case 'paint': return { op: 'painted', painted: await engine.paint(job.deck) }
     case 'edit': return { op: 'edited', outcome: await engine.edit(job.deck, job.edit) }

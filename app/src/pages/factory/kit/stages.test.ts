@@ -103,6 +103,17 @@ test('search counts only delivered and canceled work orders as done', () => {
   assert.equal(found.find(one => one.id === 'closed')?.words(), 'Closed without a merge')
 })
 
+test('a stage this page does not know reads as other work that goes on, and offers no step', () => {
+  const stage = 'newer_stage' as WorkOrderStage
+  const { words, group, tone, is } = factsOf(stage)
+  assert.deepEqual([words, group, tone, is], ['Other', 'Working', 'neutral', ['reviewLocked', 'cannotCancel']])
+  assert.deepEqual([stageIs(stage, 'starts'), stageIs(stage, 'over'), stageIs(stage, 'cannotCancel')], [false, false, true])
+  const order = orderAt(stage)
+  assert.deepEqual(needsYou(homeOf([order])), [])
+  assert.equal(buildingNow(homeOf([order])).length, 1)
+  assert.equal(orderStep([{ key: 'WO-1', group }]).words, '1 work order, under way')
+})
+
 test('no screen keeps a list of stages of its own', () => {
   const root = join(import.meta.dirname, '..')
   const own = globSync('**/*.{ts,tsx}', { cwd: root }).filter(file => !/(^demo|\.(test|stories)\.)/.test(file) && file !== join('kit', 'stages.ts'))

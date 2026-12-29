@@ -459,6 +459,33 @@ for (const [place, slide] of Object.entries(PLACES)) {
   })
 }
 
+const UNITS = ['**Quan trọng**', '[Nguồn](https://example.com)', '++mới++', 'Giá **mới**', '- Gạo\n- Muối', '- a', '~~x~~', 'a \\* b', '. a', ') a', '- 5', '%', 'tỷ đồng']
+const labelsIn = (slide: PaintedSlide | undefined) => (slide?.html ?? '').split('data-line').map(line => plainSpaces(readable(line.slice(line.indexOf('>') + 1))).trim())
+const labelled = (value: string, unit: string) => `|${value}${unit === '%' ? '' : ' '}${unit.replaceAll('\n', '|')}|`
+const inLines = (texts: readonly string[]) => `|${texts.join('|').replaceAll('\n', '|')}|`
+
+test('the value label of a chart made from slide data is its number and its unit, before and after an edit', async () => {
+  for (const unit of UNITS) {
+    const deck = await engine.fromSlides({ name: 'x', slides: [slideOf('chart', { title: '', chart: { label: '', unit, series: [{ label: '', value: 0 }] } }), slideOf('chart', { title: '', chart: { label: 'Lãi', unit, series: [{ label: 'A', value: -731 }, { label: 'B', value: 12.5 }] } })] })
+    assert.ok(deck, unit)
+    const [first, second] = (await engine.paint(deck)).slides
+    assert.ok(inLines(labelsIn(first)).includes(labelled('0', unit)), inLines(labelsIn(first)))
+    const texts = inLines(engine.outline(deck).flatMap(slide => slide.texts.map(plainSpaces)))
+    for (const value of ['−731.0', '12.5']) for (const [where, words] of [['screen', inLines(labelsIn(second))], ['outline', texts]] as const) assert.ok(words.includes(labelled(value, unit)), `${where}: ${words}`)
+    const [drawn, charts] = [await partsOf(deck, /^ppt\/slides\/slide\d+\.xml$/), await partsOf(deck, /^ppt\/charts\/chart\d+\.xml$/)]
+    const formats = charts.flatMap(chart => [...unquoted(chart).matchAll(/formatCode="(.*?)" sourceLinked/gs)].map(([, format]) => plainSpaces(format ?? '')))
+    const file = `${inLines(drawn.map(xml => plainSpaces(readable(xml.replaceAll('</a:t>', '|')))))}${formats.join('|')}`
+    assert.ok(file.includes(labelled('', unit).slice(1, -1).split('|')[0]!), file)
+    assert.doesNotMatch(file, /[\d"]\\ /)
+
+    const chart = second?.charts[0]
+    assert.ok(chart)
+    const saved = await engine.edit(deck, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: chart.series.map(series => ({ ...series, values: [4, 12.5] })) })
+    assert.ok(saved.status === 'saved', JSON.stringify(saved))
+    assert.ok(inLines(labelsIn((await engine.paint(saved.deck)).slides[1])).includes(labelled('4.0', unit)), unit)
+  }
+})
+
 test('the numbers and words of a chart can be edited and keep their characters', async () => {
   const { deck, painted } = await importedDeck([chartWith('**Lãi**', '~~đ~~', '- 35')])
   const [chart, label] = [painted[0]?.charts[0], painted[0]?.texts.find(({ text }) => text === '- 35')]

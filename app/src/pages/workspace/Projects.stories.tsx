@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
-import { update } from '../../lib/store.ts'
-import { navigate } from '../../lib/router.ts'
-import type { ProjectFile } from '../../../../shared/index.ts'
+import { getState, update } from '../../lib/store.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
+import type { IssueListPrefs, ProjectFile } from '../../../../shared/index.ts'
 import { icons } from '../../design-system/index.ts'
 
 const LONG_NAME = 'Phân tích chiến lược thâm nhập thị trường Đông Nam Á cho giai đoạn 2027 đến 2030, bản sửa đổi lần thứ ba.docx'
@@ -60,6 +60,36 @@ export const InitiativesDisplayOptions: Story = {
   },
 }
 export const InitiativeDetail: Story = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
+const askToDelete = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Initiative actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete “Practice growth”?' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return dialog
+}
+const practiceGrowth = () => getState().initiatives.some(one => one.id === 'q1-growth')
+export const InitiativeDeleteQuestion: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, a question before it is deleted',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(practiceGrowth()).toBe(true)
+    await askToDelete(canvasElement)
+    await expect(practiceGrowth()).toBe(true)
+  },
+}
+export const InitiativeDelete: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, deleted after the question',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete initiative' }))
+    await within(canvasElement).findByRole('table', { name: 'Initiatives' })
+    await expect(practiceGrowth()).toBe(false)
+  },
+}
 export const Projects: Story = {
   ...page('/projects'), name: 'All projects',
   play: async ({ canvasElement }) => {
@@ -478,6 +508,97 @@ export const ProjectDocumentMarksNewProject: Story = {
   },
 }
 
+const PROJECT = '/project/q1-launch?tab=issues'
+const LISTING = 'Clean up the client mailing list'
+const FAQ = 'Review the client FAQ'
+const idOf = (title: string) => getState().issues.find(i => i.title === title)?.id
+
+async function menuOn(canvasElement: HTMLElement, title: string) {
+  await userEvent.pointer({ keys: '[MouseRight]', target: await within(canvasElement).findByText(title) })
+  const menu = await screen.findByRole('menu')
+  await waitFor(() => expect(menu).toBeVisible())
+  return within(menu)
+}
+
+const copies = (name: string, path: string): Story => ({
+  ...page(path),
+  name,
+  play: async ({ canvasElement }) => {
+    const before = getState().issues.length
+    await userEvent.click((await menuOn(canvasElement, LISTING)).getByRole('menuitem', { name: 'Make a copy…' }))
+    const form = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await waitFor(() => expect(form.getByRole('textbox', { name: 'Issue title' })).toHaveValue(LISTING))
+    await waitFor(() => expect(form.getByRole('button', { name: /Todo$/ })).toBeVisible())
+    await waitFor(() => expect(form.getByRole('button', { name: /Tax alert$/ })).toBeVisible())
+    await expect(getState().issues, 'nothing is created before the form is sent').toHaveLength(before)
+  },
+})
+
+export const CopyFromProject = copies('Make a copy in a project’s list opens a new issue with the same title, status and project', PROJECT)
+export const CopyFromTeam = copies('Make a copy in a team’s list opens a new issue with the same title, status and project', '/team/mkt/issues')
+
+const deletes = (name: string, path: string): Story => ({
+  ...page(path),
+  name,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const id = idOf(FAQ)!
+    const { path: at } = getRoute()
+    await userEvent.click((await menuOn(canvasElement, FAQ)).getByRole('menuitem', { name: /^Delete/ }))
+    await waitFor(() => expect(c.queryByText(FAQ)).toBeNull())
+    await expect(idOf(FAQ)).toBeUndefined()
+    await waitFor(() => expect(screen.getByText(id + ' deleted')).toBeVisible())
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(c.getByText(FAQ)).toBeVisible())
+    await expect([idOf(FAQ), getRoute().path]).toEqual([id, at])
+  },
+})
+
+export const DeleteFromProject = deletes('Delete in a project’s list removes the issue, and Undo brings it back', PROJECT)
+export const DeleteFromTeam = deletes('Delete in a team’s list removes the issue, and Undo brings it back', '/team/mkt/issues')
+
+export const DeleteSeveralFromProject: Story = {
+  ...page(PROJECT),
+  name: 'Delete in a project’s list removes every selected issue and ends the selection',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const picked = [FAQ, LISTING]
+    const box = (title: string) => within(c.getByText(title).closest<HTMLElement>('.issue-row')!).getByRole('checkbox')
+    await c.findByText(FAQ)
+    for (const title of picked) box(title).click()
+    for (const title of picked) await waitFor(() => expect(box(title)).toBeChecked())
+    await userEvent.click((await menuOn(canvasElement, FAQ)).getByRole('menuitem', { name: /^Delete/ }))
+    await waitFor(() => expect(screen.getByText('2 issues deleted')).toBeVisible())
+    await expect(picked.map(idOf)).toEqual([undefined, undefined])
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => { for (const title of picked) expect(c.getByText(title)).toBeVisible() })
+    for (const title of picked) await expect(box(title), title + ' is no longer selected').not.toBeChecked()
+  },
+}
+
+const asBoard = () => update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'project:q1-launch': { view: 'board' } as IssueListPrefs } } }))
+
+export const DeleteBesideHiddenColumn: Story = {
+  ...page(PROJECT, { setup: asBoard }),
+  name: 'Delete on a project’s board leaves a selected issue of a hidden column alone',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [faq, listing] = [idOf(FAQ)!, idOf(LISTING)!]
+    const card = (id: string, title: string) => c.getByRole('button', { name: `${id} ${title}` })
+    await c.findByText(FAQ)
+    for (const [id, title] of [[faq, FAQ], [listing, LISTING]] as const) {
+      fireEvent.click(card(id, title), { ctrlKey: true })
+      await waitFor(() => expect(card(id, title)).toHaveAccessibleDescription('Selected'))
+    }
+    await userEvent.click(c.getByRole('button', { name: 'Todo column options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Hide column' }))
+    await waitFor(() => expect(c.queryByText(LISTING)).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await userEvent.click((await menuOn(canvasElement, FAQ)).getByRole('menuitem', { name: /^Delete/ }))
+    await waitFor(() => expect(screen.getByText(faq + ' deleted')).toBeVisible())
+    await expect([idOf(FAQ), idOf(LISTING)]).toEqual([undefined, listing])
+  },
+}
 
 export const UpdateLinkChoices: Story = {
   ...page('/project/q1-launch?tab=activity&compose=update', { setup: () => {
@@ -495,5 +616,74 @@ export const UpdateLinkChoices: Story = {
     await userEvent.keyboard('{Escape}')
     await expect(composer.getAllByRole('button', { name: 'Remove the link to a document you can’t open' })).toHaveLength(2)
     await expect(composer.queryByText('Tax alert brief')).toBeNull()
+  },
+}
+
+const newProject = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New project' }))
+  return within(await screen.findByRole('dialog', { name: 'New project' }))
+}
+const noNewProject = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull())
+const discardAsked = async () => {
+  const question = within(await screen.findByRole('alertdialog', { name: 'Discard this new project?' }))
+  await waitFor(() => expect(question.getByText('Everything you wrote and added here is removed. This can’t be undone.')).toBeVisible())
+  await waitFor(() => expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return question
+}
+const noDiscardQuestion = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+export const NewProjectDiscard: Story = {
+  ...page('/projects'), name: 'New project, discarding asks and then closes the form',
+  play: async ({ canvasElement }) => {
+    let form = await newProject(canvasElement)
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    await noNewProject()
+    await expect(screen.queryByRole('alertdialog'), 'an empty form closes without a question').toBeNull()
+    form = await newProject(canvasElement)
+    const before = getState().projects.length
+    await userEvent.click(form.getByRole('button', { name: 'Add' }))
+    await userEvent.type(await form.findByRole('textbox', { name: 'Milestone name' }), 'Venue booked')
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    const question = await discardAsked()
+    await userEvent.click(question.getByRole('button', { name: 'Discard project' }))
+    await noDiscardQuestion()
+    await noNewProject()
+    await expect(getState().projects).toHaveLength(before)
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'New project' })).toHaveFocus())
+  },
+}
+
+export const NewProjectDiscardCanceled: Story = {
+  ...page('/projects'), name: 'New project, Escape asks and a second Escape keeps the form',
+  play: async ({ canvasElement }) => {
+    const form = await newProject(canvasElement)
+    const name = form.getByRole('textbox', { name: 'Project name' })
+    await userEvent.type(name, 'Spring campaign')
+    await userEvent.keyboard('{Escape}')
+    await discardAsked()
+    await userEvent.keyboard('{Escape}')
+    await noDiscardQuestion()
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('Spring campaign')
+    await waitFor(() => expect(name).toHaveFocus())
+    await userEvent.click(document.querySelector('.scrim')!)
+    await discardAsked()
+    await userEvent.keyboard('{Escape}')
+    await noDiscardQuestion()
+    await expect(name).toHaveValue('Spring campaign')
+    await userEvent.click(form.getByRole('button', { name: 'Create project' }))
+    await noNewProject()
+    await expect(screen.queryByRole('alertdialog'), 'creating never asks').toBeNull()
+    await expect(getState().projects.some(p => p.name === 'Spring campaign')).toBe(true)
+  },
+}
+
+export const NewProjectDiscardAsks: Story = {
+  ...page('/projects'), name: 'New project, the question before the form is discarded',
+  play: async ({ canvasElement }) => {
+    const form = await newProject(canvasElement)
+    await userEvent.type(form.getByRole('textbox', { name: 'Project name' }), 'Spring campaign')
+    await userEvent.click(form.getByRole('button', { name: 'Discard project' }))
+    await discardAsked()
   },
 }

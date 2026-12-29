@@ -4,7 +4,7 @@ import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { quotedFrom } from './followUpInput.ts'
-import { extrasOf, keepExtras } from './keptExtras.ts'
+import { extrasOf, keepExtras, pickedSources } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
 import { REPLY_REASON, discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
@@ -286,6 +286,21 @@ test('a reply refused because Legan is still working says so and can be tried ag
   assert.deepEqual([reply()!.reason, reply()!.note, reply()!.text], ['problem', busy, 'Keep Jan 15'])
   assert.notEqual(retryReply(ID, rid()), null)
 })
+
+for (const [what, carried] of [['a reply', undefined], ['an answer', { answers: 'run_1' }]] as const) {
+  test(`${what} refused because this page is out of date says to reload it, keeps its words and can be sent again`, async () => {
+    const reload = 'Reload this page to go on with this work.'
+    reset('Keep Jan 15')
+    let refuses = true
+    const call = async () => { if (refuses) throw Object.assign(new Error(reload), { status: 409, code: 'page_outdated' }); return { id: 'run_2' } }
+    await sendReply(ID, { requestId: 'req_old_page', text: 'Keep Jan 15', with: carried }, call)
+    assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Keep Jan 15', reload])
+    update({ pendingReplies: {} })
+    assert.equal(unsentReply(ID, 'req_old_page')!.text, 'Keep Jan 15')
+    refuses = false
+    assert.equal(await retryReply(ID, 'req_old_page'), true)
+  })
+}
 
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
@@ -641,4 +656,55 @@ test('an answer to a question that is still open, and a message that is no answe
     assert.notEqual(retryReply(ID, 'req_w6'), null)
     await new Promise(ok => setTimeout(ok, 0))
   }
+})
+
+test('editing a reply brings its picks back beside those already in the box', async () => {
+  reset('')
+  await send('req_p1', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  const held = { sources: ['outline', 'voice'], addedByHand: ['voice'] }
+  keepExtras(KEY, held)
+  editReply(ID, 'req_p1')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan', 'voice'], addedByHand: ['plan', 'voice'], quote: null })
+})
+
+test('an answer sent as a new message keeps the documents picked for it', async () => {
+  reset('')
+  const carried = { ...ANSWERED, sources: ['outline', 'plan'], addedByHand: ['plan'] }
+  await sendReply(ID, { requestId: 'req_p2', text: 'May', with: carried }, failing(newerWork))
+  reload()
+  const saved = unsentReply(ID, 'req_p2')!
+  assert.equal(saved.reason, 'newer')
+  assert.deepEqual(sentAgainWith(saved), {
+    documentId: 'doc_1', sources: ['outline', 'plan'], addedByHand: ['plan'], files: ANSWERED.files, past: 'run_1', instead: 'req_p2', quoted: ANSWERED.quoted,
+  })
+})
+
+test('a reply sent with Try again keeps its picks and request ID over a reload', async () => {
+  reset('')
+  await send('req_p3', 'Shorter', 'fails', { sources: ['outline', 'plan'], addedByHand: ['plan'] })
+  reload()
+  assert.deepEqual(sentAgainWith(unsentReply(ID, 'req_p3')!), { requestId: 'req_p3', sources: ['outline', 'plan'], addedByHand: ['plan'], quoted: [] })
+})
+
+test('editing a reply with only page sources leaves them as page sources', async () => {
+  reset('')
+  await send('req_p4', 'Shorter', 'fails', { sources: ['outline', 'plan'] })
+  reload()
+  editReply(ID, 'req_p4')
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], quote: null })
+})
+
+test('the picker marks only new choices and a page source counts once removed and picked again', () => {
+  reset('')
+  keepExtras(KEY, { sources: ['outline', 'voice'] })
+  const choose = (next: string[]) => keepExtras(KEY, pickedSources(extrasOf(KEY), next))
+  choose(['outline', 'voice', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline', 'plan'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'plan'], addedByHand: ['plan'], quote: null })
+  choose(['outline'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline'], quote: null })
+  choose(['outline', 'voice'])
+  assert.deepEqual(extrasOf(KEY), { sources: ['outline', 'voice'], addedByHand: ['voice'], quote: null })
 })

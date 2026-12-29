@@ -4,17 +4,12 @@ import { api, useLiveSession } from '../../../lib/remote/index.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { useStore } from '../../../lib/store.ts'
 import { slideSteps } from '../resultDraft.ts'
+import { previewStatus, previewSteps, type SlideCount } from './deckPreview.ts'
 import type { DocumentSurface } from '../../workspace/documents/index.ts'
 
 export type Building = NonNullable<ComponentProps<typeof DocumentSurface>['liveDeck']>
 
 type Session = Pick<AgentSession, 'id' | 'runs' | 'activities'> & Partial<AgentSession>
-
-const CUT_SHORT: Partial<Record<string, string>> = {
-  failed: 'Legan couldn’t finish this deck. These slides aren’t saved.',
-  stopped: 'You stopped this deck. These slides aren’t saved.',
-  lost: 'Legan lost contact with the computer making this deck. It goes on when the computer is back.',
-}
 
 type Loaded = { deck: PaintedDeck | null; steps: number; asking: Promise<void> | null; readers: number; again?: ReturnType<typeof setTimeout> | undefined }
 
@@ -94,17 +89,17 @@ function progress({ slides, waiting }: PaintedDeck): string {
   return slides.length === 1 ? 'Legan is making this deck. 1 slide so far.' : `Legan is making this deck. ${slides.length} slides so far.`
 }
 
-export function SlideSteps({ session, onCount }: { session: Session; onCount: (steps: number) => void }) {
+export function SlideSteps({ session, onCount }: { session: Session; onCount: (count: SlideCount) => void }) {
   const live = useLiveSession(session)
   const run = latestRun(live)
   const steps = slideSteps(live.activities, run?.id)
-  useEffect(() => onCount(steps), [onCount, steps])
+  useEffect(() => onCount({ run: run?.id, steps }), [onCount, run?.id, steps])
   return null
 }
 
-export function useBuildingDeck(session: Session, steps: number, issue: Issue | undefined, docs: Doc[]): { building: Building | null; docs: Doc[] } {
+export function useBuildingDeck(session: Session, count: SlideCount | null, issue: Issue | undefined, docs: Doc[]): { building: Building | null; docs: Doc[] } {
   const run = latestRun(session)
-  const deck = useRunDeck(run?.id ?? null, isLive(run) ? steps : 0)
+  const deck = useRunDeck(run?.id ?? null, isLive(run) ? previewSteps(run?.id, count) : 0)
   const made = useMemo(() => (deck && run ? { run: run.id, deck } : null), [deck, run?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const target = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.document) ?? issue?.document ?? session.document
   const changed = docs.find(d => d.id === target && d.design)
@@ -117,10 +112,10 @@ export function useBuildingDeck(session: Session, steps: number, issue: Issue | 
     if (docs.some(d => d.id === id)) return null
     const project = session.project ?? issue?.project
     return {
-      deck, session, line: progress(deck), note: CUT_SHORT[state ?? ''],
+      deck, session, ...previewStatus(run, progress(deck)),
       doc: { id, kind: 'deck', title: deck.slides[0]?.title || 'New deck', owner: null, createdBy: 'legan', updatedBy: 'legan', updatedAt: new Date().toISOString(), ...(project && { project }), ...(session.issue && { issue: session.issue }) },
     }
-  }, [made, changed, state, docs, session, issue])
+  }, [made, changed, state, run, docs, session, issue])
   const title = building?.doc.title
   const listed = useMemo(() => (building && !docs.some(d => d.id === building.doc.id) ? [...docs, building.doc] : docs), [docs, building?.doc.id, title]) // eslint-disable-line react-hooks/exhaustive-deps
   return { building, docs: listed }

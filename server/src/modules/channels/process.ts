@@ -23,7 +23,7 @@ export function setLockWait(platform: Platform, waitMs: number): void {
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
+export type Notice = { again?: string; accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
 type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
@@ -191,20 +191,20 @@ export function createProcessor({ platform, conversation, records, stored, work,
     }, { tx })
   }
 
-  async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null): Promise<string | null> {
+  async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null, onlyRetry: boolean): Promise<string | null> {
     const fingerprint = fingerprintOf(m, addressed)
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
        where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null and outcome->>'stopped' is null
-         and received_at >= $6 and received_at <= $7
+         and received_at >= $6 and received_at <= $7 and (not $8 or outcome ? 'again')
        order by received_at desc limit 1`,
-      [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt],
+      [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt, onlyRetry],
     )
     const first = rows[0]?.work_item_id
     if (!first || !(await liveIssue(claim.accountId, first))) return null
     const latest = await work.latestForIssue(claim.accountId, first)
-    return latest?.state === 'waiting_input' ? null : first
+    return latest?.state === 'waiting_input' || (onlyRetry && latest?.state !== 'running' && latest?.state !== 'queued') ? null : first
   }
 
   async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {
@@ -267,16 +267,28 @@ export function createProcessor({ platform, conversation, records, stored, work,
     return act(tx)
   }, { work: 'placing a message', lockMs: lockWaits.get(platform) ?? LOCK_WAIT_MS })
 
+  async function answersMail(claim: InboundClaim, { asSent = '', attachments }: Message, since: string): Promise<boolean> {
+    const { rows } = await db.query<{ key: string }>(
+      `select s.key from channels_inbound i join channels_sends s on s.account_id = i.account_id and s.channel = i.channel and s.work_item_id = i.continues_item_id
+       where i.id = $1 and s.created_at >= $2 and i.payload#>'{parsed,inReplyTo}' ? (s.payload->>'messageId') order by s.created_at desc, s.key limit 1`, [claim.id, since])
+    const length = rows.length && !attachments.length ? await channels.of(claim.channel).adapter.answers?.({ accountId: claim.accountId, inboundId: claim.id, keys: rows.map(row => row.key), text: asSent }) : 0
+    return !!length && length === asSent.length
+  }
+
   return async function processClaim(claim: InboundClaim): Promise<void> {
     const { adapter } = channels.of(claim.channel)
-    const { message: m, notes } = await adapter.read(claim)
+    const prior = adapter.answers && claim.kind === 'reply' && claim.continuesItemId ? await work.newestOn(claim.accountId, claim.continuesItemId, claim.accountId) : null
+    const retry = prior?.state === 'stopped' && prior.chosen.length > 0 && new Date(prior.endedAt ?? prior.createdAt) <= claim.receivedAt
+    const { message, notes } = await adapter.read(claim)
+    const m = retry && (await answersMail(claim, message, prior.createdAt)) ? { ...message, origin: 'own' as const } : message
     const { chatId } = adapter.columns(m.thread)
     const continued = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
     if (claim.after && claim.continuesItemId && !continued) {
       await queue.finishInbound(claim, null)
       return
     }
-    const repeat = adapter.repeats === 'always' || m.attachments.length ? await repeatOf(claim, m, continued) : null
+    const regular = adapter.repeats === 'always' || m.attachments.length > 0
+    const repeat = regular || (continued && adapter.repliesByMessage) ? await repeatOf(claim, m, continued, !regular) : null
     if (repeat) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
@@ -285,8 +297,8 @@ export function createProcessor({ platform, conversation, records, stored, work,
       return
     }
     const { itemId, joined, instead, created, bare, quiet } = placed
-    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
+    const { run, busy, blockedBy, isPrivate, alone, again } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, ...(again && { again }), busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
     await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }

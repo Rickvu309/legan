@@ -763,6 +763,24 @@ legan_forget() {
   esac
 }
 
+legan_remaining() {
+  local folder="$LEGAN_HOME/$1" size='' usage
+  case "$folder" in /*) ;; *) folder="$PWD/$folder" ;; esac
+  if [ -L "$folder" ] || [ ! -d "$folder" ]; then return 0; fi
+  if [ -r "$folder" ] && [ -z "$(find "$folder" -mindepth 1 -maxdepth 1 -print 2>/dev/null | head -c 1 || true)" ]; then
+    if [ "$1" != work ]; then legan_drop_empty "$folder"; fi
+    return 0
+  fi
+  if usage=$(
+    exec 2>/dev/null
+    if command -v timeout >/dev/null; then timeout 2 du -sk "$folder"
+    else perl -e 'alarm 2; exec @ARGV' du -sk "$folder"; fi
+  ); then
+    size=$(printf '%s' "$usage" | awk 'NR==1 { n=$1; i=1; while(n>=1024 && i<4){n/=1024;i++} printf " (about %.1f %sB)", n, substr("KMGT",i,1) }')
+  fi
+  legan_say "$2 are still in $folder$size.$3 Delete that folder yourself when you no longer need them."
+}
+
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
   local hub=no sources=no linger=no theirs='' file
@@ -797,18 +815,11 @@ legan_uninstall() {
     ours) legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")" ;;
     theirs) legan_say "The services of your user account still run while you are logged out. That setting stays on, because other programs may need it. To turn it off, run: sudo loginctl disable-linger $(legan_quote "$(id -un)")" ;;
   esac
-  if [ -n "$(ls -A "$LEGAN_HOME/unsent" 2>/dev/null)" ]; then
-    legan_say "Answers that Legan couldn’t store are still in $LEGAN_HOME/unsent. Delete that folder yourself when you no longer need them."
-  else
-    legan_drop_empty "$LEGAN_HOME/unsent"
-  fi
-  if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
-    legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
-  else
-    legan_drop_empty "$LEGAN_HOME/tasks"
-    rmdir "$LEGAN_HOME" 2>/dev/null || true
-  fi
-  legan_say_left "$LEGAN_HOME" tasks unsent
+  legan_remaining work 'Build folders' ' They hold copies of your code and installed packages. Legan no longer cleans them up. Finished builds also have a branch in your repository.'
+  legan_remaining tasks 'Your task folders' ' They hold the files from your Legan work. Legan doesn’t delete them.'
+  legan_remaining unsent 'Answers that Legan couldn’t store' ' Legan no longer cleans them up.'
+  rmdir "$LEGAN_HOME" 2>/dev/null || true
+  legan_say_left "$LEGAN_HOME" tasks unsent work
   LEGAN_STEP='done'
 }
 

@@ -287,3 +287,14 @@ test('the export says that a pass waits, and that the agent ran it', () => {
   assert.match(row([ran('one', 'a', 'passed', 1)]) ?? '', /,Not confirmed,,,Agent,/)
   assert.match(row([ran('one', 'a', 'passed', 1), result('one', 'a', 'passed', 2, { confirms: 'one:a:1' })]) ?? '', /,Passed,,,Lan,/)
 })
+
+test('a result this page does not know never counts as passed: not for a case, a criterion or a run', () => {
+  const newer = 'newer_result' as TestStatus
+  const results = resultsOf([result('one', 'a', 'passed', 1), result('one', 'b', newer, 2)])
+  const [a, b] = [testCase('a'), testCase('b')]
+  const ended = run('one', ['a', 'b'], { completedAt: at(9) })
+  const counts = countsOf(ended, results)
+  assert.equal(countsAs(asRecorded(resultIn(results, 'one', 'b'))), 'untested')
+  assert.equal(coverageOf(b.criterion!, { id: 'r' }, [a, b], one => asRecorded(resultIn(results, 'one', one.id))).state, 'untested')
+  assert.deepEqual([counts.passed, counts.untested, runState(ended, counts)], [1, 1, 'ended'])
+})

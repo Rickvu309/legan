@@ -98,3 +98,38 @@ test('a text has a quote where a quote block starts, and typed quote marks are n
   for (const text of ['> **Prices**\n> Rice costs more.\n\nShorter', 'Look\n\n> **Prices**\n> Rice', '> **Prices**']) assert.equal(hasQuote(text), true, text)
   for (const text of ['', 'Shorter', '> a line I typed', 'Look\n> **Prices**']) assert.equal(hasQuote(text), false, text)
 })
+
+const reply = { session, run, requestId: 'req-9', documentId: null, message: 'Check it', machineId: 'mach-1' }
+const request = { requestId: 'req-9', sessionId: 'ses-1', issueId: 'ADV-1', projectId: null, documentId: null, message: 'Check it', agent: 'claude', model: 'sonnet', machineId: 'mach-1' }
+
+test('a reply names only the documents the person picked among its sources', () => {
+  const picks = { sources: ['outline', 'plan'], addedByHand: ['plan'] }
+  assert.deepEqual(followUpInput({ ...reply, ...picks }), { ...request, sources: ['outline', 'plan'], addedByHand: ['plan'] })
+})
+
+test('a follow-up leaves the open document and missing sources out of the person’s picks', () => {
+  const picks = { sources: ['outline', 'plan', 'voice'], addedByHand: ['outline', 'plan', 'copy'] }
+  assert.deepEqual(followUpInput({ ...reply, documentId: 'outline', ...picks }), { ...request, documentId: 'outline', sources: ['plan', 'voice'], addedByHand: ['plan'] })
+})
+
+test('an answer names each document picked for it once', () => {
+  const answer = { requestId: 'req-10', text: 'May', sources: ['outline', 'plan', 'plan'], addedByHand: ['plan', 'plan'] }
+  assert.deepEqual(answerInput(answer), { requestId: 'req-10', text: 'May', sources: ['outline', 'plan'], addedByHand: ['plan'] })
+})
+
+test('a reply with the same words can pick a document that is already on a waiting message', () => {
+  const first = { requestId: 'req-11', message: 'Check it', sources: ['outline', 'plan'] }
+  const next = { text: 'Check it', sources: ['plan'], addedByHand: ['plan'] }
+  assert.deepEqual(withReplyAdded(first, next, 'req-12'), { requestId: 'req-12', message: 'Check it', sources: ['outline', 'plan'], addedByHand: ['plan'] })
+})
+
+test('a follow-up and an answer with only page sources send just those sources with the message', () => {
+  const sources = ['outline', 'voice']
+  assert.deepEqual(followUpInput({ ...reply, sources }), { ...request, sources: ['outline', 'voice'] })
+  assert.deepEqual(answerInput({ requestId: 'req-13', text: 'May', sources }), { requestId: 'req-13', text: 'May', sources: ['outline', 'voice'] })
+})
+
+test('removing the last pick leaves just the page sources in the reply', () => {
+  const left = { sources: ['outline'], addedByHand: [] }
+  assert.deepEqual(followUpInput({ ...reply, ...left }), { ...request, sources: ['outline'] })
+})

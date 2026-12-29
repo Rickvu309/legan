@@ -35,7 +35,7 @@ export function usePicked(column: () => HTMLElement | null, layer: RefObject<HTM
         event.preventDefault()
         event.stopPropagation()
         giveBack(shown.current.range)
-      } else if (!inBar() && name === 'Tab' && !shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      } else if (!inBar() && !(event.target as Element).closest('[contenteditable=plaintext-only]') && name === 'Tab' && !shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault()
         first?.focus()
       }

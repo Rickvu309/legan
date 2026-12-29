@@ -8,7 +8,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
 import { askedText } from './kit/quote.ts'
 import { matchedLine, norm, plainLine } from './snippet.ts'
-import { findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
+import { WHOLE_KEY, findRecords, folded, tokens, wholeKey, type Finding, type FoundRecord } from './records.ts'
 type Entry = {
   type: string
   id: string
@@ -84,6 +84,7 @@ export const STATUS_TYPES = [
 ]
 const ISSUE_TYPE: Record<string, string> = { triage: 'unstarted', backlog: 'backlog', todo: 'unstarted', 'in-progress': 'started', 'in-review': 'started', done: 'completed', canceled: 'canceled' }
 const PROJECT_TYPE: Record<string, string> = { backlog: 'backlog', planned: 'unstarted', active: 'started', paused: 'started', completed: 'completed', canceled: 'canceled' }
+const PROJECT_DONE = ['completed', 'canceled']
 const reviewType = (status: string): string => (status === 'canceled' || status === 'discarded' ? 'canceled' : REVIEW_DONE.includes(status) ? 'completed' : 'started')
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -234,7 +235,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   }
   for (const p of wants('projects') ? state.projects : []) {
     out.push({
-      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
+      type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team, done: PROJECT_DONE.includes(p.status),
       statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id) ?? null, created: null,
       hay: [p.name, p.summary, teamName(p.team)],
     })
@@ -243,7 +244,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const people = firstById(initiatives.length ? state.people : [])
   for (const n of initiatives) {
     out.push({
-      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
+      type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name, done: PROJECT_DONE.includes(n.status),
       statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: n.creator ?? n.owner ?? null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
       hay: [n.name, (n.owner === 'legan' ? state.agent.name : people.get(n.owner)?.name) || ''],
     })
@@ -279,11 +280,16 @@ const recordEntry = (projects: ById<Project>, record: FoundRecord): Entry => ({
 export function searchAll(state: AppState, q: string, { found, type = 'all', done = true, filters = [], order = 'relevance' }: SearchOptions = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
+  const whole = wholeKey(q)
   const hits = []
   const projects = firstById(state.projects)
   for (const e of entries(state, type, projects)) {
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
+    if (e.type === 'issues' && whole(e.id)) {
+      hits.push({ ...e, match: undefined, score: WHOLE_KEY })
+      continue
+    }
     const hay = e.foldedHay ?? folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = folded(e.title + ' ' + (e.code || ''))

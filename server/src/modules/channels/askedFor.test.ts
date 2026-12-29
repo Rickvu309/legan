@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AccountId, Queryable } from '../../platform/index.ts'
+import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
+import { ALBUM_QUIET_MS } from './queue.ts'
 import { ASK_LIMITS, askedFor } from './store.ts'
-import { account, setup } from './testing/support.ts'
+import { an, onTelegram } from './testing/chatting.ts'
+import { untilWaiting } from './testing/holding.ts'
+import { account, postUpdate, privateMessage, setup } from './testing/support.ts'
 
 const ISSUE = 'ISS-1'
 const OWN = 'run_own'
@@ -103,3 +106,51 @@ for (const place of [400, 401]) {
     assert.deepEqual((await askedFor(db, accountId, { id: OWN, issueId: ISSUE })).map(({ runs }) => runs), [['run_a']])
   })
 }
+
+for (const first of ['the joining', 'the work'] as const) test(`a part of an album that joins at the moment the first part gets its work counts for that work, with ${first} first`, async t => {
+  const s = await setup(t)
+  const { db, clock } = s.platform
+  const accountId = account()
+  await onTelegram(s, accountId)
+  for (const caption of ['Review both', 'Send a PDF']) await postUpdate(s, privateMessage(an, { media_group_id: 'g', caption, document: { file_id: caption, file_unique_id: caption, file_name: 'lease.docx', file_size: 19 } }))
+  clock.advance(ALBUM_QUIET_MS + 1)
+  const { rows: parts } = await db.query<{ id: string }>('select id from channels_inbound where account_id = $1 and album is not null order by seq', [accountId])
+  assert.equal(parts.length, 2)
+  const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const held = async () => {
+    reached.resolve()
+    await go.promise
+  }
+  const getsWork = (then: () => Promise<void> = async () => {}) => db.tx(async tx => {
+    await tx.query('insert into channels_runs (run_id, account_id, work_item_id, inbound_id, created_at) values ($1, $2, $3, $4, now())', [OWN, accountId, ISSUE, parts[0]?.id])
+    await tx.query('update channels_inbound set run_id = $1 where id = $2', [OWN, parts[0]?.id])
+    await then()
+  })
+  if (first === 'the joining') {
+    const tx = db.tx.bind(db)
+    const paused = t.mock.method(db, 'tx', <T>(fn: (inside: Tx) => Promise<T>): Promise<T> => tx(inside => fn({
+      ...inside,
+      async query<R extends Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const result = await inside.query<R>(sql, params)
+        if (sql.includes('set joined_to = $1')) await held()
+        return result
+      },
+    })))
+    const claimed = s.handle.claimNextInbound()
+    await reached.promise
+    paused.mock.restore()
+    const work = getsWork()
+    await untilWaiting({ db }, 1)
+    go.resolve()
+    assert.equal((await claimed)?.album.length, 1)
+    await work
+  } else {
+    const work = getsWork(held)
+    await reached.promise
+    assert.equal(await s.handle.claimNextInbound(), null)
+    go.resolve()
+    await work
+    assert.equal((await s.handle.claimNextInbound())?.album.length, 1)
+  }
+  assert.deepEqual((await askedFor(db, accountId, { id: OWN, issueId: ISSUE })).map(({ payload, runs }) => [JSON.stringify(payload).includes('Send a PDF'), runs]), [[true, [OWN]]])
+})

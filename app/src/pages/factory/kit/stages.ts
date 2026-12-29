@@ -1,4 +1,6 @@
-import type { WorkOrderStage } from '../../../../../shared/index.ts'
+import { HELD, holdOf } from '../attempts/held.ts'
+import { byId } from './byId.ts'
+import type { AgentRun, WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import type { Tone } from '../../../design-system/index.ts'
 
 export const STAGE_GROUPS = ['Needs you', 'Working', 'Ready', 'Draft', 'Delivered', 'Canceled'] as const
@@ -28,6 +30,14 @@ const STAGES: Record<WorkOrderStage, StageFacts> = {
 
 export const ALL_STAGES = Object.keys(STAGES) as WorkOrderStage[]
 
-export const factsOf = (stage: WorkOrderStage): StageFacts => STAGES[stage]
+const UNKNOWN: StageFacts = { words: 'Other', group: 'Working', tone: 'neutral', is: ['reviewLocked', 'cannotCancel'] }
 
-export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => STAGES[stage].is.includes(trait)
+export const factsOf = (stage: WorkOrderStage): StageFacts => STAGES[stage] ?? UNKNOWN
+
+export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => factsOf(stage).is.includes(trait)
+
+export function heldLabel(order: WorkOrder, { workAttempts, agentRuns }: { workAttempts?: WorkAttempt[] | undefined; agentRuns?: AgentRun[] | undefined }): string | null {
+  if (order.stage !== 'queued' || !order.latestAttempt || !workAttempts || !agentRuns) return null
+  const attempt = byId(workAttempts).get(order.latestAttempt)
+  return attempt && holdOf(attempt, byId(agentRuns).get(attempt.run)) ? HELD : null
+}

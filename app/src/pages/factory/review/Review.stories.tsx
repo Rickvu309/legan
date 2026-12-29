@@ -435,6 +435,28 @@ export const ChangeIsKept: Story = {
   },
 }
 
+export const CodeInAChange: Story = {
+  ...story(clean),
+  name: 'Escape leaves a code block in the new text, and a second Escape closes the editor',
+  play: async ({ canvasElement }) => {
+    const { c, spec } = await openChange(canvasElement)
+    await spec.findByRole('textbox', { name: /^Why/ })
+    const line = (await c.findByRole('region', { name: 'Change REQ-1' })).querySelector<HTMLElement>('.fac-body .ws-b')!
+    line.focus()
+    getSelection()!.selectAllChildren(line)
+    getSelection()!.collapseToEnd()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard('```')
+    const code = await spec.findByRole('textbox', { name: 'Code' })
+    await waitFor(() => expect(code).toHaveFocus())
+    await userEvent.keyboard('pay{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(c.getByRole('region', { name: 'Change REQ-1' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('region', { name: 'Change REQ-1' })).toBeNull())
+  },
+}
+
 export const OneNewText: Story = {
   ...story(clean),
   name: 'A second new text says it takes the first one’s place',
@@ -463,5 +485,28 @@ export const Accepted: Story = {
     await expect(within(c.getByRole('region', { name: 'Earlier reviews' })).getByText('What changed in attempt 2')).toBeInTheDocument()
     await userEvent.click(decision.getByRole('button', { name: 'Request changes' }))
     await expect(await decision.findByRole('textbox', { name: 'What should change?' })).toBeVisible()
+  },
+}
+
+export const Replaced: Story = {
+  ...page('/work-order/WO-7/review', {
+    beforeEach: online,
+    setup: () => `${showReview({
+      attempts: [attempt(1, { evidence: textOnly(), review: 'rvw-1' }), attempt(2, { state: 'failed', evidence: null, summary: null })], reviews: [review(1, 'accepted')], order: { stage: 'failed' },
+    })}?attempt=1`,
+  }),
+  name: 'An acceptance that a later build replaced, the page of the next story',
+}
+
+export const ReplacedNarrow: Story = {
+  ...inFrame('pages-factory-review--replaced', 360, 'Review at 360 px'),
+  name: 'When you accepted an attempt can be read whole at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-review--replaced', found => found.querySelector('.fac-rv-decided-head b'))
+    const bar = doc.querySelector('.fac-rv-bar')!
+    const said = bar.querySelector('.fac-rv-decided-head b')!
+    await expect(said).toHaveTextContent(/^You accepted this attempt before it was built again, .*\d/)
+    await expect(said.getBoundingClientRect().right).toBeLessThanOrEqual(bar.getBoundingClientRect().right)
+    await expect(bar.scrollWidth, 'the bar doesn’t scroll sideways').toBeLessThanOrEqual(bar.clientWidth)
   },
 }

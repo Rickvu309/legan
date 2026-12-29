@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
 import { MAX_FILE } from '../files/files.ts'
 import { followText } from '../files/followText.ts'
@@ -19,7 +19,7 @@ type Uploads = {
 
 type UploadedRef = { id: string; name?: string; size?: number; text?: { status?: string; lineCount?: number | null; truncated?: boolean; damaged?: true } }
 
-type Refusal = { name?: string; code?: string; message?: string } | null | undefined
+type Refusal = { name?: string; code?: string; message?: string; wordless?: boolean } | null | undefined
 
 const TOO_LARGE = `It’s larger than ${MAX_FILE.size}.`
 
@@ -76,7 +76,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
         },
         (failure: unknown) => {
           const error = failure as Refusal
-          return error?.name !== 'AbortError' && change(key, { state: 'failed', error: REFUSED[error?.code as string] ?? error?.message ?? 'The upload failed.' })
+          return error?.name !== 'AbortError' && change(key, { state: 'failed', error: REFUSED[error?.code as string] ?? ((!error?.wordless && error?.message) || 'The upload failed.') })
         },
       ).finally(() => stops.current.delete(key))
     }
@@ -92,6 +92,6 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
     remove,
     clear: () => setFiles(() => []),
     uploading: files.some(f => f.state === 'uploading'),
-    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated!, ...(f.damaged && { damaged: true }) })),
+    ready: useMemo(() => files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated!, ...(f.damaged && { damaged: true }) })), [files]),
   }
 }

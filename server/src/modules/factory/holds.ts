@@ -31,11 +31,11 @@ function timesOf(endedAt: Date, resetsAt: string | null | undefined): Times {
 
 const waitsFor = ({ freed, start_at }: Pick<Held, 'freed' | 'start_at'>): WorkHold['waits'] => (freed ? 'trial' : start_at ? 'reset' : 'go_on')
 
-function sentence(hold: Pick<Held, 'freed' | 'start_at'>): string {
+function sentence(hold: Times & Pick<Held, 'freed'>): string {
   const waits = waitsFor(hold)
   if (waits === 'trial') return 'One build goes first, to see if the account has room again.'
   if (waits === 'reset') return 'Waiting for the account’s limit to reset.'
-  return 'The account’s limit was reached. Select Go on to start.'
+  return `The account’s limit was reached${hold.resets_at ? '' : ', and Legan doesn’t know when it ends'}. Select Go on to start.`
 }
 
 const showedRoom = ({ state, reason, tokens }: RunView): boolean => state === 'done' || state === 'waiting_input' || (state === 'failed' && reason !== 'plan_limit' && !!tokens?.length)

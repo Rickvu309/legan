@@ -7,6 +7,7 @@ import { DUE } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
+import { orderIn, setupPresses } from './testing/presses.ts'
 import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
@@ -314,6 +315,7 @@ test('when the computer was removed, the work order says so once and the asking 
   t.clock.advance(30 * MINUTE)
   await t.round()
   assert.deepEqual([(await t.delivery())?.unseen?.reason, await t.minutesLeft(), await t.quiet()], ['machine_revoked', null, []])
+  assert.equal((await t.refresh((await t.delivery())!.id, 'after-removal')).status, 409)
 })
 
 test('one round asks at most three for an account, the oldest first, and a sleeping computer holds back no other', async t => {
@@ -461,4 +463,18 @@ test('odd text in a computer’s answer is stored whole, also when the answer co
   assert.deepEqual([unseen?.reason, unseen?.error], ['delivery_failed', `It said ${kept}.`])
   await t.answer(await t.next(), { state: 'merged', title })
   assert.deepEqual([(await t.delivery())?.pullRequest?.state, (await t.delivery())?.unseen], ['merged', undefined])
+})
+
+test('after 14 days Check GitHub starts the next work order when the pull request is merged', async () => {
+  const s = await setupPresses()
+  const delivery = await s.open()
+  const next = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([next])).body.press.waiting, [next])
+  s.platform.clock.advance(14 * 24 * 60 * MINUTE)
+  await s.desk.claim()
+  await s.askGitHub()
+  assert.deepEqual(await s.desk.claim(), [])
+  assert.equal(await s.stage(next), 'ready')
+  await s.see(delivery, 'merged')
+  assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
 })

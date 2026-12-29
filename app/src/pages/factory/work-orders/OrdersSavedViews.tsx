@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Field, FormDialog, IconButton, Input, Menu, openDialog, toast, usePopover } from '../../../design-system/index.ts'
+import { Button, Field, FormDialog, IconButton, Input, Menu, openDialog, toast, Tooltip, useCut, usePopover } from '../../../design-system/index.ts'
 import type { MenuItem } from './menus.tsx'
 import type { OrdersView } from './view.ts'
 import './orders-icons.ts'
@@ -22,6 +22,7 @@ const askName = (props: Omit<NameProps, 'onClose'>) => { openDialog(close => <Na
 export function OrdersSavedViews({ views, narrow }: { views: OrdersView; narrow: boolean }) {
   const { open, ref, anchor, toggle, close } = usePopover<HTMLButtonElement>()
   const { saved, using, changed } = views
+  const [nameRef, cut] = useCut<HTMLSpanElement>()
   const save = () => askName({ title: 'Save view', submit: 'Save view', name: '', onSave: name => { views.save(name); toast('View saved') } })
   const items: MenuItem[] = [
     ...saved.map(one => ({ id: one.id, label: one.name, searchText: one.name, icon: 'woBookmark', radio: true, checked: one.id === using?.id, onSelect: () => views.open(one.id) })),
@@ -42,7 +43,9 @@ export function OrdersSavedViews({ views, narrow }: { views: OrdersView; narrow:
     <>
       {using && !narrow ? (
         <span className="ob-view">
-          <Button {...shared} icon="woBookmark" aria-label={name}><span className="ob-view-name">{using.name}</span>{changed && <span className="ob-changed" />}</Button>
+          <Tooltip label={cut && !open ? using.name : ''}>
+            <Button {...shared} icon="woBookmark" aria-label={name}><span ref={nameRef} className="ob-view-name">{using.name}</span>{changed && <span className="ob-changed" />}</Button>
+          </Tooltip>
           <IconButton size="sm" icon="close" label="Stop using this view" onClick={() => views.open(null)} />
         </span>
       ) : (

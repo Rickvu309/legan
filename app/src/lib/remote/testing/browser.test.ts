@@ -153,6 +153,8 @@ class Device {
 }
 
 export class Browser {
+  keepsNothingAt: string | null = null
+  opening?: string
   private devices = new Map<string, Device>()
   at(origin: string): Device {
     if (!this.devices.has(origin)) this.devices.set(origin, new Device())
@@ -268,7 +270,7 @@ export class Browser {
     if (!this.cookie || this.over) return { status: 401, body: {} }
     if (page.account && page.account !== this.account) return path === '/auth/sign-out' ? { status: 409, body: { error: { code: 'another_account' } } } : { status: 401, body: {} }
     page.account = this.account
-    if (path === '/auth/session') return { status: 200, body: { account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' } } }
+    if (path === '/auth/session') return { status: 200, body: { account: { id: this.account, email: 'linh@example.com' }, workspace: { slug: 'linh-law', name: 'Linh Law' }, ...(this.opening !== undefined && { signIn: this.opening }) } }
     if (path === '/auth/sign-out') {
       this.overSince = this.clock.now
       if (page.pressedAt < this.signedInAt) this.endedNew.push(page.id)
@@ -389,7 +391,7 @@ export class Page {
     const RealDate = globalThis.Date
     const window: Json = {
       ...listen,
-      localStorage,
+      localStorage: browser.keepsNothingAt === origin ? null : localStorage,
       setTimeout, clearTimeout, setInterval, clearInterval: clearTimeout,
       Date: class extends RealDate { static override now() { return 1_800_000_000_000 + clock.now } },
       console: { ...console, warn() {} },
@@ -401,7 +403,7 @@ export class Page {
       HTMLElement: Field,
       FocusEvent: class {},
       AbortSignal: { timeout: (ms: number) => { const control = new AbortController(); setTimeout(() => control.abort(new Error('timeout')), ms); return control.signal } },
-      indexedDB: this.database(),
+      indexedDB: browser.keepsNothingAt === origin ? null : this.database(),
       fetch: (url: string, init: RequestInit = {}) => this.fetch(url, init),
       EventSource: class {
         private on = new Map<string, (event: { data: string }) => void>()
@@ -511,7 +513,7 @@ export class Page {
     }
     if (this.kind === 'hub') {
       const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
-      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
+      this.hub = leaveHub({ account: ACCOUNT, signIn: this.browser.opening, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
       this.hub.warm()
       this.started = true
       return

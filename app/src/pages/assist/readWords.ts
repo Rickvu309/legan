@@ -21,7 +21,7 @@ export function readLine(run: Pick<SessionRun, 'read' | 'state'> | null | undefi
   const read = run?.read
   if (!read || !ANSWERED.has(run.state)) return null
   const name = nameOf(read.repository)
-  if (read.reason) return `Answered without the code. ${WHY[read.reason](name, read.computer ? `“${read.computer}”` : 'another computer')}`
+  if (read.reason) return ['Answered without the code.', WHY[read.reason]?.(name, read.computer ? `“${read.computer}”` : 'another computer')].filter(Boolean).join(' ')
   if (!read.commit) return null
   const from = `Could read ${name} at ${read.commit.slice(0, 7)}.`
   if (!read.leftOut) return from

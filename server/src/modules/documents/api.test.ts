@@ -626,7 +626,8 @@ test('a document Legan makes gets the visibility a person’s new document would
     { mutationId: 'tm-1', collection: 'teams', id: 'mkt', op: 'put', data: { name: 'Marketing', joined: true } },
     { mutationId: 'tm-2', collection: 'teams', id: 'old', op: 'put', data: { name: 'Old team', joined: true, archived: true } },
     { mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Quý 1', team: 'mkt' } },
-    { mutationId: 'p-2', collection: 'projects', id: 'prj-2', op: 'put', data: { name: 'Không nhóm' } },
+    { mutationId: 'p-2', collection: 'projects', id: 'prj-2', op: 'put', data: { name: 'Không nhóm', members: [] } },
+    { mutationId: 'p-3', collection: 'projects', id: 'prj-3', op: 'put', data: { name: 'Không nhóm' } },
     { mutationId: 'i-1', collection: 'issues', id: 'MKT-30', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
     { mutationId: 'i-2', collection: 'issues', id: 'ME-1', op: 'put', data: { title: 'Ghi chú riêng', assignee: 'mv' } },
   ])
@@ -639,7 +640,8 @@ test('a document Legan makes gets the visibility a person’s new document would
 
   assert.deepEqual([(await made({}))['visibility'], (await made({}))['draft']], [undefined, false])
   assert.equal((await made({ projectId: 'prj-1' }))['visibility'], 'Marketing')
-  assert.equal((await made({ projectId: 'prj-2' }))['visibility'], 'Restricted')
+  assert.equal((await made({ projectId: 'prj-2' }))['visibility'], 'Không nhóm')
+  assert.equal((await made({ projectId: 'prj-3' }))['visibility'], 'Restricted')
   assert.equal((await made({ issueId: 'MKT-30' }))['visibility'], 'Marketing')
   const mine = await made({ issueId: 'ME-1' })
   assert.deepEqual([mine['visibility'], mine['owner']], ['Only you', 'mv'])

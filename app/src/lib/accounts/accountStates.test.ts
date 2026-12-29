@@ -136,8 +136,8 @@ test('a refusal says what happened, where, and what to do, never a code', () => 
   assert.match(accountRefusal.connect({ code: 'account_moved', message: 'x' }, 'Studio Mac'), /sign-in on Studio Mac changed/)
   assert.match(accountRefusal.connect({ code: 'computer_offline', message: 'x' }, 'Studio Mac'), /Studio Mac is offline\. Wake it/)
   assert.match(accountRefusal.connect({ code: 'network', network: true }, 'Studio Mac'), /can’t be reached/)
-  assert.equal(accountRefusal.connect({ code: 'http_500', message: 'http_500' }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
-  assert.equal(accountRefusal.disconnect({ code: 'http_500', message: 'http_500' }), 'Legan couldn’t disconnect this account. Try again.')
+  assert.equal(accountRefusal.connect({ code: 'http_500', message: 'The shared sentence.', wordless: true }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
+  assert.equal(accountRefusal.disconnect({ code: 'http_500', message: 'The shared sentence.', wordless: true }), 'Legan couldn’t disconnect this account. Try again.')
 })
 
 const LAPTOP: Computer = { id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T03:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
@@ -248,4 +248,57 @@ test('an account that is signed out says that its program can work without it, w
     assert.equal(lines(state, 'the hub on Desktop'), 'Claude Code can use the hub on Desktop, and needs no sign-in for it. To use this account again, sign in on Studio Mac.')
     assert.equal(lines(state, null), 'Sign in again on Studio Mac. Legan never asks for the password here.')
   }
+})
+
+test('a sign-in of Grok Build is named, asks to sign in again, and promises no plan', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const there = { ...computer, agents: [...computer.agents, grok] }
+  const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' }
+  const seen = (state: AgentAccountState) => accountView(there, 'grok', { ...own, state })
+  assert.deepEqual([seen('ready').state, seen('ready').lines], ['Connected', ['grok.com account']])
+  assert.deepEqual([seen('expired').help, seen('expired').lines], ['sign_in', ['grok.com account', 'Sign in again on Studio Mac. Legan never asks for the password here.']])
+  assert.equal(sourcesOf([there], [own])[0]!.price, 'Legan can’t see whether it costs money per use.')
+})
+
+test('an agent whose sign-in was not checked is not said to have no account', () => {
+  const agents = [...computer.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, problem: 'unchecked' }]
+  const { state, tone, help, lines } = accountView({ ...computer, agents }, 'grok', null)
+  assert.deepEqual([state, tone, help, lines], ['Not checked yet', 'neutral', null, []])
+})
+
+test('a computer where no agent works names two agents, or any agent once it looks for Grok Build', () => {
+  const line = (agents: Computer['agents']) => noAccountView({ ...computer, agents }, BOTH).line
+  assert.equal(line([]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
+  assert.equal(line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get an agent working on Studio Mac, then sign in there.')
+})
+
+test('a sign-in that doesn’t say which account it is can’t be used, and an API key says why', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const there = { ...computer, agents: [...computer.agents, grok] }
+  const own: AgentAccount = { ...account, agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', state: 'unknown' }
+  const key: AgentAccount = { ...own, method: 'api_key', label: 'API key' }
+  const why = 'Legan uses Grok Build only with a grok.com account for now.'
+  const seen = (one: AgentAccount, on: Partial<Computer> = {}) => { const { state, help, lines } = accountView({ ...there, ...on }, one.agent, one); return [state, help, lines] }
+  assert.deepEqual(seen(key), ['Can’t be used', 'sign_in', ['API key', why]])
+  assert.deepEqual(seen(own), ['Can’t be used', 'sign_in', ['grok.com account', 'Grok Build on Studio Mac doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.']])
+  for (const state of ['changed', 'ready', 'expired', 'disconnected'] as const) assert.deepEqual(seen({ ...key, state }), seen(key), state)
+  for (const state of ['changed', 'disconnected'] as const) assert.notEqual(accountView(there, 'grok', { ...key, state }).action, 'connect', state)
+  assert.equal(seen({ ...own, method: 'unread', label: 'Account Legan can’t read' })[0], 'Can’t be used')
+  for (const one of [key, own]) assert.equal(seen(one, { status: 'offline' })[0], 'Computer is offline')
+  assert.equal(seen(own, { agents: [{ ...grok, problem: 'unchecked' }] })[0], 'Not checked yet')
+  assert.equal(seen({ ...account, state: 'unknown' })[0], 'Not checked yet')
+  const [source] = sourcesOf([there], [key])
+  assert.deepEqual([source!.state, source!.takesWork, source!.lines.includes(why)], ['Can’t be used', false, true])
+  const { state, note } = installedView(there, 'grok', key, { builds: false, buildsHere: false })
+  assert.deepEqual([state, note], ['Installed', 'Version 1.0.121. Legan can’t use its sign-in. See Accounts, below.'])
+})
+
+test('an account of Claude Code or Codex that Legan can’t check says so, whatever its program reports', () => {
+  for (const agent of ['claude', 'codex'] as const) for (const problem of ['missing', 'outdated', 'sandbox', 'own_folder', undefined]) {
+    const agents = [{ id: agent, name: agent, version: '2.1.347', model: null, ...(problem && { problem }) }]
+    const { state, tone, help } = accountView({ ...computer, agents }, agent, { ...account, agent, state: 'unknown' })
+    assert.deepEqual([state, tone, help], ['Not checked yet', 'neutral', null], `${agent} ${problem}`)
+  }
+  const [grok, old] = [{ id: 'grok', name: 'Grok Build', version: '1.0.99', model: null }, { problem: 'outdated' }]
+  assert.equal(accountView({ ...computer, agents: [{ ...grok, ...old }] }, 'grok', { ...account, agent: 'grok', method: 'grok.com', state: 'unknown' }).state, 'Needs an update')
 })

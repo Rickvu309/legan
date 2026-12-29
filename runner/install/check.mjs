@@ -115,6 +115,17 @@ function showLogins() {
   }
 }
 
+export function skippedOrFailed({ status, signal, stdout }, source, least = 1) {
+  const wanted = source.match(/^test\(/gm)?.length ?? 0
+  const said = stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
+  const passed = said.filter(line => line.startsWith('ok ') && !/ # (?:SKIP|TODO)\b/i.test(line))
+  const problems = said.filter(line => !passed.includes(line))
+  if (status !== 0) problems.push(`it ended with ${status ?? signal}`)
+  if (passed.length !== wanted) problems.push(`${passed.length} of ${wanted} tests passed`)
+  if (wanted < least) problems.push(`the file holds ${wanted} tests, and this check expects ${least}`)
+  return { problems, passed: passed.length }
+}
+
 export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env })
   console.log(stdout + stderr)
@@ -399,6 +410,8 @@ async function main() {
       for (const name of ['list.json', 'run-a1B2c3/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
       mkdirSync(join(legan, 'hub-sessions/1-0123456789abcdef'), { recursive: true })
       for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
+      mkdirSync(join(legan, 'work'), { recursive: true })
+      writeFileSync(join(legan, 'work', 'sample'), 'saved')
       mkdirSync(join(legan, 'unsent'))
       writeFileSync(join(legan, 'unsent/run_1.txt'), 'made-up')
       const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
@@ -406,8 +419,10 @@ async function main() {
       assert.equal(result.status, 0, result.output)
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
       assert.match(result.output, /Legan is removed from this computer/)
-      assert.match(result.output, /Answers that Legan couldn’t store are still in .*unsent\./)
+      assert.match(result.output, /Answers that Legan couldn’t store are still in .*unsent \(about .+\)\./)
       assert.match(result.output, /Your task folders are still in .*tasks/)
+      assert.match(result.output, /Build folders are still in .*work \(about .+\).*Legan no longer cleans/)
+      assert.equal(readFileSync(join(legan, 'work', 'sample'), 'utf8'), 'saved')
       assert.match(result.output, /The hub on this computer is gone too/)
       assert.match(result.output, /The AI addresses on this computer are gone too, with their keys/)
       if (login) {
@@ -415,7 +430,7 @@ async function main() {
         assert.equal(userState('Linger'), 'yes')
       }
       assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
-      assert.deepEqual(readdirSync(legan).sort(), ['tasks', 'unsent'])
+      assert.deepEqual(readdirSync(legan).sort(), ['tasks', 'unsent', 'work'])
       assert.equal(readFileSync(join(legan, 'unsent/run_1.txt'), 'utf8'), 'made-up')
       rmSync(join(legan, 'unsent/run_1.txt'))
       const elsewhere = join(work, 'elsewhere')
@@ -425,7 +440,7 @@ async function main() {
       const linked = await run('bash', [join(work, 'dist-2/install.sh'), '--uninstall'], { ...env, LEGAN_HOME: legan })
       assert.equal(linked.status, 0, linked.output)
       assert.doesNotMatch(linked.output, /AI addresses/)
-      assert.deepEqual([readdirSync(legan).sort(), readdirSync(elsewhere)], [['sources', 'tasks'], ['list.json']], 'a link to another place stays, with what is there')
+      assert.deepEqual([readdirSync(legan).sort(), readdirSync(elsewhere)], [['sources', 'tasks', 'work'], ['list.json']], 'a link to another place stays, with what is there')
       rmSync(join(legan, 'sources'))
       assert.equal(serviceState(home, 'hub'), 'absent')
       assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
@@ -536,13 +551,23 @@ async function main() {
         assert.equal(readFileSync(join(folder, 'users'), 'utf8'), readFileSync('/etc/passwd', 'utf8'))
         console.log(`Tested with the sandbox on: a command sees ${names.length} names in /etc`)
       })
+      const inSandbox = (name, least) => {
+        const file = join(import.meta.dirname, '../test', name)
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' })
+        const { problems, passed } = skippedOrFailed(check, readFileSync(file, 'utf8'), least)
+        if (problems.length) console.log(check.stdout + check.stderr)
+        assert.deepEqual(problems, [])
+        return passed
+      }
       await step('the commands of a test run stay inside their own copy', async () => {
-        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/tests-sandbox.test.mjs')], { encoding: 'utf8' })
-        const wanted = ['a command that an agent chose reads no private file, writes nowhere else, and still tests its own copy', 'a test case that talks the agent into reading outside its copy never ends as passed']
-        const said = check.stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
-        const passed = said.filter(line => line.startsWith('ok ') && !line.includes('# SKIP')).map(line => line.replace(/^ok \d+ - /, ''))
-        assert.deepEqual({ ended: check.status ?? check.signal, missing: wanted.filter(name => !passed.includes(name)), others: said.length - passed.length }, { ended: 0, missing: [], others: 0 })
-        console.log(`Tested with the sandbox on, the commands of a test run: ${passed.length} of ${wanted.length} tests passed, ${said.length - passed.length} skipped`)
+        console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox.test.mjs', 2)} tests passed, 0 skipped`)
+      })
+      if (process.platform === 'linux' && existsSync(join(import.meta.dirname, '../grok-wall.mjs'))) await step('Grok Build stays inside its wall', async () => {
+        console.log(`Tested with the sandbox on, the wall of Grok Build: ${inSandbox('grok-wall.test.mjs', 23)} tests passed, 0 skipped`)
+      })
+      group = 'build'
+      await step("a build works when Legan's folder is reached through a link", async () => {
+        console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox.test.mjs', 4)} tests passed, 0 skipped`)
       })
     }
 

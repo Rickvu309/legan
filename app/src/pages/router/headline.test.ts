@@ -43,3 +43,23 @@ test('a hub that doesn’t answer is named beside a teammate’s hub that work c
   assert.deepEqual(says([HUB], [LAPTOP, HOME, DESKTOP], [], [use]), [LOST[0], `${LOST[1]} Work can also go through Mira’s hub once you choose it in What goes where.`])
   assert.deepEqual(says([HUB], [LAPTOP, HOME, DESKTOP], [], [{ ...use, state: 'silent' }]), LOST)
 })
+
+test('a sign-in with an account that ended asks to sign in, and only a key asks to be replaced', () => {
+  const ended = (agent: AgentAccount['agent'], method: string) => says([], [LAPTOP], [{ ...CLAUDE, agent, method, state: 'expired' }])[0]
+  assert.deepEqual([ended('claude', 'claude.ai'), ended('codex', 'chatgpt'), ended('grok', 'grok.com')], ['Sign in on Laptop', 'Sign in on Laptop', 'Sign in on Laptop'])
+  assert.deepEqual([ended('claude', 'api_key'), ended('codex', 'apikey')], ['Replace a key for Claude Code', 'Replace a key for Codex'])
+})
+
+test('the heading says nothing about a sign-in that Legan can’t use, whatever its state', () => {
+  const laptop = { ...LAPTOP, agents: [...LAPTOP.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }
+  const own: AgentAccount = { ...CLAUDE, id: 'g', agent: 'grok', method: 'grok.com' }
+  const without = says([], [laptop])
+  assert.equal(without[0], 'Sign in on Laptop')
+  for (const state of ['unknown', 'changed', 'expired', 'ready', 'disconnected', 'signed_out'] as const) assert.deepEqual(says([], [laptop], [{ ...own, method: 'api_key', state }]), without, state)
+  assert.deepEqual(says([], [laptop], [{ ...own, state: 'unknown' }]), without)
+  assert.equal(says([], [laptop], [{ ...own, state: 'changed' }])[0], 'Check your new sign-in')
+  for (const agent of ['claude', 'codex'] as const) {
+    const heading = (state: AgentAccount['state']) => says([], [laptop], [{ ...own, agent, method: 'api_key', state }])[0]
+    assert.deepEqual([heading('changed'), heading('expired')], ['Check your new sign-in', `Replace a key for ${agent === 'claude' ? 'Claude Code' : 'Codex'}`])
+  }
+})

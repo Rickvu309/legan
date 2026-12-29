@@ -41,7 +41,10 @@ export const putBack = (sessions: AgentSession[], before: Marks): AgentSession[]
   return mark && one.seenAt === mark.set ? { ...one, seenAt: mark.was } : one
 })
 
-export function todayGroups(needs: readonly Need[], issues: readonly Dated[]): TodayGroup[] {
+const KNOWN: ReadonlySet<NeedReason> = new Set([...GROUPS.map(one => one.reason), 'working'])
+
+export function todayGroups(all: readonly Need[], issues: readonly Dated[]): TodayGroup[] {
+  const needs = all.map((one): Need => KNOWN.has(one.reason) ? one : { ...one, reason: 'waiting' })
   const days = new Map(issues.map(one => [one.id, one.dueDate]))
   const due = new Map(needs.flatMap(one => one.reason === 'due' && one.issue ? [[one.issue, days.get(one.issue) ?? one.since.slice(0, 10)] as const] : []))
   const told = new Set(needs.flatMap(one => one.reason !== 'due' && one.reason !== 'working' && one.issue ? [one.issue] : []))

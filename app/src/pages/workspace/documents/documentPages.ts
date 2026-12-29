@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react'
 import type { Block, Doc, PictureBlock } from '../../../../../shared/index.ts'
 import { documentLanguage } from './documentLanguage.ts'
-import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
+import { chartInLanguage, columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { GRID_INSET, letterhead } from './letterhead.ts'
 import type { Grid } from './letterhead.ts'
 import { layoutOf, pageLook, pageSetup, px } from './pageLook.ts'
@@ -11,7 +12,7 @@ import { cellsOf } from './tableCells.ts'
 import type { Run } from './richText.ts'
 import { boxOf } from './pictures.ts'
 
-const TEXT_TYPES: ReadonlySet<string> = new Set(['title', 'p', 'quote', 'callout', 'code', 'table'])
+const TEXT_TYPES: ReadonlySet<string> = new Set(['title', 'p', 'quote', 'callout', 'code'])
 export type TextContent = { id: string; type: TextType; text?: string; html?: string; mark?: string; runs?: Run[]; by?: string; after?: number; rule?: boolean; stays?: boolean }
 export type TableContent = { id: string; type: 'table'; rows: string[][]; cellHtml?: (string | null)[][]; text?: string; html?: string; runs?: Run[]; by?: string }
 export type PictureContent = PictureBlock & { text?: undefined; html?: undefined; runs?: undefined }
@@ -48,7 +49,7 @@ function linkedTitles(body: Block[], type: 'doc' | 'issue', items: Named[]) {
   return titles
 }
 
-export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, issues, documents }: { workspace: { name: string }; issues: Named[]; documents: Named[] }) {
+export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, issues, documents }: { workspace: { name: string }; issues: Named[]; documents: Named[] }, language: DocumentLanguage = documentLanguage(doc)) {
   let n = 0
   let docTitles: Map<string, string> | undefined, issueTitles: Map<string, string> | undefined
   const body = doc.body || []
@@ -64,6 +65,7 @@ export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, i
       return { ...b, type: 'p', text: [b.ref, issueTitles.get(b.ref)].filter(Boolean).join(' ') }
     }
     if (b.type === 'picture') return b
+    if (b.type === 'table') return chartInLanguage(b, language)
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
     if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
     return TEXT_TYPES.has(b.type) ? b as ContentBlock : { ...b, type: 'p' }
@@ -119,7 +121,8 @@ export function filePages(doc: Printed, state: Names, template: LookTemplate | n
   const untitled = withoutTitle(doc.body || [], doc.title)
   const { opening, rest } = !template && doc.title ? openingOf(untitled) : { opening: [], rest: untitled }
   const { look } = setup
-  const printed = (body: Block[]) => documentContent({ title: doc.title, body }, state).blocks.slice(1).map(b => cleaned(b, setup))
+  const language = documentLanguage({ ...doc, layout: template && layoutOf(template) })
+  const printed = (body: Block[]) => documentContent({ title: doc.title, body }, state, language).blocks.slice(1).map(b => cleaned(b, setup))
   const blocks = printed(rest).map((block, i, all): FileBlock => {
     const after = all[i + 1]
     if (block.type === 'grid' || block.type === 'table' || block.type === 'picture') return block
@@ -130,7 +133,7 @@ export function filePages(doc: Printed, state: Names, template: LookTemplate | n
     }
   })
   if (template) {
-    const letter = letterhead(setup, { template, title: doc.title, language: documentLanguage({ ...doc, layout: layoutOf(template) }), fields: doc.fields, guidelines: doc.guidelines })
+    const letter = letterhead(setup, { template, title: doc.title, language, fields: doc.fields, guidelines: doc.guidelines })
     const grid = (at: string) => (block: Grid, i: number): GridBlock => ({ ...block, id: block.cells.flat().find(line => line.id)?.id ?? at + i, type: 'grid' })
     return { setup, blocks: [...letter.before.map(grid('before')), ...blocks, ...letter.after.map(grid('after'))] }
   }

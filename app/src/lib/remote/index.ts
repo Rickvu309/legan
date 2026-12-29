@@ -3,7 +3,8 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
-import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
+import { AGENT_IDS } from '../agent/computer.ts'
+import { LOGIN, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -14,9 +15,9 @@ import type { Unsaved, createLeave } from './leave.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
-import { lastSeq, snapshotCache } from './cache.ts'
+import { copyHeaders, lastCopy, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
-import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
+import { EXIT, keysOf, LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
@@ -95,6 +96,10 @@ const COVERED_WITHIN_MS = 13_000
 const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
 
+function loginAddress({ pathname = '/', search = '' }: { pathname?: string, search?: string } = {}): string {
+  return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(pathname + search)}`
+}
+
 const pageApp = (): string => Object.entries(tagged().places).find(([, origin]) => origin === location.origin)?.[0] ?? ''
 
 function openHandover(): Promise<Handover> | null {
@@ -159,17 +164,25 @@ let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> =
 
 let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
-const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
-  if (!pageAccount) return send(url, init)
+let pendingExit: (() => void) | null = null
+const PAGE_AGENTS = 'x-legan-agents'
+const COPY_AGENTS = 'x-legan-copy-agents'
+const knownAgents = AGENT_IDS.join()
+const naming = <R extends { ok: boolean }>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
   const headers = new Headers(init.headers)
-  headers.set(PAGE_ACCOUNT, pageAccount)
-  return send(url, { ...init, headers })
+  headers.set(PAGE_AGENTS, knownAgents)
+  if (headers.has('if-none-match')) headers.set(COPY_AGENTS, knownAgents)
+  if (pageAccount) headers.set(PAGE_ACCOUNT, pageAccount)
+  const pending = pageAccount ? pendingExit : null
+  const reply = send(url, { ...init, headers })
+  if (pending) void reply.then(res => { if (res.ok && pendingExit === pending) pending() }, () => {})
+  return reply
 }
 const namingStream = (Source: StreamSourceClass): StreamSourceClass =>
   Source &&
   class extends Source {
     constructor(url: string, options: { withCredentials: boolean }) {
-      super(pageAccount ? `${url}${url.includes('?') ? '&' : '?'}account=${encodeURIComponent(pageAccount)}` : url, options)
+      super(`${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ agents: knownAgents, ...(pageAccount && { account: pageAccount }) })}`, options)
     }
   }
 const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHttpRequest | undefined =>
@@ -177,6 +190,7 @@ const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHtt
   class extends Request {
     override open(...args: [method: string, url: string | URL]) {
       super.open(...args)
+      this.setRequestHeader(PAGE_AGENTS, knownAgents)
       if (pageAccount) this.setRequestHeader(PAGE_ACCOUNT, pageAccount)
     }
   }
@@ -209,6 +223,7 @@ export async function startRemote({
   channel = openChannel,
 }: StartOptions = {}): Promise<StartAnswer> {
   pageAccount = null
+  pendingExit = null
   signingOut = null
   heardSignedOut = null
   sessionOver = null
@@ -220,9 +235,9 @@ export async function startRemote({
   const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
   const askSession = () => fetch(`${base}/auth/session`, { headers: { 'x-legan-page-session': 'open' }, credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
-  const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
-  const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
-  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  const askSnapshot = (seq: number, closed: string[] = []) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: copyHeaders(seq, closed) } : { credentials: 'same-origin' })
+  const hinted = indexedDB?.open ? lastCopy(knownAgents, indexedDB) : null
+  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(({ seq, closed }) => askSnapshot(seq, closed).then(res => ({ res, seq, closed }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
   let res: SyncResponse | null = null
   for (let attempt = 0; ; attempt++) {
@@ -234,6 +249,10 @@ export async function startRemote({
     if (!refusedAtStart(res?.status ?? 0) || attempt >= START_RETRIES.length) break
     await pause(START_RETRIES[attempt] ?? 0)
   }
+  const recover = async (current?: string | null) => {
+    if (storage && keysOf(storage).some(key => key.startsWith(EXIT))) await (await leavePart()).recover(storage, current)
+  }
+  if (res?.status !== 200) await recover(res?.status === 401 ? null : undefined).catch(() => {})
   if (!res) return { state: 'unavailable', status: 0 }
   if (res.status === 401) {
     await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
@@ -243,6 +262,7 @@ export async function startRemote({
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
+  await recover(account.id).catch(() => {})
   pageAccount = account.id
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
   for (const name of [`${PLACE}${account.id}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`]) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
@@ -310,7 +330,7 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
-  const copy = snapshotCache(account.id, indexedDB, left)
+  const copy = snapshotCache(account.id, knownAgents, indexedDB, left)
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
@@ -375,10 +395,13 @@ export async function startRemote({
   sessionOver = goTo
   const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
+    if (status === 'live') pendingExit?.()
     if (status === 'signed-out') goToLogin()
     if (status === 'stopped') tabs?.stop()
   })
 
+  let cancelExit: (() => void) | null = null
+  let hereDrafts: ReturnType<typeof import('./leaveHere.ts').leaveHere> | undefined
   let counted: import('./onDevice.ts').Kept[] = []
   const out = async (late = false) => {
     if (wiped) return
@@ -386,7 +409,19 @@ export async function startRemote({
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
+    if (answer.signIn !== undefined) {
+      part?.endDrafts()
+      let stays = !!(storage || copy || nextDoors.length)
+      if (cancelExit) {
+        const [kept] = await Promise.all([hereDrafts?.forget().catch(() => true), cleared(), ...nextDoors.map(door => door.forget(true))])
+        cancelExit()
+        stays = kept || nextDoors.some(door => door.leftBehind())
+      }
+      if (stays) {
+        logout = `${LOGOUT}?ended&left`
+        late = false
+      }
+    } else await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
   }
@@ -482,13 +517,23 @@ export async function startRemote({
     flush: () => {
       for (const item of sent) if (item.stuck) sent.delete(item)
       restoreEdits()
-      return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), bring()]).then(() => pause(0)).then(saveAll)
+      return Promise.all([tabs.begin(), addNew(), keep(), started.whenChecked(), kept && bring()]).then(() => pause(0)).then(saveAll)
     },
     unsaved: () => {
       flushDrafts()
       counted = m.unreadHere(storage, account.id, own.answered())
       const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
       return m.together(mine(m, true), onDevice, tabs.left())
+    },
+    review: answer.signIn === undefined ? undefined : shown => {
+      const current = storage ? m.leaveHere(storage, account.id) : undefined
+      const version = JSON.stringify([current?.found, nextDoors.map(door => door.review(!!shown))])
+      if (shown && current) {
+        hereDrafts = current
+        const visible = new Set(shown.filter(item => !item.at && !item.app).map(item => JSON.stringify([item.collection, item.id])))
+        current.found.splice(0, current.found.length, ...current.found.filter(row => row.items.length && row.items.every(item => visible.has(JSON.stringify([item.collection, item.id])))))
+      }
+      return version
     },
     online: () => currentSaveState().online,
     watch: fn => {
@@ -498,35 +543,38 @@ export async function startRemote({
     close: () => tabs.close().then(commit),
     open: tabs.open,
     stayed: () => { presses++; tabs.stay() },
-    show: leaving => update({ leaving: leaving?.state === 'offline' && client?.endsWithPage() ? { ...leaving, endsWithPage: true } : leaving }),
+    show: leaving => update({ leaving: leaving?.state === 'offline' ? { ...leaving, pending: !!pendingExit && !!hereDrafts?.found.length, endsWithPage: !!client?.endsWithPage() } : leaving }),
     end: async () => {
       if (!tabs.leads()) return outUnlessLate(true)
       agreed = true
       halted = null
       const named = answer.signIn !== undefined
-      const markHere = async () => {
+      if (!named) {
         markLeft(storage, account.id, true)
         marked = left()
         await Promise.all(nextDoors.map(door => door.mark(true)))
-      }
-      if (!named) {
-        await markHere()
         void copy?.clear().catch(() => {})
       }
+      if (answer.signIn !== undefined) cancelExit = await m.prepareExit(storage, account.id, answer.signIn, hereDrafts)
       const mark = crypto.randomUUID()
       logout = answer.signIn === undefined ? `${LOGOUT}?by=${mark}` : `${LOGOUT}?ended`
       const ended = await m.endSession({
         ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json', ...(answer.signIn === undefined ? { [LEAVING]: mark } : { 'x-legan-page-session': answer.signIn }) }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },
         onSignedOut: fn => { heardSignedOut = fn },
-        out: async gone => {
-          if (named && tabs.leads()) await markHere()
-          return outUnlessLate(gone)
-        },
+        out: outUnlessLate,
         failed: onSignOutFailed,
         alone: tabs.alone,
       })
       if (ended === true) return true
+      if (ended !== 'unreachable') { cancelExit?.(); cancelExit = null }
+      else if (cancelExit) pendingExit = () => {
+        cancelExit?.()
+        cancelExit = null
+        pendingExit = null
+        const shown = getState().leaving
+        if (shown?.state === 'offline') void (shown.left.length ? toLeave().then(leaver => leaver.resume()) : signOutNow('stay'))
+      }
       if (!named) for (const door of nextDoors) void door.mark(false)
       agreed = false
       const led = tabs.leads()
@@ -539,6 +587,7 @@ export async function startRemote({
   signOutNow = async step => {
     if (leaving) return false
     if (step === 'press') {
+      pendingExit?.()
       pressed = true
       void saver?.flushAll()
     }
