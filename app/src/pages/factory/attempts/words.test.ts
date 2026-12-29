@@ -36,6 +36,14 @@ test('the line under Build says what the next attempt starts from', () => {
   assert.equal(buildNote(2, { n: 1 }, 'Studio Mac', review('', 0)), 'Starts attempt 2. Attempt 1 stays here.')
 })
 
+test('the line under Build names the criteria marked unclear, which the agent gets too', () => {
+  const line = (...marks: ('met' | 'unmet' | 'unclear')[]) => buildNote(2, { n: 1 }, 'Studio Mac', { note: '', criteria: marks.map((verdict, i) => ({ id: `c${i}`, verdict })) })
+  assert.equal(line('met', 'unclear'), 'The agent gets the criterion you marked unclear.')
+  assert.equal(line('unclear', 'unclear'), 'The agent gets the 2 criteria you marked unclear.')
+  assert.equal(line('unclear', 'met', 'unmet'), 'The agent gets the 2 criteria you marked not met or unclear.')
+  assert.equal(line('met', 'met'), 'Starts attempt 2. Attempt 1 stays here.')
+})
+
 test('one press is one request, and a retry after a lost connection is the same one', async () => {
   let made = 0
   const requests = createRequests(() => `id-${++made}`)

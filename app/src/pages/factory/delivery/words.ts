@@ -76,10 +76,14 @@ function pullAnswer(error: string | null) {
   return { title: UNFINISHED, uncertain: true }
 }
 
+const HAD_NOT_STARTED = 'This delivery hadn’t started. Deliver again when you’re ready.'
+
+const neverStarted = ({ reason, error }: Pick<WorkDelivery, 'reason' | 'error'>): boolean => reason === 'stopped' && !!error?.startsWith('The delivery was stopped before it started.')
+
 export function openedOf(tries: readonly Pick<WorkDelivery, 'n' | 'state' | 'reason' | 'error'>[]): Opened {
   let opened: Opened = 'no'
   for (const { state, reason, error } of tries.toSorted((a, b) => a.n - b.n)) {
-    if (state !== 'failed') continue
+    if (state !== 'failed' || neverStarted({ reason, error })) continue
     if (NEVER_LOOKED.has(reason ?? '') && !(reason === 'pull_request_refused' && pullAnswer(error).uncertain)) continue
     opened = reason === 'pull_request_closed' ? 'closed' : FOUND_NONE.has(reason ?? '') ? 'no' : 'unknown'
   }
@@ -125,8 +129,8 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   commit_missing: ({ computer }) => ({ title: `The accepted commit isn’t on ${computer} any more`, text: `Build again to make it. ${REVIEWED_AGAIN}`, act: 'build' }),
   not_github: ({ computer, repository }) => ({ title: `${repositoryName(repository)} isn’t on GitHub`, text: `Legan opens pull requests on GitHub only. The branch is on ${computer}.`, act: 'none' }),
   github_unreachable: ({ computer }) => ({ title: `${computer} can’t reach GitHub`, text: `${NOT_KNOWN} Check the connection of ${computer} first.`, act: 'deliver' }),
-  factory_off: () => ({ title: 'The software factory was turned off', text: 'This delivery hadn’t started. Deliver again when you’re ready.', act: 'deliver' }),
-  stopped: () => ({ title: 'The delivery was stopped', text: NOT_KNOWN, act: 'deliver' }),
+  factory_off: () => ({ title: 'The software factory was turned off', text: HAD_NOT_STARTED, act: 'deliver' }),
+  stopped: (_place, error) => ({ title: 'The delivery was stopped', text: neverStarted({ reason: 'stopped', error }) ? HAD_NOT_STARTED : NOT_KNOWN, act: 'deliver' }),
   runner_restarted: ({ computer }) => ({ title: `${computer} restarted during the delivery`, text: NOT_KNOWN, act: 'deliver' }),
 }
 

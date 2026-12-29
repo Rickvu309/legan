@@ -1,4 +1,4 @@
-import type { AgentId, CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import type { AgentId, CheckStatus, Criterion, CriterionVerdict, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
 import { AGENTS, said } from '../../../lib/agent/computer.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
@@ -17,6 +17,15 @@ export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
 ]
 
 export const plural = (n: number, one: string, many: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+const MARKED = { unmet: 'not met', unclear: 'unclear' }
+
+export function sentBack(judged: readonly CriterionVerdict[]): string | null {
+  const open = judged.filter(({ verdict }) => verdict !== 'met')
+  if (!open.length) return null
+  const marks = (['unmet', 'unclear'] as const).filter(mark => open.some(({ verdict }) => verdict === mark)).map(mark => MARKED[mark])
+  return `the ${open.length === 1 ? 'criterion' : `${open.length} criteria`} you marked ${marks.join(' or ')}`
+}
 
 export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
 
@@ -63,7 +72,7 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
   switch (gap.kind) {
     case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
-    case 'checks': return 'No check ran on this build.'
+    case 'checks': return 'No check ran in this build.'
     case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
     case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'

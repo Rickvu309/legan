@@ -3,6 +3,8 @@ import { Button, CodeBlock, Dialog, Icon, SettingsCard, SettingsRow, toast } fro
 import { api } from '../../../lib/remote/index.ts'
 import { recentText, whenText } from '../../../lib/when.ts'
 import { useFleet } from '../kit/fleet.ts'
+import { waitForLook, type LookFailure } from './look.ts'
+import type { BuildAccess } from './mayBuild.ts'
 import type { Readiness, ReadyRow, RowFix, RowState } from './readiness.ts'
 import type { FixAction } from './target.ts'
 import './ready.css'
@@ -17,9 +19,9 @@ const MARKS: Record<RowState, { icon: string; words: string }> = {
 
 export type OnFix = (does: FixAction, machine: string | null, at: string | undefined) => void
 
-type ReadyListProps = Readiness & { mayBuild: boolean; checking: boolean; onRetry: () => void; onFix: OnFix; repositories?: string; idle?: readonly FixAction[] }
+type ReadyListProps = Readiness & { access: BuildAccess; checking: boolean; onRetry: () => void; onFix: OnFix; repositories?: string; idle?: readonly FixAction[] }
 
-export function ReadyList({ rows, note, mayBuild, checking, onRetry, onFix, repositories, idle = [] }: ReadyListProps) {
+export function ReadyList({ rows, note, access, checking, onRetry, onFix, repositories, idle = [] }: ReadyListProps) {
   const [opened, setOpened] = useState<ReadyRow['id'] | null>(null)
   const { busy, resume } = useResume()
   const fixing = rows.find(one => one.id === opened)
@@ -37,7 +39,12 @@ export function ReadyList({ rows, note, mayBuild, checking, onRetry, onFix, repo
   return (
     <>
       <SettingsCard flush className="ft-ready">
-        {!mayBuild && <SettingsRow size="sm" label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}><span className="ft-value">Not open yet</span></SettingsRow>}
+        {(access.mayBuild === false || (access.mayBuild === null && access.failed)) && (
+          <SettingsRow size="sm" label={<><Icon name="shield" size={16} className="ft-mark" />Build access</>}>
+            <span className="ft-value">{access.mayBuild === false ? 'Not open yet' : 'Not known'}</span>
+            {access.mayBuild === null && <Button size="sm" loading={access.asking} aria-label="Try again, Build access" onClick={access.retry}>Try again</Button>}
+          </SettingsRow>
+        )}
         {rows.map(one => {
           const { icon, words } = MARKS[one.state]
           const fix = one.fix && !(one.fix.does && one.fix.does !== 'resume' && idle.includes(one.fix.does)) ? one.fix : null
@@ -69,36 +76,23 @@ function useResume() {
   return { busy, resume }
 }
 
-const LOOK_MS = 15_000
-const ASK_AGAIN_MS = 5_000
-
 function useLook(machine: string | null, onRetry: () => void) {
   const { computers } = useFleet()
   const computer = computers.find(one => one.id === machine)
   const lookedAt = computer?.lookedAt ?? null
   const [from, setFrom] = useState<{ lookedAt: string | null } | null>(null)
-  const [ended, setEnded] = useState<'looked' | 'silent' | null>(null)
-  const end = useEffectEvent((how: 'looked' | 'silent') => {
+  const [ended, setEnded] = useState<'looked' | LookFailure | null>(null)
+  const end = useEffectEvent((how: 'looked' | LookFailure) => {
     setFrom(null)
     setEnded(how)
-    onRetry()
+    if (typeof how === 'string') onRetry()
   })
   useEffect(() => {
     if (from && lookedAt !== from.lookedAt) end('looked')
   }, [from, lookedAt])
   useEffect(() => {
-    if (!from) return
-    let open = true
-    const silent = () => { if (open) end('silent') }
-    const timer = setTimeout(silent, LOOK_MS)
-    const ask = () => api().machines.look(machine!)
-    ask().catch(silent)
-    const second = setTimeout(() => void ask().catch(() => {}), ASK_AGAIN_MS)
-    return () => {
-      open = false
-      clearTimeout(second)
-      clearTimeout(timer)
-    }
+    if (!from || !machine) return undefined
+    return waitForLook(() => api().machines.look(machine), failure => end(failure))
   }, [from, machine])
   const again = () => {
     setEnded(null)
@@ -118,7 +112,7 @@ function HowTo({ row, fix, checking, onRetry, onClose }: { row: ReadyRow; fix: R
       <div className="dialog-body">
         <p>{fix.text}</p>
         {fix.command && <CodeBlock code={fix.command} filename="Terminal" />}
-        <p role="status" className="ft-still">{!ended || busy ? '' : ended === 'silent' ? silence : `Not yet. ${row.label}: ${row.value}.`}</p>
+        <p role="status" className="ft-still">{!ended || busy ? '' : typeof ended === 'object' ? ended.problem : ended === 'silent' ? silence : `Not yet. ${row.label}: ${row.value}.`}</p>
       </div>
     </Dialog>
   )

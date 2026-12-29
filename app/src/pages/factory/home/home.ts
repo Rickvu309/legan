@@ -1,6 +1,7 @@
 import type { AgentChat, AgentRun, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { HELD, holdOf } from '../attempts/held.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
+import { failureWords } from '../delivery/words.ts'
 import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
@@ -81,13 +82,18 @@ const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
   return !!pull?.lost && pull.state !== 'merged'
 }
 
+function needsBuild({ deliveries }: HomeFacts, { stage, latestDelivery }: WorkOrder): boolean {
+  const delivery = stage === 'delivery_failed' && latestDelivery ? byId(deliveries).get(latestDelivery) : undefined
+  return !!delivery && failureWords(delivery, { computer: '', os: '', repository: '' }).act === 'build'
+}
+
 function stepFor(facts: HomeFacts, order: WorkOrder): string | undefined {
   if (order.stage === 'delivered' && lostCommit(facts, order)) return 'Check the accepted commit'
   if ((order.stage === 'accepted' || order.stage === 'delivery_failed') && order.repository && !onGitHub(order.repository)) return 'See the branch'
   if (order.line) return LINE_STEPS[order.line.why.kind]
   if (order.stage === 'ready') return waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'
   if (order.stage === 'failed' && stoppedByYou(facts, order)) return 'You stopped it. Build it again'
-  return STEPS[order.stage]
+  return needsBuild(facts, order) ? 'Build it again' : STEPS[order.stage]
 }
 
 const waitingOrders = (facts: HomeFacts): HomeRow[] => facts.orders.flatMap(order => {

@@ -8,7 +8,8 @@ import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
 import { checksOf } from '../gaps.ts'
-import { barShort, gapWords, plural, verdictShort } from './words.ts'
+import { verdictsOf } from './draft.ts'
+import { barShort, gapWords, plural, sentBack, verdictShort } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
@@ -52,7 +53,7 @@ function RequestStep({ review }: { review: ReviewState }) {
   const { attempt, draft, set, problem, press, close, confirm } = review
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => field.current?.focus({ preventScroll: true }), [])
-  const sent = attempt.criteria.filter(item => draft.verdicts[item.id] === 'unmet').length
+  const sent = sentBack(verdictsOf(attempt.criteria, draft))
   const missing = draft.change?.unfinished ? UNFINISHED : draft.note.trim() || review.unmet > 0 || draft.change ? null : 'Say what should change, or mark a criterion not met.'
   return (
     <form className="fac-rv-step" aria-label="Request changes" onKeyDown={onEscape(close)} onSubmit={event => {
@@ -60,7 +61,7 @@ function RequestStep({ review }: { review: ReviewState }) {
       confirm()
     }}>
       <div className="fac-rv-step-fields">
-        <Field label="What should change?" description={sent ? `The agent also gets the ${sent === 1 ? 'criterion' : `${sent} criteria`} you marked not met. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
+        <Field label="What should change?" description={sent ? `The agent also gets ${sent}. The pull request says all of it too.` : 'The agent reads this first on the next attempt. The pull request says it too.'}>
           <Textarea ref={field} bordered autoSize rows={2} maxLength={20_000} value={draft.note} onChange={event => set({ note: event.target.value })} />
         </Field>
         <div className="fac-rv-extras"><Change review={review} /><Lesson review={review} /></div>

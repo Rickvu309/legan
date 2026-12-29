@@ -26,6 +26,19 @@ const facts = (answer: Partial<WorkTargets>, changes: Partial<Facts> = {}): Fact
 const choose = (machine: string | null, accountId: string | null): Choice => ({ machine, account: accountId, model: null })
 const reason = (from: Facts, choice: Choice, repository: string | null = REPO) => readTarget(from, repository, choice).blocked?.reason ?? null
 
+test('sign-in uses an installed build agent on the chosen computer', () => {
+  const fix = (agents: Computer['agents']) => readTarget(facts({}, { computers: [desk, { ...studio, agents }], accounts: [] }), REPO, choose('studio', null)).blocked!.fix
+  const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
+  const other = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  assert.equal(fix([codex]).command, '~/.legan/bin/legan account login codex')
+  assert.equal(fix([{ ...studio.agents[0]!, problem: 'missing' }, other, codex]).command, '~/.legan/bin/legan account login codex')
+  for (const agents of [[], [other], [{ ...codex, problem: 'missing' }]]) {
+    const advice = fix(agents)
+    assert.equal(advice.command, undefined)
+    assert.equal(advice.action?.does, 'open_computers')
+  }
+})
+
 test('what the server refuses is refused here, in the person’s words, with the computer it is about', () => {
   const names = { computer: 'Studio Mac', accountComputer: 'Workstation', repository: 'acme/app' }
   const says = (found: ReturnType<typeof block>) => { const b = explainBlock(found.block, names); return [b.reason, b.says] }
@@ -139,6 +152,25 @@ test('a person’s only computer is chosen when it can’t build either, so the 
   const alone = facts({ computers: [{ id: 'desk', ...block('machine_offline', 'computer'), accounts: {} }] }, { computers: [desk], accounts: [account('a-desk', 'desk')] })
   const choice = usualChoice(alone, REPO, null)
   assert.deepEqual([choice, reason(alone, choice), usualTarget(alone, REPO, null)], [choose('desk', 'a-desk'), 'machine_offline', null])
+})
+
+test('after its computer was removed, Build offers another computer, or uses the one that is left', () => {
+  const GONE = { machine: 'gone', account: 'a-gone', model: null }
+  const has = computer('desk', 'Workstation', { repos: [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [] }] })
+  const free = { 'a-desk': FINE }
+  const left = (computers: Computer[], accounts: AgentAccount[]) => facts({ computers: computers.map(({ id }) => ({ id, ...FINE, accounts: free })), accounts: free }, { computers, accounts })
+  const press = (from: Facts, saved: Choice | null) => {
+    const choice = saved ?? usualChoice(from, REPO, GONE)
+    const { blocked } = readTarget(from, REPO, choice)
+    return [choice.machine, blocked?.reason ?? 'builds', blocked?.fix.action?.does]
+  }
+  const alone = left([], [])
+  const other = left([has], [account('a-desk', 'desk')])
+  const signedOut = left([has], [])
+  for (const from of [alone, other, signedOut]) assert.deepEqual(press(from, GONE), ['gone', 'machine_revoked', 'choose_computer'])
+  assert.deepEqual(press(alone, null), [null, 'no_computers', 'add_computer'])
+  assert.deepEqual(press(other, null), ['desk', 'builds', undefined])
+  assert.deepEqual(press(signedOut, null), ['desk', 'no_accounts', 'open_computers'])
 })
 
 test('the last choice comes back, also when it can’t be used now, and what is gone from it is left out', () => {
