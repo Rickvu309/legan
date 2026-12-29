@@ -1,0 +1,33 @@
+name: scratch-storage
+on:
+  push:
+    branches: [remote/storage-story-fix]
+permissions:
+  contents: read
+env:
+  PLAYWRIGHT: 1.65.0
+jobs:
+  again:
+    name: ${{ matrix.side }} (${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [without, with]
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          cache-scope: app
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - if: matrix.side == 'without'
+        run: sed -i "s/if (error.message !== 'Script not found') throw error/throw error/" app/scripts/story-tabs.mjs && grep -c "=> {" app/scripts/story-tabs.mjs
+      - run: |
+          set +e; end=$((SECONDS + 150)); mkdir out
+          for w in 1 2 3 4; do ( n=0; while [ $SECONDS -lt $end ]; do n=$((n + 1)); node --test ci/verify/core/story-storage.ui-test.mjs > out/$w-$n.txt 2>&1; done ) & done; wait
+          echo "RUNS $(ls out | wc -l) FAILED $(grep -lE '^ℹ fail [1-9]' out/* | wc -l)"
+          cat out/* | grep -aE '^ +(checks-kept.*:|Error|\w*Error)' | sort | uniq -c | cut -c1-200
+          exit 0
