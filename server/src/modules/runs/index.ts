@@ -665,7 +665,7 @@ export const runs: Module<RunsHandle> = {
       ...handle,
       routes(app) {
         app.post('/runs', takesUpTo(MAX_MESSAGE_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
           const { inputs, missing } = await attached(accountId, body.files)
@@ -689,6 +689,7 @@ export const runs: Module<RunsHandle> = {
             inputs,
             factory: body.factory ?? null,
             tool: body.tool ?? null,
+            startedBy: person,
           })
           return c.json({ run })
         })
@@ -723,15 +724,15 @@ export const runs: Module<RunsHandle> = {
           return c.json({ run })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs }) })
+          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs, startedBy: person }) })
         })
         app.post('/runs/:id/rerun', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = rerunBody.parse(whole(await c.req.json()))
-          return c.json({ run: await rerun(accountId, runParam(c), body) })
+          return c.json({ run: await rerun(accountId, runParam(c), { ...body, startedBy: person }) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
           const machine = await computers.requireMachine(c)

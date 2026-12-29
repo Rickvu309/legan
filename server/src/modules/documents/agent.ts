@@ -153,6 +153,7 @@ export type AskInput = {
   model?: string | null
   machineId?: MachineId | null
   issueId?: string | null
+  startedBy: AccountId
 }
 
 type AskedRow = { run_id: string; document_id: string; kind: DocumentKind; base_rev: string; base_sha256: string | null }
@@ -360,6 +361,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       ...(input.agent && { agent: input.agent }),
       model: input.model ?? null,
       machineId: input.machineId ?? null,
+      startedBy: input.startedBy,
     })
   }
 

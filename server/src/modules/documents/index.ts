@@ -212,11 +212,11 @@ export const documents: Module<DocumentsHandle> = {
           return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
         })
         app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
-          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
+          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null, startedBy: person })
           return c.json({ run })
         })
         app.get('/documents/:id/export', async c => {
