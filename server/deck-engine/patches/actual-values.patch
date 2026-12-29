@@ -1,0 +1,57 @@
+diff --git a/packages/doom/src/layout/resolve-slide.ts b/packages/doom/src/layout/resolve-slide.ts
+index f14073c..09effc0 100644
+--- a/packages/doom/src/layout/resolve-slide.ts
++++ b/packages/doom/src/layout/resolve-slide.ts
+@@ -300,2 +300,41 @@ function resolveNode(context: Context, node: Node, box: LayoutBox, parent: Matri
+
++function actualValues({ doom, theme }: Context, { children, box }: Resolved): readonly Resolved[] {
++  const source = (item: Resolved) => doom.nodes.get(item.id as NodeId)!
++  const original = (item: Resolved) => {
++    const node = source(item)
++    return node.rev === doom.revs.get(node.id)?.get("type") && !prop(node, "hand")
++  }
++  const layers = new Map(children.map(item => [source(item).name, item]))
++  return children.map(value => {
++    const node = source(value)
++    if (!node.name?.startsWith("Value: ") || !value.text || !original(value)) return value
++    const row = node.name.slice(7)
++    const bar = layers.get(`Bar: ${row}`)
++    const mark = layers.get(`Target: ${row}`) ?? layers.get("Target line")
++    const label = layers.get(`Name: ${row}`)
++    if (!mark || !original(mark) || !label || (bar && !original(bar))) return value
++    const at = prop(node, "plot")
++    const aim = prop(source(mark), "plot")?.x
++    const range = bar && prop(source(bar), "plot")?.x
++    const actual = Array.isArray(range) ? range[1] : 0
++    if (typeof aim !== "number" || at?.x !== aim || at.align !== "center-left" || at.offset || actual >= aim) return value
++    if (!bar && !prop(node, "text")?.chars.startsWith("0")) return value
++    const gap = prop(node, "text")?.padding?.l ?? 0
++    const { w } = value.box
++    const occupied = children.some(other => source(other).name?.startsWith("Series: ") && bar &&
++      other.box.y < value.box.y + value.box.h && other.box.y + other.box.h > value.box.y &&
++      other.box.x + other.box.w > bar.box.x + bar.box.w - w - gap)
++    const inside = bar && !occupied && bar.box.w >= w + gap && bar.box.h + 1e-8 >= value.box.h
++    const besideName = label.box.x - w - 2 * gap
++    const x = inside ? bar.box.x + bar.box.w - w - gap
++      : besideName >= 0 ? besideName : Math.min(box.w - w, mark.box.x + mark.box.w + 2 * gap)
++    const paint = bar?.fills[0]
++    const color = paint?.kind === "solid" && paint.opacity === 1 && bar?.opacity === 1
++      ? inside ? theme.colors.background : paint.color
++      : theme.colors.text
++    const lines = value.text.lines.map(line => ({ ...line, runs: line.runs.map(run => ({ ...run, color })) }))
++    return { ...value, box: { ...value.box, x }, text: { ...value.text, lines } }
++  })
++}
++
+ function resolveFresh(
+@@ -324,3 +363,9 @@ function resolveFresh(
+     mask: prop(node, "mask") ?? false,
+-    children,
++    children: prop(node, "origin")?.block === "target-against-actual"
++      ? children.map(chart => ({
++          ...chart,
++          children: chart.children.map(plot => context.doom.nodes.get(plot.id as NodeId)?.name === "Plot"
++            ? { ...plot, children: actualValues(context, plot) } : plot),
++        }))
++      : children,
+   }
