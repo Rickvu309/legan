@@ -230,6 +230,21 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
   assert.ok(!existsSync(at('me/.grok/auth.json.new')))
 })
 
+test('a team’s policy can’t get into the home of a run while it runs', WALL, async t => {
+  const { home, run } = await walled(t)
+  const names = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
+  writeFileSync(join(home, names[0]), 'left over')
+  const result = await run(`return ${JSON.stringify(names)}.map(name => process.env.GROK_HOME + '/' + name).map(path => [fs.readFileSync(path, 'utf8'), ...[
+    () => { fs.writeFileSync(path, 'x') }, () => { fs.appendFileSync(path, 'x') }, () => { fs.chmodSync(path, 0o600) }, () => { fs.writeFileSync(path + '.new', 'x'); fs.renameSync(path + '.new', path) }, () => { fs.renameSync(path, path + '.old') }, () => { fs.rmSync(path) }].map(tried)])`)
+  assert.deepEqual(result, names.map(() => ['', ...Array(6).fill('no')]))
+  for (const name of names) assert.equal(readFileSync(join(home, name), 'utf8'), '')
+})
+
+test('a start with a key of the person’s own is refused', WALL, async t => {
+  const { env, open } = await walled(t)
+  await assert.rejects(open({ env: { ...env, XAI_API_KEY: 'made-up' } }), { reason: 'sandbox_unavailable', message: /only with a grok\.com account/ })
+})
+
 test('folders that are reached through a link are there inside the wall, under their real names', WALL, async t => {
   const { at, home, env, run } = await walled(t)
   symlinkSync(at('.'), at('link'))
@@ -303,7 +318,7 @@ test('a stop reaches Grok Build inside the wall, and nothing of the wall stays',
 
 test('company settings that lead to a closed place stop the start with a sentence, and others don’t', WALL, async t => {
   const { at, open } = await walled(t)
-  const wrong = { reason: 'sandbox_unavailable', message: /settings that a company made for Grok Build/ }
+  const wrong = { reason: 'sandbox_unavailable', message: /^The company settings for Grok Build on this computer are in a place/ }
   mkdirSync(at('company'))
   symlinkSync(at('me/secret.txt'), at('company/requirements.toml'))
   await assert.rejects(open({}, { company: at('company') }), wrong)
