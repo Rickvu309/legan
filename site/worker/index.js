@@ -196,7 +196,7 @@ function askedByOurPage(request, ours) {
 
 async function logout(request, env, url, at) {
   const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
-  if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
+  if (url.searchParams.has('ended') || request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
   const by = url.searchParams.get('by') ?? ''
   const leaving = leavingOf(request, by)
   const lines = await endSession(request, env, url, leaving)

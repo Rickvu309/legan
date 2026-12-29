@@ -1060,7 +1060,9 @@ async function checkDeploySkew() {
   const reloadFocused = `document.activeElement?.textContent === 'Reload'`
   const pages = () => served.filter(path => path === '/assets/app/login').length
   const quiet = () => { missing = () => false; unreachable = () => false }
-  const fresh = async () => {
+  const settled = where => until(`${where}, before it starts`, `performance.getEntriesByType('navigation')[0].loadEventEnd > 0`, 25000)
+  const fresh = async where => {
+    await settled(where)
     quiet()
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
     await cdp.evaluate('sessionStorage.clear(), true')
@@ -1070,22 +1072,40 @@ async function checkDeploySkew() {
   await cdp.send('Network.enable')
   await cdp.send('Network.clearBrowserCookies')
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await settled('the deploy checks')
   await cdp.open(origin + '/login', { width: 1440, height: 900 })
   const entry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
   try {
-    let where = 'a deploy whose new script is missing for eight seconds'
-    let before = await fresh()
-    const back = Date.now() + 8000
-    missing = path => path === entry && Date.now() < back
-    await cdp.open(origin + '/login', { width: 1440, height: 900 })
-    await until(where, `${panel('updating')}.startsWith('Updating Legan…')`, back - Date.now())
-    if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 25000)) {
+    let where = 'a deploy whose new script is missing for the first four loads'
+    let before = await fresh(where)
+    const asked = []
+    missing = path => {
+      if (path !== entry) return false
+      const load = pages() - before
+      asked[load] ??= performance.now()
+      return load <= 4
+    }
+    const reach = async expression => {
+      if (await until(where, expression, 25000)) return true
+      const shown = await Promise.race([cdp.evaluate(`document.querySelector('#root [data-recover]')?.dataset.recover ?? 'none'`), new Promise(ok => setTimeout(ok, 1000, 'unknown'))]).catch(() => 'unknown')
+      fail(where, `loaded the page ${pages() - before} times, and its recover panel is: ${shown}`)
+      return false
+    }
+    const [, updating] = await Promise.all([
+      cdp.open(origin + '/login', { width: 1440, height: 900 }),
+      reach(`${panel('updating')}.startsWith('Updating Legan…')`),
+    ])
+    if (updating && await reach(`${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`)) {
       const loads = pages() - before
-      if (loads < 3 || loads > 7) fail(where, `loaded the page ${loads} times, not a few spaced reloads`)
+      if (loads !== 5) fail(where, `loaded the page ${loads} times instead of once and four spaced reloads`)
+      for (let load = 1; load <= 4; load++) {
+        const pause = asked[load + 1] - asked[load]
+        if (!(pause >= load * 1000)) fail(where, `asked for the script again after ${Math.round(pause)} ms, sooner than ${load} s after load ${load}`)
+      }
     }
 
     where = 'a deploy whose new script stays missing'
-    before = await fresh()
+    before = await fresh(where)
     missing = path => path === entry
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
     if (await until(where, `${panel('stuck')}.startsWith('Legan didn’t finish updating') && ${reloadFocused}`, 45000)) {
@@ -1097,7 +1117,7 @@ async function checkDeploySkew() {
     }
 
     where = 'a page that loses the network'
-    before = await fresh()
+    before = await fresh(where)
     unreachable = path => path === entry || path === '/version.json'
     await cdp.open(origin + '/login', { width: 1440, height: 900 })
     if (await until(where, `${panel('offline')}.startsWith('Legan can’t be reached') && ${reloadFocused}`, 10000)) {
@@ -1107,25 +1127,25 @@ async function checkDeploySkew() {
 
     const workspacePage = origin + '/ada1440studio/issues'
     const recoverShown = kind => `${panel(kind)} && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('[data-recover="${kind}"]') !== null`
-    await fresh()
+    await fresh('a workspace page')
     await cdp.open(workspacePage, { width: 1440, height: 900 })
     const appEntry = await cdp.evaluate(`document.querySelector('script[type=module]').getAttribute('src')`)
     if (!await cdp.evaluate(`!!document.querySelector('.boot')`)) fail('a workspace page', 'has no start-up shell to check the recover panels against')
 
     where = 'a workspace page whose new script is missing, with the start-up shell drawn'
-    await fresh()
+    await fresh(where)
     missing = path => path === appEntry
     await cdp.open(workspacePage, { width: 1440, height: 900 })
     await until(where, `${panel('updating')}.startsWith('Updating Legan…') && ${recoverShown('updating')}`)
 
     where = 'a workspace page that loses the network, with the start-up shell drawn'
-    await fresh()
+    await fresh(where)
     unreachable = path => path === appEntry || path === '/version.json'
     await cdp.open(workspacePage, { width: 1440, height: 900 })
     if (await until(where, recoverShown('offline'), 10000) && !(await cdp.evaluate(panel('offline'))).startsWith('Legan can’t be reached')) fail(where, 'did not say Legan can’t be reached')
 
     where = 'an open page whose lazy chunk is gone after a deploy'
-    before = await fresh()
+    before = await fresh(where)
     await cdp.evaluate(`(import('/assets/app/gone-12345678.js'), true)`)
     if (await until(where, `${signIn} && performance.getEntriesByType('navigation')[0].type === 'reload'`, 8000) && pages() - before !== 1) fail(where, `loaded the page ${pages() - before} times instead of one reload`)
   } finally {

@@ -5,8 +5,8 @@ import { Button, Input, Icon, IconButton, Menu, usePopover } from '../../../desi
 import { useStore } from '../../../lib/store.ts'
 import { rememberPosition, restorePosition } from './DocViews.tsx'
 import { GRID_INSET } from './letterhead.ts'
-import { filePages, fontStack, paginate, typeStyle } from './documentPages.ts'
-import type { PageBlock } from './documentPages.ts'
+import { filePages, fontStack, linkedIn, namesFor, paginate, typeStyle } from './documentPages.ts'
+import type { Names, PageBlock } from './documentPages.ts'
 import { px } from './pageLook.ts'
 import { srcOf } from './PictureBlock.tsx'
 import type { PageLook, PageSetup } from './pageLook.ts'
@@ -145,12 +145,11 @@ type LayoutProps = {
 }
 
 export function DocLayout({ doc, controls, root, position, print, onPrinted }: LayoutProps) {
-  const workspace = useStore(s => s.workspace)
-  const issues = useStore(s => s.issues)
-  const documents = useStore(s => s.documents)
+  const { title, body, fields, guidelines, project } = doc
   const template = useStore(s => templateOf(doc, s))
-  const projects = useStore(s => s.projects)
-  const { setup, blocks } = useMemo(() => filePages(doc, { workspace, issues, documents, projects }, template), [doc, workspace, issues, documents, projects, template])
+  const linked = useMemo(() => linkedIn(body), [body])
+  const names = useStore(s => namesFor(linked, project, s))
+  const { setup, blocks } = useMemo(() => filePages({ title, body, fields, guidelines, project }, JSON.parse(names) as Names, template), [title, body, fields, guidelines, project, names, template])
   const [fontsIn, setFontsIn] = useState(0)
   useEffect(() => {
     const arrived = () => setFontsIn(n => n + 1)

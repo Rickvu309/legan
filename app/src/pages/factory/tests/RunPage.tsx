@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { PullRequest, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
@@ -141,6 +141,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)
   const built = attempt && orders.get(attempt.order)
   const mayTest = useMayTest()
+  const [gone, setGone] = useState<{ attempt: string; message: string } | null>(null)
   const ask = mayTest && attempt?.evidence?.head && built ? askOf(run, cases, results) : null
   const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? ''
   const back = () => navigate(runPath(run))
@@ -155,7 +156,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
           <div className="tst-run-title"><Title className="tst-title" label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
           <div className="tst-run-acts">
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
-            {ask && attempt && built && <RunWithAgent run={run} attempt={attempt} order={built} ask={ask} />}
+            {ask && attempt && built && <RunWithAgent run={run} attempt={attempt} order={built} ask={ask} removed={message => setGone(message ? { attempt: attempt.id, message } : null)} />}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
             <ActionMenu label={`More for ${run.key}`} width={240} items={recordMenu({ kind: 'testRun', record: run, open: true, archive: run.archivedAt ? null : () => archiveRecord('testRun', run), own: [
@@ -165,6 +166,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             ] })} />
           </div>
         </div>
+        {ask && gone && gone.attempt === attempt?.id && <p className="tst-hint" role="alert">{gone.message}</p>}
         <div className="tst-run-facts">
           <RunTag state={state} again={rows.some(row => row.again)} />
           {attempt && built && <a className="tst-attempt" href={hrefTo(reviewPath(built.key, attempt.n))}>{attemptName({ key: built.key, n: attempt.n })}</a>}

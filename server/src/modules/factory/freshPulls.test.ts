@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId, RunId } from '../../platform/index.ts'
+import { setStarter } from '../runs/testing/kept.ts'
 import { DUE } from './freshPulls.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
+import { giveDeskTo, jobsOf, somebodyElse } from './testing/twoPeople.ts'
 
 const MINUTE = 60_000
 
@@ -273,6 +275,39 @@ test('a computer signed out of GitHub is said once on the work order, with no no
   assert.deepEqual(await t.delivery(), first)
   assert.deepEqual(await notices(), before)
 })
+
+for (const same of [true, false]) {
+  test(same ? 'a scheduled refresh follows the computer of the person who started the build' : 'a scheduled refresh stops when the new entry belongs to someone else', async () => {
+    const t = await pulls()
+    const next = await t.computer(t.person, 'New desk', t.desk.token)
+    const starter = somebodyElse()
+    await setStarter(t.db, t.accountId, starter, { build: true })
+    await giveDeskTo(t, starter)
+    if (same) await giveDeskTo(t, starter, next.machineId)
+    const before = (await jobsOf(t, 'deliver')).length
+    t.clock.advance(30 * MINUTE)
+    assert.deepEqual(await next.claim(), [])
+    await t.round()
+    const delivery = await t.delivery()
+    if (!same) {
+      assert.deepEqual([delivery?.unseen?.reason, await t.minutesLeft(), await t.quiet()], ['machine_revoked', null, []])
+      t.clock.advance(30 * MINUTE)
+      await t.round()
+      assert.deepEqual(await t.delivery(), delivery)
+      assert.equal((await jobsOf(t, 'deliver')).length, before)
+      assert.deepEqual(await next.claim(), [])
+      return
+    }
+    assert.equal(delivery?.unseen, undefined)
+    const [job, ...more] = (await jobsOf(t, 'deliver')).slice(before)
+    assert.deepEqual([job?.person, more], [starter, []])
+    const [run] = await next.claim()
+    assert.ok(run?.work?.action === 'deliver')
+    assert.deepEqual([run.id, run.work.quiet, run.work.pullRequest], [job?.id, true, 7])
+    assert.equal(await next.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: t.clock.now().toISOString(), state: 'merged' }) }]), 200)
+    assert.deepEqual([(await t.delivery())?.pullRequest?.state, await t.minutesLeft()], ['merged', null])
+  })
+}
 
 test('when the computer was removed, the work order says so once and the asking ends', async () => {
   const t = await pulls()

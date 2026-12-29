@@ -26,13 +26,13 @@ const meta = {
   component: SettingsRow,
   subcomponents: { SettingsPage, SettingsSection, SettingsCard },
   parameters: { docs: { description: { component: 'Linear\'s settings pages, measured from live linear.app. SettingsPage is the 640px column with a 24px title, its text 16px in from the card edge; icon turns the header into an integration or device header. Each SettingsSection holds SettingsCards (radius 10, a 1px ring and a soft lift) of 64 to 66px SettingsRows: label and description on the left, the control on the right. A row can lead with a 32px icon tile, and a section heading can carry actions on its right. Use size sm for the 13px headings of Workspace General. Switches in a row take the large size; selects use the field variant aligned to the end. Use a flush card when a whole row opens something.' } } },
-  args: { label: 'Name', description: '', locked: false, disabled: false, danger: false },
+  args: { label: 'Name', description: '', locked: false, disabled: false, tone: 'neutral' },
   argTypes: {
     label: { control: 'text', description: 'Row title' },
     description: { control: 'text', description: 'Muted line under the label' },
     locked: { control: 'boolean', description: 'Replace the control with a reason. Pass a string for a custom message.' },
     disabled: { control: 'boolean', description: 'Greys the row while keeping its control' },
-    danger: { control: 'boolean', description: 'Destructive row, used in the Danger zone' },
+    tone: { control: 'inline-radio', options: ['neutral', 'danger'], description: 'Use danger for destructive rows.' },
     control: { table: { disable: true } },
     children: { table: { disable: true } },
     htmlFor: { control: 'text', description: 'Ties the label to the control by id' },
@@ -43,7 +43,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
-interface WorkspaceArgs extends Pick<SettingsRowProps, 'label' | 'description' | 'locked' | 'disabled' | 'danger' | 'htmlFor'> {
+interface WorkspaceArgs extends Pick<SettingsRowProps, 'label' | 'description' | 'locked' | 'disabled' | 'tone' | 'htmlFor'> {
   onRename: (name: string) => void
 }
 
@@ -62,7 +62,7 @@ interface IconRowsArgs {
   onViewAll: () => void
 }
 
-function Workspace({ onRename, label, description, locked, disabled, danger, htmlFor }: WorkspaceArgs) {
+function Workspace({ onRename, label, description, locked, disabled, tone, htmlFor }: WorkspaceArgs) {
   const localId = useId()
   const nameId = htmlFor || localId
   const [name, setName] = useState('Kestrel Co')
@@ -73,7 +73,7 @@ function Workspace({ onRename, label, description, locked, disabled, danger, htm
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Logo" description="256 × 256 px" control={<WorkspaceAvatar size={32} label="QU" />} />
-          <SettingsRow label={label} description={description} htmlFor={locked ? undefined : nameId} locked={locked} disabled={disabled} danger={danger}
+          <SettingsRow label={label} description={description} htmlFor={locked ? undefined : nameId} locked={locked} disabled={disabled} tone={tone}
             control={<div style={{ width: 256 }}><PrefixInput id={nameId} disabled={disabled} value={name} onChange={v => { setName(v); onRename(v) }} /></div>} />
           <SettingsRow label="URL" htmlFor={localId + '-url'}
             control={<div style={{ width: 256 }}><PrefixInput id={localId + '-url'} prefix="office.legan.app/" value={slug} onChange={setSlug} /></div>} />
@@ -183,7 +183,7 @@ export const DangerZone: StoryObj<DangerZoneArgs> = {
             {step === 'scheduled'
               ? <SettingsRow label="Deletion scheduled" description="The workspace will be deleted in 7 days."
                   control={<Button onClick={close}>Cancel deletion</Button>} />
-              : <SettingsRow danger label="Delete workspace" description="Remove the workspace and its data."
+              : <SettingsRow tone="danger" label="Delete workspace" description="Remove the workspace and its data."
                   control={<Button kind="danger" onClick={() => setStep('confirm')}>Delete workspace…</Button>} />}
           </SettingsCard>
         </SettingsSection>

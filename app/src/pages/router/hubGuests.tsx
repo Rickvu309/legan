@@ -19,7 +19,7 @@ function GuestLine({ hub, row: { id, name, lines, mark, removable, limit } }: { 
     opener.current?.focus()
   }
   const remove = () => confirmDialog({
-    title: `Remove ${name} from this hub?`, body: REMOVING, danger: true, confirm: 'Remove',
+    title: `Remove ${name} from this hub?`, body: REMOVING, tone: 'danger', confirm: 'Remove',
     onConfirm: async () => {
       try {
         await hubCalls.remove(hub.machine, id)
@@ -59,7 +59,7 @@ function useFormer(hub: Hub) {
 
 function FormerLine({ hub, guest: { id, name }, done }: { hub: Hub; guest: Former; done: () => void }) {
   const remove = () => confirmDialog({
-    title: `Remove the name ${name}?`, body: UNNAMING, danger: true, confirm: 'Remove the name',
+    title: `Remove the name ${name}?`, body: UNNAMING, tone: 'danger', confirm: 'Remove the name',
     onConfirm: async () => {
       try {
         await hubCalls.unname(hub.machine, id)
