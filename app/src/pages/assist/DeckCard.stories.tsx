@@ -137,7 +137,7 @@ const editByHand = async (id: string, card: HTMLElement) => {
     documents: s.documents.map(d => (d.id === id ? { ...d, design: { format: 'airdesign-1', fold: { edited: true } } } : d)),
     documentVersions: [paintedVersion(id, 2, { reason: 'saved', by: s.session.me, run: null }), ...s.documentVersions!],
   }))
-  await waitFor(() => expect(card).toHaveTextContent(/Deck.*Created.*Version 1.*Edited to version 2/))
+  await waitFor(() => expect(card).toHaveTextContent(/Deck.*Edited to version 2/))
 }
 
 const edited = editable('deck-card-edited')

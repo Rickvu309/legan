@@ -68,7 +68,7 @@ function blocks(lines: string[], breaks: boolean): ReactElement[] {
       i += 2
       const rows = take(l => l.includes('|') && l.trim()).map(cells)
       out.push(
-        <div key={key} className="as-md-table" tabIndex={0} role="region" aria-label="Table">
+        <div key={key} className="as-md-table table-fade" tabIndex={0} role="region" aria-label="Table">
           <table>
             <thead><tr>{head.map((c, j) => <th key={j}>{inline(c)}</th>)}</tr></thead>
             <tbody>{rows.map((r, k) => <tr key={k}>{head.map((_, j) => <td key={j}>{inline(r[j] ?? '')}</td>)}</tr>)}</tbody>
