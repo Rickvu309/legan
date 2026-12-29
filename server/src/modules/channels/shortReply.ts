@@ -32,11 +32,12 @@ export function createShortReplies({ platform, conversation, channels, work }: {
     return [...new Set([...rows.map(row => row.run_id), ...(newest?.runId ? [newest.runId] : [])])] as RunId[]
   }
 
-  async function stop(tx: Tx, { id, accountId }: InboundClaim, itemId: string): Promise<boolean> {
+  async function stop(tx: Tx, { id, accountId, channel }: InboundClaim, itemId: string): Promise<boolean> {
     const { rowCount: waited } = await tx.query(
       `update channels_inbound set waits_for = null, step = null, outcome = ${ENDED_BY('$3')} where id in (
-         select id from channels_inbound where account_id = $1 and waits_for = $2 and not wordless and run_id is null and seq < (select seq from channels_inbound where id = $3) order by seq for update)`,
-      [accountId, itemId, id],
+         select id from channels_inbound where account_id = $1 and run_id is null and seq < (select seq from channels_inbound where id = $3)
+           and (waits_for = $2 and not wordless or status = 'accepted' and channel = $4 and continues_item_id = $2 and waits_for is null and outcome->>'stopped' is null) order by seq for update)`,
+      [accountId, itemId, id, channel],
     )
     const together = await work.stopTogether(tx, accountId, await startedOn(tx, accountId, itemId), () => true)
     if (!waited && !together.length) return false
@@ -47,6 +48,8 @@ export function createShortReplies({ platform, conversation, channels, work }: {
   }
 
   async function stopDeleted(tx: Tx, claim: InboundClaim, m: Message, itemId: string): Promise<boolean> {
+    const { rowCount: hasEnded } = await tx.query("select 1 from channels_inbound where id = $1 and outcome->>'stopped' is not null", [claim.id])
+    if (hasEnded) return true
     if (meantBy(claim, m) !== 'stop') return false
     await stop(tx, claim, itemId)
     await platform.outbox.add(tx, ISSUE_DELETED_TOPIC, claim.id, { accountId: claim.accountId, inboundId: claim.id } satisfies AboutMessage)

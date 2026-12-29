@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { settleAll } from './testing/chatting.ts'
-import { idOf, mailing, MINUTE } from './testing/mailing.ts'
+import { arrives, idOf, mailing, MINUTE } from './testing/mailing.ts'
 import { sendEmail } from './testing/support.ts'
 
 type Mailing = Awaited<ReturnType<typeof mailing>>
@@ -226,4 +226,59 @@ test('stop in a new mail that answers nothing stays a new request', async t => {
   const c = await mailing(t)
   await c.post('m1', 'Stop', { subject: 'Stop' })
   assert.deepEqual(await live(c), ['ISS-1'])
+})
+
+const asked = async (c: Mailing, run: Parameters<Mailing['seen']>[0]) => (await c.seen(run)).message
+
+async function unread(c: Mailing, name: string, text: string, to: string) {
+  await arrives(c.s, name, text, { to })
+  await c.s.platform.db.query("update channels_inbound set attempts = 1, claimed_until = $1 where status = 'accepted'", [new Date(c.clock.now().getTime() + MINUTE)])
+}
+
+async function readAgain(c: Mailing) {
+  c.clock.advance(2 * MINUTE)
+  await c.computer.claim([])
+  await settleAll(c.s)
+}
+
+test('stop also ends an earlier mail to the issue that is still to be read, and its words stay in the issue', async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  const to = await replyTo(c)
+  await unread(c, 'm2', 'Thêm mục tiền cọc.', to)
+  const before = c.mails.length
+  await c.post('m3', 'Stop', { to })
+  await readAgain(c)
+  assert.deepEqual(told(c).slice(before), [STOPPED])
+  assert.deepEqual((await c.computer.claim()).map(run => run.id), [])
+  assert.match(JSON.stringify(await c.s.records.list(c.accountId, 'activity')), /Thêm mục tiền cọc/)
+  await c.post('m4', 'Thêm mục tiền cọc.', { to })
+  assert.equal(await asked(c, await c.claimed()), 'Thêm mục tiền cọc.')
+})
+
+test('stop leaves a mail to another issue, a new mail and a later mail that are still to be read', async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  await c.post('n1', 'Soạn thư mời.', { subject: 'Thư mời' })
+  await c.finish(await c.claimed())
+  await unread(c, 'm2', 'Thêm ngày.', await replyTo(c, 'ISS-2'))
+  await unread(c, 'n2', 'Viết biên bản.', 'task@in.legan.app')
+  await c.post('m3', 'Stop', { to: await replyTo(c) })
+  await c.post('m4', 'Thêm mục tiền cọc.', { to: await replyTo(c) })
+  const later = await c.claimed()
+  assert.equal(await asked(c, later), 'Thêm mục tiền cọc.')
+  await c.finish(later)
+  await readAgain(c)
+  assert.deepEqual((await Promise.all((await c.computer.claim()).map(async run => (await c.seen(run)).issueId))).toSorted(), ['ISS-2', 'ISS-3'])
+})
+
+test('a mail that stop ended while it was still to be read makes no issue when its issue was deleted', async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  const to = await replyTo(c)
+  await unread(c, 'm2', 'Thêm mục tiền cọc.', to)
+  await remove(c)
+  await c.post('m3', 'Stop', { to })
+  await readAgain(c)
+  assert.deepEqual([await live(c), (await c.computer.claim()).map(run => run.id)], [[], []])
 })
