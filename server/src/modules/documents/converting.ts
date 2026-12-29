@@ -4,7 +4,7 @@ import { CannotMake, FAILED, LOST, OVER_LIMIT } from './files.ts'
 async function made(job: ConvertJob, spent: () => number): Promise<ConvertReply> {
   switch (job.op) {
     case 'readReport':
-      return { op: 'readReport', result: (await import('./markdown.ts')).markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by }) }) }
+      return { op: 'readReport', result: (await import('./markdown.ts')).markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by, reportCharts: true }) }) }
     case 'writeReports': {
       const { blocksToMarkdown } = await import('./markdown.ts')
       return { op: 'writeReports', texts: job.bodies.map(body => blocksToMarkdown(body)) }
@@ -15,6 +15,8 @@ async function made(job: ConvertJob, spent: () => number): Promise<ConvertReply>
     }
     case 'pdf':
       return { op: 'file', file: await (await import('./pdf.ts')).exportPdf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at), spent }) }
+    case 'pages':
+      return { op: 'pages', pages: await (await import('./pdf.ts')).pagesOf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at), spent }) }
     case 'pptx':
       return { op: 'file', file: await (await import('./pptx.ts')).exportPptx({ title: job.title, slides: job.slides }, { at: new Date(job.at) }) }
   }

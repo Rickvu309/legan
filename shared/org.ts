@@ -168,6 +168,7 @@ export type Project = {
   unsubscribed?: boolean
   reminder?: ProjectReminder | null
   reviewLimit?: number
+  factoryModules?: { order: string[]; hidden: string[] } | null
 }
 
 export type InitiativeStatus = 'planned' | 'active' | 'completed' | 'canceled'

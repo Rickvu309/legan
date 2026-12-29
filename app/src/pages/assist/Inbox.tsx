@@ -6,7 +6,8 @@ import { actions } from '../../shell/actions.ts'
 import { navigate } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import { hiddenPath } from '../../lib/available.ts'
-import { IssuePage } from '../issue/IssuePage.tsx'
+import { IssuePage, commentPath } from '../issue/IssuePage.tsx'
+import { commentAction, commentOpened } from './inboxComment.ts'
 import { updateInbox } from './runs.ts'
 import { passesFilters } from './match.ts'
 import { sessionName } from './workList.ts'
@@ -85,6 +86,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const moreMenu = usePopover<HTMLButtonElement>()
   const [ctx, setCtx] = useState<{ n: Thread; anchor: Anchor } | null>(null)
   const [returnTo, setReturnTo] = useState<string | null>(null)
+  const [steppedTo, setSteppedTo] = useState<string | null>(null)
   const snoozeMenu = usePopover<HTMLButtonElement>()
   const issueById = useMemo(() => firstById(issues), [issues])
   const projectById = useMemo(() => firstById(projects), [projects])
@@ -130,14 +132,17 @@ export function Inbox({ params }: { params: { id?: string } }) {
   useEffect(() => {
     if (!selected) return
     const row = document.querySelector<HTMLElement>('.in-row[aria-selected=true]')
-    if (document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
+    const lost = steppedTo === selected.id && document.activeElement === document.body
+    if (lost || document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     const ids = idsOf(selected)
     if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
     for (const n of selected.events) if (n.session) markSeen(n.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = (th: Thread | null) => navigate(th ? '/inbox/' + th.id : '/inbox', { replace: true })
+  const step = (id: string | null) => { setSteppedTo(id); navigate(id ? '/inbox/' + id : '/inbox', { replace: true }) }
+  const go = (th: Thread | null) => step(th?.id ?? null)
+  const open = (th: Thread) => { setSteppedTo(null); navigate('/inbox/' + th.id, { replace: true }) }
   const goBack = () => { setReturnTo(selected?.id ?? null); go(null) }
   useEffect(() => {
     if (selected || !returnTo) return
@@ -173,7 +178,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const setView = (changes: Partial<View> | ((v: View) => Partial<View>)) => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
   const setFilters = (fn: (list: Filter[]) => Filter[]) => setView(v => ({ filters: fn(v.filters ?? []) }))
 
-  useListNavigation(() => visible.map(n => n.id), selected?.id ?? null, id => navigate('/inbox/' + id, { replace: true }))
+  useListNavigation(() => visible.map(n => n.id), selected?.id ?? null, step)
   useHotkey('e', () => archive())
   useHotkey('h', () => selected && snoozeMenu.show())
   useHotkey('u', () => toggleRead())
@@ -192,7 +197,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
       : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
     { separator: true },
     th.latest.issue
-      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate('/issue/' + th.latest.issue) }
+      ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
       : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
   ]
   const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
@@ -291,7 +296,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
             <div key={g.id} className="in-group" role={g.label ? 'group' : 'presentation'} aria-label={g.label || undefined}>
               {g.label && <div className="in-group-head" aria-hidden="true">{g.label}<span className="count">{g.items.length}</span></div>}
               <VirtualList className="in-rows" items={g.items} itemKey={noteKey} windowed={windowed} activeKey={selected?.id} keep={keepRows}
-                renderItem={(th, i, position) => <Row id={th.id} tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => go(th)}
+                renderItem={(th, i, position) => <Row id={th.id} tabbable={selected ? isOpen(th) : th === visible[0]} key={th.id} position={position} n={th.latest} read={th.read} asleep={sleeping(th.latest)} issue={issueOf(th.latest)} session={sessionOf(th.latest)} selected={isOpen(th)} onClick={() => open(th)}
                   onContext={e => {
                     e.preventDefault()
                     const m = e as ReactMouseEvent<HTMLDivElement>
@@ -313,8 +318,8 @@ export function Inbox({ params }: { params: { id?: string } }) {
         <SessionPage key={session.id} session={session} back={backButton} />
       ) : selected ? (
         <div className="in-issue">
-          <IssuePage params={{ id: latest!.issue }} as={undefined} actions={<div className="in-tools">
-            <LatestEvent events={history} />
+          <IssuePage params={{ id: latest!.issue }} as={undefined} comment={commentOpened(history, params.id)} stepping={steppedTo === params.id} actions={<div className="in-tools">
+            <LatestEvent events={history} opened={params.id} />
             {backButton}
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
@@ -365,21 +370,21 @@ const idsOf = (th: Thread) => new Set(th.events.map(n => n.id))
 
 const threadOf = (list: readonly Thread[], id: string | undefined) => list.find(th => th.events.some(n => n.id === id)) ?? null
 
-const eventAction = (n: Note) => {
+const eventAction = (n: Note, opened: string | undefined) => {
   if (n.session && !hiddenPath('/workbench')) return { label: 'Open chat', to: '/workbench/' + n.session }
   const to = n.body?.card?.to
-  if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return null
+  if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return commentAction(n, opened)
   if (to.startsWith('/review/')) return { label: 'Open review', to }
   const card = n.body!.card!
   return card.title ? { label: 'Open ' + card.title, to } : null
 }
 
-function LatestEvent({ events }: { events: Note[] }) {
+function LatestEvent({ events, opened }: { events: Note[]; opened: string | undefined }) {
   const t = useNavigationLabel()
   const earlier = usePopover<HTMLButtonElement>()
   const n = events[0]
   if (!n) return null
-  const action = eventAction(n)
+  const action = eventAction(n, opened)
   return (
     <div className="in-latest" role="group" aria-label={t('Latest notification')}>
       <Avatar id={n.who} size={16} />
@@ -396,19 +401,19 @@ function LatestEvent({ events }: { events: Note[] }) {
       )}
       {earlier.open && (
         <Popover anchor={earlier.anchor} onClose={earlier.close} align="end" width={440} label={t('Notifications for this issue')}>
-          <Events events={events} />
+          <Events events={events} opened={opened} onOpen={earlier.close} />
         </Popover>
       )}
     </div>
   )
 }
 
-function Events({ events }: { events: Note[] }) {
+function Events({ events, opened, onOpen }: { events: Note[]; opened: string | undefined; onOpen: () => void }) {
   const t = useNavigationLabel()
   return (
     <ol className="in-events" aria-label={t('Notifications for this issue')}>
       {events.map((n, i) => {
-        const action = eventAction(n)
+        const action = eventAction(n, opened)
         return (
           <li key={n.id} className={'in-event' + (i ? ' older' : '')}>
             <Avatar id={n.who} size={18} />
@@ -417,7 +422,7 @@ function Events({ events }: { events: Note[] }) {
               {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
             </span>
             <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
-            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to}>{t(action.label)}</Button>}
+            {action && <Button size="sm" kind={i ? 'ghost' : 'secondary'} to={action.to} onClick={onOpen}>{t(action.label)}</Button>}
           </li>
         )
       })}

@@ -233,7 +233,7 @@ function Repositories({ computer }: DetailProps) {
           <UpdateCommand computer={computer} />
         </> : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
-            {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
+            {hidden > 0 && <SettingsRow size="sm" className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
             <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>
           </>}
       </SettingsCard>
@@ -300,7 +300,7 @@ const Unreadable = () => (
 
 function removeComputer(computer: Computer, name: string, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
   confirmDialog({
-    title: `Remove “${name}”?`, danger: true, confirm: 'Remove computer',
+    title: `Remove “${name}”?`, tone: 'danger', confirm: 'Remove computer',
     body: [builds
       ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
       : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.', also].filter(Boolean).join(' '),

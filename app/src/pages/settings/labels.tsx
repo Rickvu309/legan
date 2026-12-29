@@ -110,7 +110,7 @@ export function Labels() {
   const del = (l: Label) => {
     const n = usageOf(l, meta, issues)
     confirmDialog({
-      title: `Delete “${l.name}”?`, confirm: 'Delete label', danger: true,
+      title: `Delete “${l.name}”?`, confirm: 'Delete label', tone: 'danger',
       body: n ? `This removes the label from ${n} issue${n === 1 ? '' : 's'}. This can’t be undone.` : 'No issues use this label. This can’t be undone.',
       onConfirm: () => {
         remove('labels', l.id)
@@ -172,7 +172,7 @@ function GroupMenu({ g }: { g: LabelGroup }) {
       <RowMenu label={`Actions for ${g.name}`} items={[
         { id: 'rename', label: 'Rename group', icon: 'edit', onSelect: () => openDialog(close => <GroupDialog close={close} group={g} />) },
         { id: 'delete', label: 'Delete group', icon: 'trash', danger: true, onSelect: () => confirmDialog({
-          title: `Delete the ${g.name} group?`, confirm: 'Delete group', danger: true, body: 'Its labels stay in the workspace and move out of the group.',
+          title: `Delete the ${g.name} group?`, confirm: 'Delete group', tone: 'danger', body: 'Its labels stay in the workspace and move out of the group.',
           onConfirm: () => update(s => ({ labelGroups: s.labelGroups.filter(x => x.id !== g.id), labels: s.labels.map(l => l.group === g.id ? { ...l, group: undefined } : l) })),
         }) },
       ]} />

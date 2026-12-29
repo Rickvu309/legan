@@ -1,5 +1,5 @@
 import type { AccountId, Db } from '../../../platform/index.ts'
-import type { Bots } from './bots.ts'
+import type { Bots, Closing } from './bots.ts'
 
 const ID = '(select id from erasing)'
 const BOT = "split_part(source_id, ':', 1)"
@@ -14,12 +14,20 @@ export const HELD_TELEGRAM = `${HELD_FOR} in (
   except select bot_id::text from channels_telegram_bots where account_id <> ${ID}
 )`
 
-export async function closeTelegram(db: Db, bots: Pick<Bots, 'disconnect'>, accountId: AccountId, tell: (note: string) => void): Promise<void> {
+export async function closeTelegram(db: Db, bots: Pick<Bots, 'disconnect' | 'silence'>, accountId: AccountId, tell: (note: string) => void, closing?: Closing): Promise<void> {
   const { rows } = await db.query<{ bot_id: string }>('select bot_id from channels_telegram_bots where account_id = $1', [accountId])
+  if (closing?.again) {
+    for (const { bot_id: botId } of rows) {
+      if (closing.untold.has(botId) || (await bots.silence(accountId, closing).catch(() => false))) continue
+      closing.untold.add(botId)
+      tell(NOT_TOLD)
+    }
+    return
+  }
   const dropHeld = async () => {
     for (const row of rows) await db.query(`delete from channels_inbound where ${HELD_FOR} = $1`, [row.bot_id])
   }
   await dropHeld()
-  if ((await bots.disconnect(accountId)) === 'not_told') tell(NOT_TOLD)
+  if ((await bots.disconnect(accountId, undefined, closing)) === 'not_told') tell(NOT_TOLD)
   await dropHeld()
 }

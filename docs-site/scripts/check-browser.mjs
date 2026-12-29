@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, extname, join, normalize, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
@@ -15,6 +15,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
 if (!existsSync(join(dist, 'index.html'))) throw new Error('Build the docs first: bun run build')
 const axeSource = readFileSync(join(root, 'node_modules/axe-core/axe.min.js'), 'utf8')
+const A11Y_WORLD = 'legan-docs-accessibility'
+const STARTUP_TIMEOUT = 15000
+const CDP_TIMEOUT = 60000
+const LOAD_TIMEOUT = 30000
+const CLEAR_EVERY = 25
+const TABS = Math.max(1, Math.min(4, availableParallelism()))
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.txt': 'text/plain' }
 
 const pages = []
@@ -49,31 +55,60 @@ const origin = `http://localhost:${server.address().port}`
 
 const failures = []
 const fail = (where, message) => failures.push(`${where}: ${message}`)
-const cdp = await launch()
+const browser = await launch()
 
 try {
+  const matrix = []
   for (const path of [...pages, '/no-such-page']) {
     for (const width of [390, 1440]) {
       for (const scheme of ['light', 'dark']) {
-        const where = `${path} at ${width}px, ${scheme}`
-        await cdp.open(origin + path, { width, height: 900 }, scheme)
-        await until(where, `document.documentElement.dataset.theme === '${scheme}'`)
-        const overflow = await cdp.evaluate('document.documentElement.scrollWidth - innerWidth')
-        if (overflow > 0) fail(where, `the page scrolls sideways by ${overflow}px`)
-        await axe(where)
-        for (const error of cdp.takeErrors()) fail(where, error)
+        matrix.push({ path, width, scheme })
       }
     }
   }
+  const tabs = []
+  const tabCount = Math.max(1, Math.min(TABS, matrix.length))
+  for (let i = 0; i < tabCount; i++) tabs.push(await browser.openTab())
+
+  const matrixFailures = matrix.map(() => [])
+  let next = 0
+  await Promise.all(tabs.map(async tab => {
+    for (let ran = 1; next < matrix.length; ran++) {
+      const index = next++
+      const { path, width, scheme } = matrix[index]
+      const where = `${path} at ${width}px, ${scheme}`
+      const record = (at, message) => matrixFailures[index].push(`${at}: ${message}`)
+      tab.takeErrors()
+      await tab.open(origin + path, { width, height: 900 }, scheme)
+      await until(tab, where, `document.documentElement.dataset.theme === '${scheme}'`, 5000, record)
+      const overflow = await tab.evaluate('document.documentElement.scrollWidth - innerWidth')
+      if (overflow > 0) record(where, `the page scrolls sideways by ${overflow}px`)
+      await axe(tab, where, record)
+      for (const error of tab.takeErrors()) record(where, error)
+      if (ran % CLEAR_EVERY === 0) await tab.send('HeapProfiler.collectGarbage')
+    }
+  }))
+  for (const list of matrixFailures) failures.push(...list)
+
   made = await worstCasePages({ root, dist, origin })
-  await checkWorstCase({ cdp, origin, fail, until })
+  tabs[0].takeErrors()
+  await checkWorstCase({ cdp: tabs[0], origin, fail, until: (where, expression, timeout) => until(tabs[0], where, expression, timeout) })
   made = new Map()
-  await checkTheme()
-  await checkSidebar()
-  await checkInteractive()
-  await checkSearch()
+
+  const interactiveChecks = [checkTheme, checkSidebar, checkInteractive, checkSearch]
+  const interactiveFailures = interactiveChecks.map(() => [])
+  let nextInteractive = 0
+  await Promise.all(tabs.map(async tab => {
+    while (nextInteractive < interactiveChecks.length) {
+      const index = nextInteractive++
+      const record = (at, message) => interactiveFailures[index].push(`${at}: ${message}`)
+      tab.takeErrors()
+      await interactiveChecks[index](tab, record)
+    }
+  }))
+  for (const list of interactiveFailures) failures.push(...list)
 } finally {
-  await cdp.close()
+  await browser.close()
   server.close()
 }
 
@@ -83,53 +118,53 @@ if (failures.length) {
 }
 console.log(`check:browser passed on ${pages.length} pages and the 404 page`)
 
-async function checkTheme() {
+async function checkTheme(cdp, record = fail) {
   const where = 'theme switch'
   await cdp.open(origin + '/', { width: 1440, height: 900 }, 'light')
   await cdp.evaluate(`document.querySelector('[data-theme-choice="dark"]').click()`)
-  await until(where, `document.documentElement.dataset.theme === 'dark'`)
-  if ((await cdp.evaluate(`document.querySelector('[data-theme-choice="dark"]').getAttribute('aria-pressed')`)) !== 'true') fail(where, 'Dark is not shown as pressed')
+  await until(cdp, where, `document.documentElement.dataset.theme === 'dark'`, 5000, record)
+  if ((await cdp.evaluate(`document.querySelector('[data-theme-choice="dark"]').getAttribute('aria-pressed')`)) !== 'true') record(where, 'Dark is not shown as pressed')
   await cdp.open(origin + '/learn', { width: 1440, height: 900 }, 'light')
-  if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') fail(where, 'the dark choice is not kept on the next page')
+  if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') record(where, 'the dark choice is not kept on the next page')
   await cdp.evaluate(`document.querySelector('[data-theme-choice="system"]').click()`)
-  await until(where, `document.documentElement.dataset.theme === 'light'`)
+  await until(cdp, where, `document.documentElement.dataset.theme === 'light'`, 5000, record)
   await cdp.open(origin + '/learn', { width: 1440, height: 900 }, 'dark')
-  if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') fail(where, 'System does not follow a dark system theme')
-  for (const error of cdp.takeErrors()) fail(where, error)
+  if ((await cdp.evaluate('document.documentElement.dataset.theme')) !== 'dark') record(where, 'System does not follow a dark system theme')
+  for (const error of cdp.takeErrors()) record(where, error)
 }
 
-async function checkSidebar() {
+async function checkSidebar(cdp, record = fail) {
   const where = 'mobile sidebar'
   await cdp.open(origin + '/', { width: 390, height: 844 }, 'light')
   const shown = `getComputedStyle(document.getElementById('docs-sidebar')).display !== 'none'`
-  if (await cdp.evaluate(shown)) fail(where, 'the sidebar shows before the menu button is pressed')
+  if (await cdp.evaluate(shown)) record(where, 'the sidebar shows before the menu button is pressed')
   await cdp.evaluate(`document.querySelector('[data-sidebar-toggle]').click()`)
-  await until(where, shown)
-  if ((await cdp.evaluate(`document.querySelector('[data-sidebar-toggle]').getAttribute('aria-expanded')`)) !== 'true') fail(where, 'the menu button does not say it is expanded')
-  await axe(where + ' open')
+  await until(cdp, where, shown, 5000, record)
+  if ((await cdp.evaluate(`document.querySelector('[data-sidebar-toggle]').getAttribute('aria-expanded')`)) !== 'true') record(where, 'the menu button does not say it is expanded')
+  await axe(cdp, where + ' open', record)
   await cdp.key('Escape')
-  await until(where, `!(${shown})`)
+  await until(cdp, where, `!(${shown})`, 5000, record)
   await cdp.open(origin + '/', { width: 1440, height: 900 }, 'light')
-  if (!(await cdp.evaluate(shown))) fail(where, 'the sidebar is hidden on desktop')
-  for (const error of cdp.takeErrors()) fail(where, error)
+  if (!(await cdp.evaluate(shown))) record(where, 'the sidebar is hidden on desktop')
+  for (const error of cdp.takeErrors()) record(where, error)
 }
 
-async function checkInteractive() {
+async function checkInteractive(cdp, record = fail) {
   const where = 'components'
   await cdp.open(origin + '/', { width: 1440, height: 900 }, 'light')
   const hasTabs = await cdp.evaluate(`!!document.querySelector('[data-docs-tabs]')`)
   if (hasTabs) {
     await cdp.evaluate(`document.querySelectorAll('[data-docs-tabs] [role=tab]')[1].click()`)
-    await until(where + ' tabs', `(() => { const tab = document.querySelectorAll('[data-docs-tabs] [role=tab]')[1]; return tab.getAttribute('aria-selected') === 'true' && !document.getElementById(tab.getAttribute('aria-controls')).hidden })()`)
+    await until(cdp, where + ' tabs', `(() => { const tab = document.querySelectorAll('[data-docs-tabs] [role=tab]')[1]; return tab.getAttribute('aria-selected') === 'true' && !document.getElementById(tab.getAttribute('aria-controls')).hidden })()`, 5000, record)
   }
   const dialog = `!!document.querySelector('.docs-search[role=dialog]')`
   await cdp.key('k', { meta: true })
-  await until(where + ' search', dialog)
+  await until(cdp, where + ' search', dialog, 5000, record)
   await cdp.key('Escape')
-  await until(where + ' search', `!${dialog}`)
+  await until(cdp, where + ' search', `!${dialog}`, 5000, record)
   await cdp.evaluate(`document.querySelector('[data-search-open]').click()`)
-  await until(where + ' search button', dialog)
-  for (const error of cdp.takeErrors()) fail(where, error)
+  await until(cdp, where + ' search button', dialog, 5000, record)
+  for (const error of cdp.takeErrors()) record(where, error)
 }
 
 function bodyOnlyWord() {
@@ -151,141 +186,239 @@ function bodyOnlyWord() {
   return null
 }
 
-async function checkSearch() {
+async function checkSearch(cdp, record = fail) {
   const where = 'search'
   const target = bodyOnlyWord()
-  if (!target) return fail(where, 'no page has a word that only appears in its body')
+  if (!target) return record(where, 'no page has a word that only appears in its body')
+  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
   await cdp.open(origin + (target.path === '/learn' ? '/' : '/learn'), { width: 390, height: 844 }, 'light')
   cdp.takeRequests()
   await cdp.key('k', { meta: true })
-  await until(where, `document.activeElement?.classList.contains('cmdm-input')`)
+  await until(cdp, where, `document.activeElement?.classList.contains('cmdm-input')`, 5000, record)
   await cdp.type(target.word)
   const href = target.path === '/' ? '/' : target.path
-  await until(where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000)
-  await axe(where + ' open')
+  await until(cdp, where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000, record)
+  await axe(cdp, where + ' open', record)
   const bytes = cdp.takeRequests().map(url => new URL(url)).filter(url => url.origin === origin).reduce((sum, url) => {
     const file = join(dist, normalize(decodeURIComponent(url.pathname)))
     return sum + (existsSync(file) && statSync(file).isFile() ? gzipSync(readFileSync(file)).length : 0)
   }, 0)
   console.log(`search: "${target.word}" (only in the body of ${target.path}) downloaded ${(bytes / 1024).toFixed(1)} KB gzipped, budget 300 KB`)
-  if (bytes > 300 * 1024) fail(where, `a query downloaded ${(bytes / 1024).toFixed(1)} KB, over the 300 KB budget`)
+  if (bytes > 300 * 1024) record(where, `a query downloaded ${(bytes / 1024).toFixed(1)} KB, over the 300 KB budget`)
   const steps = await cdp.evaluate(`[...document.querySelectorAll('.docs-search [role=option]')].findIndex(option => option.querySelector('.docs-search-title')?.textContent === ${JSON.stringify(target.title)})`)
   for (let i = 0; i < Math.max(steps, 0); i++) await cdp.key('ArrowDown')
   const first = await cdp.evaluate(`document.querySelector('.docs-search [role=option][aria-selected=true] .docs-search-title')?.textContent ?? ''`)
-  if (first !== target.title) fail(where, `the arrow keys selected "${first}", expected "${target.title}"`)
+  if (first !== target.title) record(where, `the arrow keys selected "${first}", expected "${target.title}"`)
   const loaded = cdp.nextLoad()
   await cdp.key('Enter')
   await Promise.race([loaded, new Promise(ok => setTimeout(ok, 5000))])
   const landed = await cdp.evaluate('location.pathname')
-  if (landed.replace(/\/$/, '') !== href.replace(/\/$/, '')) fail(where, `Enter on "${first}" opened ${landed}, expected ${href}`)
-  for (const error of cdp.takeErrors()) fail(where, error)
+  if (landed.replace(/\/$/, '') !== href.replace(/\/$/, '')) record(where, `Enter on "${first}" opened ${landed}, expected ${href}`)
+  for (const error of cdp.takeErrors()) record(where, error)
 }
 
-async function until(where, expression, timeout = 5000) {
+async function until(cdp, where, expression, timeout = 5000, record = fail) {
   const end = Date.now() + timeout
   while (Date.now() < end) {
     if (await cdp.evaluate(expression).catch(() => false)) return true
     await new Promise(ok => setTimeout(ok, 50))
   }
-  fail(where, `timed out waiting for ${expression}`)
+  record(where, `timed out waiting for ${expression}`)
   return false
 }
 
-async function axe(where) {
-  await cdp.evaluate(axeSource)
+async function axe(cdp, where, record = fail) {
+  const { frameTree } = await cdp.send('Page.getFrameTree')
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
   const violations = await cdp.evaluate(`axe.run(document, { resultTypes: ['violations'] })
     .then(r => r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
-      .map(v => v.id + ': ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')))`)
-  for (const v of violations) fail(where, 'axe ' + v)
+      .map(v => v.id + ': ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')))`, executionContextId)
+  for (const v of violations) record(where, 'axe ' + v)
 }
 
 async function launch() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-site-docs-'))
   const proc = spawn(await chromeForCheck(), [...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
   const stop = chromeStopper(proc, userDataDir)
-  const wsUrl = await new Promise((ok, bad) => {
-    let buf = ''
-    const onData = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }
-    proc.stderr.on('data', onData)
-    proc.stdout.on('data', onData)
-    proc.once('exit', code => bad(new Error(`Chromium exited early (${code})`)))
-    setTimeout(() => bad(new Error('Chromium did not open a debugging port')), 15000)
-  })
-  const base = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*/, '')
-  const target = (await (await fetch(base + '/json/list')).json()).find(t => t.type === 'page')
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((ok, bad) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', bad, { once: true }) })
+  let ws
+  try {
+    const wsUrl = await new Promise((ok, bad) => {
+      let buf = ''
+      let settled = false
+      const done = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        proc.stderr.off('data', onData)
+        proc.stdout.off('data', onData)
+        proc.off('exit', onExit)
+        fn(value)
+      }
+      const onData = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) }
+      const onExit = code => done(bad, new Error(`Chromium exited early (${code})`))
+      const timer = setTimeout(() => done(bad, new Error('Chromium did not open a debugging port')), STARTUP_TIMEOUT)
+      proc.stderr.on('data', onData)
+      proc.stdout.on('data', onData)
+      proc.once('exit', onExit)
+    })
+    ws = new WebSocket(wsUrl)
+    await new Promise((ok, bad) => {
+      let settled = false
+      const done = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        fn(value)
+      }
+      const timer = setTimeout(() => done(bad, new Error('Chromium WebSocket did not open')), STARTUP_TIMEOUT)
+      ws.addEventListener('open', () => done(ok), { once: true })
+      ws.addEventListener('error', () => done(bad, new Error('Chromium WebSocket error')), { once: true })
+    })
+  } catch (error) {
+    try { ws?.close() } catch {}
+    await stop()
+    throw error
+  }
 
   let seq = 0
   const pending = new Map()
-  const errors = []
-  const waiters = []
-  const requests = []
+  const sessions = new Map()
+  const contexts = []
+  const rejectAll = message => {
+    const error = new Error(message)
+    for (const { bad, timer } of pending.values()) {
+      clearTimeout(timer)
+      bad(error)
+    }
+    pending.clear()
+    const seen = new Set(sessions.values())
+    for (const state of seen) {
+      for (const waiter of state.waiters) waiter.fail(error)
+      state.waiters.clear()
+    }
+  }
+  ws.addEventListener('close', () => rejectAll('Chromium connection closed'))
   ws.addEventListener('message', event => {
     const m = JSON.parse(event.data)
     if (m.id && pending.has(m.id)) {
-      const { ok, bad } = pending.get(m.id)
+      const { ok, bad, timer } = pending.get(m.id)
       pending.delete(m.id)
+      clearTimeout(timer)
       return m.error ? bad(new Error(m.error.message)) : ok(m.result)
     }
-    if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url)
+    const state = m.sessionId ? sessions.get(m.sessionId) : null
+    if (!state) return
+    if (m.method === 'Network.requestWillBeSent') state.requests.push(m.params.request.url)
     if (m.method === 'Target.attachedToTarget') {
-      const sessionId = m.params.sessionId
-      send('Network.enable', {}, sessionId).catch(() => {})
-      send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {})
+      const childSessionId = m.params.sessionId
+      sessions.set(childSessionId, state)
+      state.children.add(childSessionId)
+      send('Network.enable', {}, childSessionId).catch(() => {})
+      send('Runtime.runIfWaitingForDebugger', {}, childSessionId).catch(() => {})
     }
-    if (m.method === 'Page.loadEventFired') waiters.splice(0).forEach(ok => ok())
-    if (m.method === 'Runtime.exceptionThrown') errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
-    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.url?.endsWith('/no-such-page')) errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
+    if (m.method === 'Target.detachedFromTarget') {
+      const childSessionId = m.params.sessionId
+      if (state.children.delete(childSessionId)) sessions.delete(childSessionId)
+    }
+    if (m.method === 'Page.loadEventFired') {
+      for (const waiter of state.waiters) waiter.done()
+      state.waiters.clear()
+    }
+    if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !m.params.entry.url?.endsWith('/no-such-page')) state.errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
   })
   const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
+    if (ws.readyState !== WebSocket.OPEN) return bad(new Error('Chromium connection closed'))
     const id = ++seq
-    pending.set(id, { ok, bad })
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return
+      bad(new Error(`CDP command timed out after ${CDP_TIMEOUT}ms: ${method}`))
+    }, CDP_TIMEOUT)
+    pending.set(id, { ok, bad, timer })
     ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
   })
-  await send('Page.enable')
-  await send('Runtime.enable')
-  await send('Log.enable')
-  await send('Network.enable')
-  await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))` })
+
+  async function openTab() {
+    const { browserContextId } = await send('Target.createBrowserContext')
+    contexts.push(browserContextId)
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: 1440, height: 900, browserContextId })
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const state = { errors: [], waiters: new Set(), requests: [], children: new Set() }
+    sessions.set(sessionId, state)
+    const tabSend = (method, params = {}) => send(method, params, sessionId)
+    await tabSend('Page.enable')
+    await tabSend('Runtime.enable')
+    await tabSend('Log.enable')
+    await tabSend('Network.enable')
+    await tabSend('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))` })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
+
+    const waitForLoad = label => {
+      let waiter
+      const promise = new Promise((ok, bad) => {
+        const timer = setTimeout(() => {
+          state.waiters.delete(waiter)
+          bad(new Error(`Page load timed out after ${LOAD_TIMEOUT}ms: ${label}`))
+        }, LOAD_TIMEOUT)
+        waiter = {
+          done: () => { clearTimeout(timer); ok() },
+          fail: error => { clearTimeout(timer); bad(error) },
+          cancel: () => { clearTimeout(timer); state.waiters.delete(waiter); ok() },
+        }
+        state.waiters.add(waiter)
+      })
+      return { promise, cancel: () => waiter.cancel() }
+    }
+
+    return {
+      async open(url, { width, height }, scheme) {
+        await tabSend('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 })
+        await tabSend('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
+        const loaded = waitForLoad(url)
+        try {
+          await tabSend('Page.navigate', { url })
+        } catch (error) {
+          loaded.cancel()
+          throw error
+        }
+        await loaded.promise
+      },
+      async key(key, { meta = false } = {}) {
+        const codes = { Escape: 27, k: 75, ArrowDown: 40, ArrowUp: 38, Enter: 13 }
+        const base = { key, code: key === 'k' ? 'KeyK' : key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: meta ? 4 : 0 }
+        await tabSend('Input.dispatchKeyEvent', { type: 'keyDown', ...base })
+        await tabSend('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+      },
+      async type(text) {
+        await tabSend('Input.insertText', { text })
+      },
+      nextLoad: () => waitForLoad('navigation').promise,
+      takeRequests: () => state.requests.splice(0),
+      async evaluate(expression, contextId) {
+        const r = await tabSend('Runtime.evaluate', { expression, ...(contextId ? { contextId } : {}), returnByValue: true, awaitPromise: true })
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+        return r.result?.value
+      },
+      send: tabSend,
+      async shot(name) {
+        const dir = process.env.CI_ARTIFACTS_DIR
+        if (!dir) return
+        mkdirSync(dir, { recursive: true })
+        const { data } = await tabSend('Page.captureScreenshot', { format: 'png' })
+        writeFileSync(join(dir, `docs-worst-${name}.png`), Buffer.from(data, 'base64'))
+      },
+      takeErrors: () => [...new Set(state.errors.splice(0))],
+    }
+  }
 
   return {
-    async open(url, { width, height }, scheme) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 768 })
-      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
-      const loaded = new Promise(ok => waiters.push(ok))
-      await send('Page.navigate', { url })
-      await loaded
-    },
-    async key(key, { meta = false } = {}) {
-      const codes = { Escape: 27, k: 75, ArrowDown: 40, ArrowUp: 38, Enter: 13 }
-      const base = { key, code: key === 'k' ? 'KeyK' : key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: meta ? 4 : 0 }
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base })
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
-    },
-    async type(text) {
-      await send('Input.insertText', { text })
-    },
-    nextLoad: () => new Promise(ok => waiters.push(ok)),
-    takeRequests: () => requests.splice(0),
-    async evaluate(expression) {
-      const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
-      return r.result?.value
-    },
-    async shot(name) {
-      const dir = process.env.CI_ARTIFACTS_DIR
-      if (!dir) return
-      mkdirSync(dir, { recursive: true })
-      const { data } = await send('Page.captureScreenshot', { format: 'png' })
-      writeFileSync(join(dir, `docs-worst-${name}.png`), Buffer.from(data, 'base64'))
-    },
-    takeErrors: () => [...new Set(errors.splice(0))],
+    openTab,
     async close() {
+      await Promise.race([Promise.allSettled(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId }))), new Promise(ok => setTimeout(ok, 1500))])
       try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
-      ws.close()
+      try { ws.close() } catch {}
       await stop()
     },
   }

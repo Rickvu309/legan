@@ -43,20 +43,40 @@ const chrome = spawn(await chromeForCheck(), [
   `--window-size=${T.viewport.width},${T.viewport.height}`, '--user-data-dir=' + profile, 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
 const stopChrome = chromeStopper(chrome, profile)
+const COMMAND_TIMEOUT = 45000
 const wsUrl = await new Promise((ok, no) => {
   let buf = ''
-  chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) })
-  chrome.once('exit', code => no(new Error(`chrome exited (${code}) before CDP was ready\n${buf}`)))
+  const timer = setTimeout(() => no(new Error(`chrome CDP startup timed out after 15s\n${buf}`)), 15000)
+  const done = (fn, v) => { clearTimeout(timer); fn(v) }
+  chrome.stderr.on('data', d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) })
+  chrome.once('exit', code => done(no, new Error(`chrome exited (${code}) before CDP was ready\n${buf}`)))
 })
 const ws = new WebSocket(wsUrl)
 await new Promise((ok, no) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', no, { once: true }) })
 let seq = 0
 const pending = new Map()
+ws.addEventListener('close', () => {
+  for (const p of pending.values()) { clearTimeout(p.timer); p.no(new Error('Chromium connection closed')) }
+  pending.clear()
+})
 ws.addEventListener('message', ev => {
   const m = JSON.parse(ev.data)
-  if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.no(new Error(m.error.message)) : p.ok(m.result) }
+  if (m.id && pending.has(m.id)) {
+    const p = pending.get(m.id)
+    pending.delete(m.id)
+    clearTimeout(p.timer)
+    m.error ? p.no(new Error(m.error.message)) : p.ok(m.result)
+  }
 })
-const send = (method, params = {}, sessionId) => new Promise((ok, no) => { const id = ++seq; pending.set(id, { ok, no }); ws.send(JSON.stringify({ id, method, params, sessionId })) })
+const send = (method, params = {}, sessionId) => new Promise((ok, no) => {
+  const id = ++seq
+  const timer = setTimeout(() => {
+    if (!pending.delete(id)) return
+    no(new Error(`CDP ${method} timed out after ${COMMAND_TIMEOUT}ms`))
+  }, COMMAND_TIMEOUT)
+  pending.set(id, { ok, no, timer })
+  ws.send(JSON.stringify({ id, method, params, sessionId }))
+})
 
 const contexts = []
 let closed = false

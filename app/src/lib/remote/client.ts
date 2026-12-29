@@ -224,6 +224,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let heardAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
+  let reconnectNow: (() => void) | null = null
   let unreachable = false
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
@@ -251,6 +252,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       cancel = later(resolve, ms)
     })
     return { promise, cancel: () => cancel?.() }
+  }
+  const waitForRetry = (ms: number, sooner?: Promise<void>) => {
+    const timer = sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms)
+    return retry.until(sooner ? { ...timer, promise: Promise.race([timer.promise, sooner]) } : timer)
   }
   let atOnce = BATCH
   let overdue = 0
@@ -1190,8 +1195,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       setStatus('offline')
       if (stopped || signedOut) break
       resting = batch
-      const ms = backoff(attempt)
-      await retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
+      await waitForRetry(backoff(attempt))
       resting = null
       if (!batch.length) {
         sending = false
@@ -1483,7 +1487,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function connect() {
-    if (stopped) return
+    if (stopped || signedOut) return
     if (transport !== 'offline') setStatus('connecting')
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
@@ -1532,16 +1536,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   async function reconnect(): Promise<void> {
-    if (stopped) return
+    if (stopped || signedOut) return
     setStatus('connecting')
     const delay = backoff(streamFailures++)
+    const shown = new Promise<void>(resolve => { reconnectNow = resolve })
     if (streamFailures % 4 === 0) {
       try {
         const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
         if (res.status === 401) return setStatus('signed-out')
       } catch {}
     }
-    await wait(delay)
+    if (stopped || signedOut) return
+    await waitForRetry(delay, shown)
+    reconnectNow = null
     connect()
   }
 
@@ -1564,7 +1571,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
     const stopEvery = every(watch, WATCH_MS)
-    const stopVisible = visible(watch)
+    const stopVisible = visible(() => {
+      watch()
+      reconnectNow?.()
+    })
     unwatch = () => {
       stopEvery()
       stopVisible()

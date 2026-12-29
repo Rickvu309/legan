@@ -16,6 +16,7 @@ import { ConvertError, messageDeadline, readReport, writeReports } from './conve
 import { BUSY, LOST } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createPageCheck } from './pages.ts'
 import { createPictures } from './pictures.ts'
 import { heldPictures, holdPictures, saidPictures } from './pictureWords.ts'
 import { createProposals } from './proposals.ts'
@@ -131,7 +132,7 @@ export const documents: Module<DocumentsHandle> = {
       from: await nameOf(records, accountId, (await accounts.account(accountId))?.email),
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
-    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
+    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known, createPageCheck(platform, records, pictures))
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
@@ -215,6 +216,7 @@ export const documents: Module<DocumentsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
+          await agentRuns.checkStart(accountId, body)
           const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
           return c.json({ run })
         })

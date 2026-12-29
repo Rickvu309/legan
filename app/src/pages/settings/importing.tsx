@@ -10,7 +10,7 @@ import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
 import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
-const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Priority']
+const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Creation date', 'Priority']
 const FIELDS: string[] = [...IMPORT_FIELDS, 'Skip column']
 const FINISHED = 'Jan 15, 2027, 9:14 AM ICT'
 const STARTED = 'Jan 15, 2027, 9:12 AM'
@@ -60,6 +60,7 @@ export function ImportWorker() {
 }
 
 const skippedLabel = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'} skipped`
+const undatedNote = (n: number, total: number) => n === 0 ? '' : ` ${total === 1 ? 'The issue' : `${n} of the issues`} will have no creation date, because Legan can’t read the date in the file. Write it as YYYY-MM-DD.`
 const teamLabel = (teams: readonly Team[], id: string | null | undefined) => teams.find(t => t.id === id)?.name ?? 'multiple teams'
 
 type StepProps = { icon: string; title: ReactNode; sub?: ReactNode; children?: ReactNode; onClick?: () => void; last?: boolean }
@@ -173,7 +174,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
 
   const titleAt = map.indexOf('Title'), ownerAt = map.indexOf('Owner')
   const dupes = IMPORT_FIELDS.filter(f => map.filter(m => m === f).length > 1)
-  const { ready, skipped } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team }), [draft, map, open, people, team])
+  const { ready, skipped, undated } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team }), [draft, map, open, people, team])
   const total = ready.length
   const destinations = new Set([...ready, ...skipped].map(row => row.team).filter(Boolean))
   const destination = destinations.size > 1 ? null : [...destinations][0] ?? team?.id
@@ -203,12 +204,12 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
           <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}
-      <SettingsCard flush className="s-note-card">
+      <SettingsCard className="s-note-card">
         <Icon name={problem ? 'sSkip' : 'statusInProgress'} />
         <div>
           {problem ? <><div className="a">{problem}</div><div className="b">Pick a field for each column you want to bring in.</div></> :
-            skipped.length > 0 ? <><div className="a">{skippedLabel(skipped.length)}</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.</div></> :
-            <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.</div></>}
+            skipped.length > 0 ? <><div className="a">{skippedLabel(skipped.length)}</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.{undatedNote(undated, total)}</div></> :
+            <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.{undatedNote(undated, total)}</div></>}
         </div>
       </SettingsCard>
       <div className="s-actions" style={{ marginTop: 24 }}>

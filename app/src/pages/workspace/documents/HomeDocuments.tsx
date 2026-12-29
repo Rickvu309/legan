@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover, findsIn } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
+import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
 import { sortBy } from '../kit/lists.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.ts'
@@ -142,6 +143,13 @@ export function DocumentFilters<D>({ fields, filters, set, className = 'home-doc
   )
 }
 
+function useToday(): number {
+  const midnight = new Date(Date.now())
+  midnight.setHours(24, 0, 0, 0)
+  useTimePassed([midnight.toISOString()])
+  return new Date(Date.now()).setHours(0, 0, 0, 0)
+}
+
 const dateLabel: Record<string, string> = { Today: 'today', 'This month': 'this month', Earlier: 'before this month' }
 
 export function useDocumentFields(documents: readonly Doc[]) {
@@ -150,7 +158,7 @@ export function useDocumentFields(documents: readonly Doc[]) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const initiatives = useStore(s => s.initiatives)
-  const today = new Date().setHours(0, 0, 0, 0)
+  const today = useToday()
   return useMemo(() => {
     const person = (p: Person) => ({ value: p.id, label: p.name, iconNode: <span aria-hidden="true"><Avatar person={p} size={16} /></span> })
     const teamOf = teamsForDocuments(documents, projects)
@@ -218,6 +226,7 @@ type Column = { key: string; label: string; width?: number; sortable: boolean; r
 export function useHomeDocuments(documents: Doc[], team: Team | undefined, active: boolean): HomeDocumentsParts {
   const people = useDisplayPeople()
   const projects = useStore(s => s.projects)
+  const today = useToday()
   const [{ sort, group, hidden, closed, filters }, set] = useDocumentView(team ? 'team:' + team.id : 'workspace')
   const filter = usePopover<HTMLButtonElement>()
   const display = usePopover<HTMLButtonElement>()
@@ -262,15 +271,15 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
         ],
       }] : []),
       {
-        id: 'date', label: 'Last edited', icon: 'calendar', read: dateGroup,
+        id: 'date', label: 'Last edited', icon: 'calendar', read: d => dateGroup(d, today),
         options: dates.map(label => ({ value: label, label })),
       },
     ]
-  }, [active, documents, people, projects, team, owner, project])
+  }, [active, documents, people, projects, team, owner, project, today])
 
   const rows = useMemo<Row[]>(() => {
     if (!active || !documents.length) return []
-    return sortBy(filterDocuments(documents, filters, fields), sort, {
+    return sortBy(filterDocuments(documents, filters, fields, findsIn), sort, {
       name: d => d.title, updated: lastEdit, created: createdSort,
       owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
     }).map(doc => ({ ...doc, name: doc.title }))

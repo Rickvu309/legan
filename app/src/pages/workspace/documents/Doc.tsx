@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react'
 import type { Block, DeletedDocument, Doc } from '../../../../../shared/index.ts'
-import { ActionMenu, copyWithToast, Badge, Button, confirmDialog, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
+import { ActionMenu, copyText, copyWithToast, Badge, Button, confirmDialog, EmptyState, Icon, IconButton, toast, useHotkey, usePopover, Panel, Crumbs, WorkspaceAvatar } from '../../../design-system/index.ts'
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
@@ -16,7 +16,7 @@ import { deleteSnapshot, documentLocationChange, documentRole, documentScope, do
 import type { LocationChange } from './documentState.ts'
 import { isDeck } from './deckModel.ts'
 import { onDocumentSave } from '../../../lib/remote/index.ts'
-import { refusalText } from './versionHistory.ts'
+import { numberedSave, refusalText } from './versionHistory.ts'
 import { firstRevision, timeNow } from './documentDates.ts'
 import { available } from '../../../lib/available.ts'
 import { KeptNote } from './KeptNote.tsx'
@@ -57,14 +57,39 @@ type Props = {
 }
 
 onDocumentSave(e => {
-  if (e.newVersion) return
+  if (e.newVersion || e.signal?.aborted) return
   const options: ToastOptions = { tone: 'error', replaceKey: 'doc-save-' + e.id }
+  const title = e.title || 'Untitled'
   if (e.status === 'restored') toast(`Restored what you typed in “${e.title || 'Untitled'}” before the page closed. Saving it now.`, { replaceKey: 'doc-save-' + e.id, action: 'Open', onAction: () => navigate('/document/' + e.id) })
   else if (e.status === 'conflict') {
-    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version!.n } }))
-    if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version!.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version!.n}`) })
+    if (!numberedSave(e)) {
+      toast(refusalText(null, 'save'), options)
+      return
+    }
+    update(s => ({ keptEdits: { ...s.keptEdits, [e.id]: e.version.n } }))
+    if (!getRoute().path.endsWith('/' + e.id)) toast(`“${getState().documents.find(d => d.id === e.id)?.title || 'Untitled'}” changed elsewhere. Your edits weren’t applied and are kept as version ${e.version.n}.`, { ...options, action: 'Compare', onAction: () => navigate(`/document/${e.id}?v=history&n=${e.version.n}`) })
   }
-  else if (e.status === 'error') toast(refusalText(e.error, 'save'), options)
+  else if (e.status === 'full') toast(`This browser’s storage is full. Keep this page open until “${title}” is saved.`, { tone: 'error', replaceKey: 'doc-full-' + e.id })
+  else if (e.status === 'error') {
+    const reason = refusalText(e.error, 'save')
+    if (!e.discard) return void toast(reason, options)
+    const text = e.copyText
+    const message = text === undefined ? `“${title}” wasn’t saved. ${reason}` : `An earlier edit of “${title}” wasn’t saved. ${reason}`
+    const discard = { action: 'Discard changes', onAction: e.discard, duration: Infinity, replaceKey: e }
+    let dismiss: ReturnType<typeof toast>
+    const show = () => {
+      const copy = async () => {
+        if (!text) return
+        const copied = await copyText(text)
+        if (e.signal?.aborted) return
+        if (!copied) return show()
+        dismiss = toast(e.partial ? 'Only the text was copied, not pictures or layout.' : 'Text copied', discard)
+      }
+      dismiss = toast(message, { ...discard, tone: 'error', ...(text && { action: 'Copy text', onAction: copy }) })
+    }
+    show()
+    e.signal?.addEventListener('abort', () => dismiss?.(), { once: true })
+  }
 })
 
 subscribe(() => {
@@ -142,7 +167,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
 
   const askLegan = ({ title }: { title?: string | undefined } = {}) => {
     const prompt = `Draft the body of "${title || doc?.title?.trim() || 'this document'}"`
-    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current } as AgentContext)
+    if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current })
     else navigate('/workbench')
   }
 
@@ -193,8 +218,8 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const place: Shown = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
-    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
-    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name" title={place.label}>{place.label}</span></span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name" title={workspace.name}>{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const oneBar = !!home && !deck
   const crumbs: Crumb[] = oneBar ? [
@@ -287,7 +312,7 @@ const removed = (s: AppState, id: string, projects: string[]) => ({
 })
 
 async function deleteSample(doc: Doc, then?: () => void) {
-  if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', danger: true })) return
+  if (!await confirmDialog({ title: `Delete “${doc.title}”?`, body: 'This sample is deleted for good. You can’t restore it.', confirm: 'Delete sample', tone: 'danger' })) return
   update(s => removed(s, doc.id, []))
   toast('Sample deleted')
   then?.()

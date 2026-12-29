@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -96,7 +96,7 @@ function walkFiles(dir) {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist' || entry.name === 'storybook-static') return []
-    const full = join(dir, entry.name)
+    const full = realpathSync(join(dir, entry.name))
     return entry.isDirectory() ? walkFiles(full) : [full]
   })
 }
@@ -190,11 +190,12 @@ function resolveTargets(app, targets, changed) {
 
   const addPath = full => {
     if (!existsSync(full)) return false
-    const st = statSync(full)
+    const path = realpathSync(full)
+    const st = statSync(path)
     if (st.isDirectory()) {
-      for (const f of walkFiles(full)) if (isAuditable(f)) files.add(f)
-    } else if (isAuditable(full)) {
-      files.add(full)
+      for (const f of walkFiles(path)) if (isAuditable(f)) files.add(f)
+    } else if (isAuditable(path)) {
+      files.add(path)
     }
     return true
   }
@@ -313,7 +314,7 @@ function propKeyName(raw) {
 export async function audit(app, targets = [], options = {}) {
   const started = Date.now()
   const repoRoot = dirname(app)
-  const srcDir = join(app, 'src')
+  const srcDir = realpathSync(join(app, 'src'))
   const dsDir = join(srcDir, 'design-system')
   const pagesDir = join(srcDir, 'pages')
   const tokensFile = join(dsDir, 'tokens/tokens.css')
@@ -618,7 +619,7 @@ export async function audit(app, targets = [], options = {}) {
                 && attrValue(attrs, 'form') === undefined && attrValue(attrs, 'type') !== 'submit'
             })
             if (!fields && buttons.length === 2 && buttons.some(isCancel) && confirms) {
-              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
+              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', "Use confirmDialog({ title, body, confirm, tone: 'danger', onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.")
             }
           }
         }

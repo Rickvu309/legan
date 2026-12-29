@@ -16,6 +16,7 @@ import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
+import { createLiveHeadings } from './liveHeadings.ts'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
 import { EditNotice } from './EditNotice.tsx'
@@ -24,7 +25,7 @@ import { exportItems } from './documentMenu.ts'
 import { DeckBody, Presenter, SaveVersionControls } from './DeckDoc.tsx'
 import { DeckReading } from './DeckReading.tsx'
 import { PaintedDeckBody, PaintedReading } from './PaintedDeckBody.tsx'
-import { isPainted, keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
+import { isPainted, keptHere, prebuiltDeck, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
@@ -155,7 +156,7 @@ function restoreAfter(by: 'press' | 'focus', id: string | null | undefined, pres
   addEventListener('pointerup', () => setTimeout(now, CLICK_WITHIN_MS), { capture: true, signal })
 }
 
-export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions'> | null | undefined, preferences: Preferences) => !!doc && preferences?.history !== false
+export const canShowHistory = (doc: Pick<Doc, 'kind' | 'revisions' | 'design'> | null | undefined, preferences: Preferences) => !!doc && !prebuiltDeck(doc) && preferences?.history !== false
   && (isDeck(doc) || !available('localDocuments') || !!doc.revisions?.length)
 
 const VIEW_LABELS: Record<string, string> = { reading: 'Reading', layout: 'Layout' }
@@ -176,6 +177,8 @@ function useLayoutCode(wanted: boolean) {
 export const defaultViewOf = (doc: Pick<Doc, 'kind'> | null | undefined) => (isDeck(doc) ? 'layout' : 'reading')
 
 export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing elsewhere on this page.'
+
+export const READ_ONLY_IN_DEMO = 'The slides in this demo are read-only.'
 
 export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
@@ -268,8 +271,10 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
     resize.observe(bar)
     const change = new MutationObserver(later)
     change.observe(bar, { childList: true, subtree: true, characterData: true })
+    document.fonts.addEventListener('loadingdone', later)
     return () => {
       cancelAnimationFrame(frame)
+      document.fonts.removeEventListener('loadingdone', later)
       resize.disconnect()
       change.disconnect()
       delete bar.dataset['fit']
@@ -380,11 +385,12 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
   const pop = usePopover<HTMLButtonElement>()
   const open = (path: string) => (e: ReactMouseEvent) => { pop.close(); openLink(path, onOpenPage)(e) }
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
   useMinuteClock()
   const last = doc.revisions?.[0]
-  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me)
-  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me)
+  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me, workspace)
+  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me, workspace)
   const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
@@ -531,6 +537,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const since = useRef(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
+  const [headings] = useState(() => createLiveHeadings(doc?.body))
 
   const ensure = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
@@ -564,6 +571,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     if (!pending.current) since.current = Date.now()
     pending.current = body
     shown.current = body
+    headings.show(body)
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, Math.min(HAND_OVER_AFTER_PAUSE, Math.max(0, since.current + HAND_OVER_WITHIN - Date.now())))
   }
@@ -598,6 +606,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const [incoming, setIncoming] = useState<Block[] | null | undefined>(null)
   useLayoutEffect(() => {
     if (!doc || pending.current) return
+    headings.show(doc.body)
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -633,7 +642,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   latest.current = flush
   useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, addPage }
+  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, headings, addPage }
 }
 
 function useRunMarks(doc: ShownDoc | undefined, busy: boolean) {
@@ -766,7 +775,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const setSlide = (next: string) => setPicked(next === newest ? null : next)
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
-  const showHistory = history && !!doc && preferences?.history !== false
+  const showHistory = history && !!doc && !prebuiltDeck(doc) && preferences?.history !== false
   const shorter = useOneRow(rowEnd, `${deck}-${view}-${showHistory}`, deck ? DECK_STEPS : DOCUMENT_STEPS)
 
   useLayoutEffect(() => {
@@ -809,7 +818,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="Document not found" text="It may have been deleted." /> })
   if (doc && !role) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="You can’t open this document" text="Ask its owner to share it with you." /> })
 
-  const note = liveDeck?.note ? <span className="ds-note" role="status"><Icon name="info" />{liveDeck.note}</span> : claim.elsewhere && <span className="ds-note" role="status"><Icon name="info" />{READ_ONLY_ELSEWHERE}</span>
+  const says = liveDeck?.note || (claim.elsewhere ? READ_ONLY_ELSEWHERE : prebuiltDeck(doc) && READ_ONLY_IN_DEMO)
+  const note = says && <span className="ds-note" role="status"><Icon name="info" />{says}</span>
   const canHistory = !!stored && canShowHistory(doc, preferences)
   const viewSwitch = doc && (
     <SegmentedControl label="View" variant="pills" className="ds-views" value={view} onChange={changeView}
@@ -929,7 +939,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     bodyClassName: review.active ? 'scroll-fade ws-report-review' : '',
     body: (
       <>
-        {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
+        {doc && <DocRail key={doc.id} ref={outlineRail} live={editing.headings} shown={review.shows as Block[] | null | undefined} root={docRoot} />}
         <div className={'ws-doc ws-report' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
             <div className="ws-doc-titlerow">

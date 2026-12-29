@@ -28,7 +28,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { agreedDocuments, agreedTitle, changeableDocuments, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { agreedTitle, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -52,7 +52,7 @@ export type BotHandle = {
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
-  byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
+  byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; key: string; itemId: string | null } | null>
   press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
@@ -61,7 +61,9 @@ export type BotHandle = {
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
+  say(tx: Tx, accountId: AccountId, key: string, text: string): Promise<void>
   look(): Promise<number>
+  retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
@@ -70,8 +72,7 @@ export type BotHandle = {
   shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   endsItsSend: typeof endsItsSend
-  agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
-  changeableDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[] | null>
+  documentsForWork: ReturnType<typeof createSteps>['documentsForWork']
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
 
@@ -114,7 +115,7 @@ export const bot: Module<BotHandle> = {
     const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
-    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over, work)
+    const steps = createSteps(platform, records, written, voice, () => parts.takeWork ?? null, over, work)
     const tools = createTools(platform, work, records, reader, steps, facts)
     const turns = createTurns({ ...outside, records, work, documents: written, names: reader, steps, buttons, computers, isOn, typing, over, shown })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
@@ -203,7 +204,13 @@ export const bot: Module<BotHandle> = {
         if (!command) await facts.hear(tx, accountId, message, writtenAt)
         else await commands.run(tx, accountId, command, { ...message, key })
       },
+      async say(tx, accountId, key, text) {
+        const { rows } = await tx.query<{ id: string; channel: string }>("select id, channel from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const message = rows[0]
+        if (message) await voice.say(tx, accountId, { key: `said:${message.id}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
+      },
       look: turns.look,
+      retryLink: notices.retryLink,
       lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,
@@ -215,8 +222,7 @@ export const bot: Module<BotHandle> = {
       },
       endsItsSend,
       areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
-      agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
-      changeableDocuments: (accountId, keys) => changeableDocuments(records, db, accountId, keys),
+      documentsForWork: steps.documentsForWork,
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)
