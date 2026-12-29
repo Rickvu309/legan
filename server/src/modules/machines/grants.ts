@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import { isUnclear, UNREAD, type AccountNow } from './accounts.ts'
+import { isUnclear, UNREAD, usesPlanOnly, type AccountNow } from './accounts.ts'
 import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
@@ -82,9 +82,9 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
-    account_unnamed: `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
+    account_unnamed: account?.unnamed === 'key' ? usesPlanOnly(account.agent) : `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
-  const reason = account ? account.refusal : 'account_disconnected'
+  const reason = !account ? 'account_disconnected' : moment === 'beat' ? account.running : account.refusal
   if (!reason || reason === 'machine_offline') return null
   if (moment === 'beat' && reason !== 'account_disconnected' && reason !== 'account_changed') return null
   return refusal(reason, words[reason] ?? `${which} can’t be used now.`)

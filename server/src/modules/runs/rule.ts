@@ -16,7 +16,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; unnamed?: true; hub?: string; guest?: true; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 

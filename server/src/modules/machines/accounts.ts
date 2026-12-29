@@ -23,15 +23,17 @@ type Detected = DetectedAccount & { agent: AgentId }
 type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
-export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
+export type Unnamed = NonNullable<SignInFacts['unnamed']>
+export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; running: WorkFailure | null; unnamed: Unnamed | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
 export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
 
 export const UNREAD = 'unread'
+export const API_KEY = 'api_key'
 
 const LABELS: Record<string, string> = {
   ...Object.fromEntries(AGENT_IDS.map(id => [AGENTS[id].planSignIn.method, AGENTS[id].planSignIn.label])),
   oauth_token: 'Token set on this computer',
-  api_key: 'API key',
+  [API_KEY]: 'API key',
   api_key_helper: 'API key from a script',
   third_party: 'Cloud provider',
   [OWN_PROVIDER]: 'Own provider in Codex’s settings',
@@ -96,12 +98,15 @@ const customHost = ({ address }: SignIn) => (address?.custom ? address.host : nu
 
 export const isUnclear = ({ agent, fingerprint }: Pick<SignIn, 'agent' | 'fingerprint'>): boolean => !fingerprint && (listed(agent)?.needsFingerprint ?? true)
 
-export function sameSignIn(before: SignIn, now: SignIn): boolean {
-  if (isUnclear(before) || isUnclear(now)) return false
+export const usesPlanOnly = (agent: AgentId): string => `Legan uses ${nameOf(agent)} with a ${AGENTS[agent].planSignIn.label}, not with an API key yet.`
+
+function agrees(before: SignIn, now: SignIn): boolean {
   if (before.method === UNREAD || now.method === UNREAD) return true
   if (before.method !== now.method || !agree(before.fingerprint, now.fingerprint) || !agree(before.mark, now.mark)) return false
   return before.address === undefined || now.address === undefined || customHost(before) === customHost(now)
 }
+
+export const sameSignIn = (before: SignIn, now: SignIn): boolean => !isUnclear(before) && !isUnclear(now) && agrees(before, now)
 
 const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   if (facts.method === UNREAD) return undefined
@@ -116,7 +121,8 @@ const saysLess = (now: SignIn, before: SignIn) =>
 type Standing<S> = { choice: Choice; connected: S | null }
 
 export function followSignIn<S extends SignIn>({ choice, connected }: Standing<S>, detected: S | null): Standing<S> {
-  if (!detected || isUnclear(detected)) return { choice, connected }
+  if (!detected) return { choice, connected }
+  if (isUnclear(detected)) return { choice: choice === 'on' && connected && !agrees(connected, detected) ? 'asks' : choice, connected }
   if (!connected) return { choice, connected: detected }
   if (choice === 'off') return { choice, connected }
   if (!sameSignIn(connected, detected)) return { choice: 'asks', connected }
@@ -172,7 +178,7 @@ type Shown = Omit<AgentAccount, 'id'>
 const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
-const unclear = (row: Row) => row.choice !== 'off' && row.detected !== null && isUnclear(row.detected)
+const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off' || !detected || !isUnclear(detected) ? null : detected.method === API_KEY ? 'key' : 'account')
 
 const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
 const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
@@ -203,7 +209,7 @@ const machineIdOf = (c: Context<Env>) => {
 export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
   const { db, clock, log } = platform
 
-  const stateOf = (row: Row) => unclear(row) ? 'unknown' : accountState({ online: freshness(row.last_seen_at, clock.now()).status === 'online', choice: row.choice, detected: row.detected, now: clock.now() })
+  const stateOf = (row: Row) => unclear(row) && row.choice !== 'asks' ? 'unknown' : accountState({ online: freshness(row.last_seen_at, clock.now()).status === 'online', choice: row.choice, detected: row.detected, now: clock.now() })
 
   function shownOf(row: Row): Shown | null {
     const facts = row.detected ?? row.connected
@@ -247,7 +253,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       if (!row?.detected || row.detected.method !== wanted.method || row.detected.label !== wanted.label || personOf(row, row.detected) !== wanted.person) {
         throw new HttpError(409, 'account_moved', 'The sign-in on this computer has changed. Check which account it is now, then try again.')
       }
-      if (isUnclear(row.detected)) throw new HttpError(409, 'account_unnamed', `${nameOf(row.agent)} on this computer doesn’t say which account it uses, so Legan can’t connect it. Check the sign-in there, then try again.`)
+      if (isUnclear(row.detected)) throw new HttpError(409, 'account_unnamed', row.detected.method === API_KEY ? usesPlanOnly(row.agent) : `${nameOf(row.agent)} on this computer doesn’t say which account it uses, so Legan can’t connect it. Check the sign-in there, then try again.`)
       const replaces = row.connected !== null && !sameSignIn(row.connected, row.detected)
       const change = { choice: 'on' as const, version: row.version + (replaces ? 1 : 0), connected: row.detected, connected_at: row.choice === 'on' ? row.connected_at : clock.now() }
       await tx.query('update machines_accounts set choice = $2, version = $3, connected = $4, connected_at = $5, held = false where id = $1', [row.id, change.choice, change.version, JSON.stringify(change.connected), change.connected_at])
@@ -405,7 +411,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {
@@ -414,7 +420,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const facts = row?.connected ?? row?.detected
       if (!row || !facts) return null
       const state = stateOf(row)
-      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null }
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: buildRefusalOf(row), running: REFUSALS[state], unnamed: unclear(row), expiresAt: row.detected?.expiresAt ?? null }
     },
   }
 }

@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
-import type { SignInNow } from './accounts.ts'
+import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
 import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
@@ -66,6 +66,7 @@ export const buildBlock = (computer: Computer, repository: string | null): WorkB
 
 function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = nameOf(agent)
+  if (method === API_KEY && listed(agent)?.needsFingerprint && (state === 'changed' || (state === 'unknown' && computer.status === 'online'))) return onAccount('account_unnamed', usesPlanOnly(agent))
   switch (state) {
     case 'ready': return method === OWN_PROVIDER ? onAccount('account_signed_out', `${label} on ${computer.name} uses a provider of its own, and Legan uses that for documents only. To build with it, run ${LEGAN} account login ${agent} there.`) : null
     case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)
