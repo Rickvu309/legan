@@ -30,7 +30,7 @@ export const TAB_A = [...BODY, p('b3', 'Tab A viết thêm.')]
 export const TAB_B = [...BODY, p('b4', 'Tab B viết khác.')]
 export const SLIDES = [{ id: 's1', layout: 'title', title: 'Kế hoạch quý 1', body: 'Nội bộ', notes: '', source: '' }]
 
-export async function setup() {
+export async function setup(options: { grokBuild?: 'open' } = {}) {
   let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -40,7 +40,7 @@ export async function setup() {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe])
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe], options)
   closers.push(() => platform.close())
   if (!h) throw new Error('documents did not start')
   setPollHold(platform, 0)

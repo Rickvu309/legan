@@ -160,20 +160,26 @@ for (const router of [true, false]) {
     await s.finish(laptop, first.id, spec.leaseToken)
     await storedFor(s, first.id)
 
-    const read = await s.request('GET', `/api/runs/${first.id}`, { headers: s.person.headers })
+    const headers = { ...s.person.headers, 'x-legan-agents': `claude,codex,${LATER}` }
+    let sent = 0
+    const send = async (path: string, body: object) => {
+      const answer = await s.request('POST', path, { headers, body: { requestId: `page-${++sent}`, ...body } })
+      return { status: answer.status, body: (await answer.json()) as { run?: { agent: string }; error?: { code: string } } }
+    }
+    const read = await s.request('GET', `/api/runs/${first.id}`, { headers })
     assert.equal(read.status, 200)
     assert.equal(((await read.json()) as { run: { agent: string } }).run.agent, LATER)
-    assert.equal((await s.request('GET', `/api/runs/${first.id}/events`, { headers: s.person.headers })).status, 200)
+    assert.equal((await s.request('GET', `/api/runs/${first.id}/events`, { headers })).status, 200)
 
-    const again = await s.post(`/api/runs/${first.id}/rerun`, {})
+    const again = await send(`/api/runs/${first.id}/rerun`, {})
     assert.equal(again.status, 409)
     assert.equal(again.body.error?.code, 'agent_unknown')
-    const next = await s.post('/api/runs', { sessionId: first.sessionId, message: 'And then?' })
+    const next = await send('/api/runs', { sessionId: first.sessionId, message: 'And then?' })
     assert.equal(next.status, 409)
     assert.equal(next.body.error?.code, 'agent_unknown')
-    const picked = await s.post('/api/runs', { sessionId: first.sessionId, message: 'And then?', ...named('claude') })
+    const picked = await send('/api/runs', { sessionId: first.sessionId, message: 'And then?', ...named('claude') })
     assert.equal(picked.status, 200)
-    assert.equal(picked.body.run.agent, 'claude')
+    assert.equal(picked.body.run?.agent, 'claude')
   })
 
   test(`${said}, a setting that names an agent the server doesn’t know never sends work to Claude Code instead`, async () => {

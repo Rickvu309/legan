@@ -7,8 +7,8 @@ export const CLOSES = { version: '0.2.30', closes: true }
 
 export type Said = { text: string; refused: boolean }
 
-export async function setupAgent() {
-  const t = await setupBuilds()
+export async function setupAgent(options: Parameters<typeof setupBuilds>[1] = {}) {
+  const t = await setupBuilds({}, options)
   let asks = 0
   const { person, desk } = t
 

@@ -90,8 +90,8 @@ test('a Codex build on another computer’s account waits for the Legan there, a
     ['an account whose computer was removed', 'codex-gone', {}, null],
   ]
   for (const [which, used, changes, expected] of rows) assert.equal(waitsFor(used, changes)?.name ?? null, expected, which)
-  assert.deepEqual(waitsFor('codex-there'), { name: 'Studio', lends: true })
-  assert.deepEqual(tooOldFor({ ...desk, runnerVersion: oneBefore(CHECKS_BUILDS_FROM), repos: [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }] }, build('codex-there'), [desk, lender], signIns), { name: 'Desk', lends: false }, 'the computer that builds comes first')
+  assert.deepEqual(waitsFor('codex-there'), { name: 'Studio', lends: 'codex' })
+  assert.deepEqual(tooOldFor({ ...desk, runnerVersion: oneBefore(CHECKS_BUILDS_FROM), repos: [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }] }, build('codex-there'), [desk, lender], signIns), { name: 'Desk', lends: null }, 'the computer that builds comes first')
   assert.equal(waitsFor('codex-there', {}, checks), null, 'checks')
   const before = { ...desk, runnerVersion: old }
   assert.equal(tooOldFor(before, build('codex-here'), [before, lender], signIns), null, 'its own Codex on an older Legan')

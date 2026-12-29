@@ -56,7 +56,7 @@ test('a finished run of Grok Build is in every list, with its events, after the 
   const s = await bench({ database: before.platform.database })
   await s.settled()
   const read = async (path: string) => {
-    const answer = await s.request('GET', path, { headers: before.person.headers })
+    const answer = await s.request('GET', path, { headers: { ...before.person.headers, 'x-legan-agents': AGENT_IDS.join() } })
     assert.equal(answer.status, 200)
     return answer.json()
   }

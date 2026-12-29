@@ -15,8 +15,10 @@ import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
+import { closedChoice } from './closedChoice.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
+import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
@@ -72,7 +74,10 @@ import {
 } from './store.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
+import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
+import { CHAT_TOOLS_PATH } from './toolWords.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -84,8 +89,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
-export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
+export type AnswerInput = { knows?: Knows; startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type RerunInput = { knows?: Knows; startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string }): Promise<RunView>
@@ -120,6 +125,7 @@ export type RunsHandle = {
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider): void
+  chatToolsPath: string
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
   handed(provider: Handed): void
@@ -301,7 +307,8 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
-    records.policy('settings', { owner: 'runs', reads: 'owner' })
+    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next) })
+    records.policy('storeValues', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     records.policy(SESSIONS_COLLECTION, {
@@ -310,7 +317,7 @@ export const runs: Module<RunsHandle> = {
     })
     const wake = createWake(platform.db, platform.log)
     const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
-    const store = createStore(platform, records, computers, stored, wake, rules)
+    const store = createStore(platform, records, computers, stored, wake, rules, accounts)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
@@ -377,6 +384,7 @@ export const runs: Module<RunsHandle> = {
       if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
       const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
+        ...(input.knows && { knows: input.knows }),
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
         insteadOf: input.insteadOf ?? [],
@@ -414,6 +422,7 @@ export const runs: Module<RunsHandle> = {
       const person = input.startedBy ?? accountId
       const { run, starter } = await store.forAction(accountId, runId)
       requireStarter(starter, person, 'answer')
+      mustKnow(input.knows, run.agent)
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
@@ -422,6 +431,7 @@ export const runs: Module<RunsHandle> = {
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
+        ...(input.knows && { knows: input.knows }),
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
         issueId: run.issueId,
@@ -457,6 +467,7 @@ export const runs: Module<RunsHandle> = {
     const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
       const person = input.startedBy ?? accountId
       const { run, starter } = await store.forAction(accountId, runId)
+      mustKnow(input.knows, run.agent)
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
       const busy = run.state === 'queued' || run.state === 'running' || run.state === 'stopping'
@@ -471,11 +482,14 @@ export const runs: Module<RunsHandle> = {
       if (starter !== person) {
         if (!run.issueId) throw new HttpError(409, 'issue_required', 'Only the person who started this work can try it again. You can send a new request instead.')
         return start(accountId, {
+          ...(input.knows && { knows: input.knows }),
           sessionId: randomUUID(), issueId: run.issueId, startedBy: person, requestId: input.requestId ?? null,
           pick: input.pick ?? null, ...(input.agent && { agent: input.agent }), model: input.model ?? null, startedFrom: input.startedFrom ?? null,
         }, { restart: run.id, unlessMoved: !!input.unlessMoved })
       }
       const sameAgent = !input.agent || input.agent === run.agent
+      const named = !platform.config.router || input.pick || input.agent || input.model !== undefined
+      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -487,7 +501,7 @@ export const runs: Module<RunsHandle> = {
         quoted: null,
         ask: false,
         kind: kindOf(run),
-        pick: input.pick ?? null,
+        pick: input.pick ?? since,
         byHand: !!input.pick,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
@@ -506,6 +520,7 @@ export const runs: Module<RunsHandle> = {
         tool: run.tool,
         startedBy: person,
         startedFrom: input.startedFrom ?? null,
+        ...(input.knows && { knows: input.knows }),
       })
     }
 
@@ -628,6 +643,7 @@ export const runs: Module<RunsHandle> = {
       tools(provider) {
         rules.tools.push(provider)
       },
+      chatToolsPath: CHAT_TOOLS_PATH,
       chatTools(provider) {
         rules.chatTools.push(provider)
       },
@@ -660,7 +676,7 @@ export const runs: Module<RunsHandle> = {
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')
         rules.turns = keeper
-        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, working: store.workingTurns, run: store.turnRun }
+        return { questionPrefix: TURN_QUESTION, choice: store.turnChoice, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, working: store.workingTurns, run: store.turnRun }
       },
       namedFiles(names) {
         rules.namedFiles = names
@@ -676,7 +692,9 @@ export const runs: Module<RunsHandle> = {
           await handle.checkStart(accountId, body)
           const { inputs, missing } = await attached(accountId, body.files)
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+          const page = pageAgents(c)
           const run = await start(accountId, {
+            knows: page.knows,
             requestId: body.requestId,
             insteadOf: body.insteadOf ?? [],
             sessionId: body.sessionId,
@@ -697,20 +715,20 @@ export const runs: Module<RunsHandle> = {
             factory: body.factory ?? null,
             tool: body.tool ?? null,
           })
-          return c.json({ run })
+          return c.json({ run: page.run(run) })
         })
         app.post('/runs/resolve', async c => {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...ask } = resolveBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json(await store.resolve(accountId, { ...ask, inputs }))
+          return c.json(answerForPage(await store.resolve(accountId, { ...ask, inputs }), pageAgents(c)))
         })
-        app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
+        app.get('/runs/tokens', async c => c.json(weekForPage(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query()), pageAgents(c))))
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const run = await store.find(accountId, runParam(c))
           if (!run) throw notFound()
-          return c.json({ run })
+          return c.json({ run: pageAgents(c).run(run) })
         })
         app.get('/runs/:id/events', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -727,18 +745,20 @@ export const runs: Module<RunsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const run = await store.stop(accountId, runParam(c))
           if (!run) throw notFound()
-          return c.json({ run })
+          return c.json({ run: pageAgents(c).run(run) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs }) })
+          const page = pageAgents(c)
+          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, knows: page.knows, chosen: 'by the person in the app', inputs })) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
           const body = rerunBody.parse(whole(await c.req.json()))
-          return c.json({ run: await rerun(accountId, runParam(c), body) })
+          const page = pageAgents(c)
+          return c.json({ run: page.run(await rerun(accountId, runParam(c), { ...body, knows: page.knows })) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
           const machine = await computers.requireMachine(c)
