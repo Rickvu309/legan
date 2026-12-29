@@ -1,6 +1,7 @@
 import type { AgentId, PlanItem } from '../../../../shared/index.ts'
 import { cutText } from '../cutText.ts'
 import { TERMINAL } from './agentSession.ts'
+import { firstAble } from './computer.ts'
 import type { applyEvent } from './agentSession.ts'
 
 export type AgentEvent = Parameters<typeof applyEvent>[2]
@@ -51,6 +52,13 @@ const AGENT: Record<AgentId, Script> = {
     edit: name => ({ tool: 'file_change', label: `Edited ${name}`, detail: '' }),
     usage: { tokens: { input: 24180, output: 612 } },
   },
+  grok: {
+    look: { tool: 'Glob', label: 'Looked for files', detail: '*' },
+    read: name => ({ tool: 'Read', label: `Read ${name}`, detail: '' }),
+    write: (name, text) => ({ tool: 'Write', label: `Wrote ${name}`, detail: lines(text) }),
+    edit: name => ({ tool: 'Edit', label: `Edited ${name}`, detail: '' }),
+    usage: {},
+  },
 }
 
 const PLAN = ['Tìm nguồn tham khảo', 'Soạn bản nháp', 'Kiểm tra lại trước khi gửi']
@@ -99,7 +107,7 @@ function emit(run: PreviewRun, event: AgentEvent): void {
 }
 
 export const preview: Engine = {
-  async start({ taskId, prompt, sessionId, agent = 'claude', model }) {
+  async start({ taskId, prompt, sessionId, agent = firstAble('documents'), model }) {
     const id = `preview-run-${++count}-${Date.now().toString(36)}`
     const run: PreviewRun = { events: [], listeners: new Set(), timers: [], ended: false, began: Date.now() }
     runs.set(id, run)

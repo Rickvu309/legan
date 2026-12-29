@@ -82,10 +82,10 @@ function ofCodex(total: Totals, before: Totals): Totals {
 }
 
 export function ownTokens(reported: Reported, { agent, resumed, before }: { agent: string; resumed: boolean; before: readonly JobBefore[] }): Totals | null {
-  if (!resumed) return used(reported.total)
+  const way = listed(agent)?.tokens
+  if (!resumed || way === 'of_one_run') return used(reported.total)
   const [last] = before
   if (!last?.total) return null
-  const way = listed(agent)?.tokens
   if (way === 'in_one_sum') return used(ofCodex(reported.total, last.total))
   if (way !== 'by_model') return null
   const held = heldBefore(reported, before)

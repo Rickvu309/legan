@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { HALT_STEP } from './not-yours.mjs'
 import { UI_SLOW, uiTestTitles } from './remote/ui-tests.mjs'
 import { JOBS, envName, verdict, withNotes } from './verdict.mjs'
 
@@ -56,17 +57,23 @@ test('a failed title or body stops sibling jobs without cancelling the run, and 
   assert.doesNotMatch(workflow, /\/actions\/runs\/.*\/cancel/)
   assert.doesNotMatch(halt, /force-cancel/)
   assert.doesNotMatch(readFileSync(join(import.meta.dirname, 'halt.mjs'), 'utf8'), /pkill|taskkill|Runner\.Worker|detached/)
-  for (const name of ['static', 'ui', 'storybook', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'runner', 'site', 'docs', 'journeys', 'factory', 'image', 'install', 'windows', 'comments']) {
+  for (const name of ['static', 'ui', 'storybook', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'runner', 'site', 'docs', 'journeys', 'factory', 'image', 'install', 'windows']) {
     const start = workflow.indexOf(`\n  ${name}:\n`)
     const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
     assert.doesNotMatch(job, /needs: \[.*(?:title|pr-body|halt)/, name)
     assert.match(job, /halt-watch|node ci\/halt\.mjs start/, name)
   }
-  for (const name of ['changes', 'title', 'pr-body', 'halt', 'ci']) {
+  for (const name of ['changes', 'comments', 'title', 'pr-body', 'halt', 'ci']) {
     const start = workflow.indexOf(`\n  ${name}:\n`)
     const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1) < 0 ? undefined : workflow.indexOf('\n\n  ', start + 1))
-    assert.doesNotMatch(job, /node ci\/halt\.mjs start/, name)
+    assert.doesNotMatch(job, /halt-watch|node ci\/halt\.mjs start/, name)
   }
+  const watch = workflow.slice(workflow.indexOf('&halt-watch'), workflow.indexOf('node ci/halt.mjs start'))
+  assert.ok(watch.includes(`name: ${HALT_STEP}\n`))
+  assert.match(watch, /HALT: \$\{\{ needs\.storybook\.outputs\.halt \|\| needs\.changes\.outputs\.halt \}\}/)
+  assert.doesNotMatch(watch, /GH_TOKEN/)
+  assert.equal(workflow.match(/[&*]halt-look\b/g).length, 2)
+  assert.equal(workflow.match(/halt: \$\{\{ steps\.halt\.outputs\.halt \}\}/g).length, 2)
   const ci = workflow.slice(workflow.indexOf('\n  ci:\n'))
   assert.match(ci, /if: always\(\)/)
   assert.match(ci, /run: node ci\/verdict\.mjs/)

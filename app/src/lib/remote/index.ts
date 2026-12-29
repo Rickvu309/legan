@@ -3,6 +3,7 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
+import { AGENT_IDS } from '../agent/computer.ts'
 import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
@@ -159,17 +160,19 @@ let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> =
 
 let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
+const PAGE_AGENTS = 'x-legan-agents'
+const knownAgents = AGENT_IDS.join()
 const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
-  if (!pageAccount) return send(url, init)
   const headers = new Headers(init.headers)
-  headers.set(PAGE_ACCOUNT, pageAccount)
+  headers.set(PAGE_AGENTS, knownAgents)
+  if (pageAccount) headers.set(PAGE_ACCOUNT, pageAccount)
   return send(url, { ...init, headers })
 }
 const namingStream = (Source: StreamSourceClass): StreamSourceClass =>
   Source &&
   class extends Source {
     constructor(url: string, options: { withCredentials: boolean }) {
-      super(pageAccount ? `${url}${url.includes('?') ? '&' : '?'}account=${encodeURIComponent(pageAccount)}` : url, options)
+      super(`${url}${url.includes('?') ? '&' : '?'}${new URLSearchParams({ agents: knownAgents, ...(pageAccount && { account: pageAccount }) })}`, options)
     }
   }
 const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHttpRequest | undefined =>
@@ -177,6 +180,7 @@ const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHtt
   class extends Request {
     override open(...args: [method: string, url: string | URL]) {
       super.open(...args)
+      this.setRequestHeader(PAGE_AGENTS, knownAgents)
       if (pageAccount) this.setRequestHeader(PAGE_ACCOUNT, pageAccount)
     }
   }

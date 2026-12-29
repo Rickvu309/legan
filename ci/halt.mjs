@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
 export const KEEP = ['changes', 'halt', 'ci']
@@ -23,25 +24,28 @@ const listJobs = (env = process.env) => {
   if (!repo || !run) throw new Error('Set GITHUB_REPOSITORY and GITHUB_RUN_ID.')
   const r = spawnSync('gh', ['api', '--paginate', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`, '--jq', '.jobs[] | {name, status, conclusion}'], {
     encoding: 'utf8',
+    timeout: 20_000,
     env: { ...process.env, ...env, GH_TOKEN: env.GH_TOKEN ?? env.GITHUB_TOKEN ?? process.env.GH_TOKEN },
   })
   if (r.status !== 0) throw new Error((r.stderr || r.stdout || 'gh api jobs failed').trim())
   return r.stdout.split('\n').filter(Boolean).map(line => JSON.parse(line))
 }
 
-export async function start({ env = process.env, jobs = listJobs } = {}) {
-  if (env.GITHUB_EVENT_NAME !== 'pull_request') return { stop: false, done: true, failed: [] }
-  let seen
+export function look({ env = process.env, jobs = listJobs, out = console.log } = {}) {
+  if (env.GITHUB_EVENT_NAME !== 'pull_request') return ''
   try {
-    seen = gate(jobs())
-  } catch {
-    return { stop: false, done: true, failed: [] }
+    const seen = gate(jobs())
+    out(seen.stop ? `${seen.failed.join(' and ')} failed, so the jobs after this one stop.` : seen.done ? 'Title and body passed.' : 'Title and body are not finished, so the jobs after this one run.')
+    return seen.stop ? `${env.GITHUB_RUN_ATTEMPT}:${seen.failed.join(' and ')}` : ''
+  } catch (error) {
+    out(`Could not look at the title and body, so the jobs after this one run: ${error.message.split('\n')[0]}`)
+    return ''
   }
-  if (seen.stop) {
-    console.log(`::error::Stopping this job because ${seen.failed.join(' and ')} failed.`)
-    process.exitCode = 1
-  }
-  return seen
+}
+
+export function start(env = process.env) {
+  const [attempt, failed] = (env.HALT ?? '').split(':')
+  return failed && attempt === env.GITHUB_RUN_ATTEMPT ? failed : null
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -52,10 +56,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.log(seen.stop ? `Title or body failed. Work jobs that have not passed their start look exit before setup.` : 'Title and body have not failed.')
     for (const job of stoppable(jobs)) console.log(`${job.status}  ${job.name}`)
   } else if (mode === 'start') {
-    const seen = await start()
-    if (seen.stop) process.exit(1)
+    const failed = start()
+    if (failed) {
+      console.log(`::error::Stopping this job because ${failed} failed.`)
+      process.exit(1)
+    }
+  } else if (mode === 'look') {
+    appendFileSync(process.env.GITHUB_OUTPUT, `halt=${look()}\n`)
   } else {
-    console.error('Usage: node ci/halt.mjs start|report')
+    console.error('Usage: node ci/halt.mjs look|start|report')
     process.exit(2)
   }
 }
