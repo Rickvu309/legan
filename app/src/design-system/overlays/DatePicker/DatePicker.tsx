@@ -36,6 +36,13 @@ export function toDate(value: DateInput, today?: Date): Date | null {
 export const formatDate = (d: Date, today = startOfDay(new Date())) =>
   `${MONTHS[d.getMonth()]!.slice(0, 3)} ${d.getDate()}${d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : ''}`
 
+export function parseDates(text: string, today = startOfDay(new Date()), start = 0): Date[] {
+  const slashes = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(text)
+  if (!slashes) return [parseDate(text, today, start)].filter(date => date !== null)
+  const [first, second, year] = [+slashes[1]!, +slashes[2]!, +slashes[3]!]
+  return [calendarDay(year, second - 1, first), first === second ? null : calendarDay(year, first - 1, second)].filter(date => date !== null)
+}
+
 export function parseDate(text: string, today = startOfDay(new Date()), start = 0): Date | null {
   const t = String(text).trim().toLowerCase().replace(/\s+/g, ' ')
   if (!t) return null
@@ -72,9 +79,9 @@ export function parseDate(text: string, today = startOfDay(new Date()), start = 
       return !m[3] && (!date || date < today) ? calendarDay(year + 1, mo, day) : date
     }
   }
-  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t) || /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)
-  if (m) return t.includes('/') ? calendarDay(+m[3]!, +m[1]! - 1, +m[2]!) : calendarDay(+m[1]!, +m[2]! - 1, +m[3]!)
-  return null
+  m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
+  if (m) return calendarDay(+m[1]!, +m[2]! - 1, +m[3]!)
+  return t.includes('/') ? parseDates(t)[0] ?? null : null
 }
 
 export interface DatePreset {
@@ -208,7 +215,7 @@ export function DatePicker({
   const selected = confirm && pending ? pending : current
   useLayoutEffect(() => { setPending(null) }, [current?.getTime()])
   const start = Math.max(0, WEEKDAYS.indexOf(String(weekStart).toLowerCase()))
-  const guess = query ? parseDate(query, today, start) : null
+  const guesses = query ? parseDates(query, today, start) : []
   const blocked = (d: Date | null) => !d || (!!min && d < min)
   const commit = (d: Date | null) => {
     if (blocked(d)) return
@@ -233,14 +240,14 @@ export function DatePicker({
           <Icon name="calendar" className="dpick-field-icon" />
           <Input bare aria-label="Due date" placeholder="Try “next friday” or “in 2 weeks”…" value={query}
             onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(guess) } }} />
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); commit(guesses.find(d => !blocked(d)) ?? null) } }} />
         </div>
-        {query && (
-          <button type="button" className="dpick-guess" disabled={blocked(guess)} onClick={() => commit(guess)}>
+        {query && (guesses.length ? guesses : [null]).map(guess => (
+          <button key={guess?.getTime() ?? 'none'} type="button" className="dpick-guess" disabled={blocked(guess)} onClick={() => commit(guess)}>
             {guess ? <><span>{formatDate(guess, today)}</span><span className="dpick-guess-meta">{WEEKDAYS[weekday(guess)]!.replace(/^./, c => c.toUpperCase())}</span></>
               : <span className="dpick-guess-meta">No matching date</span>}
           </button>
-        )}
+        ))}
         {!query && presets.length > 0 && (
           <div className="dpick-presets" role="group" aria-label="Quick dates">
             {presets.map(p => {

@@ -123,7 +123,7 @@ export { FilterPanel } from './overlays/FilterPanel/FilterPanel.tsx'
 export { filterIcons } from './overlays/FilterPanel/filter-icons.ts'
 export type { FilterPanelProps, FilterPanelOption, FilterPanelChoice, FilterPanelChecks } from './overlays/FilterPanel/FilterPanel.tsx'
 export { SelectionBar } from './overlays/SelectionBar/SelectionBar.tsx'
-export { DatePicker, DatePopover, parseDate, toDate, formatDate, DEFAULT_PRESETS } from './overlays/DatePicker/DatePicker.tsx'
+export { DatePicker, DatePopover, parseDate, parseDates, toDate, formatDate, DEFAULT_PRESETS } from './overlays/DatePicker/DatePicker.tsx'
 export { exitGhost, useExit } from './overlays/exit.ts'
 
 export { useLayer } from './overlays/layers.ts'

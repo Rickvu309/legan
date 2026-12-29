@@ -26,7 +26,7 @@ const compiled = new Map(await Promise.all([PARTS, MENUS, DATES].map(async url =
 const DESIGN_SYSTEM = `
   const seen = globalThis.rowMenuSeen
   const nothing = () => null
-  export { formatDate, parseDate, toDate } from '${DATES}'
+  export { formatDate, parseDate, parseDates, toDate } from '${DATES}'
   export { nothing as Avatar, nothing as Button, nothing as DatePopover, nothing as IssueRow, nothing as LeganLogo, nothing as PriorityIcon, nothing as StatusIcon, nothing as WorkSessionMark }
   export { nothing as copyWithToast, nothing as registerIcons }
   export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = []
@@ -115,7 +115,7 @@ test('Make a copy opens a new issue with the fields and the status of the chosen
   assert.deepEqual(opened, [{ team: 'fin', title: 'Title of ISS-2', description: '', priority: 'high', assignee: null, labels: [], project: 'p', parent: null, due: null, status: 'progress' }])
 })
 
-type Flyout = { submenu: Item[] }
+type Flyout = { submenu: Item[]; submenuProps: { emptyItem: (typed: string) => Item[] } }
 function flyout(kind: 'due', ids: string[]): Flyout {
   choose('fav', ids)
   return seen.items.find(i => i.id === kind) as unknown as Flyout
@@ -131,4 +131,19 @@ test('End of this week is the Friday of this week, also on that Friday, and is n
   }
   assert.deepEqual(['2027-01-04', '2027-01-07', '2027-01-08'].map(endOfWeek), ['2027-01-08', '2027-01-08', '2027-01-08'])
   assert.deepEqual(['2027-01-09', '2027-01-10'].map(endOfWeek), [null, null])
+})
+
+test('a due date typed as numbers offers every reading that is a date, the day first', () => {
+  const typed = (text: string) => flyout('due', ['ISS-1']).submenuProps.emptyItem(text)
+  const labels = (text: string) => typed(text).map(i => i.label)
+  assert.deepEqual(labels('05/01/2027'), ['Tue, Jan 5', 'Sat, May 1'])
+  assert.deepEqual(labels('15/01/2027'), ['Fri, Jan 15'])
+  assert.deepEqual(labels('01/15/2027'), ['Fri, Jan 15'])
+  assert.deepEqual(labels('05/05/2027'), ['Wed, May 5'])
+  assert.deepEqual(labels('31/02/2027'), ['No matching date'])
+  const days = [0, 1].map(n => {
+    typed('05/01/2027')[n]!.onSelect!()
+    return getState().issues[0]!.dueDate
+  })
+  assert.deepEqual(days, ['2027-01-05', '2027-05-01'])
 })

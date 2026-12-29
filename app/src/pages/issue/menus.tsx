@@ -1,6 +1,6 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
-import { Avatar, confirmDialog, DatePopover, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES, parseDate, toDate, toast, formatDate } from '../../design-system/index.ts'
+import { Avatar, confirmDialog, DatePopover, LeganLogo, Menu, PriorityIcon, StatusIcon, STATUSES, PRIORITIES, parseDate, parseDates, toDate, toast, formatDate } from '../../design-system/index.ts'
 import { useStore, getState, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { agentIssue } from '../assist/access.ts'
@@ -216,9 +216,9 @@ export function useDueMenu({ ids = [], onCustom }: { ids?: string[]; onCustom?: 
     { id: 'custom', label: 'Custom…', icon: 'calendar', onSelect: onCustom },
     ...quick.map(([phrase, label]) => ({ id: phrase, label, ...pick(parseDate(phrase, today, start)!) })),
   ]
-  const emptyItem = (text: string): MenuItem => {
-    const d = parseDate(text, today, start)
-    return d ? { id: 'typed', label: when(d), searchText: text, ...pick(d), trail: undefined } : { id: 'none', label: 'No matching date', disabled: true }
+  const emptyItem = (text: string): MenuItem[] => {
+    const typed = parseDates(text, today, start).map(d => ({ id: 'typed-' + dayKey(d), label: when(d), searchText: text, ...pick(d), trail: undefined }))
+    return typed.length ? typed : [{ id: 'none', label: 'No matching date', disabled: true }]
   }
   return { search: true, placeholder: 'Try: 24h, 7 days, Feb 9', items, emptyItem }
 }

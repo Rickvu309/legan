@@ -71,7 +71,7 @@ export interface MenuProps {
   parent?: boolean
   onComplete?: () => void
   searchShortcut?: MenuShortcut
-  emptyItem?: (query: string) => MenuItem
+  emptyItem?: (query: string) => MenuItem | MenuItem[]
   inline?: boolean
   autoHighlight?: boolean
   checkboxes?: boolean
@@ -173,7 +173,7 @@ export function Menu({
       },
     })
   }
-  if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
+  if (!list.length && query && emptyItem) list.push(...[emptyItem(q.trim())].flat())
   const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
   if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${name}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
