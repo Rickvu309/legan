@@ -23,7 +23,7 @@ import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
 import { AskSelection } from './AskSelection.tsx'
-import { createEditHistory } from './editHistory.ts'
+import { createEditHistory, historyAction, type HistoryStep } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
 import { ReportChart } from './ReportChart.tsx'
@@ -556,16 +556,6 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
     if (to) placeCaret(refs.current[to.id], way === 'up' ? 'end' : 'start')
   }
 
-  const historyKey = (e: KeyboardEvent): boolean => {
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return false
-    const key = e.key.toLowerCase()
-    const back = key === 'z' && !e.shiftKey
-    if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
-    e.preventDefault()
-    goBack(back ? 'undo' : 'redo')
-    return true
-  }
-
   const convert = (b: EdBlock, to: Kind) => {
     const same = b.type === to.type && (to.type !== 'h' || levelOf(b) === (to.level || 2))
     const sel = selectionIn(refs.current[b.id])
@@ -592,7 +582,7 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
     setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
   }
 
-  const goBack = (way: 'undo' | 'redo') => {
+  const goBack = (way: HistoryStep) => {
     const to = history[way](blocks)
     if (!to) return
     lastRule.current = null
@@ -607,6 +597,44 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
     const { row, column } = cell?.table === table.id ? cell : { row: 0, column: 0 }
     focus(cellId(table.id, Math.min(row, table.rows!.length - 1), Math.min(column, table.rows![0]!.length - 1)), 'end')
   }
+
+  const composing = useRef<EventTarget | null>(null)
+  const shortcut = useRef<HistoryStep | null>(null)
+  const takeStep = (way: HistoryStep, target: EventTarget | null) => {
+    const rule = lastRule.current
+    goBack(way)
+    if (way === 'undo' && rule && (rule.table ? rule.made === blocks : refs.current[rule.id] === target)) focus(rule.before.id, rule.caret)
+  }
+  const historyKey = (e: KeyboardEvent): boolean => {
+    composing.current = null
+    const action = historyAction(e.nativeEvent, true)
+    if (!action || action === 'cancel') return false
+    e.preventDefault()
+    shortcut.current = action
+    takeStep(action, e.currentTarget)
+    return true
+  }
+  useLayoutEffect(() => {
+    const editor = root.current
+    if (!editor || readOnly) return
+    const beforeInput = (event: InputEvent) => {
+      const field = event.target instanceof Element && event.target.matches('.ws-b[contenteditable], .ed-picture-words input')
+      const action = historyAction(event, field, composing.current === event.target, shortcut.current)
+      if (!action) return
+      event.preventDefault()
+      shortcut.current = null
+      if (action !== 'cancel') latest.current.takeStep(action, event.target)
+    }
+    const release = () => { shortcut.current = null }
+    editor.addEventListener('beforeinput', beforeInput)
+    window.addEventListener('keyup', release)
+    window.addEventListener('blur', release)
+    return () => {
+      editor.removeEventListener('beforeinput', beforeInput)
+      window.removeEventListener('keyup', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [readOnly])
 
   const caret = useRef<{ id: string; sel: Sel } | null>(null)
   const place = (): { b: EdBlock; sel: Sel } | null => {
@@ -730,16 +758,10 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
       if ((e.key === 'Enter' || e.key === 'Tab') && slashItems.length) { e.preventDefault(); pick(slashItems[slashActive], b); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return }
     }
+    if (historyKey(e)) return
     const rule = lastRule.current
     if (!rule?.table && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
     const mod = e.metaKey || e.ctrlKey
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
-      e.preventDefault()
-      goBack('undo')
-      focus(rule.before.id, rule.caret)
-      return
-    }
-    if (historyKey(e)) return
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
@@ -957,10 +979,10 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
   let count = 0
   const numbers = blocks.map(b => (count = nextNumber(count, b)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
-  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void }>(null!)
+  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void; takeStep: typeof takeStep }>(null!)
   useLayoutEffect(() => {
     latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), reshape, remove, openPage: onOpenPage,
-      arrived, again: pictures.again, leave: leavePicture, back: historyKey,
+      arrived, takeStep, again: pictures.again, leave: leavePicture, back: historyKey,
       words: (id, alt) => { const b = blocks.find(x => x.id === id); if (b) replace(id, { ...b, alt }) },
     }
   })
@@ -1020,7 +1042,9 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onCompositionStart={() => { compositions.current += 1 }} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}
+      onCompositionStart={e => { compositions.current += 1; composing.current = e.target }} onCompositionEnd={() => { composing.current = null }}
+      onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}

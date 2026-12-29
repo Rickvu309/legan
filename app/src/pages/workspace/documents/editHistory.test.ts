@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { TYPING_PAUSE_MS, createEditHistory } from './editHistory.ts'
+import { TYPING_PAUSE_MS, createEditHistory, historyAction } from './editHistory.ts'
 
 type B = { id: string; type: string; text: string }
 const p = (id: string, text: string, type = 'p'): B => ({ id, type, text })
@@ -152,4 +152,47 @@ test('Undo gives a numbered list back with the number it started at, or without 
   history.note(counted, text)
   assert.equal(JSON.stringify(history.undo(text)!.blocks), '[{"id":"a","type":"ol","text":"Water the plants","start":2}]')
   assert.equal(JSON.stringify(history.undo(counted)!.blocks), '[{"id":"a","type":"ol","text":"Water the plants"}]')
+})
+
+const undoKey = { key: 'z', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, keyCode: 90, isComposing: false, defaultPrevented: false }
+const undoInput = { inputType: 'historyUndo', isComposing: false, defaultPrevented: false }
+const redoInput = { ...undoInput, inputType: 'historyRedo' }
+
+test('the Edit menu and keyboard shortcuts take the same undo and redo steps', () => {
+  assert.equal(historyAction(undoInput, true), 'undo')
+  assert.equal(historyAction(undoKey, true), 'undo')
+  assert.equal(historyAction(redoInput, true), 'redo')
+  assert.equal(historyAction({ ...undoKey, key: 'Z', metaKey: true, ctrlKey: false, shiftKey: true }, true), 'redo')
+  assert.equal(historyAction({ ...undoKey, key: 'y' }, true), 'redo')
+  assert.equal(historyAction({ ...undoKey, altKey: true }, true), null)
+  assert.equal(historyAction({ ...undoInput, inputType: 'insertText' }, true), null)
+})
+
+test('a menu event for a shortcut already handled cancels only the browser step', () => {
+  assert.equal(historyAction(undoInput, true, false, 'undo'), 'cancel')
+  assert.equal(historyAction(redoInput, true, false, 'redo'), 'cancel')
+  assert.equal(historyAction(redoInput, true, false, 'undo'), 'redo')
+  assert.equal(historyAction(undoKey, true, false, 'undo'), 'undo')
+})
+
+test('other fields keep their own undo and redo', () => {
+  for (const event of [undoInput, redoInput, undoKey]) {
+    assert.equal(historyAction(event, false), null)
+    assert.equal(historyAction(event, false, true), null)
+    assert.equal(historyAction({ ...event, defaultPrevented: true }, true), null)
+  }
+})
+
+test('undo and redo from the menu stop while a word is being composed', () => {
+  for (const event of [undoInput, redoInput]) {
+    assert.equal(historyAction(event, true, true), 'cancel')
+    assert.equal(historyAction({ ...event, isComposing: true }, true), 'cancel')
+  }
+  assert.equal(historyAction({ ...undoInput, inputType: 'insertCompositionText' }, true, true), null)
+})
+
+test('shortcuts follow the current key when a composition ends without a signal', () => {
+  assert.equal(historyAction(undoKey, true, true), 'undo')
+  assert.equal(historyAction({ ...undoKey, isComposing: true }, true), null)
+  assert.equal(historyAction({ ...undoKey, keyCode: 229 }, true), null)
 })

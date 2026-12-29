@@ -85,3 +85,19 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
     },
   }
 }
+
+type HistoryKey = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'keyCode' | 'isComposing' | 'defaultPrevented'>
+type HistoryInput = Pick<InputEvent, 'inputType' | 'isComposing' | 'defaultPrevented'>
+export type HistoryStep = 'undo' | 'redo'
+
+export function historyAction(event: HistoryKey | HistoryInput, inField: boolean, composing = false, shortcut: HistoryStep | null = null): HistoryStep | 'cancel' | null {
+  if (!inField || event.defaultPrevented) return null
+  if ('inputType' in event) {
+    const step = event.inputType === 'historyUndo' ? 'undo' : event.inputType === 'historyRedo' ? 'redo' : null
+    return step && (composing || event.isComposing || step === shortcut) ? 'cancel' : step
+  }
+  if (event.isComposing || event.keyCode === 229 || !(event.metaKey || event.ctrlKey) || event.altKey) return null
+  const key = event.key.toLowerCase()
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
+  return key === 'y' && !event.shiftKey ? 'redo' : null
+}
