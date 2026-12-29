@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ComponentProps, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Ref, RefObject } from 'react'
 import type { AgentSession, Block, Doc, PaintedDeck } from '../../../../../shared/index.ts'
 import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, Tooltip, WorkSessionMark, WorkSpinner, confirmDialog, reduced, useCut, usePopover } from '../../../design-system/index.ts'
@@ -6,10 +6,12 @@ import { cutTitle, titleTooLong } from '../../../lib/titles/titles.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { getState, patch, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
+import { markTold } from '../../../lib/told/told.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { STATE_LABEL, latestRun, sessionMark, sessionState } from '../../../lib/agent/agentSession.ts'
 import { useWaiting, waitingText } from '../../../lib/waiting/waiting.ts'
+import { documentLanguage } from './documentLanguage.ts'
 import { documentRun } from './documentRun.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { available } from '../../../lib/available.ts'
@@ -111,7 +113,7 @@ export function commitRevision(id: string) {
   if (bodyKey(d.body!) === bodyKey(d.revisions[0]!.body)) return
   const n = d.revisions[0]!.n + 1
   const state = getState()
-  if (!canEditDocument(d, state.session.me)) return
+  if (!canEditDocument(d, state.session)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
   patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), body: cloneBlocks(d.body!) }, ...previous] })
 }
@@ -622,6 +624,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => remote()?.onRefused((change, reason) => {
     if (change.op !== 'patch' || change.collection !== 'documents' || change.id !== idRef.current || change.data?.['title'] !== storedTitle(titleRef.current)) return
+    markTold(change)
     refused.current = true
     setRefusal(reason === 'too_large' ? 'This title isn’t saved, because the document has reached its size limit.' : 'Couldn’t save this title. Try again in a moment.')
   }), [])
@@ -702,11 +705,14 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const painting = usePaintedDeck(doc, liveDeck?.deck)
   const slides = painting ? painting.deck?.slides : doc?.slides
   const shown = painting && doc ? slides && { ...doc, slides } : doc
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const preferences = useStore(s => s.settings.features?.documents)
   const template = useStore(s => templateOf(doc, s))
-  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
-  const role = stored ? documentRole(stored, me) : liveDeck ? 'Can view' : undefined
+  const { title: named, body: written, fields } = doc ?? {}
+  const layout = template && (template.layout || template.id)
+  const language = useMemo(() => (written?.some(b => b.type === 'table' && b.chartKind) ? documentLanguage({ layout, title: named, body: written, fields }) : undefined), [layout, named, written, fields])
+  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session)) : []))
+  const role = stored ? documentRole(stored, session) : liveDeck ? 'Can view' : undefined
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked as string) ? asked as string : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
@@ -961,7 +967,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) flush() }}>
-              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows}
+              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows} language={language}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>
             {review.layer}

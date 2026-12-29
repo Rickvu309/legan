@@ -14,7 +14,7 @@ import { ranked } from '../review/words.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { useMayBuild } from './mayBuild.ts'
 import { NOT_OPEN } from './notOpen.ts'
-import { blockOf, shownOf, subjectOf } from './tries.ts'
+import { blockOf, branchOf, shownOf, subjectOf } from './tries.ts'
 import './tries.css'
 
 const MARK = { good: 'check', bad: 'xCircle', open: 'alert', none: 'facHollow' }
@@ -59,7 +59,7 @@ function Result({ computer, repository, project, held, offer = false }: TryProps
     <div className="ft-try" data-state={look}>
       <p className="ft-try-says" role="status">
         <b><span className="ft-try-mark">{look === 'busy' ? <Spinner size="sm" /> : <Icon name={MARK[look]} />}</span>{offer ? says : `${computer.name}: ${summary}`}</b>
-        {tried && <span className="ft-try-at">{tried.commit && <><code>{tried.commit.slice(0, 7)}</code> on {held.defaultBranch ?? 'the default branch'}, </>}{whenText(tried.at, { mid: true })}</span>}
+        {tried && <span className="ft-try-at">{tried.commit && <><code>{tried.commit.slice(0, 7)}</code> on {branchOf(tried, held)}, </>}{whenText(tried.at, { mid: true })}</span>}
       </p>
       <div className="ft-try-rest">
         {why && (tried || !block) && <p>{why}</p>}

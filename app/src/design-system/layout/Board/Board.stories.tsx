@@ -228,8 +228,9 @@ export const WrappingTitle: Story = {
     </Board>
   ),
   play: async ({ canvasElement }) => {
-    const [short, long] = within(canvasElement).getAllByRole('button', { name: /^WO-/ }) as [HTMLElement, HTMLElement]
-    const linesOf = (card: HTMLElement) => card.getBoundingClientRect().height - parseFloat(getComputedStyle(card).paddingTop)
+    const short = within(canvasElement).getByText('Send reminders')
+    const long = within(canvasElement).getByText(/^Match every reminder email/)
+    const linesOf = (name: HTMLElement) => name.getBoundingClientRect().height - parseFloat(getComputedStyle(name).paddingTop)
     await expect(linesOf(long)).toBe(linesOf(short) * 3)
     await expect(long.scrollHeight).toBeGreaterThan(long.clientHeight)
   },

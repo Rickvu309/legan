@@ -767,6 +767,29 @@ test('a refused title is told once: a kept one in the question, one typed on the
   assert.deepEqual([told, next.questions().length], [['Typed'], 1])
 })
 
+test('an undone delete that is sent again after a reload and refused is not passed on as a change nobody made', async () => {
+  for (const status of [422, 200]) {
+    const server = seeded()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser)
+    const undo = removeAndUndo(first, 'ISS-1')
+    await turn(20)
+    first.net.fates.push('cut')
+    undo()
+    await turn()
+    first.close()
+    const mutate = server.mutate
+    if (status === 200) server.mutate = list => list.map(m => ({ mutationId: m.mutationId, status: 'refused', reason: 'forbidden' }))
+    const next = await openPage(server, browser, { status, restore: false })
+    const told: unknown[] = []
+    next.client.onRefused((m, _reason, quiet) => { if (m.id === 'ISS-1' && m.collection === 'issues') told.push([m.op, quiet]) })
+    await next.keep()
+    await turn(30)
+    server.mutate = mutate
+    assert.deepEqual(told, [['put', false]])
+  }
+})
+
 test('a kept batch the server turns down as a whole is said, not dropped', async () => {
   const server = seeded()
   const browser = makeBrowser()

@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
 import test from 'node:test'
 import type { Issue } from '../../../../shared/index.ts'
-import { applyFilters, dueBounds, filterCounts, type ReviewIndex } from './issueFilters.ts'
+import type { ReviewIndex } from './issueFilters.ts'
+
+const hooks = registerHooks({
+  load(url, context, next) {
+    if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: "export { findsIn } from './foundations/fold.ts'" }
+    return next(url, context)
+  },
+})
+const { applyFilters, dueBounds, filterCounts } = await import('./issueFilters.ts')
+hooks.deregister()
 
 const { today, monthStart, monthEnd } = dueBounds()
 const issue: Issue = { id: 'A-1', team: 'a', title: 'Send brief', status: 'todo', priority: 'high', assignee: 'me', creator: 'you', labels: ['a', 'a', 'b'], project: 'p', dueSort: today }
@@ -47,6 +57,17 @@ test('active filters narrow results while option counts still describe the full 
   ]
   assert.deepEqual(applyFilters(issues, active), [issue])
   assert.equal(filterCounts(issues, ['labels']).get('labels')?.get('b'), 3)
+})
+
+test('the text filter finds a Vietnamese title typed with or without its accents, however the title is stored', () => {
+  const title = 'Đối chiếu thuế quý một'
+  const stored = [title.normalize('NFC'), title.normalize('NFD')].map((one, n) => ({ ...issue, id: 'V-' + n, title: one }))
+  const rows = [issue, ...stored]
+  const found = (...values: string[]) => applyFilters(rows, [{ field: 'text', values }]).map(one => one.id)
+  for (const text of ['thue', 'doi chieu', 'THUẾ', 'Đối'.normalize('NFD'), 'thuế'.normalize('NFC')]) assert.deepEqual(found(text), ['V-0', 'V-1'], text)
+  assert.deepEqual(found('thue', 'v-1'), ['V-1'])
+  assert.deepEqual(found('hoa don'), [])
+  assert.deepEqual(found(''), ['A-1', 'V-0', 'V-1'], 'a text filter still empty hides nothing')
 })
 
 test('menu totals agree with independent single-option filters across date boundaries and missing reviews', () => {

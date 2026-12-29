@@ -14,6 +14,7 @@ export const NEXT_TOPIC = 'channels.next'
 const SETTINGS_COLLECTION = 'settings'
 const SETTINGS_ID = 'computer'
 const SETTLED = new Set(['done', 'failed', 'stopped', 'waiting_input'])
+const ENDED_RUN = new Set(['done', 'failed', 'stopped'])
 const WORKING = new Set(['queued', 'running', 'stopping', 'waiting_input'])
 const SENT_TOGETHER_S = 2
 const ENDED = new Set(['canceled', 'duplicate'])
@@ -63,7 +64,7 @@ export const startedBy = (requestId: string): string | null => (isStep(requestId
 
 export type Attached = { fileId: string; name: string; path: string }
 
-export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
+export type Started = { again?: string; run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
@@ -79,7 +80,7 @@ type Begun = Started & { privateNotice?: string | null; refused?: string; causes
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'documentsForWork'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'documentsForWork' | 'repliedRun'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -229,7 +230,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     })
   }
 
-  async function begin(accountId: AccountId, workItemId: string, { key, members, last }: Step, attempt: number, person: AccountId): Promise<Begun> {
+  async function begin(accountId: AccountId, workItemId: string, { key, members, last, resumed }: Step, attempt: number, person: AccountId, mayChange = true): Promise<Begun> {
     const latest = await latestFor(accountId, workItemId, person)
     const files = members.flatMap(m => m.files)
     const paths = inputPaths(files.map(f => f.name))
@@ -251,6 +252,13 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     let run: RunView | null = null
     const held = await whenHeld(accountId)
     const { sources, chosen, missing } = await conversation.documentsForWork(accountId, ids, !!quoted.length)
+    let again: string | null = null
+    if (latest?.runId && (latest.state === 'failed' || latest.state === 'stopped') && ids.length === 1 && !chosen && words && !quoted.length) {
+      const inbound = (await db.query<{ channel: string; received_at: Date }>("select channel, received_at from channels_inbound where account_id = $1 and id = $2 and kind = 'reply' and continues_item_id = $3", [accountId, last, workItemId])).rows[0]
+      const mail = inbound && kinds.of(inbound.channel).adapter.answers && await work.get(accountId, latest.runId as RunView['id'])
+      const ended = mail && mail.chosen.length && new Date(mail.endedAt ?? mail.createdAt) <= inbound.received_at ? mail.id : null
+      if ((await conversation.repliedRun(accountId, last, ended)) === latest.runId) again = latest.runId
+    }
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
@@ -261,8 +269,9 @@ export function createSteps({ platform, conversation, records, stored, work, kin
         }
       }
       if (!run && (await cameBeforeStop(accountId, workItemId, last, person))) return { ...NOT_STARTED, refused: STOPPED, causes: ids }
+      const isTheirs = latest?.runId && ENDED_RUN.has(String(latest.state)) && !(await work.newestOn(accountId, workItemId, person))
       run ??= await work.start(accountId, {
-        startedBy: person, sessionId: latest?.sessionId ?? `ch-${last}`,
+        startedBy: person, sessionId: (!isTheirs && latest?.sessionId) || `ch-${last}`,
         requestId: key,
         issueId: workItemId,
         title: (await records.issue(accountId, workItemId))?.title ?? workItemId,
@@ -272,10 +281,12 @@ export function createSteps({ platform, conversation, records, stored, work, kin
         kind: 'message',
         sources,
         ...(chosen && { chosen }),
+        ...(!mayChange && { chosen: [] }),
         startedFrom,
         inputs,
-      })
+      }, again && mayChange ? { replyToRun: again } : {})
     } catch (error) {
+      if (again && mayChange && error instanceof HttpError && error.code === 'work_moved_on') return begin(accountId, workItemId, { key, members, last, resumed }, attempt, person, false)
       const refused = reasonFor(error, attempt)
       if ((error instanceof HttpError && error.code === 'issue_private') || (refused && (await isPrivate(accountId, workItemId)))) {
         const privateNotice = await giveBack(members, key, last)
@@ -313,7 +324,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       return { ...NOT_STARTED, refused: STOPPED, causes: ids }
     }
     if (SETTLED.has(run.state)) await onSettledLate(accountId, run)
-    return { run, busy: false, blockedBy: null }
+    return { run, busy: false, blockedBy: null, ...(again && { again }) }
   }
 
   async function letDown(accountId: AccountId, workItemId: string, { key, members }: Step, reason: string, causes: string[]): Promise<void> {

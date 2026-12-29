@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import JSZip from 'jszip'
 import { holdBack } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { type RunView } from '../runs/index.ts'
+import { LATEST_RUNNER_VERSION, type RunnerCommand } from '../machines/index.ts'
+import { type RunView, type StartInput } from '../runs/index.ts'
 import type { VersionSummary } from './versions.ts'
-import { BODY, DECK_JSON, liveDocuments, p, sessionOf, setup, startWork, TAB_A } from './testing/documents.ts'
+import { BODY, CLAUDE, DECK_JSON, liveDocuments, p, sessionOf, setup, startWork, TAB_A } from './testing/documents.ts'
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
   const s = await setup()
@@ -28,6 +29,58 @@ test('a run is asked to check its report only when files are behind it, also whe
   assert.equal(await asksForCheck(onIssue, { 'report.md': '# Báo cáo\n\nNội dung.\n' }), false)
   assert.equal(await asksForCheck(onIssue, { 'deck.json': JSON.stringify({ slides: [{ layout: 'section', title: 'Kế hoạch' }] }) }), false)
   assert.equal(await asksForCheck(onIssue), true, 'the slide deck is a companion the run gets under reference/')
+})
+
+type Sourced = Partial<Pick<StartInput, 'inputs' | 'sources' | 'tool'>>
+const DRAFT_FIRST = '- First make report.md complete, so that it could go out as it is. Then, before you check anything, write .legan-check.md with one line: the reply the person should get if the check is cut short, in the language of their request. It says what the report is and that its check against their files did not finish. From then on report.md must stay a complete report. The person never sees .legan-check.md; do not mention it.'
+const COMPLETE_FIRST = '- First make report.md complete, so that it could go out as it is. From then on report.md must stay a complete report.'
+const IN_THE_REPLY = 'say so in your reply to the person, not in the report.'
+const IN_THE_LIST = 'it is a point in the list of points to check, not a line in the report or in your reply.'
+
+test('Codex compares a report with its files by the rules Claude Code has, without the note for a check cut short', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const token = await s.pair(browser.accountId)
+  const runner = s.runner(token)
+  const file = await s.files.put(browser.accountId, { name: 'so-lieu.csv', body: new TextEncoder().encode('thang,so\n1,10\n'), source: 'run', outside: false })
+  await s.newDocument(browser, 'doc-1', { title: 'Số liệu', body: BODY })
+  const withFile = { inputs: [{ fileId: file.id, path: 'so-lieu.csv' }] }
+  let asked = 0
+  const marks = { claude: 'c'.repeat(64), codex: 'e'.repeat(64) }
+  const accounts = [{ agent: 'claude', method: 'claude.ai', mark: marks.claude }, { agent: 'codex', method: 'chatgpt', mark: marks.codex }].map(account => ({ ...account, plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), address: null, expiresAt: null }))
+  const poll = async () => {
+    const res = await s.app.request('/api/runner/poll', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ agents: [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }], running: [], accounts, version: LATEST_RUNNER_VERSION }),
+    })
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+  }
+  await poll()
+  const promptFor = async (agent: keyof typeof marks, more: Sourced) => {
+    const run = await s.runs.start(browser.accountId, { sessionId: `ses-${++asked}`, pick: { source: `${agent}/mark/${marks[agent]}`, model: null, machine: null }, message: 'Viết báo cáo', ...more })
+    const spec = (await poll()).find(({ id }) => id === run.id)
+    assert.equal(spec?.agent, agent)
+    await runner.finish(spec!, {})
+    return spec!.prompt.split('\n')
+  }
+  const cases: [Sourced, says: string, other: string][] = [
+    [withFile, IN_THE_REPLY, IN_THE_LIST],
+    [{ sources: ['doc-1'] }, IN_THE_REPLY, IN_THE_LIST],
+    [{ ...withFile, tool: { id: 'client-memo' } }, IN_THE_LIST, IN_THE_REPLY],
+  ]
+  for (const [more, says, other] of cases) {
+    const claude = await promptFor('claude', more)
+    const codex = await promptFor('codex', more)
+    assert.equal(claude.filter(line => line === DRAFT_FIRST).length, 1)
+    assert.deepEqual(codex, claude.map(line => (line === DRAFT_FIRST ? COMPLETE_FIRST : line)))
+    assert.deepEqual([says, other].map(words => codex.some(line => line.endsWith(words))), [true, false])
+  }
+  for (const more of [{}, { tool: { id: 'client-memo' } }]) {
+    const codex = await promptFor('codex', more)
+    assert.deepEqual(codex, await promptFor('claude', more))
+    assert.ok(!codex.some(line => line.startsWith('Check a report before you finish')))
+  }
 })
 
 const NOT_CHECKED = 'Legan did not finish checking it against your files.'

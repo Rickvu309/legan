@@ -202,6 +202,8 @@ const ROWS_OF_ONE_MESSAGE = 2
 
 type AskingRun = { id: string; issueId: string | null }
 
+const WORDS = `concat_ws(' ', coalesce(i.payload->>'own', i.payload->'message'->>'text'), i.payload->>'text', i.payload->'parsed'->>'subject', i.payload->'parsed'->>'text')`
+
 const SEARCHED = `with own as materialized (select inbound_id as id, seq from channels_asked where account_id = $1 and run_id = $2 order by seq desc limit $6),
        earlier as materialized (
          select inbound_id as id, seq from channels_asked
@@ -211,7 +213,7 @@ const SEARCHED = `with own as materialized (select inbound_id as id, seq from ch
          group by id, seq order by own desc, seq desc limit $6),
        sized as materialized (
          select n.id, n.seq, n.own, length(i.payload::text) as size
-         from newest n join channels_inbound i on i.id = n.id where i.payload::text ilike '%pdf%'),
+         from newest n join channels_inbound i on i.id = n.id where ${WORDS} ilike '%pdf%'),
        placed as (select id, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))`
 
 const searchedBy = (accountId: AccountId, run: AskingRun): unknown[] => [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched, ASK_LIMITS.searched * ROWS_OF_ONE_MESSAGE]

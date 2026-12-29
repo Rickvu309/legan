@@ -666,6 +666,25 @@ test('split: with linked sessions, logging out of one app leaves no session aliv
   }
 })
 
+test('split: the login page hears one fixed word after a logout that ended, and nothing else of the address', async () => {
+  for (const own of ALL) {
+    for (const [asked, end] of [
+      ['?ended&left', '/login?here&left#'],
+      ['?ended&left&next=https%3A%2F%2Fevil.example&name=Ada', '/login?here&left#'],
+      ['?ended', '/login?here#'],
+      ['?ended&left=Ada', '/login?here#'],
+      ['?ended&Left', '/login?here#'],
+      ['?ended&next=left', '/login?here#'],
+    ]) {
+      const jar = signedInEverywhere()
+      const res = await ask(own + '/logout' + asked, { cookie: jar[own], headers: { referer: own + '/' }, env: settings('split') })
+      assert.deepEqual([res.headers.get('location'), res.headers.get('set-cookie'), live.size], [SITE + end, null, 3], own + asked)
+    }
+    const plain = await ask(own + '/logout?left', { cookie: signedInEverywhere()[own], headers: { referer: own + '/' }, env: settings('split') })
+    assert.equal(plain.headers.get('location'), own === SITE ? SITE + '/login?here#' : SITE + '/logout?last')
+  }
+})
+
 test('split: a page of another site logs nobody out, at any address', async () => {
   for (const own of ALL) {
     for (const headers of [{}, { referer: 'https://evil.example/' }, { referer: own + '/', 'sec-fetch-site': 'cross-site' }, { referer: own + '/', 'sec-fetch-dest': 'image' }]) {

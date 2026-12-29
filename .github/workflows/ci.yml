@@ -11,7 +11,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.sha || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -27,6 +27,7 @@ jobs:
       contents: read
     outputs:
       lanes: ${{ steps.map.outputs.lanes }}
+      halt: ${{ steps.halt.outputs.halt }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -90,6 +91,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=(changed); git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
           lanes=$(node ci/run.mjs "${mode[@]}" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+      - &halt-look
+        id: halt
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/halt.mjs look
       - if: failure()
         uses: ./.github/actions/upload-failures
         with:
@@ -126,9 +133,10 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: *fetch
       - &halt-watch
+        name: Stop if the title or body failed
         if: github.event_name == 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
+          HALT: ${{ needs.storybook.outputs.halt || needs.changes.outputs.halt }}
         shell: bash
         run: node ci/halt.mjs start
       - uses: ./.github/actions/setup-app
@@ -185,6 +193,8 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories') || contains(fromJSON(needs.changes.outputs.lanes).lanes, 'parity')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      halt: ${{ steps.halt.outputs.halt }}
     steps:
       - *checkout-default
       - *clean-checkout
@@ -222,6 +232,7 @@ jobs:
           path: app/storybook-static
           retention-days: 1
           if-no-files-found: error
+      - *halt-look
       - if: failure()
         uses: ./.github/actions/upload-failures
         with:
@@ -840,7 +851,6 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           DEPTH: *changes-fetch-depth
         run: *fetch
-      - *halt-watch
       - *tested-main
       - if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: |
@@ -872,6 +882,7 @@ jobs:
         with: &title-options
           sparse-checkout: &title-sparse-checkout |
             ci/title.mjs
+            ci/ask-github.mjs
             ci/fail-artifacts.mjs
             ci/failing-lines.mjs
             .github/actions/upload-failures/action.yml
@@ -897,7 +908,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: node ci/title.mjs "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
+        run: node ci/title.mjs --pr "$PR"
       - if: failure()
         uses: ./.github/actions/upload-failures
         with:
@@ -919,6 +930,7 @@ jobs:
           fetch-depth: &pr-body-fetch-depth ${{ github.base_ref == 'main' && 2 || 0 }}
           sparse-checkout: &pr-body-sparse-checkout |
             ci/pr-body.mjs
+            ci/ask-github.mjs
             ci/diff.mjs
             ci/fail-artifacts.mjs
             ci/failing-lines.mjs

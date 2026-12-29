@@ -34,6 +34,15 @@ test('the page names every changed file that stands in a command it runs, tests 
   assert.deepEqual(of(more)?.decides, ['test/links.test.mjs'], 'without an install only the online checks and the ones after them run')
 })
 
+test('before an online check, a renamed file is listed once, at its new name', () => {
+  const moved = (from: string, path: string) => ({ path, from, change: 'renamed' as const, added: 0, removed: 0 })
+  const files = [moved('links.mjs', 'scripts/links.mjs'), moved('src/b.js', 'src/a.js'), moved('.npmrc', 'npmrc.txt'), moved('pom.xml', 'old/pom.xml')]
+  const checks = [{ ...waiting, command: 'node links.mjs' }]
+  assert.deepEqual(of({ files, checks })?.decides, ['scripts/links.mjs'])
+  assert.deepEqual(of({ files, checks, touched: [{ path: 'scripts/links.mjs', how: 'decides' }] })?.decides, ['scripts/links.mjs'])
+  assert.deepEqual(of({ files, checks, packages: { changed: ['pom.xml', 'old/pom.xml'] } }, computer('npm ci'))?.decides, ['scripts/links.mjs', 'old/pom.xml', 'npmrc.txt'])
+})
+
 test('a list of files that was cut says so, also when no file that decides is left in it', () => {
   const touched = [{ path: 'package.json', how: 'decides' as const }]
   const cutOf = (more: Partial<WorkEvidence>) => { const found = of(more); return [found?.decides, found?.cut] }

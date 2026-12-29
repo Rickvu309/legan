@@ -25,6 +25,7 @@ const buildCode = { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 
 const runner = { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
+const siteTests = { lanes: ['site'], stories: null }
 const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
@@ -56,8 +57,14 @@ test('each row selects its lanes', () => {
     ['app/package.json', withDocs(appEverything)], ['app/bun.lock', withDocs(appEverything)], ['cli/package.json', everything],
     ['ci/acceptance.mjs', staticOnly], ['ci/acceptance.test.mjs', staticOnly], ['ci/acceptance/agent.mjs', standIns], ['ci/acceptance/local.mjs', standIns],
     ['ci/smoke.mjs', smoke], ['ci/smoke.test.mjs', smoke], ['ci/local-site.mjs', smoke],
-    ['ci/changes.mjs', everything], ['ci/changes.rule.md', everything], ['ci/run.mjs', everything],
+    ['ci/changes.mjs', everything], ['ci/changes.rule.md', nothing], ['ci/run.mjs', everything],
+    ['ci/pr-body.mjs', { lanes: ['static', 'site'], stories: null }], ['ci/title.mjs', { lanes: ['static', 'site'], stories: null }],
+    ['ci/metrics.mjs', staticOnly], ['ci/recheck.mjs', staticOnly], ['ci/culprit.mjs', staticOnly], ['ci/not-yours.mjs', staticOnly],
+    ['ci/outcome.mjs', staticOnly], ['ci/outcome/nightly.mjs', staticOnly], ['ci/evals/run.mjs', staticOnly], [`ci/${'op'}s.mjs`, staticOnly], [`ci/${'op'}s/deploy.mjs`, staticOnly],
+    ['app/scripts/check-bundle.mjs', { lanes: ['static', 'site'], stories: null }],
+    ['app/scripts/check-tokens.mjs', staticOnly], ['app/scripts/check-icons.mjs', staticOnly], ['app/scripts/check-harness.mjs', staticOnly],
     ['docs/README.md', nothing], ['README.md', nothing], ['cli/README.md', nothing], ['app/AGENTS.md', nothing],
+    ['server/AGENTS.md', nothing], ['site/README.md', nothing], ['runner/README.md', nothing], ['ci/evals/README.md', nothing],
     ['.github/pull_request_template.md', nothing],
     ['.agents/skills/verify-legan/SKILL.md', nothing], ['.agents/skills/show-legan/bin/tree.mjs', staticOnly], ['.claude/skills/verify-legan', staticOnly],
     ['app/oxlint.config.ts', staticOnly], ['app/lint/outtrue-baseline.json', staticOnly],
@@ -87,10 +94,14 @@ test('test files keep their own lanes and other changed files keep all of theirs
   const appTest = 'app/src/design-system/Tag.test.ts'
   const serverTest = 'server/src/modules/factory/attempts.test.ts'
   const ciTest = 'ci/stories.test.mjs'
+  const siteTest = 'site/scripts/published.test.mjs'
   assertSelects([appTest], staticOnly)
   assertSelects([ciTest], staticOnly)
   assertSelects([serverTest, 'server/src/ownership.test.ts'], serverTests)
+  assertSelects([siteTest, 'site/worker/index.test.mjs', 'site/test/each-part.test.mjs'], siteTests)
   assertSelects([appTest, serverTest, ciTest], { lanes: ['static', 'server', 'runner'], stories: null })
+  assertSelects([siteTest, 'site/src/privacy.html'], site)
+  assertSelects([siteTest, serverTest], { lanes: ['server', 'runner', 'site'], stories: null })
   assertSelects([appTest, 'app/src/design-system/Tag.tsx'], withDocs(appAffected))
   assertSelects([serverTest, 'server/src/modules/factory/stage.ts'], buildCode)
   assertSelects([serverTest, 'server/src/modules/factory/testing/builds.ts'], factory)
@@ -200,7 +211,7 @@ test('the list of Office tools also runs the lanes of the app that holds its cop
 
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml']) assertSelects([path], factory)
-  assertSelects(['server/AGENTS.md'], server)
+  assertSelects(['server/AGENTS.md'], nothing)
   for (const path of ['server/package.json', 'server/bun.lock', 'server/scripts/ran.mjs']) assertSelects([path], server)
   for (const path of ['server/scripts/parts.mjs', 'server/scripts/seconds.json', 'server/scripts/test.mjs']) assertSelects([path], { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null })
   assertSelects(['runner/package.json'], { lanes: ['static', ...runner.lanes], stories: null })
@@ -208,9 +219,10 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assertSelects(['runner/install/check.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/scripts/check-browser.mjs']) assertSelects([path], { lanes: ['static', 'site', 'journeys'], stories: null })
+  for (const path of ['site/scripts/published.test.mjs', 'site/scripts/times.test.mjs', 'site/worker/index.test.mjs', 'site/test/each-part.test.mjs']) assertSelects([path], siteTests)
   assertSelects(['site/bun.lock'], site)
   for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
-  assertSelects(['site/README.md'], site)
+  assertSelects(['site/README.md'], nothing)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null })
   assertSelects(['server/src/main.ts', 'cli/check.js'], { lanes: ['cli-unit', 'cli', 'server', 'runner', 'image', 'journeys'], stories: null })
   assertSelects(['runner/src/poll.ts', '.railway/railway.ts'], { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory', 'install', 'windows'], stories: null })
@@ -250,7 +262,9 @@ test('the install and windows lanes run on costly machines, so only what they ch
   assertSelects(['runner/install/install.sh'], runner)
   assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
   assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
-  assertSelects(['.github/workflows/red-main.yml'], everything)
+  for (const path of ['.github/workflows/red-main.yml', '.github/workflows/shaky.yml', '.github/workflows/metrics.yml', '.github/workflows/description.yml', '.github/workflows/live.yml', '.github/workflows/nx-fresh.yml', '.github/workflows/runner-release.yml', '.github/workflows/audit.yml']) {
+    assertSelects([path], staticOnly)
+  }
   const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
   assert.deepEqual(lanes, [...everything.lanes, 'install', 'windows'])
   assert.match(reason, /ci\/run\.mjs matches the ci row/)
@@ -277,7 +291,8 @@ test('the docs lane runs for docs-site/, the design system the docs render and t
 })
 
 test('the nx-cache service runs only the static lane, never a deploy lane', () => {
-  for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/wrangler.jsonc', 'services/nx-cache/README.md']) assertSelects([path], staticOnly)
+  for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/wrangler.jsonc']) assertSelects([path], staticOnly)
+  assertSelects(['services/nx-cache/README.md'], nothing)
   for (const path of ['services/nx-cache/src/worker.test.mjs', 'services/nx-cache/package.json']) assertSelects([path], staticOnly)
   for (const path of ['services/nx-cache/src/worker.mjs', 'services/nx-cache/package.json']) {
     for (const lane of ['site', 'server', 'runner', 'image', 'journeys', 'install', 'windows']) assert.ok(!changes([path]).lanes.includes(lane), `${path} ${lane}`)
@@ -308,13 +323,14 @@ test('an earlier row wins over a later one', () => {
   assertSelects(['app/src/pages/GLOSSARY.md'], app)
   assertSelects(['cli/package.json'], everything)
   assertSelects(['app/src/design-system/pack.yml'], packs)
-  assertSelects(['app/.storybook/notes.md'], appEverything)
+  assertSelects(['app/.storybook/notes.md'], nothing)
+  assertSelects(['app/.storybook/main.js'], appEverything)
   assertSelects(['ci/acceptance.mjs'], staticOnly)
   assertSelects(['ci/smoke.mjs'], smoke)
 })
 
 test('anything the map cannot place runs everything and says why', () => {
-  for (const path of ['.github/workflows/red-main.yml', '.github/actions/setup-app/action.yml', '.node-version', '.bun-version']) {
+  for (const path of ['.github/workflows/unknown.yml', '.github/actions/setup-app/action.yml', '.node-version', '.bun-version']) {
     assert.ok(assertSelects([path], everything).includes(path), path)
   }
   assert.ok(assertSelects(['cli/check.js', '.node-version'], everything).includes('.node-version'))

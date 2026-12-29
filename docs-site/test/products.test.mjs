@@ -79,7 +79,7 @@ test('the table names no address before it opens, and follows the list when a pr
 test('the pages say what a reader must know before they rely on it', () => {
   const said = [
     ['software-factory/use-an-account-on-another-computer', "Tailscale's free plan is for non-commercial use."],
-    ['resources/new-address', "If the other app doesn't answer, its copy and its unsent text can stay without a message."],
+    ['resources/new-address', "If Legan gets the answer to the logout but the other app doesn't answer, its copy and its unsent text can stay, and the login page normally says so."],
     ['resources/new-address', 'If you log out on the page to choose a product, Legan normally does the same for every app, and the login page says so when unsent text may be left.'],
     ['software-factory/work-with-the-agent', 'choose the repository for **Read in chats**.'],
     ['software-factory/work-with-the-agent', 'The line under the answer names the repository and the commit it could read.'],

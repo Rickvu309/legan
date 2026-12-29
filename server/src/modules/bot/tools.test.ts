@@ -316,6 +316,8 @@ test('a file with a part that could not be read says so before its text, and its
     assert.equal(damaged, NOTE + plain)
     assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
   }
+  const broken = await readerOf({ status: 'failed', lines: [], damaged: true }).read(account, 'p-1', { file: 'file-1', from: 0 })
+  assert.match(broken?.text ?? '', /^<<<MATERIAL [^\n]+\nNo text could be read from this file\.\n/)
 })
 
 test('a sample is found by its name, says that it is one, and stands after the person’s own work', async t => {

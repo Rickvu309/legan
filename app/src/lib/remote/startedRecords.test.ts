@@ -143,6 +143,45 @@ test('a record begun in another tab while the question is on screen is asked abo
   assert.match(browser.texts(FACTORY), /Later/)
 })
 
+for (const at of [SITE, OFFICE]) test(`a Factory record that lies at ${at} is named with the Factory`, async () => {
+  const browser = new Browser()
+  put(browser, at, record('requirement', 'Cups'))
+  const page = await open(browser, SITE)
+  await press(browser, page)
+  assert.deepEqual(page.leaving?.left.map(({ id, title, app, where }) => [id, title, app, where]), [['factory:new:requirement:p', 'Cups', 'factory', 'the Factory']])
+})
+
+for (const [what, begun] of Object.entries({ issue: (title: string) => issue({ title }), requirement: (title: string) => record('requirement', title) })) test(`the logout question follows the changed title of a started ${what}, and the ${what} stays until the answer`, async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  const at = what === 'issue' ? OFFICE : FACTORY
+  put(browser, at, begun('Order cups'))
+  const page = await open(browser, SITE)
+  await press(browser, page)
+  assert.deepEqual(namedIn(page)?.map(([, title]) => title), ['Order cups'])
+  put(browser, at, begun('Order plates'))
+  page.lose()
+  await browser.clock.run(6000)
+  assert.deepEqual([page.closed, browser.sessionsEnded, page.leaving?.changed, namedIn(page)?.map(([, title]) => title)], [false, 0, true, ['Order plates']])
+  assert.match(browser.texts(at), /Order plates/)
+  page.lose()
+  await browser.clock.run(8000)
+  assert.deepEqual([page.closed, browser.sessionsEnded, leftIn(browser)], [true, 1, []])
+})
+
+for (const blocks of [true, false]) test(`after a logout ${blocks ? 'without a record, text at another address stays and the login page says so' : 'with a record, the agreed text at another address is gone'}`, async () => {
+  const browser = new Browser()
+  browser.opening = 'opening'
+  if (blocks) browser.keepsNothingAt = OFFICE
+  put(browser, FACTORY, record('requirement', 'Cups'))
+  const page = await open(browser, OFFICE)
+  await press(browser, page)
+  assert.deepEqual(namedIn(page), [['factory:new:requirement:p', 'Cups']])
+  page.lose()
+  await browser.clock.run(8000)
+  assert.deepEqual([page.closed, browser.sessionsEnded, page.path, browser.texts(FACTORY).includes('Cups')], [true, 1, blocks ? '/logout?ended&left' : '/logout?ended', blocks])
+})
+
 for (const from of [OFFICE, FACTORY, SITE]) test(`another account at ${from} is told no title and no count of a record begun by the first one, and deletes none`, async () => {
   const browser = new Browser()
   const theirs = Object.assign(issue({ title: NEVER }), record('requirement', NEVER))

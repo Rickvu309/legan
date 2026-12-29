@@ -1,4 +1,5 @@
 import type { PaintedDeck, SlideEdit, SlideEditResult } from '../../../../../shared/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 
 export type EditStatus = 'open' | 'saving' | 'changed' | 'failed'
 
@@ -53,9 +54,9 @@ const isStored = (edit: SlideEdit, deck: PaintedDeck) => {
   return !!now && sameValue(now.was, swapped(edit).was)
 }
 
-const reasonOf = (error: unknown, kind: SlideEdit['kind']) => {
-  const { message, code } = (error ?? {}) as { message?: unknown; code?: unknown }
-  return typeof message === 'string' && message && message !== code ? message : FALLBACK[kind]
+export const saidOr = (error: unknown, own: string): string => {
+  const { message } = (error ?? {}) as { message?: unknown }
+  return typeof message === 'string' && message && !(error instanceof ApiError && error.wordless) ? message : own
 }
 
 export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {
@@ -109,7 +110,7 @@ export function createSlideEdits({ send, newId, show, saved, stuck }: Options) {
       if (unchanged(mine)) return close(node)
       stick(node, { edit: mine, status: 'changed' })
     } catch (error) {
-      stick(node, { status: 'failed', reason: reasonOf(error, edit.kind) })
+      stick(node, { status: 'failed', reason: saidOr(error, FALLBACK[edit.kind]) })
     }
   }
 

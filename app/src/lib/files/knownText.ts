@@ -5,6 +5,13 @@ export type Read = { text: string; lineCount: number; truncated: boolean; damage
 export const KNOWN_FILES = 300
 
 const known = new Map<string, Read>()
+const listeners = new Set<(id: string, read: Read) => void>()
+
+export function watchText(listener: (id: string, read: Read) => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
 let stop: (() => unknown) | null = null
 
 function forget(): void {
@@ -23,6 +30,7 @@ export function rememberText(fileId: string, read: Read): void {
   }
   known.delete(fileId)
   known.set(fileId, read)
+  for (const listener of listeners) listener(fileId, read)
   for (const oldest of known.keys()) {
     if (known.size <= KNOWN_FILES) return
     known.delete(oldest)

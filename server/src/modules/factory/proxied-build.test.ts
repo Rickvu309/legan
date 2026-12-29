@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import type { AgentAccount, Blueprint, CheckTry, Requirement, WorkAttempt, WorkDelivery, WorkOrder, WorkSpec } from '../../../../shared/index.ts'
@@ -37,6 +37,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   if (prompt.startsWith('[plan]')) return out({ type: 'result', subtype: 'success', is_error: false, result: '\`\`\`legan\\n' + prompt.slice(6) + '\\n\`\`\`', total_cost_usd: 0.001 })
   fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
+  for (const [, from, to] of prompt.matchAll(/^\\[move\\] (.+) -> (.+)$/gm)) fs.renameSync(from, to)
   out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text: 'Fixing the sum.' }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed the sum.', total_cost_usd: 0.001 })
 })`
@@ -72,12 +73,16 @@ const alive = (pid: number) => {
 
 const git = (cwd: string, env: Record<string, string>, ...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env['PATH'] ?? '', ...env }, encoding: 'utf8' }).trim()
 
-function repository(dir: string, home: string) {
+function repository(dir: string, home: string, more: Record<string, string>) {
   const [folder, bare] = [join(dir, 'app'), join(dir, 'app.git')]
   const env = { HOME: home }
   mkdirSync(join(folder, 'src'), { recursive: true })
   writeFileSync(join(home, '.gitconfig'), `[user]\n\tname = Tuấn Đỗ\n\temail = tuan@kestrel.example\n[init]\n\tdefaultBranch = main\n[url "${bare}"]\n\tinsteadOf = ${REMOTE}\n`)
   writeFileSync(join(folder, 'src/sum.js'), 'export const sum = (a, b) => a - b\n')
+  for (const [name, text] of Object.entries(more)) {
+    mkdirSync(dirname(join(folder, name)), { recursive: true })
+    writeFileSync(join(folder, name), text)
+  }
   git(dir, env, 'init', '-q', '--bare', bare)
   git(folder, env, 'init', '-q')
   git(folder, env, 'add', '-A')
@@ -90,7 +95,7 @@ function repository(dir: string, home: string) {
 
 type Sent = { type: string; plan?: unknown[]; result?: { command: string } }
 
-async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent; online?: boolean } = {}) {
+async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent; online?: boolean } = {}, { more = {}, checks = ['grep "a + b" src/sum.js'] }: { more?: Record<string, string>; checks?: string[] } = {}) {
   let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -158,7 +163,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent;
   signedIn(person)
   const laptop = computer('laptop', '127.77.0.2', null)
   const mac = computer('mac', '127.77.0.3', program(join(tools, 'claude'), CLAUDE))
-  const folder = repository(dir, laptop.root)
+  const folder = repository(dir, laptop.root, more)
   const machineOf: Record<string, MachineId> = {}
   const pair = async (one: typeof laptop) => {
     const { code } = await computers.createPairingCode(owner.accountId)
@@ -166,7 +171,7 @@ async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent;
     machineOf[one.name] = (JSON.parse(readFileSync(join(one.env.LEGAN_HOME, 'runner.json'), 'utf8')) as { machineId: MachineId }).machineId
   }
   for (const one of [laptop, mac]) await pair(one)
-  await laptop.cli('repo', 'add', folder, onTheWay.online ? '--online-check' : '--check', 'grep "a + b" src/sum.js')
+  await laptop.cli('repo', 'add', folder, ...checks.flatMap(check => [onTheWay.online ? '--online-check' : '--check', check]))
   const macRunner = mac.start('start')
   const laptopRunner = laptop.start('start')
   const id = (name: string) => machineOf[name] as MachineId
@@ -214,6 +219,24 @@ test('a computer without Claude Code builds a work order with the account on ano
   assert.deepEqual(readdirSync(join(s.mac.root, 'tmp')), [])
   assert.equal(existsSync(join(s.mac.root, 'home/work')) && readdirSync(join(s.mac.root, 'home/work')).length > 0, false)
   assert.equal(s.output().includes('lgg_'), false)
+})
+
+test('a renamed file is kept at its new name in every list of the result, with its old name beside it', POSIX, async t => {
+  const s = await setup(t, {}, { more: { 'test/old.sh': 'grep -q sum src/sum.js\n', 'verify.sh': 'grep -q "a + b" src/sum.js\n' }, checks: ['sh check.sh', 'sh "my verify.sh"'] })
+  const done = await s.ended(await s.build('[move] test/old.sh -> check.sh\n[move] verify.sh -> my verify.sh'))
+  assert.equal(done.state, 'done', `${done.error}\n${s.output()}`)
+  const evidence = done.evidence
+  assert.ok(evidence)
+  assert.deepEqual(evidence.files, [
+    { path: 'check.sh', from: 'test/old.sh', change: 'renamed', added: 0, removed: 0 },
+    { path: 'my verify.sh', from: 'verify.sh', change: 'renamed', added: 0, removed: 0 },
+    { path: 'src/sum.js', change: 'modified', added: 1, removed: 1 },
+  ])
+  assert.deepEqual(evidence.touched, [{ path: 'check.sh', how: 'decides' }, { path: 'my verify.sh', how: 'decides' }, { path: 'test/old.sh', how: 'deleted' }])
+  assert.deepEqual(evidence.checks.map(({ status, reason }) => [status, reason]), [
+    ['passed', 'The agent changed check.sh (renamed from test/old.sh), which this check runs.'],
+    ['passed', 'The agent changed my verify.sh (renamed from verify.sh), which this check runs.'],
+  ])
 })
 
 test('a run that is stopped, or loses its account or a computer, ends on both sides and says why', POSIX, async t => {
@@ -265,8 +288,13 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Run \S*legan proxy on there/ })
 })
 
-test('a computer without Claude Code tries the checks of its repository on the newest commit, and the result is kept', POSIX, async t => {
+test('a computer without Claude Code tries the checks on the newest commit of the remote’s default branch, and the result is kept with both', POSIX, async t => {
   const s = await setup(t)
+  const env = { HOME: s.laptop.root }
+  git(s.folder, env, 'switch', '-qc', 'own-work')
+  git(s.folder, env, 'commit', '-q', '--allow-empty', '-m', 'Second')
+  git(s.folder, env, 'push', '-q', 'origin', 'own-work:release/next')
+  git(`${s.folder}.git`, env, 'symbolic-ref', 'HEAD', 'refs/heads/release/next')
   const pressed = await s.app.request('/api/factory/checks', { method: 'POST', headers: { ...s.owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 't1', machine: s.id('laptop'), repository: KEY }) })
   assert.equal(pressed.status, 200, await pressed.clone().text())
   const { tried } = await pressed.json() as { tried: CheckTry }
@@ -276,7 +304,7 @@ test('a computer without Claude Code tries the checks of its repository on the n
     return found?.data?.state !== 'running' && found?.data
   }, 'the result', s.output)
   assert.deepEqual([kept.state, kept.error, kept.install], ['done', null, null], s.output())
-  assert.equal(kept.commit, execFileSync('git', ['rev-parse', 'main'], { cwd: s.folder, encoding: 'utf8' }).trim())
+  assert.deepEqual([kept.branch, kept.commit], ['release/next', git(s.folder, env, 'rev-parse', 'own-work')])
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })
 

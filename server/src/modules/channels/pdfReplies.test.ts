@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
 import { DeckEngineError, decks, type DeckFile } from '../decks/index.ts'
+import { BROKEN_PDF, LOCKED_PDF, SOUND_PDF, UNUSUAL_PDFS } from '../files/testing/pdfs.ts'
 import { MAIL_RAW_BUDGET } from './email/adapter.ts'
 import { ASK_LIMITS } from './store.ts'
 import { alsoSaid, DECK, drawing, finished, passes, PDF, REPORT, WAYS, WORD, type Asked } from './testing/asking.ts'
@@ -19,6 +20,10 @@ const FIXED = /^Work on one of your issues is done\. /
 const refused = (code: string) => new HttpError(code.startsWith('pdf') || code.startsWith('document') ? 422 : 503, code, 'internal words')
 const attached = (...files: string[]) => (files.length ? `\n\nAttached: ${files.join(', ')}.` : '')
 const answered = (line = '', ...files: string[]) => [{ text: `${ANSWER}${line && `\n\n${line}`}${attached(...files)}`, files }]
+
+const broken = (path: string) => ({ path, content: BROKEN_PDF })
+
+const told = (replies: ReturnType<Way['sent']>, line: string, files: readonly string[]) => assert.deepEqual(replies, answered(line, ...files))
 
 async function withReport(t: TestContext, { asks }: Way, content = REPORT): Promise<Asked> {
   const asked = await asks(t, 'Write a report.')
@@ -140,8 +145,64 @@ for (const way of WAYS) {
   test(`${how}, work that gives a PDF of its own gets no second one`, async t => {
     const asked = await withReport(t, way)
     const run = await again(asked, 'Fill in the form as a PDF.')
-    await finished({ ...asked, run }, [{ path: 'form.PDF', content: '%PDF-' }])
+    await finished({ ...asked, run }, [{ path: 'form.PDF', content: SOUND_PDF }])
     assert.deepEqual(sent(asked.s), answered('', 'form.PDF'))
+  })
+
+  test(`${how}, a PDF that Legan can’t open is named in one line, and the other files go out`, async t => {
+    const asked = await asks(t, 'Fill in the forms.')
+    await finished(asked, [broken('rent.PDF'), { path: 'deposit.pdf', content: SOUND_PDF }, { path: 'locked.pdf', content: LOCKED_PDF }, { path: 'notes.txt', content: 'Two months.' }])
+    told(sent(asked.s), 'Legan can’t open rent.PDF, so it isn’t attached. You can find it on the issue.', ['deposit.pdf', 'locked.pdf', 'notes.txt'])
+  })
+
+  test(`${how}, a PDF that is unusual but can be opened goes out`, async t => {
+    const asked = await asks(t, 'Fill in the forms.')
+    const files = Object.values(UNUSUAL_PDFS).map((content, i) => ({ path: `form-${i + 1}.pdf`, content }))
+    await finished(asked, files)
+    told(sent(asked.s), '', files.map(({ path }) => path))
+  })
+
+  for (const [ended, event] of [['stopped', { type: 'stopped' }], ['failed', { type: 'failed', error: 'No connection' }]] as const) {
+    test(`${how}, work that ${ended} names a PDF that Legan can’t open and does not say where to find it`, async t => {
+      const asked = await asks(t, 'Fill in the form.')
+      await asked.computer.upload(asked.run, 'form.pdf', BROKEN_PDF, true)
+      await asked.computer.events(asked.run, [{ seq: 1, type: 'started' }, { seq: 2, ...event }])
+      await passes(asked.s)
+      const [reply, ...more] = sent(asked.s)
+      assert.deepEqual([reply?.files, more], [[], []])
+      assert.match(reply?.text ?? '', /Legan can’t open form\.pdf, so it isn’t attached\.(?! You can find)/)
+    })
+  }
+
+  test(`${how}, several PDFs that Legan can’t open are named in one line`, async t => {
+    const asked = await asks(t, 'Fill in the forms.')
+    await finished(asked, [broken('rent.pdf'), broken('deposit.pdf')])
+    told(sent(asked.s), 'Legan can’t open rent.pdf and deposit.pdf, so they aren’t attached. You can find them on the issue.', [])
+  })
+
+  test(`${how}, the Word file of the same work goes out instead of a PDF that Legan can’t open, with Legan’s own PDF when it was asked for`, async t => {
+    for (const [words, files] of [['Write a report.', [WORD]], ['Write a report as a PDF.', [WORD, PDF]]] as const) {
+      const asked = await asks(t, words)
+      await finished(asked, [{ path: 'report.md', content: REPORT }, broken('form.pdf')])
+      told(sent(asked.s), 'Legan can’t open form.pdf, so the Word file is attached instead.', files)
+    }
+  })
+
+  test(`${how}, the Word file of a document that stays as it is goes out instead of a PDF that Legan can’t open, with Legan’s own PDF when it was asked for`, async t => {
+    const asked = await withReport(t, way)
+    for (const [words, files] of [['Fill in the form.', [WORD]], ['Fill in the form as a PDF.', [WORD, PDF]]] as const) {
+      const run = await again(asked, words)
+      await finished({ ...asked, run }, [broken('form.pdf')])
+      told(sent(asked.s), 'Legan can’t open form.pdf, so the Word file is attached instead.', files)
+    }
+  })
+
+  test(`${how}, the PowerPoint file of a deck goes out instead of a PDF that Legan can’t open`, async t => {
+    const asked = await asks(t, 'Make a deck.')
+    await finished(asked, [{ path: 'deck.json', content: DECK }])
+    const run = await again(asked, 'Fill in the form.')
+    await finished({ ...asked, run }, [broken('form.pdf')])
+    told(sent(asked.s), 'Legan can’t open form.pdf, so the PowerPoint file is attached instead.', [PPTX])
   })
 
   test(`${how}, a deck without a design says that it has no PDF, changed or not`, async t => {
@@ -241,6 +302,27 @@ test('when the PowerPoint file does not fit and its PDF is not made, the reply o
   assert.deepEqual(reply?.files, [])
   assert.match(reply?.text ?? '', /Too large to attach here: Lease plan\.pptx\./)
   assert.doesNotMatch(reply?.text ?? '', /PDF|The PowerPoint file is attached/)
+})
+
+test('a PDF that Legan can’t open stays on the issue, and the person can download it there', async t => {
+  const asked = await byMail.asks(t, 'Fill in the form.')
+  await finished(asked, [broken('form.pdf')])
+  const { s, accountId, headers } = asked
+  const comments = (await s.records.list<string>(accountId, 'activity')).flatMap(({ data }) => (data?.['issue'] === 'ISS-1' && data['kind'] === 'comment' && data['who'] === 'legan' ? [data['attach'] as { fileId: string; name: string }[]] : []))
+  assert.deepEqual(comments.map(files => files.map(({ name }) => name)), [['form.pdf']])
+  const file = await s.app.request(`/api/files/${comments[0]?.[0]?.fileId}`, { headers })
+  assert.deepEqual([file.status, await file.text()], [200, BROKEN_PDF])
+})
+
+test('a PowerPoint file that does not fit in the mail is not said to be attached instead of a PDF that Legan can’t open', async t => {
+  designing(t, () => null, MAIL_RAW_BUDGET + 1)
+  const asked = await byMail.asks(t, 'Make slides and fill in the form.')
+  await finished(asked, [broken('form.pdf')])
+  const [reply] = byMail.sent(asked.s)
+  assert.deepEqual(reply?.files, [])
+  assert.match(reply?.text ?? '', /Legan can’t open form\.pdf\./)
+  assert.match(reply?.text ?? '', /Too large to attach here: Lease plan\.pptx\./)
+  assert.doesNotMatch(reply?.text ?? '', /attached instead/)
 })
 
 test('a second try sends the PDF that the first one stored, also when the document has changed since', async t => {

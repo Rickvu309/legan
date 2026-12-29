@@ -26,8 +26,6 @@ type SetView = (changes: HomeDocumentView) => void
 
 type ListView = Required<Pick<HomeDocumentView, 'sort' | 'group' | 'hidden' | 'closed' | 'filters'>>
 
-type Me = AppState['session']['me']
-
 type Row = Doc & { name: string }
 
 export const ownerOf = <P extends { id: string }>(doc: Pick<Doc, 'owner' | 'createdBy'>, people: readonly P[]) => ownerIdOf(doc) === LEGAN.id ? LEGAN : people.find(p => p.id === doc.owner)
@@ -44,10 +42,10 @@ export function NoDocuments({ team, create }: NoDocumentsProps) {
   )
 }
 
-type PinnedCardProps = { doc: Doc; me: Me } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
+type PinnedCardProps = { doc: Doc; session: AppState['session'] } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
 
-export function PinnedCard({ doc, me, ...rest }: PinnedCardProps) {
-  const readable = documentRole(doc, me)
+export function PinnedCard({ doc, session, ...rest }: PinnedCardProps) {
+  const readable = documentRole(doc, session)
   const preview = readable && doc.body?.find((block): block is ParagraphBlock => block.type === 'p' && !!block.text)?.text
   return (
     <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentMark(doc)}
