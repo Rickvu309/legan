@@ -68,7 +68,7 @@ const HISTORY_KEPT = 50
 const GONE: readonly string[] = ['deleted', 'not_found']
 const LIST = 'activity'
 const NOTES: readonly string[] = [LIST, 'auditLog']
-const BOOKKEEPING: readonly string[] = ['updated', 'updatedAt', 'touched', 'saved', 'viewed']
+const BOOKKEEPING: readonly string[] = ['updated', 'updatedAt', 'touched', 'saved', 'viewed', 'changedAt', 'finishedAt']
 const EMPTY = JSON.stringify({ format: FORMAT, changes: [] }).length
 const BYTES = new TextEncoder()
 

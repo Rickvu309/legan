@@ -4494,3 +4494,13 @@ test('every field of an issue is named as kept when the page closes, or as not k
     assert.equal(issue()?.[field] === 'changed', kept.includes(field), field)
   }
 })
+
+test('an issue reopened without a connection, finished again meanwhile by somebody else, opens without a question', async () => {
+  const { next, issue } = await changedAway({ status: 'todo', finishedAt: null }, server => server.theirs('issues', 'ISS-1', { finishedAt: '2026-12-11T09:00:00.000Z' }), { status: 'done', finishedAt: '2026-12-07T09:00:00.000Z' })
+  assert.deepEqual([issue()?.['status'], next.questions(), next.client.pendingCount()], ['todo', [], 0])
+})
+
+test('an issue reopened without a connection and canceled meanwhile asks about the status and not about the time it was finished', async () => {
+  const { next, issue } = await changedAway({ status: 'todo', finishedAt: null }, server => server.theirs('issues', 'ISS-1', { status: 'canceled', finishedAt: '2026-12-11T09:00:00.000Z' }), { status: 'done', finishedAt: '2026-12-07T09:00:00.000Z' })
+  assert.deepEqual([issue()?.['status'], next.questions().map(q => [q.kind, q.mine])], ['canceled', [['changed', { status: 'todo' }]]])
+})
