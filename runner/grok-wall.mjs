@@ -22,7 +22,7 @@ const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [res
 
 const COMPANY = '/etc/grok'
 const entries = folder => { try { return readdirSync(folder).map(name => join(folder, name)) } catch { return [] } }
-const outOfReach = folder => [folder, ...entries(folder)].map(landing).some(path => !everyBuildReads(real(path) ?? path))
+const outOfReach = folder => [folder, ...entries(folder)].map(path => landing(path)).some(path => !everyBuildReads(real(path) ?? path))
 
 export const CHECK_FOLDER = 'legan-proof-'
 
