@@ -88,7 +88,7 @@ export const inventory = Object.freeze({
   orgPeople: 'owner',
   accessRequests: 'owner',
   automationRuns: 'owner',
-  teamActivity: 'owner',
+  teamActivity: 'place',
   labelMeta: 'owner',
   drafts: 'owner',
   storeValues: 'place',

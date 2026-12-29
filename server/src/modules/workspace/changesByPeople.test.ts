@@ -29,7 +29,6 @@ const ws = workspace.start(platform, <H extends object>() => service as unknown 
 let sent = 0
 const change = (op: Mutation['op'], collection: string, id: string, data?: Data, more: Partial<Mutation> = {}) => ({ mutationId: `m-${++sent}`, op, collection, id, ...(data && { data }), ...more }) as Mutation
 const send = (by: Reader, changes: readonly Mutation[], options: { tx?: Tx } = {}) => ws.mutate(by, 'browser', changes, options)
-const readsWithR1 = { todo: 'What each person reads of teams, people, views and feeds comes with R1.' }
 const statuses = (results: readonly MutationResult[]) => results.map(({ status }) => status)
 
 async function place(...seeds: Seed[]) {
@@ -163,7 +162,7 @@ test('joining and leaving an open team stores its members and no joined field', 
 
 const joined = async (reader: Reader) => ((await ws.get(reader, 'teams', 'studio'))?.data as Data | undefined)?.['joined']
 
-test('each person reads their own joined field from the members of a team', readsWithR1, async () => {
+test('each person reads their own joined field from the members of a team', async () => {
   const { account, member, admin, owner, add } = await place()
   await add(['teams', 'studio', team([account, member.person], 'open', { joined: false })])
   assert.deepEqual([await joined(owner), await joined(member), await joined(admin)], [true, true, false])
@@ -196,7 +195,7 @@ async function answered(by: Reader, data: Data) {
   return answer?.status === 'applied' ? answer.record.data?.['joined'] : answer?.status
 }
 
-test('the answer to a write holds the writer’s own joined field', readsWithR1, async () => {
+test('the answer to a write holds the writer’s own joined field', async () => {
   const { account, member, owner, add } = await place()
   await add(['teams', 'studio', team([account], 'open')])
   assert.equal(await answered(member, { members: [account, member.person], joined: true }), true)
@@ -204,7 +203,7 @@ test('the answer to a write holds the writer’s own joined field', readsWithR1,
   assert.equal(await answered(owner, { name: 'Atelier' }), true)
 })
 
-test('a refused write is answered with the current record only for a person who may read it', readsWithR1, async () => {
+test('a refused write is answered with the current record only for a person who may read it', async () => {
   const { account, member, add } = await place()
   await add(['teams', 'studio', team([account], 'open')], ['teams', 'quiet', team([account], 'invite', { name: 'Quiet' })])
   const answerTo = async (id: string) => {
@@ -240,7 +239,7 @@ test('one person alone stores a team and a profile as the page sends them', asyn
 const line = { id: 'one', who: 'someone', text: 'joined the team', time: 'Now' }
 const linesOf = (record: { data: Data | null } | null) => (record?.data?.['value'] ?? []) as (typeof line)[]
 
-test('the Owner who adds themselves to a private team stands in the feed of the team', readsWithR1, async () => {
+test('the Owner who adds themselves to a private team stands in the feed of the team', async () => {
   const { account, owner, member, admin, stored, add } = await place()
   await add(['teams', 'quiet', team([member.person], 'invite')], ['teamActivity', 'quiet', { value: [line] }])
   assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'quiet', { members: [member.person, account] })])), ['applied'])
@@ -503,4 +502,52 @@ test('the line of the Owner names the person the page knows as the Owner, and co
   assert.deepEqual(people, [member.person, 'mv', 'mv'])
   assert.deepEqual(await Promise.all(people.map(async who => (await stored('people', who))?.data?.['name'])), ['Sam', 'Alex', 'Alex'])
   assert.deepEqual(people.map(who => personIn(account, who)), [member.person, account, account])
+})
+
+const teams = async (reader: Reader, id: string) => (await ws.get(reader, 'people', id))?.data?.['teams']
+
+test('a person reads their own teams from membership and leadership', async () => {
+  const { owner, member, admin, add } = await place()
+  await add(
+    ['teams', 'studio', team(['mv'], 'invite', { lead: member.person })],
+    ['teams', 'writers', team([member.person], 'open', { lead: member.person })],
+    ['teams', 'other', team([], 'open')],
+    ['people', 'mv', { name: 'Sam', teams: ['other'] }],
+    ['people', member.person, { name: 'Kim' }],
+    ['people', admin.person, { name: 'Ray', teams: ['other'] }],
+  )
+  assert.deepEqual([await joined(owner), await joined(member)], [true, true])
+  assert.deepEqual(await teams(owner, 'mv'), ['studio'])
+  assert.deepEqual(await teams(member, member.person), ['studio', 'writers'])
+  assert.deepEqual(await teams(admin, admin.person), [])
+  assert.equal(await joined(admin), undefined)
+})
+
+const feeds = async (reader: Reader) => (await ws.list(reader, 'teamActivity')).map(row => row.id).toSorted()
+
+test('a team feed follows the team content for each reader', async () => {
+  const { owner, member, admin, guest, add } = await place()
+  await add(
+    ['teams', 'studio', team([guest.person], 'invite', { lead: member.person })],
+    ['teams', 'open', team([], 'open')],
+    ['teams', 'other', { members: null, lead: admin.person }],
+    ...['studio', 'open', 'other', 'gone'].map((id): Seed => ['teamActivity', id, { value: [line] }]),
+  )
+  assert.deepEqual(await feeds(owner), ['open'])
+  assert.deepEqual(await feeds(member), ['open', 'studio'])
+  assert.deepEqual(await feeds(admin), ['open'])
+  assert.deepEqual(await feeds(guest), [])
+})
+
+test('one person alone reads the team, profile and feed as stored', async () => {
+  const account = newId('acct')
+  roles.set(`${account} ${account}`, 'Owner')
+  const reader = { workspace: account, person: account }
+  const seeds: Seed[] = [
+    ['teams', 'studio', team([], 'invite', { joined: true })],
+    ['people', 'mv', { name: 'Sam', teams: ['studio'] }],
+    ['teamActivity', 'studio', { value: [line] }],
+  ]
+  await store(account, seeds)
+  for (const [collection, id, data] of seeds) assert.deepEqual((await ws.get(reader, collection, id))?.data, data)
 })
