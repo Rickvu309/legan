@@ -59,4 +59,10 @@ test('the site job takes its parts from the change map', () => {
   assert.ok(job.includes('run: exec node ci/run.mjs site --only "$PART"'))
   assert.ok(job.includes('PART: ${{ matrix.part }}'))
   assert.ok(job.includes('fail-fast: false'))
+  assert.ok(job.includes("browser: ${{ matrix.part != 'stack' && matrix.part != 'pages' && 'true' || 'false' }}"))
+  for (const part of PARTS) {
+    const start = body.indexOf(`\n  ${part}: [\n`)
+    const steps = body.slice(start, body.indexOf('\n  ],', start))
+    assert.equal(steps.includes('check:browser'), part !== 'pages' && part !== 'stack', part)
+  }
 })
