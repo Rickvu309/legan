@@ -21,7 +21,14 @@ async function bench(router: boolean) {
     const { body: { press } } = await s.pressAll(orders, { pick: { source: `${accounts[agent]}/1`, machine: s.desk.machineId, model: null, ...(clicked && { chosen: true }) } })
     return { started: press.started, waiting: press.waiting, refused: press.refused.map(({ order, reason, text }) => [order, reason, text]) }
   }
-  return { ...s, delivery, pressed }
+  const merge = async (told: Record<string, unknown> = BOTH) => {
+    assert.equal((await s.post(`/factory/deliveries/${delivery}/refresh`)).status, 200)
+    const [seen] = await s.desk.claim([], told)
+    assert.ok(seen)
+    s.platform.clock.advance(1000)
+    assert.equal(await s.desk.report(seen, [{ seq: 1, type: 'done', text: 'Seen.', pullRequest: pullRequest({ state: 'merged', seenAt: s.platform.clock.now().toISOString() }) }]), 200)
+  }
+  return { ...s, merge, pressed }
 }
 
 for (const router of [true, false]) {
@@ -60,15 +67,20 @@ for (const router of [true, false]) {
     const waits = await s.add([s.id])
     assert.deepEqual((await s.pressed([waits], 'codex', true)).waiting, [waits])
     s.platform.config.openAgents = async () => agent => agent !== 'codex'
-    assert.equal((await s.post(`/factory/deliveries/${s.delivery}/refresh`)).status, 200)
-    const [seen] = await s.desk.claim([], BOTH)
-    assert.ok(seen)
-    s.platform.clock.advance(1000)
-    assert.equal(await s.desk.report(seen, [{ seq: 1, type: 'done', text: 'Seen.', pullRequest: pullRequest({ state: 'merged', seenAt: s.platform.clock.now().toISOString() }) }]), 200)
-    const why = await s.why(waits)
-    assert.ok(why?.kind === 'refused')
-    if (router) assert.deepEqual([why.reason, why.text], CLOSED)
-    assert.equal(await s.attemptOf(waits), undefined)
+    await s.merge()
+    const [reason, text] = CLOSED
+    assert.deepEqual([await s.why(waits), await s.attemptOf(waits)], [{ kind: 'refused', reason, text }, undefined])
+    const free = await s.add()
+    assert.deepEqual((await s.pressed([free], 'codex', true)).refused, [[free, ...CLOSED]])
+  })
+
+  test(`${how}: a work order in line whose open agent is no longer installed is refused at its turn with the computer to install it on`, async t => {
+    listSays(t, 'codex', { byChoice: true })
+    const s = await bench(router)
+    const waits = await s.add([s.id])
+    assert.deepEqual((await s.pressed([waits], 'codex', true)).waiting, [waits])
+    await s.merge({ ...BOTH, agents: BOTH.agents.filter(({ id }) => id !== 'codex') })
+    assert.deepEqual([await s.why(waits), await s.attemptOf(waits)], [{ kind: 'refused', reason: 'agent_missing', text: 'Codex isn’t installed on Desk. Install it there.' }, undefined])
   })
 
   test(`${how}: a press with Claude Code or Codex asks nothing, and a work order that waits joins the line`, async t => {

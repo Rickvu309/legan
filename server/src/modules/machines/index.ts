@@ -442,7 +442,12 @@ export const machines: Module<MachinesHandle> = {
         const machine = found?.data?.machine
         const computers = await store.hold(tx, accountId, person, machine ? [ask.machine, machine] : [ask.machine])
         const now = await records.get(accountId, 'agentAccounts', ask.account, { tx })
-        return targetFor(ask, computers, now ? accountOf(now) : null)
+        const account = now ? accountOf(now) : null
+        if (account && !notByChoice(account.agent) && computers.some(({ id }) => id === account.machine) && !(await accounts.openAgents({ workspace: accountId, person }, tx))(account.agent)) {
+          const closed = accounts.agentClosed(account.agent)
+          throw new HttpError(409, closed.reason, closed.text)
+        }
+        return targetFor(ask, computers, account)
       },
       async checksBlock(tx, accountId, person, { machine, repository, built = false }) {
         const [computer] = await store.hold(tx, accountId, person, [machine])
