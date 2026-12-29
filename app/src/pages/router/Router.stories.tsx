@@ -301,6 +301,17 @@ export const OutOfDate: Story = {
   },
 }
 
+export const OutOfDateWithACommand: Story = {
+  ...shows({ computers: [{ ...LAPTOP, updateAvailable: true, runnerVersion: '0.2.1', notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }] }),
+  name: 'A computer whose Legan is out of date and needs a command says where it is',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Legan on Laptop is out of date')).toBeVisible()
+    await expect(within(canvasElement).getByText('The computer’s page shows the command for the update. Run it on that computer, then your accounts show here.')).toBeVisible()
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Legan on Laptop is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.')).toBeVisible()
+  },
+}
+
 export const ExpiredKey: Story = {
   ...shows({ computers: [LAPTOP], accounts: [signIn('laptop', { method: 'api_key', plan: null, person: null, label: 'API key', state: 'expired' })] }),
   name: 'An expired key asks for a new key',
