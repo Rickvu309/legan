@@ -12,6 +12,7 @@ const ENDS_AFTER_MS = 240_000
 const TABLE_LOCK_MS = 5000
 const TRIES = 6
 const PAUSE_MS = 2000
+const DEADLOCK = '40P01'
 
 export type MigrateLimits = { endsAfterMs?: number; tableLockMs?: number; pauseMs?: number }
 
@@ -33,6 +34,9 @@ async function read(source: MigrationSource): Promise<Migration[]> {
     return { module: source.name, file, sql, sha256: createHash('sha256').update(sql).digest('hex') }
   }))
 }
+
+const isLocked = (error: unknown): boolean =>
+  (error instanceof DatabaseTimeout && error.kind === 'lock') || (error instanceof Error && 'code' in error && error.code === DEADLOCK)
 
 export async function migrate(db: Db, sources: readonly MigrationSource[], { endsAfterMs = ENDS_AFTER_MS, tableLockMs = TABLE_LOCK_MS, pauseMs = PAUSE_MS }: MigrateLimits = {}): Promise<string[]> {
   const all = [PLATFORM, ...sources]
@@ -73,7 +77,7 @@ export async function migrate(db: Db, sources: readonly MigrationSource[], { end
     try {
       return await apply()
     } catch (error) {
-      if (!(error instanceof DatabaseTimeout) || error.kind !== 'lock' || tried === TRIES || leftMs() <= pauseMs * tried) throw error
+      if (!isLocked(error) || tried === TRIES || leftMs() <= pauseMs * tried) throw error
       await sleep(pauseMs * tried)
     }
   }
