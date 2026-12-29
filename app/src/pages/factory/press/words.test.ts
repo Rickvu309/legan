@@ -28,6 +28,7 @@ test('a waiting row says why in one sentence', () => {
   assert.equal(says({ kind: 'reviews', count: 1 }), '1 result waits for your review')
   assert.equal(says({ kind: 'reviews', count: 3 }), '3 results wait for your review')
   assert.equal(says({ kind: 'refused', reason: 'machine_offline', text: 'Laptop is offline.' }), 'Laptop is offline.')
+  assert.equal(says({ kind: 'refused', reason: 'starter_left' } as LineReason), 'Not started, because the person who put it in line left the workspace.')
 })
 
 const row = (n: number, stage: WorkOrder['stage'], more: Partial<WorkOrder> = {}) => ({
