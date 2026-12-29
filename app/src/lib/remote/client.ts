@@ -450,8 +450,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return assemble(key, entries, store.getState()[key])
   }
 
+  const waitsIn = (key: SyncedKey): boolean => pending.some(entry => entry.key === key) || [...held.keys()].some(k => k.startsWith(rk(key, '')))
+
   function updatedRows(key: SyncedKey, current: unknown) {
-    if (rowEdit?.key !== key || pending.length || held.size || current !== shadow[key] || !Array.isArray(current)) return null
+    if (rowEdit?.key !== key || waitsIn(key) || current !== shadow[key] || !Array.isArray(current)) return null
     const { before, after } = rowEdit
     const rows = current as Data[]
     const at = rows.indexOf(before)
@@ -473,7 +475,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (key === 'issues' || key === 'documents') {
         const rows = updated && rowEdit?.own ? editedRows : currentRows
         invalidateRows(key)
-        if (!pending.length && !held.size) rows.add(key)
+        if (!waitsIn(key)) rows.add(key)
       }
       const unchanged = SYNCED[key] === 'records'
         ? Array.isArray(current) && current.length === (value as unknown[]).length && current.every((x, i) => x === (value as unknown[])[i])
@@ -1068,7 +1070,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function takeAnswer(entry: PendingEntry, record: ServerRecord) {
     const { key, m } = entry
     const copy = server.get(entry.rk)
-    const othersCurrent = editedRows.has(key) && !pending.length && !held.size
+    const othersCurrent = editedRows.has(key) && !waitsIn(key)
     setServer(record)
     if (othersCurrent) editedRows.add(key)
     if (entry.rebuild || record.rev !== (copy?.rev ?? 0) + 1) return markDirty(key)
